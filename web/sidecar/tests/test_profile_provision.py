@@ -4,14 +4,12 @@ keys and accounts only when asked; an older Agent keeps the core create and refu
 from __future__ import annotations
 
 import pathlib
-import sys
-import types
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 import pytest
 
-from conftest import requires_agent
+from conftest import fake_module, requires_agent
 from talaria_sidecar import home as sidecar_home
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import profiles
@@ -63,17 +61,9 @@ def base(tmp_path: pathlib.Path) -> pathlib.Path:
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, *, native: _Native) -> None:
-    package = types.ModuleType("hermes_cli")
-    package.__path__ = []
-    monkeypatch.setitem(sys.modules, "hermes_cli", package)
-    agent_profiles = types.ModuleType("hermes_cli.profiles")
-    agent_profiles._seed_model_config = native.seeded.append
-    provision = types.ModuleType("hermes_cli.profile_provision")
-    provision.ProfileCreateRequest = _Request
-    provision.provision_profile = native.provision
-    provision.redact_create_text = lambda text: str(text).replace("sk-secret", "***")
-    monkeypatch.setitem(sys.modules, "hermes_cli.profile_provision", provision)
-    monkeypatch.setitem(sys.modules, "hermes_cli.profiles", agent_profiles)
+    fake_module(monkeypatch, "hermes_cli.profile_provision", ProfileCreateRequest=_Request, provision_profile=native.provision,
+                redact_create_text=lambda text: str(text).replace("sk-secret", "***"))
+    fake_module(monkeypatch, "hermes_cli.profiles", _seed_model_config=native.seeded.append)
     monkeypatch.setattr(sidecar_home, "scoped_home", lambda home, **_: nullcontext(home))
 
 

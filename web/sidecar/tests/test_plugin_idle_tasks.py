@@ -5,12 +5,10 @@ from __future__ import annotations
 
 import json
 import pathlib
-import sys
-from types import ModuleType
 
 import pytest
 
-from conftest import SidecarProcess, load_schema, requires_agent, share_pm_store, validate
+from conftest import SidecarProcess, fake_module, load_schema, requires_agent, share_pm_store, validate
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import plugin_idle_tasks
 
@@ -32,13 +30,10 @@ def native(monkeypatch, tmp_path):
         if not state["lose_write"]:
             p.write_text(json.dumps({**json.loads(p.read_text()), "paused": paused}))
 
-    module = ModuleType("hermes_cli.plugins_idle_tasks")
-    module.__dict__.update(load_state=load_state, set_paused=set_paused, next_due=lambda s: "2026-11-21T08:00:00+00:00",
-                           iter_state_files=lambda plugin_id=None: iter([(path, load_state(path))] if plugin_id in (None, "team-notes") else []))
+    fake_module(monkeypatch, "hermes_cli.plugins_idle_tasks", load_state=load_state, set_paused=set_paused, next_due=lambda s: "2026-11-21T08:00:00+00:00",
+                iter_state_files=lambda plugin_id=None: iter([(path, load_state(path))] if plugin_id in (None, "team-notes") else []))
     # The Agent's built-in patterns, which know no plugin's key shape.
     monkeypatch.setattr("talaria_sidecar.redaction.redact_key_shapes", lambda text: text)
-    monkeypatch.setitem(sys.modules, "hermes_cli", ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.plugins_idle_tasks", module)
     return state
 
 

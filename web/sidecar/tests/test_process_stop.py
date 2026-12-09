@@ -2,12 +2,11 @@
 from contextlib import nullcontext
 from io import BytesIO
 import json
-from types import ModuleType, SimpleNamespace
-import sys
+from types import SimpleNamespace
 
 import pytest
 
-from conftest import requires_agent
+from conftest import fake_module, requires_agent
 from talaria_sidecar.methods import Registry, process
 from talaria_sidecar.rpc import RpcServer
 from test_process_delivery import _agent
@@ -47,7 +46,7 @@ def test_stop_delegation_interrupts_only_its_children(monkeypatch, stop_rpc):
     monkeypatch.setattr(process, '_registry', lambda: None)
     monkeypatch.setattr(process, '_ledger_rows', lambda home, ids: [{'delegation_id': 'd1', 'origin_ui_session_id': 'owner', 'state': 'running'}] if ids == ['owner'] else [])
     monkeypatch.setattr(process, '_live_delegations', lambda: {'d1': {'origin_ui_session_id': 'owner'}})
-    api = ModuleType('tools.delegate_tool_registry')
+    api = fake_module(monkeypatch, 'tools.delegate_tool_registry')
     api.list_active_subagents = lambda: [
         {'subagent_id': 'sa1', 'delegation_id': 'd1', 'owner_agent_session_id': 'owner'},
         {'subagent_id': 'sa2', 'delegation_id': 'd1', 'owner_agent_session_id': 'owner'},
@@ -56,7 +55,6 @@ def test_stop_delegation_interrupts_only_its_children(monkeypatch, stop_rpc):
     ]
     interrupted = []
     api.interrupt_subagent = lambda sid: interrupted.append(sid) or True
-    monkeypatch.setitem(sys.modules, 'tools.delegate_tool_registry', api)
     assert stop_rpc('d1').get('result') == {'outcome': 'stopped'}
     assert interrupted == ['sa1', 'sa2']
     assert stop_rpc('d1', 'foreign').get('result') == {'outcome': 'not_found'}
@@ -111,11 +109,10 @@ def test_partial_interrupt_is_an_error_and_attempts_every_child(monkeypatch, sto
     monkeypatch.setattr(process, '_registry', lambda: None)
     monkeypatch.setattr(process, '_ledger_rows', lambda home, ids: [{'delegation_id': 'd1', 'state': 'running'}])
     monkeypatch.setattr(process, '_live_delegations', lambda: {'d1': {'origin_ui_session_id': 'owner'}})
-    api = ModuleType('tools.delegate_tool_registry')
+    api = fake_module(monkeypatch, 'tools.delegate_tool_registry')
     api.list_active_subagents = lambda: [{'subagent_id': sid, 'delegation_id': 'd1', 'owner_agent_session_id': 'owner'} for sid in ['sa1', 'sa2']]
     interrupted = []
     api.interrupt_subagent = lambda sid: interrupted.append(sid) or sid != 'sa1'
-    monkeypatch.setitem(sys.modules, 'tools.delegate_tool_registry', api)
     assert 'error' in stop_rpc('d1')
     assert interrupted == ['sa1', 'sa2']
 
@@ -130,7 +127,7 @@ def test_stop_compressed_session_uses_the_dispatch_parent(monkeypatch, stop_rpc,
         'origin_ui_session_id': 'owner', 'parent_session_id': 'compression-tip-at-dispatch',
         **({'task_indexes': [1]} if split else {}),
     }})
-    api = ModuleType('tools.delegate_tool_registry')
+    api = fake_module(monkeypatch, 'tools.delegate_tool_registry')
     api.list_active_subagents = lambda: [
         {'subagent_id': 'sa-1-abcd', 'delegation_id': call_id, 'owner_agent_session_id': 'compression-tip-at-dispatch'},
         {'subagent_id': 'sa-2-abcd', 'delegation_id': call_id, 'owner_agent_session_id': 'foreign'},
@@ -138,6 +135,5 @@ def test_stop_compressed_session_uses_the_dispatch_parent(monkeypatch, stop_rpc,
     ]
     interrupted = []
     api.interrupt_subagent = lambda sid: interrupted.append(sid) or True
-    monkeypatch.setitem(sys.modules, 'tools.delegate_tool_registry', api)
     assert stop_rpc(unit_id).get('result') == {'outcome': 'stopped'}
     assert interrupted == ['sa-1-abcd']

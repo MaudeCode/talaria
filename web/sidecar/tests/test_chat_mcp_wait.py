@@ -12,6 +12,7 @@ import uuid
 
 import pytest
 
+from conftest import fake_module
 from test_chat_turn import Ctx, FakeAgent, _params, _patch
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import Registry, chat, commands, profiles
@@ -41,8 +42,8 @@ def discovery(monkeypatch, tmp_path):
         entered.set()
         release.wait()
         return ["mcp_stub_ping"]
-    monkeypatch.setitem(sys.modules, "hermes_constants", types.SimpleNamespace(get_hermes_home=lambda: home))
-    monkeypatch.setitem(sys.modules, agent_mcp_name("discovery"), types.SimpleNamespace(discover_mcp_tools=discover, get_mcp_status=lambda: []))
+    fake_module(monkeypatch, "hermes_constants", get_hermes_home=lambda: home)
+    fake_module(monkeypatch, agent_mcp_name("discovery"), discover_mcp_tools=discover, get_mcp_status=lambda: [])
     try:
         yield home, release, entered, calls
     finally:
@@ -109,7 +110,7 @@ def test_cached_chat_starts_while_another_agents_mcp_refresh_is_blocked(monkeypa
             entered.set()
             assert release.wait(WAIT)
 
-    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
+    fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), refresh_agent_mcp_tools=refresh)
     reload_worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(home,))
     reload_worker.start()
     turn = None
@@ -150,7 +151,7 @@ def test_failed_mcp_refresh_only_evicts_the_original_cached_agent(monkeypatch, t
             assert release.wait(WAIT)
             raise RuntimeError("refresh failed")
 
-    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(refresh_agent_mcp_tools=refresh))
+    fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), refresh_agent_mcp_tools=refresh)
     monkeypatch.setattr(chat, "_release_agents_locked", lambda entries: released.extend(entries))
     worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(home,))
     worker.start()
@@ -529,13 +530,13 @@ def test_failed_or_unknown_server_state_keeps_retrying_each_turn(settled, monkey
 
 def test_reload_mcp_forces_discovery_when_the_config_is_unchanged(settled, monkeypatch):
     assert settled.turn() == "ok"
-    monkeypatch.setitem(sys.modules, "agent.secret_scope", types.SimpleNamespace(is_multiplex_active=lambda: False))
-    monkeypatch.setitem(sys.modules, agent_mcp_name("client"), types.SimpleNamespace(
-        _lock=threading.Lock(), _mcp_tool_server_names={}, _server_visible_in_scope=lambda key, scope: True, _servers={}))
-    monkeypatch.setitem(sys.modules, agent_mcp_name("tool_snapshot"), types.SimpleNamespace(reprobe_tool_availability=lambda: None))
-    monkeypatch.setitem(sys.modules, agent_mcp_name("lifecycle"), types.SimpleNamespace(shutdown_mcp_servers=lambda scope=None: None))
-    monkeypatch.setitem(sys.modules, agent_mcp_name("scope"), types.SimpleNamespace(_key_name=lambda key: key))
-    monkeypatch.setitem(sys.modules, "tools.registry", types.SimpleNamespace(registry=None))
+    fake_module(monkeypatch, "agent.secret_scope", is_multiplex_active=lambda: False)
+    fake_module(monkeypatch, agent_mcp_name("client"),
+                _lock=threading.Lock(), _mcp_tool_server_names={}, _server_visible_in_scope=lambda key, scope: True, _servers={})
+    fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), reprobe_tool_availability=lambda: None)
+    fake_module(monkeypatch, agent_mcp_name("lifecycle"), shutdown_mcp_servers=lambda scope=None: None)
+    fake_module(monkeypatch, agent_mcp_name("scope"), _key_name=lambda key: key)
+    fake_module(monkeypatch, "tools.registry", registry=None)
     commands._reload_mcp()
     assert len(settled.calls) == 2
     assert settled.refreshed == [settled.home, settled.home]

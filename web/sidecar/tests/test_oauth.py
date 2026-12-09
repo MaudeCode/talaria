@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import pathlib
-import sys
 import threading
 import time
 import types
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import oauth, providers as provider_methods
 
@@ -380,12 +380,7 @@ class SignIn:
 
 def stub_agent(monkeypatch, sign_in: SignIn) -> None:
     """Installs a ``hermes_cli.anon_auth`` whose ``run_sign_in`` is ``sign_in``; the account read is the projection's."""
-    anon_auth = types.ModuleType("hermes_cli.anon_auth")
-    anon_auth.run_sign_in = sign_in
-    package = types.ModuleType("hermes_cli")
-    package.anon_auth = anon_auth
-    monkeypatch.setitem(sys.modules, "hermes_cli", package)
-    monkeypatch.setitem(sys.modules, "hermes_cli.anon_auth", anon_auth)
+    fake_module(monkeypatch, "hermes_cli.anon_auth", run_sign_in=sign_in)
     monkeypatch.setattr(oauth.nous_account, "read", lambda *args: None)
 
 

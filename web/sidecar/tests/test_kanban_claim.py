@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import contextlib
 import sqlite3
-import sys
-import types
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import kanban
 
 RUNNING = {"status": "running", "claim_lock": "here:4242", "worker_pid": 4242, "worker_started_at": None}
@@ -22,12 +21,7 @@ class Row(dict):
 @pytest.fixture
 def agent_kanban(monkeypatch):
     """A stand-in for the Agent's ``hermes_cli.kanban_db``."""
-    package = types.ModuleType("hermes_cli")
-    package.__path__ = []
-    monkeypatch.setitem(sys.modules, "hermes_cli", package)
-    kb = types.ModuleType("hermes_cli.kanban_db")
-    monkeypatch.setitem(sys.modules, "hermes_cli.kanban_db", kb)
-    return kb
+    return fake_module(monkeypatch, "hermes_cli.kanban_db")
 
 
 def _fence_db():

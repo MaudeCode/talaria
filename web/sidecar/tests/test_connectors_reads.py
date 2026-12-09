@@ -3,13 +3,13 @@ every operation still open."""
 from __future__ import annotations
 
 import contextlib
-import sys
 from collections import OrderedDict
 import types
 from pathlib import Path
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import connectors
 
@@ -102,9 +102,7 @@ def page(monkeypatch, tmp_path):
             "compose_tools_write": lambda member, action: {"tools": {action.connector: {"disable": action.disabled_tools}}},
         },
     }.items():
-        module = types.ModuleType(name)
-        module.__dict__.update(attrs)
-        monkeypatch.setitem(sys.modules, name, module)
+        fake_module(monkeypatch, name, **attrs)
     monkeypatch.setattr(connectors, "scoped_home", scoped)
     methods = {}
     def register(name, **_):

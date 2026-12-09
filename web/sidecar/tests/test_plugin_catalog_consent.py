@@ -1,10 +1,10 @@
 """Talaria preview ownership, paging and refusals run without an Agent or children."""
 from dataclasses import dataclass, asdict, field
-import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import plugin_catalog as subject
 
@@ -60,16 +60,11 @@ def catalog(monkeypatch, tmp_path):
     monkeypatch.setattr(subject, '_receipts', {})
     monkeypatch.setattr(subject, 'time', SimpleNamespace(monotonic=lambda: state['now']))
     def module(name, **values):
-        m = ModuleType(name)
-        m.__path__ = []
-        m.__dict__.update(values)
-        monkeypatch.setitem(sys.modules, name, m)
+        fake_module(monkeypatch, name, **values)
     module('hermes_constants', get_hermes_home=lambda: state['home'])
-    module('hermes_cli')
     module('hermes_cli.plugins_manifest', requires_hermes_error=lambda m: 'Incompatible Hermes version' if m.get('requires_hermes') else None)
     module('hermes_cli.plugin_capabilities', VALID_CAPABILITY_IDS={'tools.override'})
     module('hermes_cli.plugins_auto_update', held_with_ref=lambda row: False)  # no install is held with --ref
-    module('pm')
     module('pm.plugin_declarations', read_python_declaration=lambda _: SimpleNamespace(install_requirements=state['deps']))
     module('pm.workspace', enabled_plugin_dirs=lambda **_: {state['home'] / 'plugins' / 'probe'} if state['selected'] else set())
     module('hermes_cli.plugins_install_scan', format_scan_report=lambda s: s.report)
@@ -145,9 +140,7 @@ def test_only_a_catalog_install_behind_a_movable_pin_can_update(catalog, monkeyp
     (state['home'] / 'plugins' / 'probe').mkdir(parents=True)
     state['metadata'] = {'probe': record}
     state['removed'] = case == 'removed'
-    held = ModuleType('hermes_cli.plugins_auto_update')
-    held.held_with_ref = lambda row: row.get('pinned') is True and not row['catalog'].get('pin')
-    monkeypatch.setitem(sys.modules, 'hermes_cli.plugins_auto_update', held)
+    fake_module(monkeypatch, 'hermes_cli.plugins_auto_update', held_with_ref=lambda row: row.get('pinned') is True and not row['catalog'].get('pin'))
     row = subject.catalog('', 0, 20)['entries'][0]
     assert (row['installed_key'], row.get('can_update', 'missing')) == ('probe', can_update)
     assert subject.catalog_updates(state['metadata']) == ({'probe': 'a' * 40} if can_update else {})

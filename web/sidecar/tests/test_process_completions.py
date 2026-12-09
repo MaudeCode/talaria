@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import json
-import sys
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import LEDGER_PRELUDE, SidecarProcess, requires_agent
+from conftest import LEDGER_PRELUDE, SidecarProcess, fake_module, requires_agent
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from test_process_delivery import DELEGATION_LEDGER_IMPORT, _agent
 
@@ -24,7 +23,7 @@ def test_startup_replay_matches_only_the_same_transcript_delivery(monkeypatch, t
     if different_field:
         live[different_field] = 'different'
     monkeypatch.setattr(process, '_delivery_api', lambda: SimpleNamespace(claim_event_delivery=lambda event, consumer: None))
-    monkeypatch.setitem(sys.modules, 'hermes_constants', SimpleNamespace(get_hermes_home=lambda: tmp_path))
+    fake_module(monkeypatch, 'hermes_constants', get_hermes_home=lambda: tmp_path)
     monkeypatch.setattr(process, '_delivered_notifications', lambda home, delegation_id: ([transcript], None))
 
     assert process.claim_delivery(live, 'webui') == (None if different_field else '')
@@ -413,18 +412,11 @@ def test_drain_polls_enter_each_profile_scope_once_per_sweep_interval(monkeypatc
     import contextlib
     import queue
     import threading
-    import types
 
     from talaria_sidecar.methods import process
 
-    delegation = types.ModuleType('tools.async_delegation')
-    delegation.ORPHAN_SWEEP_INTERVAL_S = 30.0
-    delegation.maybe_sweep_orphaned_completions = lambda target_queue: 0
-    delegation.restore_undelivered_completions = lambda target_queue: None
-    tools = types.ModuleType('tools')
-    tools.async_delegation = delegation
-    monkeypatch.setitem(sys.modules, 'tools', tools)
-    monkeypatch.setitem(sys.modules, 'tools.async_delegation', delegation)
+    fake_module(monkeypatch, 'tools.async_delegation', ORPHAN_SWEEP_INTERVAL_S=30.0, maybe_sweep_orphaned_completions=lambda target_queue: 0,
+                restore_undelivered_completions=lambda target_queue: None)
     registry = SimpleNamespace(completion_queue=queue.Queue(), restore_completions=lambda: None, _lock=threading.Lock(), _running={})
     homes = [tmp_path / 'default', tmp_path / 'profiles' / 'work']
     entered = []

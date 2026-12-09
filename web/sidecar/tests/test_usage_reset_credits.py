@@ -8,11 +8,11 @@ import io
 import json
 import pathlib
 import socket
-import sys
 import types
 import urllib.error
 
 import pytest
+from conftest import fake_module
 from talaria_sidecar.methods import usage
 
 # The `usage.reset_credits` answer the server's reset-credit tests replay as the sidecar's.
@@ -92,16 +92,11 @@ class Backend:
 def agent(monkeypatch):
     """A stand-in for the Agent's Codex helpers: the signed-in account's token unless a pool account's key is passed."""
     cleared: list[str | None] = []
-    module = types.ModuleType("agent.account_usage")
+    module = fake_module(monkeypatch, "agent.account_usage")
     module._resolve_codex_usage_credentials = lambda base_url, api_key: (api_key or "tok-signed-in", base_url or "https://chatgpt.com/backend-api/codex", None)
     module._codex_backend_urls = lambda base_url: (LIST_URL.replace("rate-limit-reset-credits", "usage"), LIST_URL, CONSUME_URL)
     module._codex_headers = lambda token, account_id: {"Authorization": f"Bearer {token}"}
-    auth = types.ModuleType("hermes_cli.auth")
-    auth.clear_codex_pool_quota_cooldowns = lambda access_token=None: cleared.append(access_token) or 1
-    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
-    monkeypatch.setitem(sys.modules, "agent.account_usage", module)
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.auth", auth)
+    fake_module(monkeypatch, "hermes_cli.auth", clear_codex_pool_quota_cooldowns=lambda access_token=None: cleared.append(access_token) or 1)
     accounts = [types.SimpleNamespace(id="work", runtime_api_key="tok-work", runtime_base_url="https://chatgpt.com/backend-api/codex"),
                 types.SimpleNamespace(id="home", runtime_api_key="tok-home", runtime_base_url=None)]
     monkeypatch.setattr(usage, "_pool", lambda provider: (None, accounts if provider == "openai-codex" else []))

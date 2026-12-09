@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import pathlib
-import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
-from conftest import SidecarProcess, load_schema, requires_agent, share_pm_store, validate
+from conftest import SidecarProcess, fake_module, load_schema, requires_agent, share_pm_store, validate
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import commands
 
@@ -28,16 +27,13 @@ def agent(monkeypatch):
         return {"ok": True, "name": key}
 
     modules = {
-        "hermes_cli": {},
         "hermes_cli.plugins_cmd": {"dashboard_set_agent_plugin_enabled": set_enabled, "PluginOperationError": PluginOperationError},
         "hermes_cli.plugins_admission": {},
         "hermes_cli.config": {"is_managed": lambda: state["managed"], "format_managed_message": lambda action: f"Managed install: cannot {action}."},
         "hermes_cli.plugins": {"discover_plugins": lambda force: state["calls"].append(("discover", force))},
     }
     for name, values in modules.items():
-        module = ModuleType(name)
-        module.__dict__.update(values)
-        monkeypatch.setitem(sys.modules, name, module)
+        fake_module(monkeypatch, name, **values)
     return state
 
 

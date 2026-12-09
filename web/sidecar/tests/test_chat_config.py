@@ -2,12 +2,12 @@
 
 import copy
 import dataclasses
-import sys
 import types
 from unittest.mock import Mock
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import chat
 from talaria_sidecar.methods import config as config_methods
 from test_chat_turn import Ctx, FakeAgent, _agent_surface, _params
@@ -30,9 +30,7 @@ def _stub_turn(monkeypatch, tmp_path, cfg, session_id):
         'agent.skill_utils': {'parse_config_string_list': lambda value: value or []},
     }
     for name, attrs in modules.items():
-        module = types.ModuleType(name)
-        module.__dict__.update(attrs)
-        monkeypatch.setitem(sys.modules, name, module)
+        fake_module(monkeypatch, name, **attrs)
     _agent_surface(monkeypatch)
     monkeypatch.setattr(chat, '_resolve_runtime', lambda *args: {'model': 'm', 'provider': 'p'})
     monkeypatch.setattr(chat, '_discover_mcp_tools', lambda run: None)
@@ -98,24 +96,16 @@ def test_a_prepare_ahead_change_rebuilds_the_resident_agent(monkeypatch, tmp_pat
 
 @pytest.mark.parametrize(('key', 'declared'), [('compression.prepare_ahead', True), ('compression.absent', False), ('compression.threshold.deeper', False), ('absent.prepare_ahead', False)])
 def test_declares_key_walks_the_agent_defaults(monkeypatch, key, declared):
-    module = types.ModuleType('hermes_cli.config')
-    module.DEFAULT_CONFIG = {'compression': {'threshold': 0.5, 'prepare_ahead': False}}
-    monkeypatch.setitem(sys.modules, 'hermes_cli', types.ModuleType('hermes_cli'))
-    monkeypatch.setitem(sys.modules, 'hermes_cli.config', module)
+    fake_module(monkeypatch, 'hermes_cli.config', DEFAULT_CONFIG={'compression': {'threshold': 0.5, 'prepare_ahead': False}})
     assert config_methods.declares_key(key) is declared
 
 
 def _discussion_limits_module(monkeypatch, *fields):
     """TAL-1828: an Agent's ``gateway.hosted_room_discussion``; no fields means the module predates the limits."""
-    module = types.ModuleType('gateway.hosted_room_discussion')
+    module = fake_module(monkeypatch, 'gateway.hosted_room_discussion')
     if fields:
         module.DiscussionLimits = dataclasses.make_dataclass('DiscussionLimits', fields)
-    monkeypatch.setitem(sys.modules, 'gateway', types.ModuleType('gateway'))
-    monkeypatch.setitem(sys.modules, 'gateway.hosted_room_discussion', module)
-    config_module = types.ModuleType('hermes_cli.config')
-    config_module.DEFAULT_CONFIG = {}
-    monkeypatch.setitem(sys.modules, 'hermes_cli', types.ModuleType('hermes_cli'))
-    monkeypatch.setitem(sys.modules, 'hermes_cli.config', config_module)
+    fake_module(monkeypatch, 'hermes_cli.config', DEFAULT_CONFIG={})
 
 
 @pytest.mark.parametrize(('key', 'declared'), [('hosted_rooms.discussion.max_rounds', True), ('hosted_rooms.discussion.max_messages', True), ('hosted_rooms.discussion.absent', False), ('hosted_rooms.discussion', False), ('other.max_rounds', False)])
@@ -133,18 +123,13 @@ def test_declares_key_denies_the_discussion_limits_on_an_agent_without_them(monk
 def test_declares_key_answers_for_the_phone_policy_the_agent_reads_without_a_default(monkeypatch, has_policy, key, declared):
     """TAL-2651: the chat phone opt-out exists only where the Agent ships ``agent.redact_phone_policy``."""
     _discussion_limits_module(monkeypatch)
-    module = types.ModuleType('agent.redact_phone_policy')
+    module = fake_module(monkeypatch, 'agent.redact_phone_policy')
     if has_policy:
         module.chat_keeps_phone_numbers = lambda: False
-    monkeypatch.setitem(sys.modules, 'agent', types.ModuleType('agent'))
-    monkeypatch.setitem(sys.modules, 'agent.redact_phone_policy', module)
     assert config_methods.declares_key(key) is declared
 
 
 def test_reasoning_efforts_ships_the_agent_levels_trimmed_lowercased_and_unique(monkeypatch):
     """TAL-2506: the sidecar normalizes the Agent's levels once, so no client has to."""
-    module = types.ModuleType('hermes_cli.main_provider_setup')
-    module._main_model_reasoning_efforts = lambda model, provider: [' High', 'high', '', 'LOW']
-    monkeypatch.setitem(sys.modules, 'hermes_cli', types.ModuleType('hermes_cli'))
-    monkeypatch.setitem(sys.modules, 'hermes_cli.main_provider_setup', module)
+    fake_module(monkeypatch, 'hermes_cli.main_provider_setup', _main_model_reasoning_efforts=lambda model, provider: [' High', 'high', '', 'LOW'])
     assert config_methods.reasoning_efforts('m', 'p')['efforts'] == ['high', 'low']

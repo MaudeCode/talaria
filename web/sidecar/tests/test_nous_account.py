@@ -1,9 +1,10 @@
 """Safe projection and account fences, with native APIs replaced at the boundary."""
 import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import nous_account
 
 
@@ -14,25 +15,16 @@ def native(monkeypatch, tmp_path):
                   "moved_toolkits": ["calendar"], "dropped_toolkits": ["gmail"]}
     api.subject = "user-1"
     api.broken = False
-    package = ModuleType("hermes_cli")
-    handoff = ModuleType("hermes_cli.guest_handoff")
     def status():
         if api.broken:
             raise OSError("secret exception")
         return api.status.copy()
-    handoff.handoff_status = status
     # Native generates its own copy from the safe fields we give it; arbitrary raw lines are ignored.
-    handoff.wire_status = lambda safe: {**safe, "lines": [f"{safe['state']} {safe['account_email']} {','.join(safe['moved_toolkits'])}"]}
-    auth = ModuleType("hermes_cli.auth")
-    auth.get_provider_auth_state = lambda provider: {"access_token": "secret"}
-    anon = ModuleType("hermes_cli.anon_auth")
-    anon.is_guest_state = lambda state: False
-    constants = ModuleType("hermes_cli.auth_constants")
-    constants._decode_jwt_claims = lambda token: {"sub": api.subject, "email": "unmasked@example.test"}
-    package.guest_handoff = handoff
-    for name, module in [("hermes_cli", package), ("hermes_cli.guest_handoff", handoff), ("hermes_cli.auth", auth),
-                         ("hermes_cli.anon_auth", anon), ("hermes_cli.auth_constants", constants)]:
-        monkeypatch.setitem(sys.modules, name, module)
+    handoff = fake_module(monkeypatch, "hermes_cli.guest_handoff", handoff_status=status, wire_status=lambda safe: {
+        **safe, "lines": [f"{safe['state']} {safe['account_email']} {','.join(safe['moved_toolkits'])}"]})
+    fake_module(monkeypatch, "hermes_cli.auth", get_provider_auth_state=lambda provider: {"access_token": "secret"})
+    fake_module(monkeypatch, "hermes_cli.anon_auth", is_guest_state=lambda state: False)
+    fake_module(monkeypatch, "hermes_cli.auth_constants", _decode_jwt_claims=lambda token: {"sub": api.subject, "email": "unmasked@example.test"})
     monkeypatch.setattr(nous_account, "_LAST", nous_account.OrderedDict())
     api.handoff = handoff
     return api
@@ -117,14 +109,9 @@ def test_reconnect_checks_the_current_profile_account_and_live_catalog_before_co
 
 
 def test_connector_headers_recheck_both_profile_and_bearer_identity(native, tmp_path, monkeypatch):
-    tools = ModuleType("tools")
-    auth = ModuleType("tools.managed_gateway_auth")
-    tokens = ModuleType("tools.managed_tool_gateway")
-    tokens.peek_nous_access_token = lambda: "secret"
-    auth.managed_gateway_auth_headers = lambda url, token_reader: {"Authorization": token_reader()} if url == "https://trusted.test" else {}
-    monkeypatch.setitem(sys.modules, "tools", tools)
-    monkeypatch.setitem(sys.modules, "tools.managed_gateway_auth", auth)
-    monkeypatch.setitem(sys.modules, "tools.managed_tool_gateway", tokens)
+    tokens = fake_module(monkeypatch, "tools.managed_tool_gateway", peek_nous_access_token=lambda: "secret")
+    fake_module(monkeypatch, "tools.managed_gateway_auth", managed_gateway_auth_headers=lambda url, token_reader: {
+        "Authorization": token_reader()} if url == "https://trusted.test" else {})
     expected = nous_account.read(tmp_path)["account_id"]
     assert nous_account.connector_headers(tmp_path, expected, "https://trusted.test")["Authorization"] == "secret"
     assert nous_account.connector_headers(tmp_path, expected, "https://untrusted.test") == {}

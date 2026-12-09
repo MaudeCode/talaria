@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import cron, cron_execution
 
 
@@ -58,11 +59,10 @@ def _gateway(monkeypatch, states, *, disconnect=False):
     async def connect_gateway(**kwargs):
         yield Client()
 
-    monkeypatch.setitem(sys.modules, "hermes_cli", types.ModuleType("hermes_cli"))
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_client", types.SimpleNamespace(connect_gateway=connect_gateway))
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_runtime", types.SimpleNamespace(
-        discover_gateway_endpoint=lambda home: types.SimpleNamespace(state="ready", endpoint="original-owner")))
-    monkeypatch.setitem(sys.modules, "hermes_constants", types.SimpleNamespace(get_hermes_home=lambda: "original-home"))
+    fake_module(monkeypatch, "hermes_cli.gateway_client", connect_gateway=connect_gateway)
+    fake_module(monkeypatch, "hermes_cli.gateway_runtime",
+        discover_gateway_endpoint=lambda home: types.SimpleNamespace(state="ready", endpoint="original-owner"))
+    fake_module(monkeypatch, "hermes_constants", get_hermes_home=lambda: "original-home")
     return calls, receipt
 
 
@@ -170,8 +170,8 @@ def _tail(monkeypatch, tmp_path, *, owns=True, booked=False, interrupt=False):
         yield owns
     def finish_ledger(execution_id, **kwargs):
         calls.append(("ledger", execution_id))
-    jobs = types.SimpleNamespace(use_cron_store=lambda home: contextlib.nullcontext(), _fire_job_lock=lambda jid: contextlib.nullcontext(True),
-                                 fire_claim_fence=fence, get_job=lambda job_id: current)
+    fake_module(monkeypatch, "cron.jobs", use_cron_store=lambda home: contextlib.nullcontext(), _fire_job_lock=lambda jid: contextlib.nullcontext(True),
+                fire_claim_fence=fence, get_job=lambda job_id: current)
     def save(delivery, *args, **kwargs):
         calls.append(("output", delivery.job["execution_id"]))
         if interrupt:
@@ -180,24 +180,21 @@ def _tail(monkeypatch, tmp_path, *, owns=True, booked=False, interrupt=False):
     def mark(delivery, owner, execution_id, **kwargs):
         calls.append(("bookkeeping", execution_id))
         return True
-    scheduler = types.SimpleNamespace(
+    fake_module(monkeypatch, "cron.scheduler",
         _apply_agent_failure_marker=lambda job, success, error, answer: (success, error, False),
         _RunDelivery=lambda job, success, error, **kw: types.SimpleNamespace(job=job, success=success, error=error),
         _FireOwnership=lambda job: None, _save_compose_deliver=save,
     )
-    executions = types.SimpleNamespace(get_execution=lambda eid: {"status": "unknown"}, FIRER_FINISHED_STATES=frozenset({"completed", "failed", "cancelled"}),
-                                       finish_execution=finish_ledger, recover_receipted_execution=finish_ledger)
-    monkeypatch.setitem(sys.modules, "cron", types.SimpleNamespace(jobs=jobs, scheduler=scheduler, executions=executions))
-    monkeypatch.setattr(executions, "give_up_execution", lambda *args, **kwargs: None, raising=False)
-    monkeypatch.setitem(sys.modules, "cron.executions", executions)
-    monkeypatch.setitem(sys.modules, "cron.cancellation", types.SimpleNamespace(
-        CancelRequest=lambda execution_id: types.SimpleNamespace(is_set=lambda: False, reason=None)))
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_client", types.SimpleNamespace(connect_gateway=lambda: None))
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_runtime", types.SimpleNamespace(discover_gateway_endpoint=lambda: None))
-    monkeypatch.setitem(sys.modules, "cron.scheduler_authority", types.SimpleNamespace(
-        journal_path=lambda jid, eid: tmp_path / "admission.json", _lift_pause=lambda *args: calls.append(("resume", "execution-original"))))
-    monkeypatch.setitem(sys.modules, "cron.scheduler_bookkeeping", types.SimpleNamespace(
-        fail_empty_response=lambda *args: None, finish_completed_run=mark))
+    fake_module(monkeypatch, "cron.executions", get_execution=lambda eid: {"status": "unknown"}, FIRER_FINISHED_STATES=frozenset({"completed", "failed", "cancelled"}),
+                finish_execution=finish_ledger, recover_receipted_execution=finish_ledger, give_up_execution=lambda *args, **kwargs: None)
+    fake_module(monkeypatch, "cron.cancellation",
+        CancelRequest=lambda execution_id: types.SimpleNamespace(is_set=lambda: False, reason=None))
+    fake_module(monkeypatch, "hermes_cli.gateway_client", connect_gateway=lambda: None)
+    fake_module(monkeypatch, "hermes_cli.gateway_runtime", discover_gateway_endpoint=lambda: None)
+    fake_module(monkeypatch, "cron.scheduler_authority",
+        journal_path=lambda jid, eid: tmp_path / "admission.json", _lift_pause=lambda *args: calls.append(("resume", "execution-original")))
+    fake_module(monkeypatch, "cron.scheduler_bookkeeping",
+        fail_empty_response=lambda *args: None, finish_completed_run=mark)
     monkeypatch.setattr(cron_execution, "scoped_home", lambda home, **kwargs: contextlib.nullcontext())
     monkeypatch.setattr(cron, "_delivery_home", lambda *args: contextlib.nullcontext())
     execution = cron_execution.ManualExecution(tmp_path, tmp_path, {"id": "job-original", "fire_claim": {"by": "owner-original"}}, "owner-original")

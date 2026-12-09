@@ -11,7 +11,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, requires_agent, process_snapshot
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, process_snapshot
 
 
 def wait_for(predicate, describe=lambda: ''):
@@ -296,10 +296,7 @@ def supervised_inventory(tmp_path, monkeypatch):
     for name in ['gateway', 'gateway.status', 'gateway.status_inline_source', 'hermes_cli', 'hermes_cli.gateway',
                  'hermes_cli.main_dashboard', 'hermes_cli.dashboard_procs', 'hermes_cli.update_inventory',
                  'hermes_cli.update_receipt', 'hermes_constants']:
-        module = types.ModuleType(name)
-        module.__path__ = []
-        modules[name] = module
-        monkeypatch.setitem(sys.modules, name, module)
+        modules[name] = fake_module(monkeypatch, name, __path__=[])
     status = modules['gateway.status']
     status.get_process_start_time = lambda pid: pid * 10
     status.get_running_pid_identity_strict = lambda path: (41002, 410020)
@@ -589,8 +586,7 @@ def test_windows_owner_inventory_preserves_native_service_identity_or_bare_resum
                                    list_venv_holders=lambda: [{'pid': 1234, 'kind': 'gateway'}])
     pause = types.SimpleNamespace(_home_of=lambda pid: str(home))
     identity = types.SimpleNamespace(_ledger_path=lambda: home / 'absent-ledger', _read_ledger=lambda path: [], install_id=lambda path: 'synthetic')
-    monkeypatch.setitem(sys.modules, 'hermes_cli', types.ModuleType('hermes_cli'))
-    monkeypatch.setitem(sys.modules, 'hermes_cli.gateway', types.SimpleNamespace(_capture_gateway_argv=lambda pid: ['hermes', 'gateway', 'run']))
+    fake_module(monkeypatch, 'hermes_cli.gateway', _capture_gateway_argv=lambda pid: ['hermes', 'gateway', 'run'])
     entries = _owners(root, {home}, pause, identity, windows)
     assert entries[0]['pid'] == 1234 and entries[0]['home'] == str(home)
     if service:
@@ -732,9 +728,7 @@ def test_systemd_backend_wrapper_uses_native_unit_and_profile_ownership(supervis
     dash._get_pid_cgroup_path = lambda pid: '/user.slice/user@12345.service/hermes-dashboard.service'
     dash._extract_scope_from_cgroup = lambda group: 'user'
     modules['hermes_cli.update_inventory']._serve_unit_matches_profile = lambda profile, unit: profile == 'default' and unit == 'hermes-dashboard.service'
-    scope = types.ModuleType('hermes_cli.update_fleet_scope')
-    scope.systemd_unit_hermes_home = lambda command, unit: str(home)
-    monkeypatch.setitem(sys.modules, scope.__name__, scope)
+    scope = fake_module(monkeypatch, 'hermes_cli.update_fleet_scope', systemd_unit_hermes_home=lambda command, unit: str(home))
     row = dict(purpose='dashboard', pid=41004, create_time=1, host='127.0.0.1', port=9417, argv='hermes dashboard')
     if not legacy:
         row.update(hermes_home=str(home), profile='default')

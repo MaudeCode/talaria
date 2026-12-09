@@ -2,30 +2,19 @@
 
 import json
 import subprocess
-import sys
-import types
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent, load_schema, validate
+from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent, load_schema, validate
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import skills
 
 
 @pytest.fixture
 def skill_helpers(monkeypatch):
-    tool = types.ModuleType("tools.skills_tool")
-    utils = types.ModuleType("agent.skill_utils")
-    usage = types.ModuleType("tools.skill_usage")
-    utils.get_disabled_skill_names = lambda platform: set()
-    utils.is_disabled_entry = lambda entry, disabled: False
-    usage.is_locked = lambda name: False
-    usage.locked_skill_names = lambda: []
-    for name, module in (("tools.skills_tool", tool), ("agent.skill_utils", utils), ("tools.skill_usage", usage)):
-        package = name.split(".")[0]
-        monkeypatch.setitem(sys.modules, package, types.ModuleType(package))
-        monkeypatch.setitem(sys.modules, name, module)
-    return tool
+    fake_module(monkeypatch, "agent.skill_utils", get_disabled_skill_names=lambda platform: set(), is_disabled_entry=lambda entry, disabled: False)
+    fake_module(monkeypatch, "tools.skill_usage", is_locked=lambda name: False, locked_skill_names=lambda: [])
+    return fake_module(monkeypatch, "tools.skills_tool")
 
 
 @pytest.mark.parametrize("spelling", ["public", "private", "both"])

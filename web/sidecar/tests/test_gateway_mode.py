@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import pathlib
-import sys
-import types
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent
 
 
 @requires_agent
@@ -38,13 +36,7 @@ def test_markers_report_parked_and_standalone_in_profiles_and_gateway_mode(hands
 
 
 def _agent(monkeypatch: pytest.MonkeyPatch, **helpers) -> None:
-    module = types.ModuleType("hermes_cli.profiles")
-    for name, value in helpers.items():
-        setattr(module, name, value)
-    package = types.ModuleType("hermes_cli")
-    package.profiles = module
-    monkeypatch.setitem(sys.modules, "hermes_cli", package)
-    monkeypatch.setitem(sys.modules, "hermes_cli.profiles", module)
+    fake_module(monkeypatch, "hermes_cli.profiles", **helpers)
 
 
 @pytest.mark.parametrize(

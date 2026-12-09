@@ -4,6 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import commands
 from talaria_sidecar.runtime import agent_mcp_name
 
@@ -20,18 +21,18 @@ def settings_runtime(monkeypatch, tmp_path):
     pc = NS(_find_plugin_entry=lambda key: (None, None, None, None, tmp_path, "demo"),
             _is_portable_plugin_dir=lambda path: True)
     monkeypatch.setattr(commands, "_plugin_settings_modules", lambda: (pc, NS(plugin_settings_fields=fields, save_plugin_settings=write)))
-    monkeypatch.setitem(sys.modules, "hermes_cli.agent_plugins", NS(load_agent_plugin=lambda *args: NS(mcp_servers={"echo": {}}, diagnostics=[])))
-    monkeypatch.setitem(sys.modules, "hermes_cli.plugins_manifest", NS(portable_mcp_server_name=lambda key, server: server))
+    fake_module(monkeypatch, "hermes_cli.agent_plugins", load_agent_plugin=lambda *args: NS(mcp_servers={"echo": {}}, diagnostics=[]))
+    fake_module(monkeypatch, "hermes_cli.plugins_manifest", portable_mcp_server_name=lambda key, server: server)
     manager = NS(discover_and_load=lambda **kwargs: None, _portable_mcp_server_plugins={"echo": "demo"})
-    monkeypatch.setitem(sys.modules, "hermes_cli.plugins", NS(get_plugin_manager=lambda: manager))
+    fake_module(monkeypatch, "hermes_cli.plugins", get_plugin_manager=lambda: manager)
     native = {}
-    monkeypatch.setitem(sys.modules, "hermes_cli.config", NS(load_config_readonly=lambda: {"mcp_servers": native}))
+    fake_module(monkeypatch, "hermes_cli.config", load_config_readonly=lambda: {"mcp_servers": native})
     def reconnect(names):
         calls.append((names, dict(saved)))
         return ["echo"]
-    discovery = NS(restart_mcp_servers_with_new_inputs=reconnect, get_mcp_status=lambda: [{"name": "echo", "status": "connected"}])
-    monkeypatch.setitem(sys.modules, agent_mcp_name("discovery"), discovery)
-    monkeypatch.setitem(sys.modules, "hermes_constants", NS(get_hermes_home=lambda: tmp_path))
+    discovery = fake_module(monkeypatch, agent_mcp_name("discovery"), restart_mcp_servers_with_new_inputs=reconnect,
+                            get_mcp_status=lambda: [{"name": "echo", "status": "connected"}])
+    fake_module(monkeypatch, "hermes_constants", get_hermes_home=lambda: tmp_path)
     refreshed = []
     from talaria_sidecar.methods import chat
     monkeypatch.setattr(chat, "refresh_profile_agents_mcp_tools", lambda home: refreshed.append(home))

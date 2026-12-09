@@ -6,13 +6,12 @@ import contextlib
 import io
 import json
 import subprocess
-import sys
 import threading
 import types
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
 from talaria_sidecar.methods import chat, commands
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.rpc import CallContext, RpcServer
@@ -58,9 +57,7 @@ def _params(stream_id: str, session_id: str = "s1") -> dict:
 
 def _patch(monkeypatch):
     FakeAgent.instances.clear()
-    config = types.ModuleType("hermes_cli.config")
-    config.load_config_readonly = lambda: {}
-    monkeypatch.setitem(sys.modules, "hermes_cli.config", config)
+    fake_module(monkeypatch, "hermes_cli.config", load_config_readonly=lambda: {})
     monkeypatch.setattr(chat, "_resolve_runtime", lambda provider, model: {"model": "m", "provider": "p"})
     monkeypatch.setattr(chat, "_agent_class", lambda: FakeAgent)
     monkeypatch.setattr(chat, "_profile_toolsets", lambda cfg=None: ["file", "web"])
@@ -76,34 +73,29 @@ def _patch(monkeypatch):
     monkeypatch.setattr(chat, "_MCP_DISCOVERIES", {})
     monkeypatch.setattr(commands, "_MCP_DISCOVERED_HOMES", set())
     monkeypatch.setattr(commands, "retire_unscoped_launch_mcp_servers", lambda: set())
-    monkeypatch.setitem(sys.modules, "tools.mcp.discovery", types.SimpleNamespace(discover_mcp_tools=lambda: [], get_mcp_status=lambda: []))
-    monkeypatch.setitem(sys.modules, "agent.tool_snapshot", types.SimpleNamespace(refresh_agent_mcp_tools=lambda agent, **kwargs: None))
+    fake_module(monkeypatch, "tools.mcp.discovery", discover_mcp_tools=lambda: [], get_mcp_status=lambda: [])
+    fake_module(monkeypatch, "agent.tool_snapshot", refresh_agent_mcp_tools=lambda agent, **kwargs: None)
     _agent_surface(monkeypatch)
 
 
 def _agent_surface(monkeypatch):
     """The rest of the supported Agent's surface a turn, its teardown and its release reach, answering as v0.23 does
     with no vault, secret prompt or review in play."""
-    for name, module in {
-        "tools.todo_tool": types.SimpleNamespace(is_todo_tool_name=lambda name: name in ("todo_list", "todo")),
-        "tools.skills_tool": types.SimpleNamespace(bind_turn_secret_capture=contextlib.contextmanager(lambda callback: (yield))),
-        "agent.vault_backends": types.SimpleNamespace(unlock=types.SimpleNamespace(
-            set_current_session_id=lambda sid: None, release_session=lambda sid: None, set_unlock_prompt_callback=lambda cb: None,
-            set_save_login_prompt_callback=lambda cb: None, set_code_prompt_callback=lambda cb: None)),
-        "agent.context_compressor": types.SimpleNamespace(MAX_ITERATIONS_SUMMARY_REQUEST="Summarize; no more tools."),
-        "agent.background_review": types.SimpleNamespace(cancel_background_review_for_live_turn=lambda agent, **kwargs: None,
-                                                         prepare_background_review_run=lambda agent: object()),
-    }.items():
-        monkeypatch.setitem(sys.modules, name, module)
-    monkeypatch.setitem(sys.modules, "agent.vault_backends.unlock", sys.modules["agent.vault_backends"].unlock)
+    fake_module(monkeypatch, "tools.todo_tool", is_todo_tool_name=lambda name: name in ("todo_list", "todo"))
+    fake_module(monkeypatch, "tools.skills_tool", bind_turn_secret_capture=contextlib.contextmanager(lambda callback: (yield)))
+    fake_module(monkeypatch, "agent.vault_backends.unlock",
+                set_current_session_id=lambda sid: None, release_session=lambda sid: None, set_unlock_prompt_callback=lambda cb: None,
+                set_save_login_prompt_callback=lambda cb: None, set_code_prompt_callback=lambda cb: None)
+    fake_module(monkeypatch, "agent.context_compressor", MAX_ITERATIONS_SUMMARY_REQUEST="Summarize; no more tools.")
+    fake_module(monkeypatch, "agent.background_review", cancel_background_review_for_live_turn=lambda agent, **kwargs: None,
+                prepare_background_review_run=lambda agent: object())
 
 
 @pytest.mark.parametrize("method", ["start", "compress", "refine"])
 @pytest.mark.parametrize("requirement", ["no_training", "zero_retention"])
 def test_connector_privacy_requires_capable_agent_before_provider_or_agent_use(monkeypatch, method, requirement) -> None:
     _patch(monkeypatch)
-    legacy = types.ModuleType("agent.message_metadata")
-    monkeypatch.setitem(sys.modules, "agent.message_metadata", legacy)
+    fake_module(monkeypatch, "agent.message_metadata")
     reached_runtime = []
     def resolve(*args):
         reached_runtime.append(args)
@@ -126,8 +118,8 @@ def test_connector_privacy_requires_capable_agent_before_provider_or_agent_use(m
 
 def test_prompt_cache_idle_renewal_only_notifies_for_the_current_agent(monkeypatch, tmp_path) -> None:
     _patch(monkeypatch)
-    monkeypatch.setitem(sys.modules, "agent.prompt_cache_clock", types.SimpleNamespace(prompt_cache_warm_until=lambda agent: agent.cache_until))
-    monkeypatch.setitem(sys.modules, "gateway.session_usage", types.SimpleNamespace(plan_gauge=lambda agent: None, safe_warm_until=lambda agent: getattr(agent, "cache_until", None)))
+    fake_module(monkeypatch, "agent.prompt_cache_clock", prompt_cache_warm_until=lambda agent: agent.cache_until)
+    fake_module(monkeypatch, "gateway.session_usage", plan_gauge=lambda agent: None, safe_warm_until=lambda agent: getattr(agent, "cache_until", None))
     stdout = io.BytesIO()
     server = RpcServer({}, stdout=stdout)
     sid = "idle-cache"
@@ -430,34 +422,16 @@ def test_a_rotated_credential_never_reuses_the_cached_agent(monkeypatch) -> None
 def test_the_turn_binds_its_session_identity_and_workspace(monkeypatch, tmp_path) -> None:
     """The approval key, gateway session vars (with the profile), and session cwd are bound for the turn and reset afterwards."""
     import contextvars
-    import sys
-    import types
 
     seen: dict = {}
-    approval_ctx = types.ModuleType("tools.approval_context")
     key_var: contextvars.ContextVar = contextvars.ContextVar("key", default="default")
-    approval_ctx.set_current_session_key = lambda k: key_var.set(k)
-    approval_ctx.reset_current_session_key = lambda t: key_var.reset(t)
-    tools_pkg = types.ModuleType("tools")
-    tools_pkg.approval_context = approval_ctx
-    sc = types.ModuleType("gateway.session_context")
-    for name in ("_SESSION_KEY", "_SESSION_UI_SESSION_ID", "_SESSION_PLATFORM", "_SESSION_CHAT_ID", "_SESSION_ID", "_SESSION_PROFILE"):
-        setattr(sc, name, contextvars.ContextVar(name, default=""))
-    gateway_pkg = types.ModuleType("gateway")
-    gateway_pkg.session_context = sc
-    cwd_mod = types.ModuleType("agent.runtime_cwd")
-    cwd_mod._SESSION_CWD = contextvars.ContextVar("cwd", default="")
-    agent_pkg = types.ModuleType("agent")
-    agent_pkg.runtime_cwd = cwd_mod
-    constants = types.ModuleType("hermes_constants")
-    constants.get_hermes_home = lambda: tmp_path / "profiles" / "work"
-    constants.profile_name_for_home = lambda home: home.name
-    profiles = types.ModuleType("hermes_cli.profiles")
-    profiles.get_active_profile_name = lambda: "custom"
-    stubs = {"tools": tools_pkg, "tools.approval_context": approval_ctx, "gateway": gateway_pkg, "gateway.session_context": sc, "agent": agent_pkg, "agent.runtime_cwd": cwd_mod,
-             "hermes_constants": constants, "hermes_cli.profiles": profiles}
-    for name, mod in stubs.items():
-        monkeypatch.setitem(sys.modules, name, mod)
+    fake_module(monkeypatch, "tools.approval_context", set_current_session_key=lambda k: key_var.set(k),
+                reset_current_session_key=lambda t: key_var.reset(t))
+    sc = fake_module(monkeypatch, "gateway.session_context", **{name: contextvars.ContextVar(name, default="") for name in (
+        "_SESSION_KEY", "_SESSION_UI_SESSION_ID", "_SESSION_PLATFORM", "_SESSION_CHAT_ID", "_SESSION_ID", "_SESSION_PROFILE")})
+    cwd_mod = fake_module(monkeypatch, "agent.runtime_cwd", _SESSION_CWD=contextvars.ContextVar("cwd", default=""))
+    fake_module(monkeypatch, "hermes_constants", get_hermes_home=lambda: tmp_path / "profiles" / "work", profile_name_for_home=lambda home: home.name)
+    fake_module(monkeypatch, "hermes_cli.profiles", get_active_profile_name=lambda: "custom")
 
     class ObservingAgent(FakeAgent):
         def run_conversation(self, **kwargs):
@@ -496,10 +470,8 @@ def test_a_turn_on_a_busy_session_never_shares_the_live_agent(monkeypatch) -> No
     monkeypatch.setattr(chat, "_agent_class", lambda: HeldAgent)
     # A stand-in for the Agent's gateway approval registry: the successor's callback must survive the old run's unwind.
     registry: dict[str, object] = {}
-    approval_mod = types.ModuleType("approval.gate")
-    approval_mod.register_gateway_notify = lambda key, cb: registry.__setitem__(key, cb)
-    approval_mod.unregister_gateway_notify = lambda key: registry.pop(key, None)
-    monkeypatch.setitem(sys.modules, "approval.gate", approval_mod)
+    fake_module(monkeypatch, "approval.gate", register_gateway_notify=lambda key, cb: registry.__setitem__(key, cb),
+                unregister_gateway_notify=lambda key: registry.pop(key, None))
     first: dict = {}
     worker = threading.Thread(target=lambda: first.update(chat.start(Ctx(), _params("st-10", "s-busy"))))
 
@@ -559,12 +531,9 @@ def test_an_approval_offers_only_the_scopes_the_agent_allows(flags, offered, can
 
 def test_an_approval_names_the_tool_call_the_agent_is_holding(monkeypatch) -> None:
     """TAL-1783: the Agent parks on the tool's own thread, so its context still names the call that will be unlocked."""
-    import contextvars, sys, types
+    import contextvars
     held = contextvars.ContextVar("approval_tool_call_id", default="")
-    context = types.ModuleType("tools.approval_context")
-    context._approval_tool_call_id = held
-    monkeypatch.setitem(sys.modules, "tools", types.ModuleType("tools"))
-    monkeypatch.setitem(sys.modules, "tools.approval_context", context)
+    fake_module(monkeypatch, "tools.approval_context", _approval_tool_call_id=held)
     frames: list[tuple[str, dict]] = []
     notify = chat._approval_notifier("s1", lambda event, data: frames.append((event, data)))
     notify({"command": "outside any call"})
@@ -588,7 +557,7 @@ def _clarify_turn(monkeypatch, questions: list, answer: str) -> tuple[dict, list
     """One turn whose Agent asks ``questions`` with the structured clarify call every supported release makes
     (``clarify_tool``'s ``callback(shown)``); the server answers ``answer``. Returns the frame and the Agent's reply."""
     _patch(monkeypatch)
-    monkeypatch.setitem(sys.modules, "tools.clarify_gateway", types.SimpleNamespace(get_clarify_timeout=lambda: 42))
+    fake_module(monkeypatch, "tools.clarify_gateway", get_clarify_timeout=lambda: 42)
     replies: list = []
 
     class ClarifyingAgent(FakeAgent):
@@ -921,7 +890,7 @@ def test_a_tool_completion_decodes_its_result_once(monkeypatch, name, result, ex
     """TAL-1720: a large result is decoded once for every field of its completion frame, including an edit's metadata."""
     _patch(monkeypatch)
     monkeypatch.setattr(chat, "_edit_snapshot", lambda *args: object())
-    monkeypatch.setitem(sys.modules, "agent.display", types.SimpleNamespace(extract_edit_diff=lambda *a, **k: None))
+    fake_module(monkeypatch, "agent.display", extract_edit_diff=lambda *a, **k: None)
     decoded = []
     loads = json.loads
     monkeypatch.setattr(json, "loads", lambda text, *a, **k: (decoded.append(text) if text == result else None, loads(text, *a, **k))[1])

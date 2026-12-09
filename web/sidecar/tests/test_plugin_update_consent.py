@@ -1,20 +1,17 @@
 """Plugin consent and unattended-update ownership runs in-process; real Agent policy lives in test_plugin_updates."""
 from contextlib import contextmanager, nullcontext
-import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar import home as home_module
 from talaria_sidecar.methods import Registry, commands
 
 
 def agent_module(monkeypatch, name, **values):
-    mod = ModuleType(name)
-    mod.__path__ = []
-    mod.__dict__.update(values)
-    monkeypatch.setitem(sys.modules, name, mod)
+    fake_module(monkeypatch, name, __path__=[], **values)
 
 
 @pytest.fixture

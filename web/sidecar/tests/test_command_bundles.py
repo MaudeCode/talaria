@@ -6,19 +6,12 @@ from __future__ import annotations
 import os
 import pathlib
 import sys
-import types
 
 import pytest
 
-from conftest import SidecarProcess, load_schema, requires_agent, validate
+from conftest import SidecarProcess, fake_module, load_schema, requires_agent, validate
 from talaria_sidecar.errors import INVALID_PARAMS, RpcError
 from talaria_sidecar.methods import commands
-
-
-def _fake_module(monkeypatch, name: str, **attrs) -> None:
-    package = name.rsplit(".", 1)[0]
-    monkeypatch.setitem(sys.modules, package, sys.modules.get(package) or types.ModuleType(package))
-    monkeypatch.setitem(sys.modules, name, types.SimpleNamespace(**attrs))
 
 
 def _shared_cache(*_args):
@@ -27,10 +20,10 @@ def _shared_cache(*_args):
 
 def _fake_bundles(monkeypatch, bundles=(), resolve=None, blocks=None) -> None:
     """Bundle files as dicts; the Agent's skill helpers load ``blocks``."""
-    _fake_module(monkeypatch, "agent.skill_bundles", _iter_bundle_files=lambda: list(bundles), _load_bundle_file=lambda b: b,
+    fake_module(monkeypatch, "agent.skill_bundles", _iter_bundle_files=lambda: list(bundles), _load_bundle_file=lambda b: b,
                  scan_bundles=_shared_cache, get_skill_bundles=_shared_cache, list_bundles=_shared_cache,
                  resolve_bundle_command_key=_shared_cache, build_bundle_invocation_message=_shared_cache)
-    _fake_module(monkeypatch, "agent.skill_commands", resolve_slash_key=resolve or (lambda command, table: f"/{command.replace('_', '-')}" if f"/{command.replace('_', '-')}" in table else None),
+    fake_module(monkeypatch, "agent.skill_commands", resolve_slash_key=resolve or (lambda command, table: f"/{command.replace('_', '-')}" if f"/{command.replace('_', '-')}" in table else None),
                  _load_skill_blocks=lambda identifiers, load, note, task_id, *, disabled_names: blocks, _load_skill_payload=lambda identifier: None,
                  _scaffold_header=lambda subject, loaded, **kwargs: f"HEADER {subject}", _disabled_skill_names=lambda platform: {"off"} if platform == "webui" else set())
 
@@ -59,7 +52,7 @@ def test_list_command_bundles_degrades_to_empty(monkeypatch) -> None:
     def explode():
         raise OSError("unreadable bundles dir")
 
-    _fake_module(monkeypatch, "agent.skill_bundles", _iter_bundle_files=explode)
+    fake_module(monkeypatch, "agent.skill_bundles", _iter_bundle_files=explode)
     assert commands.list_command_bundles() == []
 
 
@@ -97,7 +90,7 @@ def test_resolve_bundle_command_rejects_bad_input(monkeypatch) -> None:
 
 
 def _fake_moa(monkeypatch, *, default_preset="moa-default", usage="Usage: /moa <prompt>", config=None, normalize=None, resolve_preset=None) -> None:
-    _fake_module(monkeypatch, "hermes_cli.moa_config", normalize_moa_config=normalize or (lambda raw: {"default_preset": default_preset}),
+    fake_module(monkeypatch, "hermes_cli.moa_config", normalize_moa_config=normalize or (lambda raw: {"default_preset": default_preset}),
                  moa_usage=lambda: usage, resolve_moa_preset=resolve_preset or (lambda raw, name: {}))
 
     def load_config():
@@ -105,7 +98,7 @@ def _fake_moa(monkeypatch, *, default_preset="moa-default", usage="Usage: /moa <
             raise RuntimeError("no config")
         return config
 
-    _fake_module(monkeypatch, "hermes_cli.config", load_config=load_config)
+    fake_module(monkeypatch, "hermes_cli.config", load_config=load_config)
 
 
 def test_resolve_moa_config_degrades_without_config(monkeypatch) -> None:

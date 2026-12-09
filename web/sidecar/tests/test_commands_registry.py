@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import pathlib
-import sys
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, load_schema, requires_agent, validate
+from conftest import AGENT_DIR, SidecarProcess, fake_module, load_schema, requires_agent, validate
 
 RUNTIME = {"reload-mcp", "reload-skills", "codex-runtime", "credits"}
 
@@ -77,10 +76,10 @@ def _agent_registry(monkeypatch, *defs) -> list:
     row = lambda name, **extra: SimpleNamespace(**{"name": name, "description": name, "category": "Tools & Skills", "aliases": (), "args_hint": "",
                                                    "subcommands": (), "cli_only": False, "gateway_only": False, **extra})
     registry = [row(name, **extra) for name, extra in defs]
-    monkeypatch.setitem(sys.modules, "hermes_cli.commands", SimpleNamespace(
-        COMMAND_REGISTRY=registry, RETIRED_COMMANDS={}, resolve_command=lambda name: next((c for c in registry if c.name == name), None)))
-    monkeypatch.setitem(sys.modules, "hermes_cli.plugins", SimpleNamespace(
-        get_plugin_commands=dict, fire_pre_command_hook=lambda **hook: fired.append((hook["command"], hook["args_raw"]))))
+    fake_module(monkeypatch, "hermes_cli.commands",
+                COMMAND_REGISTRY=registry, RETIRED_COMMANDS={}, resolve_command=lambda name: next((c for c in registry if c.name == name), None))
+    fake_module(monkeypatch, "hermes_cli.plugins",
+                get_plugin_commands=dict, fire_pre_command_hook=lambda **hook: fired.append((hook["command"], hook["args_raw"])))
     return fired
 
 

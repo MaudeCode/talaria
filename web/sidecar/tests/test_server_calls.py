@@ -5,13 +5,12 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import sys
 import threading
 import time
 
 import pytest
 
-from conftest import validate
+from conftest import fake_module, validate
 from talaria_sidecar import harness_toolset, rpc, talaria_toolset
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.rpc import RpcServer
@@ -209,14 +208,10 @@ def test_queue_tools_forward_the_target_and_return_the_server_result_unchanged(m
 
 
 def test_the_talaria_toolset_registers_every_tool_under_its_schema_name(monkeypatch) -> None:
-    import sys
-    from types import ModuleType, SimpleNamespace
+    from types import SimpleNamespace
 
     registered: list[dict] = []
-    fake = ModuleType("tools.registry")
-    fake.registry = SimpleNamespace(register=lambda **kw: registered.append(kw))
-    monkeypatch.setitem(sys.modules, "tools", ModuleType("tools"))
-    monkeypatch.setitem(sys.modules, "tools.registry", fake)
+    fake_module(monkeypatch, "tools.registry", registry=SimpleNamespace(register=lambda **kw: registered.append(kw)))
     talaria_toolset.register()
     assert [(r["name"], r["toolset"], r["handler"].__name__) for r in registered] == [
         ("session_list", "talaria", "session_list"),
@@ -392,14 +387,10 @@ def test_harness_simple_tools_forward_their_call_and_return_the_server_result_un
 
 
 def test_the_harness_toolset_registers_its_tools_and_the_talaria_one_stays_separate(monkeypatch) -> None:
-    import sys
-    from types import ModuleType, SimpleNamespace
+    from types import SimpleNamespace
 
     registered: list[dict] = []
-    fake = ModuleType("tools.registry")
-    fake.registry = SimpleNamespace(register=lambda **kw: registered.append(kw))
-    monkeypatch.setitem(sys.modules, "tools", ModuleType("tools"))
-    monkeypatch.setitem(sys.modules, "tools.registry", fake)
+    fake_module(monkeypatch, "tools.registry", registry=SimpleNamespace(register=lambda **kw: registered.append(kw)))
     harness_toolset.register()
     assert [(r["name"], r["toolset"], r["handler"].__name__) for r in registered] == [
         ("decision_review_put", "harness", "decision_review_put"),
@@ -490,8 +481,7 @@ def test_harness_request_secret_forwards_its_call_and_never_returns_the_value(mo
     """TAL-1969: ``request_secret`` sends the name, purpose and prompt timeout to ``server.secret_request``, outlasts the
     prompt, and on a save adds the value to this turn's secret scope from the profile ``.env``, reporting ``applied``
     once the Agent's resolver returns it. The value never reaches the result."""
-    import sys
-    from types import ModuleType, SimpleNamespace
+    from types import SimpleNamespace
 
     from talaria_sidecar.methods import chat
 
@@ -501,13 +491,8 @@ def test_harness_request_secret_forwards_its_call_and_never_returns_the_value(mo
     sent: list[tuple[str, dict, float | None]] = []
     monkeypatch.setattr(rpc, "call_server", lambda m, params, timeout=None: sent.append((m, params, timeout)) or dict(recorded["result"]))
     scope: dict[str, str] = {}
-    secret_scope = ModuleType("agent.secret_scope")
-    secret_scope.current_secret_scope = lambda: scope
-    secret_scope.get_secret = lambda name: scope.get(name)
-    config = ModuleType("hermes_cli.config")
-    config.load_env = lambda: {"FOO_API_KEY": "sk-foo-correct-horse"}
-    monkeypatch.setitem(sys.modules, "agent.secret_scope", secret_scope)
-    monkeypatch.setitem(sys.modules, "hermes_cli.config", config)
+    secret_scope = fake_module(monkeypatch, "agent.secret_scope", current_secret_scope=lambda: scope, get_secret=lambda name: scope.get(name))
+    fake_module(monkeypatch, "hermes_cli.config", load_env=lambda: {"FOO_API_KEY": "sk-foo-correct-horse"})
 
     args = {"env_name": "FOO_API_KEY", "purpose": recorded["params"]["purpose"], "optional": False}
     raw = harness_toolset.request_secret(args, session_id="20261109_090000_tip")
@@ -541,14 +526,11 @@ def test_harness_request_secret_forwards_its_call_and_never_returns_the_value(mo
 def test_harness_proposals_and_secret_requests_outlast_the_agent_clarify_default(monkeypatch, clarify, prompt, deadline) -> None:
     """TAL-2053: Agent v0.23.1 lowers the clarify default to 90 s; a proposal or secret request stays open an hour (or the
     configured clarify timeout when longer), and never expires when the clarify timeout is 0 or less."""
-    import sys
-    from types import ModuleType, SimpleNamespace
+    from types import SimpleNamespace
 
     from talaria_sidecar.methods import chat
 
-    gateway = ModuleType("tools.clarify_gateway")
-    gateway.get_clarify_timeout = lambda: clarify
-    monkeypatch.setitem(sys.modules, "tools.clarify_gateway", gateway)
+    fake_module(monkeypatch, "tools.clarify_gateway", get_clarify_timeout=lambda: clarify)
     monkeypatch.setitem(chat._RUNS, "stream-1", SimpleNamespace(session_id="talaria-session", agent=SimpleNamespace(session_id="20261109_090000_tip")))
     sent: list[tuple[str, dict, float | None]] = []
     monkeypatch.setattr(rpc, "call_server", lambda m, params, timeout=None: sent.append((m, params, timeout)) or {"outcome": "declined"})
@@ -592,14 +574,7 @@ def test_harness_terminal_tools_forward_their_call_and_return_the_server_result_
 
 def _agent_guard(monkeypatch, guard) -> None:
     """Stand in for the Agent's ``tools.approval`` command guard, which the fast layer runs without an Agent."""
-    from types import ModuleType
-
-    tools = ModuleType("tools")
-    approval = ModuleType("tools.approval")
-    approval.check_all_command_guards = guard
-    tools.approval = approval
-    monkeypatch.setitem(sys.modules, "tools", tools)
-    monkeypatch.setitem(sys.modules, "tools.approval", approval)
+    fake_module(monkeypatch, "tools.approval", check_all_command_guards=guard)
 
 
 @pytest.mark.parametrize(

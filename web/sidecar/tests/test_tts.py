@@ -2,26 +2,23 @@
 import base64
 import contextlib
 import json
-import sys
-import types
 from pathlib import Path
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import build_methods
 
 
 @pytest.fixture
 def tts_call(monkeypatch, tmp_path):
-    tool = types.ModuleType('tools.tts_tool')
+    tool = fake_module(monkeypatch, 'tools.tts_tool')
     tool._BUILTIN_DISPATCH = {'piper': (), 'gemini': (), 'future-provider': ()}
     config = {'providers': {'mycmd': {'type': 'command'}}}
     tool._load_tts_config = lambda: config
     tool._get_provider = lambda tts_config: (tts_config.get('provider') or 'edge').lower().strip()
     tool._resolve_command_provider_config = lambda provider, config: config['providers'].get(provider)
-    monkeypatch.setitem(sys.modules, 'tools', types.ModuleType('tools'))
-    monkeypatch.setitem(sys.modules, 'tools.tts_tool', tool)
     homes = []
     outputs = []
 

@@ -5,11 +5,11 @@ import io
 import json
 import logging
 import os
-import sys
 from types import SimpleNamespace as NS
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import build_methods
 from talaria_sidecar.errors import INTERNAL_ERROR, Cancelled
 from talaria_sidecar.rpc import RpcServer
@@ -45,19 +45,18 @@ def dashboards(tmp_path, monkeypatch):
         finally:
             current.reset(token)
     monkeypatch.setattr('talaria_sidecar.home.scoped_home', scope)
-    monkeypatch.setitem(sys.modules, 'hermes_cli', NS())
-    monkeypatch.setitem(sys.modules, 'hermes_cli.web_server_plugin_profiles', NS(_scan_profile_plugins=lambda home: plugins[str(home)]))
-    monkeypatch.setitem(sys.modules, 'hermes_cli.web_server_dashboard', NS(
+    fake_module(monkeypatch, 'hermes_cli.web_server_plugin_profiles', _scan_profile_plugins=lambda home: plugins[str(home)])
+    fake_module(monkeypatch, 'hermes_cli.web_server_dashboard',
         _plugin_enable_sets_here=lambda: (consent[current.get()], set()),
-        _plugin_api_mount_skip_reason=lambda p, enabled, disabled: None if p['name'] in enabled else 'not enabled'))
+        _plugin_api_mount_skip_reason=lambda p, enabled, disabled: None if p['name'] in enabled else 'not enabled')
     methods = build_methods(NS(load=lambda: None, ensure_current=lambda: None))
     assert 'plugins.dashboard_list' in methods, 'profile-owned Agent dashboard discovery is absent'
     ctx = NS(check_cancelled=lambda: None, cancelled=False)
     def call(action, home, **params):
         return methods[f'plugins.dashboard_{action}'](ctx, {'profile_home': str(home), **params})
-    monkeypatch.setitem(sys.modules, 'hermes_cli.plugins_cmd', NS(
+    fake_module(monkeypatch, 'hermes_cli.plugins_cmd',
         _resolve_plugin_key=lambda name: name,
-        _activate_key=lambda key, enable: consent[current.get()].add(key) if enable else consent[current.get()].discard(key)))
+        _activate_key=lambda key, enable: consent[current.get()].add(key) if enable else consent[current.get()].discard(key))
     try:
         yield NS(homes=homes, plugins=plugins, consent=consent, call=call, ctx=ctx, methods=methods, current=current)
     finally:
@@ -106,9 +105,9 @@ def test_agent_refusing_an_enable_is_a_typed_refusal_that_writes_nothing(dashboa
     errors = {name: type(name, (Exception,), {}) for name in ('PluginOperationError', 'AdmissionRefused')}
     def refuse(key, enable):
         raise errors[refusal](f"Plugin '{key}' was recalled by the catalog")
-    monkeypatch.setitem(sys.modules, 'hermes_cli.plugins_cmd', NS(_resolve_plugin_key=lambda name: name, _activate_key=refuse,
-                                                                   PluginOperationError=errors['PluginOperationError']))
-    monkeypatch.setitem(sys.modules, 'hermes_cli.plugins_admission', NS(AdmissionRefused=errors['AdmissionRefused']))
+    fake_module(monkeypatch, 'hermes_cli.plugins_cmd', _resolve_plugin_key=lambda name: name, _activate_key=refuse,
+                PluginOperationError=errors['PluginOperationError'])
+    fake_module(monkeypatch, 'hermes_cli.plugins_admission', AdmissionRefused=errors['AdmissionRefused'])
     output = io.BytesIO()
     with caplog.at_level(logging.ERROR):
         RpcServer(d.methods, stdout=output)._dispatch({'id': 1, 'method': 'plugins.dashboard_toggle',
@@ -131,7 +130,7 @@ def test_untrusted_assets_and_paths_serve_nothing(dashboards, path, tmp_path):
 
 
 def _api(d, monkeypatch, native):
-    monkeypatch.setitem(sys.modules, 'hermes_cli.plugins', NS(get_plugin_manager=lambda: NS(_plugin_host=lambda: NS(asgi_request=native))))
+    fake_module(monkeypatch, 'hermes_cli.plugins', get_plugin_manager=lambda: NS(_plugin_host=lambda: NS(asgi_request=native)))
     def call(home=None, **kwargs):
         return d.call('request', home or d.homes[0], name='board', path='/identity', method='GET', query='',
                       headers={}, body='', websocket=False, **kwargs)
@@ -327,7 +326,7 @@ def _managed(d, monkeypatch):
         if state.bad is not None:
             value = state.bad
         return {'status': 200, 'body': json.dumps(value).encode(), 'headers': [('content-type', 'application/json')]}
-    monkeypatch.setitem(sys.modules, 'hermes_cli.plugins', NS(get_plugin_manager=lambda: NS(_plugin_host=lambda: NS(asgi_request=native))))
+    fake_module(monkeypatch, 'hermes_cli.plugins', get_plugin_manager=lambda: NS(_plugin_host=lambda: NS(asgi_request=native)))
     def call(action='list', **kwargs):
         return d.methods['plugins.buffers'](d.ctx, dict(profile_home=str(d.homes[0]), session_id='one', action=action, **kwargs))
     state.call = call

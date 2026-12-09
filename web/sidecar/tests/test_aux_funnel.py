@@ -6,54 +6,28 @@ from __future__ import annotations
 
 import json
 import subprocess
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, assert_matches, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, FakeModel, SidecarProcess, answer_completion, assert_matches, isolated_env, requires_agent, serve_model
 
 pytestmark = requires_agent
 
 
-class _Stub(BaseHTTPRequestHandler):
+class _Stub(FakeModel):
     bodies: list[dict] = []
 
-    def log_message(self, *args):  # noqa: D102 - quiet
-        pass
-
-    def do_GET(self):  # noqa: N802 - model probes: no metadata
-        self.send_response(404)
-        self.end_headers()
-
-    def do_POST(self):  # noqa: N802 - streams the title in two token chunks
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+    def answer(self, body: dict) -> None:  # streams the title in two token chunks
         _Stub.bodies.append(body)
-        if not body.get("stream"):
-            data = json.dumps({"id": "c1", "object": "chat.completion", "created": 0, "model": "stub-model",
-                               "choices": [{"index": 0, "message": {"role": "assistant", "content": "Ship it"}, "finish_reason": "stop"}]}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        for delta, finish in (({"role": "assistant", "content": "Ship "}, None), ({"content": "it"}, None), ({}, "stop")):
-            chunk = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "stub-model", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
-            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+        stream = bool(body.get("stream"))
+        deltas = [{"role": "assistant", "content": "Ship "}, {"content": "it"}] if stream else [{"role": "assistant", "content": "Ship it"}]
+        answer_completion(self, deltas, "stop", stream=stream, model="stub-model")
 
 
 @pytest.fixture
 def llm():
     _Stub.bodies = []
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Stub)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}/v1"
-    server.shutdown()
+    with serve_model(_Stub) as url:
+        yield url
 
 
 HOOK_PLUGIN = """import json, os

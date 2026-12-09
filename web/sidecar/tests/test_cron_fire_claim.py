@@ -6,10 +6,10 @@ from __future__ import annotations
 import contextlib
 import os
 import signal
-import sys
 import time
 import types
 
+from conftest import fake_module
 from talaria_sidecar.methods import cron, cron_execution
 
 
@@ -89,8 +89,7 @@ def _stub_jobs(monkeypatch, *, owns: bool = True, heartbeat=lambda job_id, *, ex
     )
     monkeypatch.setattr(cron, "_jobs", lambda: jobs)
     monkeypatch.setattr(cron, "scoped_home", lambda home, **kwargs: contextlib.nullcontext(home))
-    monkeypatch.setitem(sys.modules, "cron", types.ModuleType("cron"))
-    monkeypatch.setitem(sys.modules, "cron.scheduler", types.SimpleNamespace(SILENT_MARKER="[SILENT]", _deliver_result=lambda job, content: None))
+    fake_module(monkeypatch, "cron.scheduler", SILENT_MARKER="[SILENT]", _deliver_result=lambda job, content: None)
     monkeypatch.setattr(cron, "_result_timeout", lambda job: 60.0)
     monkeypatch.setattr(cron, "_delivery_home", lambda scheduler, home: contextlib.nullcontext())
     _stub_attempt_ledger(monkeypatch)
@@ -99,11 +98,11 @@ def _stub_jobs(monkeypatch, *, owns: bool = True, heartbeat=lambda job_id, *, ex
 
 def _stub_attempt_ledger(monkeypatch) -> None:
     """The Agent's executions ledger and cancel marker behind a script run's attempt row; no stop is requested."""
-    monkeypatch.setitem(sys.modules, "cron.executions", types.SimpleNamespace(
+    fake_module(monkeypatch, "cron.executions",
         create_execution=lambda job_id, *, source: {"id": "attempt-1"}, mark_execution_running=lambda execution_id: None,
-        finish_execution=lambda execution_id, *, success, error=None: None))
-    monkeypatch.setitem(sys.modules, "cron.cancellation", types.SimpleNamespace(
-        CancelRequest=lambda execution_id: types.SimpleNamespace(is_set=lambda: False, reason=None)))
+        finish_execution=lambda execution_id, *, success, error=None: None)
+    fake_module(monkeypatch, "cron.cancellation",
+        CancelRequest=lambda execution_id: types.SimpleNamespace(is_set=lambda: False, reason=None))
     monkeypatch.setattr(cron_execution, "scoped_home", lambda home, **kwargs: contextlib.nullcontext(home))
 
 

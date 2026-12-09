@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from conftest import requires_agent
+from conftest import fake_module, requires_agent
 
 
 @requires_agent
@@ -41,9 +41,7 @@ def register(ctx):
 @pytest.mark.parametrize('reason', ['clear', 'archive'])
 def test_finalize_timeout_keeps_profile_custody_until_the_hook_exits(monkeypatch, tmp_path, reason):
     import contextlib
-    import sys
     import threading
-    import types
     from talaria_sidecar.methods import Registry, chat
 
     entered, release = threading.Event(), threading.Event()
@@ -63,8 +61,7 @@ def test_finalize_timeout_keeps_profile_custody_until_the_hook_exits(monkeypatch
         assert release.wait(5), 'test did not release its hook'
         return ['late message']
 
-    monkeypatch.setitem(sys.modules, 'hermes_cli', types.SimpleNamespace(lifecycle=types.SimpleNamespace(
-        finalize_session=finalize, session_end_messages=lambda results: results)))
+    fake_module(monkeypatch, 'hermes_cli.lifecycle', finalize_session=finalize, session_end_messages=lambda results: results)
     def notify(home, session_id, lineage):
         assert home == tmp_path and session_id == 'closing-chat' and lineage is None
         entered.set()
@@ -99,8 +96,6 @@ def test_finalize_timeout_keeps_profile_custody_until_the_hook_exits(monkeypatch
 
 def test_a_failing_finalize_dispatch_returns_no_messages(monkeypatch, tmp_path):
     import contextlib
-    import sys
-    import types
     from talaria_sidecar.methods import Registry, chat
 
     called = []
@@ -109,8 +104,7 @@ def test_a_failing_finalize_dispatch_returns_no_messages(monkeypatch, tmp_path):
         called.append(kwargs)
         raise RuntimeError('synthetic lifecycle failure')
 
-    lifecycle = types.SimpleNamespace(finalize_session=finalize, session_end_messages=lambda results: results)
-    monkeypatch.setitem(sys.modules, 'hermes_cli', types.SimpleNamespace(lifecycle=lifecycle))
+    fake_module(monkeypatch, 'hermes_cli.lifecycle', finalize_session=finalize, session_end_messages=lambda results: results)
     monkeypatch.setattr(chat, 'scoped_home', lambda home: contextlib.nullcontext(home))
     registry = Registry(runtime=None)
     chat.register(registry)
@@ -125,8 +119,6 @@ def test_a_failing_finalize_dispatch_returns_no_messages(monkeypatch, tmp_path):
 def test_archive_notification_diagnostics_have_no_callback_payload(monkeypatch, tmp_path, caplog, surface):
     import contextlib
     import logging
-    import sys
-    import types
     from talaria_sidecar.methods import Registry, chat
 
     called = []
@@ -138,7 +130,7 @@ def test_archive_notification_diagnostics_have_no_callback_payload(monkeypatch, 
             raise RuntimeError(secret)
         logging.getLogger('session_retention').warning('callback failed: %s', secret)
 
-    monkeypatch.setitem(sys.modules, 'session_retention', types.SimpleNamespace(emit_session_deleted=emit))
+    fake_module(monkeypatch, 'session_retention', emit_session_deleted=emit)
     monkeypatch.setattr(chat, 'agent_scope', lambda home: contextlib.nullcontext(home))
     registry = Registry(runtime=None)
     chat.register(registry)
@@ -346,8 +338,6 @@ def test_archive_queue_refuses_admission_after_its_owner_closes(monkeypatch, tmp
 @pytest.mark.parametrize('consumer', [True, False, None])
 def test_session_open_delivers_only_to_profile_consumer(monkeypatch, tmp_path, consumer):
     from contextlib import contextmanager
-    import sys
-    from types import SimpleNamespace
     from talaria_sidecar.methods import Registry, chat
 
     calls = []
@@ -369,10 +359,9 @@ def test_session_open_delivers_only_to_profile_consumer(monkeypatch, tmp_path, c
     def invoke_hook(name, **kwargs):
         calls.append((name, kwargs))
 
-    lifecycle = SimpleNamespace(invoke_hook=invoke_hook)
+    lifecycle = fake_module(monkeypatch, 'hermes_cli.lifecycle', invoke_hook=invoke_hook)
     if consumer is not None:
         lifecycle.has_hook = has_hook
-    monkeypatch.setitem(sys.modules, 'hermes_cli', SimpleNamespace(lifecycle=lifecycle))
     monkeypatch.setattr(chat, 'agent_scope', scope)
     registry = Registry(runtime=None)
     chat.register(registry)
@@ -385,9 +374,7 @@ def test_session_open_delivers_only_to_profile_consumer(monkeypatch, tmp_path, c
 
 def test_session_open_refuses_excess_callbacks_that_outlive_the_wait(monkeypatch, tmp_path):
     from contextlib import nullcontext
-    import sys
     import threading
-    from types import SimpleNamespace
     from talaria_sidecar.methods import Registry, chat
 
     entered = threading.Event()
@@ -398,8 +385,7 @@ def test_session_open_refuses_excess_callbacks_that_outlive_the_wait(monkeypatch
         entered.set()
         assert release.wait(10)
 
-    lifecycle = SimpleNamespace(has_hook=lambda _name: True, invoke_hook=invoke_hook)
-    monkeypatch.setitem(sys.modules, 'hermes_cli', SimpleNamespace(lifecycle=lifecycle))
+    fake_module(monkeypatch, 'hermes_cli.lifecycle', has_hook=lambda _name: True, invoke_hook=invoke_hook)
     monkeypatch.setattr(chat, 'agent_scope', lambda _home: nullcontext())
     monkeypatch.setattr(chat, '_SESSION_OPEN_TIMEOUT', 0)
     monkeypatch.setattr(chat, '_SESSION_OPEN_SLOTS', capacity, raising=False)

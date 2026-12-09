@@ -2,12 +2,12 @@
 import asyncio
 import io
 from contextlib import asynccontextmanager, nullcontext
-import sys
 import threading
 from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import display
 from talaria_sidecar.rpc import CallContext, RpcServer
@@ -44,7 +44,7 @@ def owner(tmp_path, monkeypatch):
             raise AssertionError(method)
         yield SimpleNamespace(rpc=rpc), asyncio.Queue()
 
-    monkeypatch.setitem(sys.modules, "hermes_cli.gateway_client", SimpleNamespace(GatewayRPCError=OwnerRefused))
+    fake_module(monkeypatch, "hermes_cli.gateway_client", GatewayRPCError=OwnerRefused)
     monkeypatch.setattr(display, "_owner", lambda home: (state.endpoint, None))
     # Profile scoping is home.py's own contract; these cases exercise only what crosses the owner connection.
     monkeypatch.setattr(display, "scoped_home", lambda home: nullcontext())

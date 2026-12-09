@@ -6,11 +6,11 @@ adapter's ``authorize_gate`` and refuses with its denial; other verbs never ask.
 from __future__ import annotations
 
 import contextlib
-import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.methods import goals
 
 REFUSAL = "Gate commands must be added by the server owner from the chat composer."
@@ -35,16 +35,10 @@ def command(monkeypatch, tmp_path):
             gates.append(rest[4:])
         return SimpleNamespace(output=f"/goal {arg}", error=False, prompt=None)
 
-    agent_goals = ModuleType("hermes_cli.goals")
-    agent_goals.CONTINUATION_PROMPT_TEMPLATE, agent_goals.DEFAULT_MAX_TURNS, agent_goals.GoalManager = "", 20, GoalManager
-    agent_goals.GoalState = agent_goals.judge_goal = None
-    agent_command = ModuleType("hermes_cli.goal_command")
-    agent_command.dispatch_goal_command = dispatch_goal_command
-    agent_command.is_goal_control = lambda text: text.split()[0] in {"status", "pause", "gate"}
-    package = ModuleType("hermes_cli")
-    package.goals, package.goal_command = agent_goals, agent_command
-    for name, module in {"hermes_cli": package, "hermes_cli.goals": agent_goals, "hermes_cli.goal_command": agent_command}.items():
-        monkeypatch.setitem(sys.modules, name, module)
+    fake_module(monkeypatch, "hermes_cli.goals", CONTINUATION_PROMPT_TEMPLATE="", DEFAULT_MAX_TURNS=20, GoalManager=GoalManager,
+                GoalState=None, judge_goal=None)
+    fake_module(monkeypatch, "hermes_cli.goal_command", dispatch_goal_command=dispatch_goal_command,
+                is_goal_control=lambda text: text.split()[0] in {"status", "pause", "gate"})
     monkeypatch.setattr(goals, "scoped_home", lambda home: contextlib.nullcontext(home))
     monkeypatch.setattr(goals, "session_workspace", lambda workspace: contextlib.nullcontext(workspace))
     methods = {}

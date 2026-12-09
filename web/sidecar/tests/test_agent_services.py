@@ -12,7 +12,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from conftest import SidecarProcess, AGENT_DIR, AGENT_PYTHON, process_snapshot
+from conftest import SidecarProcess, AGENT_DIR, AGENT_PYTHON, fake_module, process_snapshot
 from test_agent_mutation import native_agent, wait_for, wait_for_agent_exit, supervised_inventory
 
 
@@ -2737,16 +2737,13 @@ def test_recovery_probe_rearms_on_retained_gateway_lifecycle_change(tmp_path, mo
 
 @pytest.mark.parametrize('native, failure', [('still-running', None), ('refused', 'failed to start')])
 def test_systemd_start_past_its_client_timeout_is_left_to_readiness(gateway_successor, monkeypatch, native, failure):
-    import types
     from talaria_sidecar import agent_services as services
     recovery, entry, _, _, pause, _, _ = gateway_successor
     entry.update(kind='systemd', scope='user', unit=entry.pop('label'))
     pause._manage_cmd = lambda scope: ['systemctl', '--user']
-    budget = types.ModuleType('hermes_cli.update_cmd_fleet_unit_budget')
-    budget.UNIT_JOB_STILL_RUNNING = 124
-    budget.run_unit_job = lambda manage, scope, verb, unit, *, timeout: subprocess.CompletedProcess(
-        manage + [verb, unit], {'still-running': 124, 'refused': 1}[native], '', '')
-    monkeypatch.setitem(sys.modules, budget.__name__, budget)
+    fake_module(monkeypatch, 'hermes_cli.update_cmd_fleet_unit_budget', UNIT_JOB_STILL_RUNNING=124,
+                run_unit_job=lambda manage, scope, verb, unit, *, timeout: subprocess.CompletedProcess(
+                    manage + [verb, unit], {'still-running': 124, 'refused': 1}[native], '', ''))
     monkeypatch.setattr(services, '_config_stamp', lambda entry: entry['config_stamp'])
     monkeypatch.setattr(services, '_service_pid', lambda entry: (False, None))
     monkeypatch.setattr(recovery, '_settle_gateway', lambda *args, **kwargs: False)
@@ -2784,13 +2781,9 @@ def test_start_accepts_only_the_launch_file_the_agent_regenerated(gateway_succes
             if 'show' in argv:
                 return types.SimpleNamespace(returncode=0, stdout=f'FragmentPath={target}\nDropInPaths={" ".join(map(str, files[1:]))}\n')
             return types.SimpleNamespace(returncode=0, stdout='\n'.join(f'# {path}\n{served.get(path, path.read_text())}' for path in files))
-        fleet = types.ModuleType('hermes_cli.update_cmd_fleet')
-        fleet._systemctl = systemctl
-        budget = types.ModuleType('hermes_cli.update_cmd_fleet_unit_budget')
-        budget.UNIT_JOB_STILL_RUNNING = 124
-        budget.run_unit_job = lambda manage, scope, verb, unit, *, timeout: subprocess.CompletedProcess([verb, unit], 0, '', '')
-        monkeypatch.setitem(sys.modules, fleet.__name__, fleet)
-        monkeypatch.setitem(sys.modules, budget.__name__, budget)
+        fake_module(monkeypatch, 'hermes_cli.update_cmd_fleet', _systemctl=systemctl)
+        fake_module(monkeypatch, 'hermes_cli.update_cmd_fleet_unit_budget', UNIT_JOB_STILL_RUNNING=124,
+                    run_unit_job=lambda manage, scope, verb, unit, *, timeout: subprocess.CompletedProcess([verb, unit], 0, '', ''))
         pause._manage_cmd = lambda scope: ['systemctl', '--user']
         entry.pop('label')
         entry.update(kind='systemd', scope='user', unit=target.name)
@@ -2849,10 +2842,8 @@ def test_successor_configuration_is_rechecked_before_drain(gateway_successor, mo
         entry.update(kind='systemd', scope='user', unit=label)
         pause._discover_launchd = lambda: []
         pause._discover_systemd = lambda: [{**entry, 'pid': 42001}]
-        fleet = types.ModuleType('hermes_cli.update_cmd_fleet')
-        fleet._unit_main_pid = lambda *args: 42001
-        fleet._systemctl = lambda argv, **kwargs: types.SimpleNamespace(returncode=0, stdout=config.read_text() if 'cat' in argv else 'active')
-        monkeypatch.setitem(sys.modules, 'hermes_cli.update_cmd_fleet', fleet)
+        fake_module(monkeypatch, 'hermes_cli.update_cmd_fleet', _unit_main_pid=lambda *args: 42001,
+                    _systemctl=lambda argv, **kwargs: types.SimpleNamespace(returncode=0, stdout=config.read_text() if 'cat' in argv else 'active'))
     original_save = recovery.save
     def save(token=None):
         original_save(token)
@@ -2916,18 +2907,12 @@ def backend_stop(supervised_inventory, monkeypatch):
     modules['hermes_cli.update_inventory']._serve_unit_matches_profile = lambda profile, unit: profile == 'default'
     dashboard._get_pid_cgroup_path = lambda pid: 'synthetic'
     dashboard._extract_scope_from_cgroup = lambda group: 'user'
-    fleet_scope = types.ModuleType('hermes_cli.update_fleet_scope')
-    fleet_scope.systemd_unit_hermes_home = lambda *args: str(home)
-    monkeypatch.setitem(sys.modules, 'hermes_cli.update_fleet_scope', fleet_scope)
+    fake_module(monkeypatch, 'hermes_cli.update_fleet_scope', systemd_unit_hermes_home=lambda *args: str(home))
     pause._manage_cmd = lambda scope: ['systemctl', '--user']
-    fleet = types.ModuleType('hermes_cli.update_cmd_fleet')
-    fleet._systemctl = lambda argv, **kwargs: (subprocess.CompletedProcess(argv, 0, model['configuration'], '')
-        if 'cat' in argv else spawn())
-    monkeypatch.setitem(sys.modules, 'hermes_cli.update_cmd_fleet', fleet)
-    budget = types.ModuleType('hermes_cli.update_cmd_fleet_unit_budget')
-    budget.UNIT_JOB_STILL_RUNNING = 124
-    budget.run_unit_job = lambda manage, scope, verb, unit, *, timeout: spawn()
-    monkeypatch.setitem(sys.modules, budget.__name__, budget)
+    fake_module(monkeypatch, 'hermes_cli.update_cmd_fleet', _systemctl=lambda argv, **kwargs: (
+        subprocess.CompletedProcess(argv, 0, model['configuration'], '') if 'cat' in argv else spawn()))
+    fake_module(monkeypatch, 'hermes_cli.update_cmd_fleet_unit_budget', UNIT_JOB_STILL_RUNNING=124,
+                run_unit_job=lambda manage, scope, verb, unit, *, timeout: spawn())
     original_run = subprocess.run
 
     def command(argv, **kwargs):
@@ -3133,8 +3118,7 @@ def mutation_worker(backend_stop, monkeypatch):
             records.recover = lambda **kwargs: journal.unlink(missing_ok=True)
             records.record_path = lambda: journal
             records._claims = lambda path: []
-            early = types.SimpleNamespace(interrupted_pull_marker=lambda root: root / '.interrupted')
-            monkeypatch.setitem(sys.modules, 'hermes_cli._early_recovery', early)
+            fake_module(monkeypatch, 'hermes_cli._early_recovery', interrupted_pull_marker=lambda root: root / '.interrupted')
             monkeypatch.setattr(runtime, 'AgentRuntime', lambda home, root: types.SimpleNamespace(hermes_home=home))
             if marker is None:
                 monkeypatch.setattr(mutation, 'recovery_receipts', lambda runtime: ([], None))

@@ -1,11 +1,11 @@
 """TAL-2854: the speaking-voice view and ElevenLabs voice search read the Agent's config, key resolver and search."""
 import contextlib
 import json
-import sys
 import types
 
 import pytest
 
+from conftest import fake_module
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import build_methods
 
@@ -17,26 +17,20 @@ def agent(monkeypatch, tmp_path):
     """Fake Agent modules: a tts config, a key resolver over `env`, and a recording `search_voices`."""
     state = {'config': {'provider': 'elevenlabs', 'elevenlabs': {'voice_id': 'voice-a', 'model_id': 'eleven_flash_v2_5'}},
              'env': {'ELEVENLABS_API_KEY': SECRET}, 'searches': [], 'page': {'success': True, 'voices': [], 'next_page': None}}
-    tool = types.ModuleType('tools.tts_tool')
+    tool = fake_module(monkeypatch, 'tools.tts_tool')
     tool._BUILTIN_DISPATCH = {'elevenlabs': (None, 'ElevenLabs'), 'piper': (None, 'Piper (local)')}
     tool._load_tts_config = lambda: state['config']
     tool._get_provider = lambda config: (config.get('provider') or 'edge').lower().strip()
     tool._resolve_command_provider_config = lambda name, config: config['providers'].get(name)
     tool._resolve_provider_key = lambda env_var, provider: state['env'].get(env_var, '')
-    search = types.ModuleType('tools.tts_elevenlabs_voices')
 
     def search_voices(find, tts_config, api_key):
         state['searches'].append((find, tts_config, api_key))
         return json.dumps(state['page'])
 
-    search.search_voices = search_voices
-    setup = types.ModuleType('hermes_cli.setup_tts')
-    setup._TTS_API_KEY_PROVIDERS = {'elevenlabs': (('ELEVENLABS_API_KEY',), 'ELEVENLABS_API_KEY', '', '', '')}
-    setup._TTS_PROVIDER_LABELS = {'edge': 'Edge TTS', 'elevenlabs': 'ElevenLabs'}
-    for name, module in (('tools', types.ModuleType('tools')), ('tools.tts_tool', tool),
-                         ('tools.tts_elevenlabs_voices', search), ('hermes_cli', types.ModuleType('hermes_cli')),
-                         ('hermes_cli.setup_tts', setup)):
-        monkeypatch.setitem(sys.modules, name, module)
+    fake_module(monkeypatch, 'tools.tts_elevenlabs_voices', search_voices=search_voices)
+    fake_module(monkeypatch, 'hermes_cli.setup_tts', _TTS_API_KEY_PROVIDERS={'elevenlabs': (('ELEVENLABS_API_KEY',), 'ELEVENLABS_API_KEY', '', '', '')},
+                _TTS_PROVIDER_LABELS={'edge': 'Edge TTS', 'elevenlabs': 'ElevenLabs'})
     from talaria_sidecar import home
     from talaria_sidecar.methods import tts
 

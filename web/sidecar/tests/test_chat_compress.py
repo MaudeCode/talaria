@@ -16,7 +16,7 @@ import types
 
 import pytest
 
-from conftest import AGENT_DIR, requires_agent
+from conftest import AGENT_DIR, fake_module, requires_agent
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import chat
 
@@ -95,7 +95,7 @@ def agent_env(monkeypatch):
 @pytest.fixture
 def stand_in_env(monkeypatch):
     """Talaria's side only: a stand-in core with ``CompressResult``'s shape."""
-    manual = types.SimpleNamespace(CompressRequest=StandInRequest, CompressResult=StandInResult)
+    manual = fake_module(monkeypatch, "agent.conversation_compression_manual", CompressRequest=StandInRequest, CompressResult=StandInResult)
     return _compression_env(monkeypatch, manual, lambda *args, **kwargs: None)
 
 
@@ -117,14 +117,8 @@ def _compression_env(monkeypatch, manual, bind):
         return committed
 
     manual.compress_now = compress_now
-    describe = types.ModuleType("agent.manual_compression_feedback")
-    describe.describe_compression_lock_skip = lambda holder: f"⏳ Compression already in progress for this session (holder: {holder}). Please wait for it to finish."
-    engine = types.ModuleType("agent.conversation_compression")
-    engine.finalize_context_engine_compression_notification = finalize
-    package = types.ModuleType("agent")
-    package.__path__ = []
-    for name, module in (("agent", package), ("agent.conversation_compression_manual", manual), ("agent.conversation_compression", engine), ("agent.manual_compression_feedback", describe)):
-        monkeypatch.setitem(sys.modules, name, module)
+    fake_module(monkeypatch, "agent.manual_compression_feedback", describe_compression_lock_skip=lambda holder: f"⏳ Compression already in progress for this session (holder: {holder}). Please wait for it to finish.")
+    fake_module(monkeypatch, "agent.conversation_compression", finalize_context_engine_compression_notification=finalize)
     ThrowawayAgent.instances.clear()
     monkeypatch.setattr(chat, "_PENDING_COMPRESSIONS", {})
     monkeypatch.setattr(chat, "_resolve_runtime", lambda provider, model: {"model": "m", "provider": provider or "p", "api_key": "k", "base_url": "https://example.invalid/v1", "api_mode": "chat_completions"})
