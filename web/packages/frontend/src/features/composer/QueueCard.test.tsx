@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { QueuedTurnsSchema } from '../../schemas/persisted'
 
-vi.mock('../../api/endpoints', () => ({ rollbackUpload: vi.fn(() => Promise.resolve({})) }))
+vi.mock(import('../../api/endpoints'), () => ({ rollbackUpload: vi.fn((_sid: string, tokens: string[]) => Promise.resolve({ ok: true, rolled_back: tokens.length, failed: 0 })) }))
 import * as api from '../../api/endpoints'
 import { QueueCard } from './QueueCard'
 import type { QueuedTurn } from './queue'

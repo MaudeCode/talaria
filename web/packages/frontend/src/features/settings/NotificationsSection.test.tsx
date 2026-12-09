@@ -8,7 +8,7 @@ import { WebPushSection } from './NotificationsSection'
 import { showErrorToast } from '../toast/errorToast'
 import { testQueryClient } from '../../test/fixtures'
 
-vi.mock('../../api/endpoints', () => ({ fetchWebPushStatus: vi.fn(), subscribeWebPush: vi.fn(), updateWebPush: vi.fn(), unsubscribeWebPush: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchWebPushStatus: vi.fn(), subscribeWebPush: vi.fn(), updateWebPush: vi.fn(), unsubscribeWebPush: vi.fn() }))
 vi.mock('../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
 let canManage = true
 vi.mock('../../app/bootstrap', () => ({ useBootstrap: () => ({ auth: { can_manage_server: canManage } }) }))

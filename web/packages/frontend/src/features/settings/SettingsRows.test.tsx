@@ -11,7 +11,7 @@ import { showToast } from '../toast/toast'
 import { Bell } from 'lucide-react'
 import { SettingAction, SettingLink, SettingNumber, SettingRow, SettingSegmented, SettingSelect, SettingsStats, SettingText, SettingToggle } from './SettingsRows'
 
-vi.mock('../../api/endpoints', () => ({ fetchSettings: vi.fn(), saveSettings: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchSettings: vi.fn(), saveSettings: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 const initial = { mode: 'a', limit: 3, name: 'Hermes', hosts: ['one.example'], hide_thing: false, quota: { warn: 20, crit: 5 } }
 const options = [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]

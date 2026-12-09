@@ -211,7 +211,7 @@ describe('Composer', () => {
   })
 
   it('keeps the fresh-chat Agent mode reachable when the other strip controls are hidden (TAL-1040)', async () => {
-    const settings = { hide_composer_workspace: true, hide_composer_toolsets: true, hide_composer_profile: true } as unknown as Settings
+    const settings: Settings = { hide_composer_workspace: true, hide_composer_toolsets: true, hide_composer_profile: true }
     renderComposer(null, null, noop, settings, undefined, undefined, { onExecutionModeChange: vi.fn() })
     expect(await screen.findByRole('button', { name: 'Agent mode: Normal' })).toBeInTheDocument()
   })
@@ -566,7 +566,7 @@ describe('Composer', () => {
     vi.mocked(api.startChat).mockReset()
     vi.mocked(api.cancelChat).mockReset()
     vi.mocked(api.uploadFile).mockReset()
-    vi.mocked(api.rollbackUpload).mockReset().mockResolvedValue({ ok: true } as never)
+    vi.mocked(api.rollbackUpload).mockReset().mockResolvedValue({ ok: true, rolled_back: 1, failed: 0 })
     vi.mocked(api.fetchSession).mockReset().mockResolvedValue({ session: { ...writable, is_streaming: false, messages: [] } })
     vi.mocked(api.fetchStreamStatus).mockReset().mockResolvedValue({ active: false, stream_id: 'run', blocking_stream_id: null })
     vi.mocked(api.fetchBackgroundTasks).mockReset().mockResolvedValue({ session_id: 's1', agent_available: true, tasks: [], pinned_count: 0 })
@@ -586,11 +586,11 @@ describe('Composer', () => {
       { provider: 'Anthropic', provider_id: 'anthropic', models: [{ id: 'claude-opus-4.7', label: 'Claude Opus 4.7', provider_id: 'anthropic', bare_id: 'claude-opus-4.7' }] },
       { provider: 'DeepSeek', provider_id: 'deepseek', models: [{ id: '@deepseek:deepseek-chat', label: 'DeepSeek Chat', provider_id: 'deepseek', bare_id: 'deepseek-chat' }] },
     ] }
-    const quotas = (composer: unknown) => ({ version: 1, computed_at: '2026-11-10T00:00:00Z', scope_id: 's', profile_id: 'default', active_provider: 'anthropic', requested_source_id: null, missing_source: false, sources: [], composer })
+    const quotas = (composer: Awaited<ReturnType<typeof api.fetchProviderQuotas>>['composer']) => ({ version: 1, computed_at: '2026-11-10T00:00:00Z', scope_id: 's', profile_id: 'default', active_provider: 'anthropic', requested_source_id: null, missing_source: false, sources: [], composer })
     const chat = (optionId: string): Session => ({ ...writable, is_streaming: false, model: optionId, model_option_id: optionId })
     beforeEach(() => {
       vi.mocked(api.fetchModels).mockResolvedValue(catalog)
-      vi.mocked(api.fetchProviderQuotas).mockReset().mockImplementation((_refresh, provider) => Promise.resolve(quotas(provider === 'anthropic' ? { source_id: 'qsrc_a', name: 'Anthropic', label: '21% left', percent_remaining: 21, level: 'warning', reset_at: null, windows: [] } : null) as never))
+      vi.mocked(api.fetchProviderQuotas).mockReset().mockImplementation((_refresh, provider) => Promise.resolve(quotas(provider === 'anthropic' ? { source_id: 'qsrc_a', name: 'Anthropic', label: '21% left', percent_remaining: 21, level: 'warning', reset_at: null, windows: [] } : null)))
     })
 
     it('shows the server\'s label and level for the chat\'s provider while the setting is on', async () => {
@@ -940,9 +940,9 @@ describe('Composer', () => {
     expect(within(await screen.findByRole('dialog', { name: 'Background work' })).getByRole('region', { name: 'Background work' })).toHaveTextContent('summarize repo')
   })
 
-  it.each(['http', 'failed', 'unsupported'])('shows a /background launch at once and puts the prompt back on a %s refusal (TAL-1384, TAL-1340)', async (verdict) => {
+  it.each(['http', 'failed', 'unsupported'] as const)('shows a /background launch at once and puts the prompt back on a %s refusal (TAL-1384, TAL-1340)', async (verdict) => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.startBackground).mockReturnValue(new Promise((resolve, reject) => { refuse = verdict === 'http' ? reject : () => resolve({ ok: true, task_id: 'launch', stream_id: 'side', session_id: 's1', launch: { state: verdict, task_id: null } }) }) as never)
+    vi.mocked(api.startBackground).mockReturnValue(new Promise((resolve, reject) => { refuse = verdict === 'http' ? reject : () => resolve({ ok: true, task_id: 'launch', stream_id: 'side', session_id: 's1', launch: { state: verdict, task_id: null } }) }))
     vi.mocked(api.fetchBackgroundTasks).mockResolvedValue({ session_id: 's1', agent_available: true, tasks: [], pinned_count: 0 })
     renderComposer({ ...writable, is_streaming: false })
     await waitFor(() => expect(api.fetchBackgroundTasks).toHaveBeenCalled())
@@ -979,7 +979,7 @@ describe('Composer', () => {
 
   it('adopts the started background task in place of its provisional chip, without a duplicate (TAL-1384)', async () => {
     let start!: (value: { ok: true; task_id: string; stream_id: string; session_id: string }) => void
-    vi.mocked(api.startBackground).mockReturnValue(new Promise((resolve) => { start = resolve }) as never)
+    vi.mocked(api.startBackground).mockReturnValue(new Promise((resolve) => { start = resolve }))
     vi.mocked(api.fetchBackgroundTasks).mockResolvedValue({ session_id: 's1', agent_available: true, tasks: [], pinned_count: 0 })
     renderComposer({ ...writable, is_streaming: false })
     await waitFor(() => expect(api.fetchBackgroundTasks).toHaveBeenCalled())

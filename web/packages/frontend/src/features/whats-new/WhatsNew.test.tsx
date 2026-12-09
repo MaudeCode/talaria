@@ -9,7 +9,7 @@ import type { WhatsNewState } from '@maudecode/talaria-web-contracts'
 
 const routerStatus = vi.hoisted(() => ({ value: 'idle' }))
 vi.mock('@tanstack/react-router', () => ({ useRouterState: ({ select }: { select: (s: { status: string }) => unknown }) => select({ status: routerStatus.value }) }))
-vi.mock('../../api/endpoints', () => ({ fetchWhatsNew: vi.fn(), fetchSettings: vi.fn(() => Promise.resolve({})) }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchWhatsNew: vi.fn(), fetchSettings: vi.fn(() => Promise.resolve({})) }))
 import { fetchWhatsNew } from '../../api/endpoints'
 import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'

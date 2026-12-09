@@ -2,12 +2,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { SkillRevisionsSchema, type SkillReplayJob, type SkillReplayPlan } from '@maudecode/talaria-web-contracts'
+import { SkillReplayJobSchema, SkillReplayPlanSchema, SkillRevisionsSchema } from '@maudecode/talaria-web-contracts'
 import fixture from '../../../../../../contracts/fixtures/skill-revisions.json'
 import planFixture from '../../../../../../contracts/fixtures/skill-replay-plan.json'
 import jobFixture from '../../../../../../contracts/fixtures/skill-replay-job.json'
 
-vi.mock('../../api/endpoints', () => ({ fetchSkills: vi.fn(), fetchSkillsUsage: vi.fn(), fetchSkillContent: vi.fn(), fetchSkillRevisions: vi.fn(), fetchSkillReplayPlan: vi.fn(), fetchSkillReplays: vi.fn(), startSkillReplay: vi.fn(), cancelSkillReplay: vi.fn(), saveSkill: vi.fn(), deleteSkill: vi.fn(), toggleSkill: vi.fn(), lockSkill: vi.fn(), fetchPendingWrites: vi.fn(() => Promise.resolve({ kind: 'skills', visible: false, enabled: false, items: [] })) }))
+const plan = SkillReplayPlanSchema.parse(planFixture)
+const job = SkillReplayJobSchema.parse(jobFixture)
+
+vi.mock(import('../../api/endpoints'), () => ({ fetchSkills: vi.fn(), fetchSkillsUsage: vi.fn(), fetchSkillContent: vi.fn(), fetchSkillRevisions: vi.fn(), fetchSkillReplayPlan: vi.fn(), fetchSkillReplays: vi.fn(), startSkillReplay: vi.fn(), cancelSkillReplay: vi.fn(), saveSkill: vi.fn(), deleteSkill: vi.fn(), toggleSkill: vi.fn(), lockSkill: vi.fn(), fetchPendingWrites: vi.fn(async () => (await import('../../test/responses')).pendingWritesList('skills')) }))
 vi.mock('../../shell/AppShell', () => ({ HubPage: ({ actions, toolbar, children }: { actions: React.ReactNode; toolbar: React.ReactNode; children: React.ReactNode }) => <div>{actions}{toolbar}{children}</div> }))
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
@@ -27,8 +30,8 @@ beforeEach(() => {
   vi.mocked(api.fetchSkillContent).mockReset().mockResolvedValue({ success: true, content: 'Current editable content', linked_files: {} })
   vi.mocked(api.fetchSkillRevisions).mockReset().mockResolvedValue(SkillRevisionsSchema.parse(fixture))
   vi.mocked(api.fetchSkillReplays).mockReset().mockResolvedValue({ jobs: [] })
-  vi.mocked(api.fetchSkillReplayPlan).mockReset().mockResolvedValue(planFixture as unknown as SkillReplayPlan)
-  vi.mocked(api.startSkillReplay).mockReset().mockResolvedValue(jobFixture as unknown as SkillReplayJob)
+  vi.mocked(api.fetchSkillReplayPlan).mockReset().mockResolvedValue(plan)
+  vi.mocked(api.startSkillReplay).mockReset().mockResolvedValue(job)
   vi.mocked(api.cancelSkillReplay).mockReset()
 })
 
@@ -45,7 +48,7 @@ const lockRow = (locked: boolean | null) => vi.mocked(api.fetchSkills).mockResol
 it('shows the lock at once, then rolls it back and reports a refusal', async () => {
   lockRow(false)
   let refuse!: (error: unknown) => void
-  vi.mocked(api.lockSkill).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+  vi.mocked(api.lockSkill).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
   renderSkills()
   const lock = await screen.findByRole('button', { name: 'Lock demo' })
   expect(lock).toHaveAttribute('aria-pressed', 'false')
@@ -178,8 +181,6 @@ it('discards history that finishes after the profile context changes', async () 
   expect(screen.getByRole('region', { name: 'Saved revisions' }).querySelector('pre')).toBeNull()
 })
 
-const plan = planFixture as unknown as SkillReplayPlan
-const job = jobFixture as unknown as SkillReplayJob
 
 it('opens a skill and admits a replay on a plain-HTTP origin, where crypto.randomUUID does not exist', async () => {
   const secure = globalThis.crypto

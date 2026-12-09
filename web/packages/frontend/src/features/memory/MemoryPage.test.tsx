@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '../../schemas/common'
 
-vi.mock('../../api/endpoints', () => ({ fetchMemory: vi.fn(), writeMemory: vi.fn(), previewMemoryCompaction: vi.fn(), applyMemoryCompaction: vi.fn(), fetchPendingWrites: vi.fn(() => Promise.resolve({ kind: 'memory', visible: false, enabled: false, items: [] })) }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchMemory: vi.fn(), writeMemory: vi.fn(), previewMemoryCompaction: vi.fn(), applyMemoryCompaction: vi.fn(), fetchPendingWrites: vi.fn(async () => (await import('../../test/responses')).pendingWritesList('memory')) }))
 vi.mock('../../shell/AppShell', () => ({ HubPage: ({ toolbar, children }: { toolbar: React.ReactNode; children: React.ReactNode }) => <div>{toolbar}{children}</div> }))
 vi.mock('../../app/bootstrap', async (original) => ({ ...await original<typeof import('../../app/bootstrap')>(), loadBootstrap: vi.fn(() => Promise.resolve()) }))
 import * as api from '../../api/endpoints'

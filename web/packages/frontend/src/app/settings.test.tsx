@@ -10,7 +10,7 @@ import * as api from '../api/endpoints'
 import { ApiError } from '../schemas/common'
 import { useSettingField } from '../features/settings/useSettingField'
 
-vi.mock('../api/endpoints', () => ({ fetchSettings: vi.fn(), saveSettings: vi.fn() }))
+vi.mock(import('../api/endpoints'), () => ({ fetchSettings: vi.fn(), saveSettings: vi.fn() }))
 const initial = { bot_name: 'Hermes', send_key: 'enter', sidebar_density: 'compact', sound_enabled: false, agent_version: 'fixture', password_enabled: true }
 type Settings = Awaited<ReturnType<typeof api.fetchSettings>>
 

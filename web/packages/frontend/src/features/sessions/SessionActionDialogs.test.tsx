@@ -5,7 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionRow, SessionsList } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({
+vi.mock(import('../../api/endpoints'), () => ({
   fetchSettings: () => Promise.resolve({}), fetchSessions: vi.fn(), searchSessions: vi.fn(), fetchProjects: vi.fn(), archiveSession: vi.fn(), renameSession: vi.fn(), moveSession: vi.fn(),
   deleteSession: vi.fn(), revokeShare: vi.fn(), fetchWorktreeStatus: vi.fn(), exportSessionUrl: () => '',
 }))
@@ -15,30 +15,29 @@ vi.mock('../toast/toast', () => ({ showToast: toast }))
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { SessionListPanel } from './SessionListPanel'
-import { testQueryClient } from '../../test/fixtures'
+import { sessionFixture, testQueryClient } from '../../test/fixtures'
+import { contractOutput, projectsList, sessionRow, sessionRowResult, sessionsList, worktreeStatus } from '../../test/responses'
 
 const now = Date.now() / 1000
 const older = now - 30 * 86_400
-const row = (session_id: string, title: string, extra: Partial<SessionRow> = {}): SessionRow => ({
-  session_id, title, last_message_at: now, sort_ts: now, is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, ...extra,
-})
+const row = (session_id: string, title: string, extra: Partial<SessionRow> = {}) => sessionRow({ session_id, title, last_message_at: now, sort_ts: now, ...extra })
 const fresh = row('fresh', 'Fresh')
 const old = row('old', 'Old chat', { sort_ts: older, last_message_at: older })
 
 beforeEach(() => {
-  vi.mocked(api.fetchSessions).mockReset().mockResolvedValue({ sessions: [fresh, old] } as never)
-  vi.mocked(api.fetchProjects).mockReset().mockResolvedValue({ projects: [{ project_id: 'p1', name: 'Proj' }] } as never)
-  vi.mocked(api.renameSession).mockReset().mockResolvedValue({ ok: true } as never)
-  vi.mocked(api.moveSession).mockReset().mockResolvedValue({ ok: true } as never)
-  vi.mocked(api.deleteSession).mockReset().mockResolvedValue({ ok: true, state_db_cleanup_failed: false } as never)
-  vi.mocked(api.revokeShare).mockReset().mockResolvedValue({ ok: true } as never)
-  vi.mocked(api.fetchWorktreeStatus).mockReset().mockResolvedValue({ status: { path: '/w', exists: true, removable: true, force_required: false, dirty: false, untracked_count: 0, ahead_behind: { ahead: 0, behind: 0 }, locked_by_stream: false } } as never)
+  vi.mocked(api.fetchSessions).mockReset().mockResolvedValue(sessionsList({ sessions: [fresh, old] }))
+  vi.mocked(api.fetchProjects).mockReset().mockResolvedValue(projectsList([{ project_id: 'p1', name: 'Proj' }]))
+  vi.mocked(api.renameSession).mockReset().mockImplementation((session_id, title) => Promise.resolve(contractOutput('session.rename', { session: sessionFixture({ session_id, title, manual_title: true }) })))
+  vi.mocked(api.moveSession).mockReset().mockImplementation((session_id, project_id) => Promise.resolve(sessionRowResult('session.move', row(session_id, session_id, { project_id }))))
+  vi.mocked(api.deleteSession).mockReset().mockResolvedValue({ ok: true, state_db_cleanup_failed: false })
+  vi.mocked(api.revokeShare).mockReset().mockImplementation((session_id) => Promise.resolve(sessionRowResult('share.revoke', row(session_id, session_id, { share_url: null }))))
+  vi.mocked(api.fetchWorktreeStatus).mockReset().mockResolvedValue(worktreeStatus())
   toast.mockReset()
   window.scrollTo = vi.fn()
 })
 
 async function setup(sessions: SessionRow[] = [fresh, old], list: Partial<SessionsList> = {}) {
-  vi.mocked(api.fetchSessions).mockResolvedValue({ sessions, ...list } as never)
+  vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ ...list, sessions }))
   // Background refreshes in these tests are the explicit snapshots below.
   const client = testQueryClient({ staleTime: Infinity, refetchOnWindowFocus: false })
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}><SessionListPanel /><Outlet /></QueryClientProvider> })
@@ -139,7 +138,7 @@ describe('the shared session action owner (TAL-1119)', () => {
     const { refresh } = await setup()
     await openAction('old', 'Delete conversation')
     await refresh(regrouped())
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [fresh] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [fresh] }))
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith('old'))
     await waitFor(() => expect(rowLink('old')).toBeNull())
@@ -156,7 +155,7 @@ describe('the shared session action owner (TAL-1119)', () => {
 
   it('shows a refused move and restores the server project', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.moveSession).mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.moveSession).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
     const { refresh } = await setup()
     await openAction('old', 'Move to project')
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('combobox'))
@@ -173,7 +172,7 @@ describe('the shared session action owner (TAL-1119)', () => {
 
   it('takes a row moved out of the listed project off at once, and restores it when the move is refused (TAL-2478)', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.moveSession).mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.moveSession).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
     await setup([fresh, old], { has_unprojected: true })
     await userEvent.click(screen.getByRole('button', { name: /^Chat filters/ }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Unassigned' }))

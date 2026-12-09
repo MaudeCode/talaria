@@ -5,12 +5,12 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event'
 import { notifyManager, type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useSyncExternalStore, type ReactNode } from 'react'
-import { SessionsListSchema, type SessionRow } from '@maudecode/talaria-web-contracts'
+import { SessionsListSchema, type SessionRow, type SessionsList } from '@maudecode/talaria-web-contracts'
 import { ApiError } from '../../schemas/common'
 import { applyLocale } from '../../i18n/runtime'
 
 const settings = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
-vi.mock('../../api/endpoints', () => ({ fetchSettings: () => Promise.resolve({ sound_enabled: false, ...settings.value }), fetchSessions: vi.fn(), searchSessions: vi.fn(), fetchProjects: vi.fn(), archiveSession: vi.fn(), bulkSessions: vi.fn(), createProject: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchSettings: () => Promise.resolve({ sound_enabled: false, ...settings.value }), fetchSessions: vi.fn(), searchSessions: vi.fn(), fetchProjects: vi.fn(), archiveSession: vi.fn(), bulkSessions: vi.fn(), createProject: vi.fn() }))
 const sessionEvents = vi.hoisted(() => ({ emit: vi.fn<(event: { event: string; data: { session_id?: string; reason?: string } }) => void>() }))
 vi.mock('../../api/sse', () => ({ SSE_OPEN: 1, openSessionListStream: ({ onEvent }: { onEvent: typeof sessionEvents.emit }) => { sessionEvents.emit.mockImplementation(onEvent); return { close: () => undefined, readyState: () => 1 } } }))
 const newChat = vi.hoisted(() => vi.fn())
@@ -32,19 +32,18 @@ import { groupSessionRows, relativeTime, SessionListItem, SessionListPanel } fro
 import { useSessionListStream } from './useSessionListStream'
 import { stubAnimate } from '../../test/animate'
 import { testQueryClient } from '../../test/fixtures'
+import { contractOutput, projectsList, sessionRow, sessionRowResult, sessionSearch, sessionsList } from '../../test/responses'
 
 // Keep relative fixture timestamps on one local date, even just after midnight.
 const now = new Date().setHours(12, 0, 0, 0) / 1000
-const row = (session_id: string, title: string, extra: Partial<SessionRow> = {}): SessionRow => ({
-  session_id, title, last_message_at: now, sort_ts: now, is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, ...extra,
-})
+const row = (session_id: string, title: string, extra: Partial<SessionRow> = {}) => sessionRow({ session_id, title, last_message_at: now, sort_ts: now, ...extra })
 const alpha = row('alpha', 'Alpha zebra', { project_id: 'p1' })
 const delta = row('delta', 'Delta', { project_id: 'p1' })
 const other = row('other', 'Other zebra')
 const cli = row('cli', 'Cli zebra', { project_id: 'p1', is_cli_session: true, source_kind: 'cli', sidebar_source: 'cli' })
 /** The server's selection (TAL-2478): each list request gets the rows of its source tab, project and archive state. */
-const answer = (scope: (params: api.SessionListParams) => SessionRow[], extra: object = {}) =>
-  vi.mocked(api.fetchSessions).mockImplementation((params = {}) => Promise.resolve({ sessions: scope(params), ...extra }) as never)
+const answer = (scope: (params: api.SessionListParams) => SessionRow[], extra: Partial<SessionsList> = {}) =>
+  vi.mocked(api.fetchSessions).mockImplementation((params = {}) => Promise.resolve(sessionsList({ ...extra, sessions: scope(params) })))
 const byProject = (all: SessionRow[], p1: SessionRow[], none: SessionRow[]) => (params: api.SessionListParams) => params.project_id === 'p1' ? p1 : params.project_id === 'none' ? none : all
 const shown = () => [...document.querySelectorAll('[data-sid]')].map((el) => el.getAttribute('data-sid'))
 const openFilters = async () => {
@@ -62,7 +61,7 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('min-width'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }))
   vi.mocked(api.fetchSessions).mockReset()
   answer((params) => params.sidebar_source === 'cli' ? byProject([cli], [cli], [])(params) : byProject([alpha, delta, other], [alpha, delta], [other])(params), { webui_session_count: 3, cli_session_count: 1, has_unprojected: true })
-  vi.mocked(api.fetchProjects).mockReset().mockResolvedValue({ projects: [{ project_id: 'p1', name: 'Proj' }] } as never)
+  vi.mocked(api.fetchProjects).mockReset().mockResolvedValue(projectsList([{ project_id: 'p1', name: 'Proj' }]))
   vi.mocked(api.searchSessions).mockReset()
   settings.value = {}
   newChat.mockReset()
@@ -88,7 +87,7 @@ describe('sidebar list motion (TAL-1756)', () => {
     return client
   }
   const update = async (client: QueryClient, sessions: SessionRow[]) => {
-    await act(async () => { client.setQueryData(keys.sessions.list({ sidebar_source: 'webui' }), { sessions, webui_session_count: sessions.length, cli_session_count: 0 }); await Promise.resolve() })
+    await act(async () => { client.setQueryData(keys.sessions.list({ sidebar_source: 'webui' }), sessionsList({ sessions, webui_session_count: sessions.length })); await Promise.resolve() })
   }
   const sid = (el: Element) => (el.matches('[data-sid]') ? el : el.querySelector('[data-sid]'))?.getAttribute('data-sid')
 
@@ -202,7 +201,7 @@ describe('sidebar list motion (TAL-1756)', () => {
   })
 
   it('cross-fades the old time when activity remounts its row in a new date group', async () => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, { ...other, sort_ts: now - 86400 }] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, { ...other, sort_ts: now - 86400 }] }))
     const client = await mount()
     const oldTime = document.querySelector('[data-sid="other"] .session-time')!.textContent
     await update(client, [other, alpha])
@@ -217,12 +216,12 @@ describe('sidebar list motion (TAL-1756)', () => {
     expect(screen.getByText('Delta')).toBeInTheDocument()
     motion.calls.length = 0
     await act(async () => {
-      client.setQueryData(keys.sessions.list({ sidebar_source: 'webui' }), { sessions: [other], active_profile: 'another' })
+      client.setQueryData(keys.sessions.list({ sidebar_source: 'webui' }), sessionsList({ sessions: [other], active_profile: 'another' }))
       await Promise.resolve()
     })
     expect(screen.queryByText('Delta')).toBeNull()
     expect(motion.calls).toHaveLength(0)
-    vi.mocked(api.searchSessions).mockResolvedValue({ sessions: [other] } as never)
+    vi.mocked(api.searchSessions).mockResolvedValue(sessionSearch({ sessions: [other] }))
     fireEvent.change(document.getElementById('sessionSearch')!, { target: { value: 'Other' } })
     await waitFor(() => expect(api.searchSessions).toHaveBeenCalled())
     expect(motion.calls).toHaveLength(0)
@@ -239,7 +238,7 @@ describe('chat list settings (TAL-2153)', () => {
   }
 
   it('shows the server\'s meta parts as one line under the title, formatting only the message count', async () => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [{ ...alpha, meta: ['Claude Opus 5.5', 12, 'CLI', 'work'] }, other] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [{ ...alpha, meta: ['Claude Opus 5.5', 12, 'CLI', 'work'] }, other] }))
     await mount()
     const line = (sid: string) => document.querySelector(`[data-sid="${sid}"] .session-text`)?.lastElementChild
     expect(line('alpha')).toHaveTextContent(/^Claude Opus 5\.5 · 12 msgs · CLI · work$/)
@@ -248,7 +247,7 @@ describe('chat list settings (TAL-2153)', () => {
 
   it.each([false, true])('ends each project filter row in a New chat button only while the setting is on (%s)', async (on) => {
     settings.value = { project_quick_create_buttons: on }
-    vi.mocked(api.fetchProjects).mockResolvedValue({ projects: [{ project_id: 'p1', name: 'Proj' }, { project_id: 'p2', name: 'Other' }] } as never)
+    vi.mocked(api.fetchProjects).mockResolvedValue(projectsList([{ project_id: 'p1', name: 'Proj' }, { project_id: 'p2', name: 'Other' }]))
     await mount()
     const menu = await openFilters()
     await within(menu).findByRole('menuitemradio', { name: 'Other' })
@@ -338,8 +337,8 @@ describe('SessionListPanel search (TAL-308, TAL-2184)', () => {
   })
 
   it('sends the selected project and source, then shows exactly the server result in its order', async () => {
-    let answer: (value: unknown) => void = () => undefined
-    vi.mocked(api.searchSessions).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
+    let answer: (value: Awaited<ReturnType<typeof api.searchSessions>>) => void = () => undefined
+    vi.mocked(api.searchSessions).mockReturnValue(new Promise((resolve) => { answer = resolve }))
     render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await pick('Proj')
     await userEvent.type(screen.getByRole('searchbox'), 'zebra')
@@ -393,7 +392,7 @@ describe('nested subagent rows (TAL-1151)', () => {
 
   it('shows the server\'s source counts and takes an archived parent\'s nested rows off at once', async () => {
     listTabs()
-    vi.mocked(api.archiveSession).mockReturnValue(new Promise(() => undefined) as never)
+    vi.mocked(api.archiveSession).mockReturnValue(new Promise<never>(() => undefined))
     render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Plan the release')
     await userEvent.click(screen.getByRole('button', { name: 'Archive' }))
@@ -406,7 +405,7 @@ describe('nested subagent rows (TAL-1151)', () => {
 
   it('nests a search match only under a parent the server matched too', async () => {
     listTabs()
-    vi.mocked(api.searchSessions).mockResolvedValue({ sessions: [{ ...child, match_type: 'title' }, { ...parent, match_type: 'title' }, { ...orphan, match_type: 'title' }], sidebar_filtered: true, all_profiles: false, active_profile: 'default' } as never)
+    vi.mocked(api.searchSessions).mockResolvedValue(sessionSearch({ sessions: [{ ...child, match_type: 'title' }, { ...parent, match_type: 'title' }, { ...orphan, match_type: 'title' }], sidebar_filtered: true, all_profiles: false, active_profile: 'default' }))
     render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Plan the release')
     await userEvent.type(screen.getByRole('searchbox'), 'session')
@@ -436,7 +435,7 @@ describe('source tabs read the server verdict (TAL-1863)', () => {
 
   it('takes an archived CLI root and its nested row off the CLI count at once, and leaves the child of an unlisted parent', async () => {
     answer((params) => (params.sidebar_source === 'cli' ? [orphanedChild, nestedChild, host] : [other]), { webui_session_count: 1, cli_session_count: 3 })
-    vi.mocked(api.archiveSession).mockReturnValue(new Promise(() => undefined) as never)
+    vi.mocked(api.archiveSession).mockReturnValue(new Promise<never>(() => undefined))
     renderPanel()
     await screen.findByText('Other zebra')
     await pick('CLI sessions (3)')
@@ -544,7 +543,7 @@ describe('SessionListPanel Agent storage notice (TAL-785)', () => {
   const panel = () => render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
 
   it('says damaged storage instead of an empty Agent history, with the server reason behind the help tip', async () => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha], agent_storage: { state: 'corrupt', reason: 'state.db is damaged: database disk image is malformed.' } } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha], agent_storage: { state: 'corrupt', reason: 'state.db is damaged: database disk image is malformed.' } }))
     panel()
     expect(await screen.findByText('Agent session storage is damaged')).toBeInTheDocument()
     expect(screen.queryByText(/upgrade hermes-agent/i)).toBeNull()
@@ -556,13 +555,13 @@ describe('SessionListPanel Agent storage notice (TAL-785)', () => {
     ['outdated', null, 'Upgrade hermes-agent to list Agent sessions'],
     ['unavailable', 'state.db could not be read: database is locked.', 'Agent sessions could not be read'],
   ] as const)('says %s Agent storage instead of an empty Agent history', async (state, reason, notice) => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha], agent_storage: { state, reason } } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha], agent_storage: { state, reason } }))
     panel()
     expect(await screen.findByText(notice)).toBeInTheDocument()
   })
 
   it('shows no storage notice for healthy Agent storage', async () => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha], agent_storage: { state: 'ok', reason: null } } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha], agent_storage: { state: 'ok', reason: null } }))
     panel()
     await screen.findByText('Alpha zebra')
     expect(screen.queryByText(/Agent session storage|Agent sessions could not|Upgrade hermes-agent/)).toBeNull()
@@ -657,7 +656,7 @@ describe('Scheduled and Webhook disclosures (TAL-1639)', () => {
   // The server's group decides: a cron-sourced row it files under Recents stays there.
   const recentCron = row('recent-cron', 'Recent cron', { source_kind: 'cron', sidebar_group: 'recent' })
   const listed = (sessions: SessionRow[], counts = { scheduled_session_count: 6, scheduled_sessions_truncated: true, webhook_session_count: 1, webhook_sessions_truncated: false }) =>
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions, ...counts } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ ...counts, sessions }))
   const panel = () => render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
   // A collapsed group keeps its rows mounted but hidden.
   const visible = (scope = '') => [...document.querySelectorAll<HTMLElement>(`${scope} [data-sid]`)].filter((el) => el.closest<HTMLElement>('.session-date-body')?.style.display !== 'none').map((el) => el.dataset.sid)
@@ -684,7 +683,7 @@ describe('Scheduled and Webhook disclosures (TAL-1639)', () => {
 
   it('searches the View all list through the server and keeps only its rows of that group', async () => {
     listed([alpha, ...cron, hook])
-    vi.mocked(api.searchSessions).mockResolvedValue({ sessions: [{ ...cron[4]!, match_type: 'content', match_preview: 'nightly zebra' }, { ...alpha, sidebar_group: 'recent', match_type: 'title' }], sidebar_filtered: true, all_profiles: false, active_profile: 'default' } as never)
+    vi.mocked(api.searchSessions).mockResolvedValue(sessionSearch({ sessions: [{ ...cron[4]!, match_type: 'content', match_preview: 'nightly zebra' }, { ...alpha, sidebar_group: 'recent', match_type: 'title' }], sidebar_filtered: true, all_profiles: false, active_profile: 'default' }))
     panel()
     await userEvent.click(await screen.findByRole('button', { name: /Scheduled sessions/ }))
     await userEvent.click(screen.getByRole('button', { name: 'View all' }))
@@ -717,7 +716,7 @@ describe('Scheduled and Webhook disclosures (TAL-1639)', () => {
 
 describe('session row renders (TAL-1211)', () => {
   it('renders only the changed row after a refetch changes one title', async () => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, delta, other] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, delta, other] }))
     const qc = testQueryClient()
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
     // The authenticated layout owns the feed; the panel only renders its shared query cache.
@@ -726,13 +725,13 @@ describe('session row renders (TAL-1211)', () => {
     await screen.findAllByTitle('Proj')
     rowRender.mockClear()
     // A fresh wire response has fresh objects; Query's structural sharing preserves unchanged rows.
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [{ ...alpha, title: 'Alpha renamed' }, { ...delta }, { ...other }] } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [{ ...alpha, title: 'Alpha renamed' }, { ...delta }, { ...other }] }))
     act(() => sessionEvents.emit({ event: 'sessions_changed', data: { session_id: 'alpha', reason: 'title' } }))
     await screen.findByText('Alpha renamed')
     expect(rowRender.mock.calls.map(([id]) => id)).toEqual(['alpha'])
 
     rowRender.mockClear()
-    vi.mocked(api.fetchProjects).mockResolvedValue({ projects: [{ project_id: 'p1', name: 'Renamed project', color: '#50c878' }] } as never)
+    vi.mocked(api.fetchProjects).mockResolvedValue(projectsList([{ project_id: 'p1', name: 'Renamed project', color: '#50c878' }]))
     await act(() => qc.refetchQueries({ queryKey: ['projects'] }))
     await screen.findAllByTitle('Renamed project')
     // Rows outside the renamed project keep their subtree; the compiled rows in it may skip the unchanged menu.
@@ -758,9 +757,9 @@ describe('session row archive toggle (TAL-1633)', () => {
 
 describe('optimistic session and project writes (TAL-1179)', () => {
   it('drops an archived row at once, before the write answers', async () => {
-    let answer!: (value: unknown) => void
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, other] } as never)
-    vi.mocked(api.archiveSession).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
+    let answer!: (value: Awaited<ReturnType<typeof api.archiveSession>>) => void
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, other] }))
+    vi.mocked(api.archiveSession).mockReturnValue(new Promise((resolve) => { answer = resolve }))
     const qc = testQueryClient()
     render(<QueryClientProvider client={qc}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
@@ -769,16 +768,16 @@ describe('optimistic session and project writes (TAL-1179)', () => {
     expect(shown()).toEqual(['other'])
     // The overlay never enters the cached server snapshot.
     expect(qc.getQueryData<{ sessions: SessionRow[] }>(['sessions', 'list', {}])?.sessions[0]?.archived).not.toBe(true)
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [other] } as never)
-    answer({ ok: true })
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [other] }))
+    answer(sessionRowResult('session.archive', { ...alpha, archived: true }))
     await waitFor(() => expect(vi.mocked(api.fetchSessions).mock.calls.length).toBeGreaterThan(1))
     expect(shown()).toEqual(['other'])
   })
 
   it('restores only the refused row and shows the error', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, other] } as never)
-    vi.mocked(api.archiveSession).mockImplementation((id) => id === 'alpha' ? new Promise((_, reject) => { refuse = reject }) as never : new Promise(() => undefined) as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, other] }))
+    vi.mocked(api.archiveSession).mockImplementation((id) => id === 'alpha' ? new Promise<never>((_, reject) => { refuse = reject }) : new Promise<never>(() => undefined))
     render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     const [first, second] = screen.getAllByRole('button', { name: 'Archive' })
@@ -791,9 +790,9 @@ describe('optimistic session and project writes (TAL-1179)', () => {
   })
 
   it('shows a new project at once and adopts the server project', async () => {
-    let answer!: (value: unknown) => void
+    let answer!: (value: Awaited<ReturnType<typeof api.createProject>>) => void
     vi.spyOn(window, 'prompt').mockReturnValueOnce('Fresh project')
-    vi.mocked(api.createProject).mockReturnValue(new Promise((resolve) => { answer = resolve }) as never)
+    vi.mocked(api.createProject).mockReturnValue(new Promise((resolve) => { answer = resolve }))
     render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Alpha zebra')
     await userEvent.click(within(await openFilters()).getByRole('menuitem', { name: 'New project' }))
@@ -801,8 +800,8 @@ describe('optimistic session and project writes (TAL-1179)', () => {
     await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
     const menu = await openFilters()
     expect(within(menu).getByRole('menuitemradio', { name: 'Fresh project' })).toHaveAttribute('aria-disabled', 'true')
-    vi.mocked(api.fetchProjects).mockResolvedValue({ projects: [{ project_id: 'new-server-id', name: 'Canonical project' }] } as never)
-    answer({ project: { project_id: 'new-server-id', name: 'Canonical project' } })
+    vi.mocked(api.fetchProjects).mockResolvedValue(projectsList([{ project_id: 'new-server-id', name: 'Canonical project' }]))
+    answer(contractOutput('projects.create', { ok: true, project: { project_id: 'new-server-id', name: 'Canonical project' } }))
     await within(menu).findByRole('menuitemradio', { name: 'Canonical project' })
     expect(within(menu).queryByRole('menuitemradio', { name: 'Fresh project' })).toBeNull()
   })
@@ -845,7 +844,7 @@ describe('Chats filter menu (TAL-1869)', () => {
   })
 
   it('offers a source only with CLI sessions and Unassigned only when the server says rows lack a project', async () => {
-    vi.mocked(api.fetchSessions).mockResolvedValue({ sessions: [alpha, delta], webui_session_count: 2, cli_session_count: 0, has_unprojected: false } as never)
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, delta], webui_session_count: 2, cli_session_count: 0, has_unprojected: false }))
     panel()
     await screen.findAllByTitle('Proj')
     const menu = await openFilters()
@@ -854,7 +853,7 @@ describe('Chats filter menu (TAL-1869)', () => {
 
   it('shows archived rows from the menu and counts as a filter', async () => {
     const hidden = row('hidden', 'Hidden', { archived: true })
-    vi.mocked(api.fetchSessions).mockImplementation((params) => Promise.resolve({ sessions: params?.include_archived ? [alpha, hidden] : [alpha] }) as never)
+    vi.mocked(api.fetchSessions).mockImplementation((params) => Promise.resolve(sessionsList({ sessions: params?.include_archived ? [alpha, hidden] : [alpha] })))
     panel()
     await screen.findByText('Alpha zebra')
     const box = within(await openFilters()).getByRole('menuitemcheckbox', { name: 'Show archived' })
@@ -884,7 +883,7 @@ describe('select mode (TAL-606)', () => {
   })
 
   it('applies a bulk result only to the ids it sent, in the select session that sent them', async () => {
-    const held: ((value: never) => void)[] = []
+    const held: ((value: Awaited<ReturnType<typeof api.bulkSessions>>) => void)[] = []
     vi.mocked(api.bulkSessions).mockReset().mockImplementation(() => new Promise((resolve) => { held.push(resolve) }))
     render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
     await screen.findByText('Other zebra')
@@ -895,7 +894,7 @@ describe('select mode (TAL-606)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Archive' }))
     // A row chosen while the archive is in flight stays chosen when it succeeds.
     await userEvent.click(box(/Delta/))
-    await act(async () => { held[0]?.({ results: [{ session_id: 'alpha', ok: true }] } as never); await Promise.resolve() })
+    await act(async () => { held[0]?.({ results: [{ session_id: 'alpha', ok: true }] }); await Promise.resolve() })
     await waitFor(() => { expect(box(/Delta/)).toHaveAttribute('aria-checked', 'true') })
     expect(screen.getByText('1 selected')).toBeInTheDocument()
     // A result from an earlier select session leaves the current selection alone.
@@ -903,7 +902,7 @@ describe('select mode (TAL-606)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Done' }))
     await enter()
     await userEvent.click(box(/Other zebra/))
-    await act(async () => { held[1]?.({ results: [{ session_id: 'delta', ok: false, status: 409, error: 'busy' }] } as never); await Promise.resolve() })
+    await act(async () => { held[1]?.({ results: [{ session_id: 'delta', ok: false, status: 409, error: 'busy' }] }); await Promise.resolve() })
     await waitFor(() => { expect(box(/Delta/)).toHaveAttribute('aria-checked', 'false') })
     expect(box(/Other zebra/)).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByText('1 selected')).toBeInTheDocument()

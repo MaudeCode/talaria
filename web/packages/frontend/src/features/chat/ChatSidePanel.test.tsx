@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import type { BackgroundTask } from '@maudecode/talaria-web-contracts'
 import type { Session } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({
+vi.mock(import('../../api/endpoints'), () => ({
   fetchBackgroundTasks: vi.fn(),
   listDir: vi.fn(),
   fetchGitInfo: vi.fn(),
@@ -19,7 +19,9 @@ vi.mock('../../api/endpoints', () => ({
   restoreCheckpoint: vi.fn(),
   fetchSettings: vi.fn(),
 }))
-vi.mock('./useTranscript', () => ({ useTranscript: vi.fn() }))
+// The slice of the transcript hook the panel's children read.
+const useTranscript = vi.hoisted(() => vi.fn<(sessionId: string | null) => { session: Session | null | undefined; query: { isError: boolean; isPending: boolean } }>())
+vi.mock('./useTranscript', () => ({ useTranscript }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn(), showRichToast: vi.fn() }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, params, className }: { children: ReactNode; params: { sessionId: string }; className?: string }) => <a href={`/session/${params.sessionId}`} className={className}>{children}</a>,
@@ -29,7 +31,6 @@ import { showRichToast, showToast } from '../toast/toast'
 import { ChatSidePanel } from './ChatSidePanel'
 import { requestOpenFile } from '../workspace/openFileRequest'
 import { peekOpenCheckpointsRequest, requestOpenCheckpoints } from '../workspace/openCheckpointsRequest'
-import { useTranscript } from './useTranscript'
 import { setSidePanelOpen, useShellState } from '../../shell/useShellState'
 import todosFixture from '../../../../../../contracts/fixtures/web-native-todos.json'
 import { testQueryClient } from '../../test/fixtures'
@@ -53,7 +54,7 @@ beforeEach(() => {
   vi.mocked(api.listDir).mockReset().mockResolvedValue({ source: 'workspace' as const, entries: [{ name: 'src', is_dir: true }, { name: 'README.md', size: 10 }] })
   vi.mocked(api.fetchGitInfo).mockReset().mockResolvedValue({ git: null })
   vi.mocked(api.fetchSettings).mockReset().mockResolvedValue({})
-  vi.mocked(useTranscript).mockReset().mockReturnValue({ session: null, query: { isError: false, isPending: true } } as unknown as ReturnType<typeof useTranscript>)
+  useTranscript.mockReset().mockReturnValue({ session: null, query: { isError: false, isPending: true } })
 })
 
 describe('chat side panel (TAL-373)', () => {

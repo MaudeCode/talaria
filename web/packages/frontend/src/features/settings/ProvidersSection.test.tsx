@@ -15,25 +15,29 @@ const ANTHROPIC_SOURCE = quotas.sources[0]!.source_id
 const noPace = structuredClone(quotas)
 Object.assign(noPace.sources[0]!.windows[1]!, { pace: null, forecast: null })
 const quotaResponse = vi.hoisted((): { current: unknown } => ({ current: null }))
-// A test sets one server answer, or one per filter (`q`); an answer without `groups` gets the server's grouping by `configured`.
+// A test sets one server answer, or one per filter (`q`); an answer without `groups` gets the server's grouping by `configured`,
+// and a row without `setup` is a key provider, as most are.
 const providersResponse = vi.hoisted(() => {
-  interface Answer { active_provider?: string; providers: { id: string; display_name?: string; has_key?: boolean; configured?: boolean; setup?: string }[]; groups?: unknown }
+  interface Answer { active_provider?: string; providers: { id: string; display_name?: string; has_key?: boolean; configured?: boolean; setup?: 'key' | 'oauth' | 'self_hosted' | 'plugin' | 'cli' }[]; groups?: { id: 'configured' | 'available'; provider_ids: string[] }[] }
   const fallback: Answer = { active_provider: 'openrouter', providers: [{ id: 'openrouter', display_name: 'OpenRouter', has_key: true }, { id: 'zai', display_name: 'Z.AI', has_key: true }, { id: 'anthropic', display_name: 'Anthropic', has_key: true }] }
-  const state = { current: null as unknown, serve: (q = '') => {
+  const state = { current: null as unknown, serve: async (q = '') => {
+    const { contractOutput } = await import('../../test/responses')
     const body = ((typeof state.current === 'function' ? (state.current as (q: string) => unknown)(q) : state.current) ?? fallback) as Answer
     const ids = (configured: boolean) => body.providers.filter((p) => (p.configured === true) === configured).map((p) => p.id)
-    return Promise.resolve(body.groups ? body : { ...body, groups: [{ id: 'configured', provider_ids: ids(true) }, { id: 'available', provider_ids: ids(false) }].filter((g) => g.provider_ids.length) })
+    const groups = body.groups ?? [{ id: 'configured' as const, provider_ids: ids(true) }, { id: 'available' as const, provider_ids: ids(false) }].filter((g) => g.provider_ids.length)
+    return contractOutput('providers.list', { ...body, providers: body.providers.map((row) => ({ setup: 'key' as const, ...row })), groups })
   } }
   return state
 })
-vi.mock('../../api/endpoints', async (original) => ({
-  ...await original<typeof import('../../api/endpoints')>(),
-  fetchOpenRouterCostHistory: vi.fn(() => Promise.resolve({ ...(costHistory as object), latest_day: { date: '2026-09-27', spend: 0.02 } })), saveSettings: vi.fn(), fetchSettings: vi.fn(() => Promise.resolve({})), setDefaultModel: vi.fn(),
+vi.mock(import('../../api/endpoints'), async (original) => ({
+  ...await original(),
+  fetchOpenRouterCostHistory: vi.fn(async () => (await import('@maudecode/talaria-web-contracts')).ProviderCostHistorySchema.parse({ ...(costHistory as object), latest_day: { date: '2026-09-27', spend: 0.02 } })), saveSettings: vi.fn(), fetchSettings: vi.fn(() => Promise.resolve({})), setDefaultModel: vi.fn(),
   onboardingOauthStart: vi.fn(), onboardingOauthPoll: vi.fn(), onboardingOauthCancel: vi.fn(),
   saveSelfHostedProvider: vi.fn(), refreshModels: vi.fn(), installPlugin: vi.fn(),
   fetchModels: vi.fn(() => Promise.resolve({ groups: [] })), fetchAuxiliaryModels: vi.fn(() => Promise.resolve({ main: {}, tasks: [] })),
   fetchProviders: vi.fn((q?: string) => providersResponse.serve(q)),
-  fetchProviderQuotas: vi.fn(() => Promise.resolve(quotaResponse.current ?? { version: 1, computed_at: '2026-09-28T08:00:00Z', scope_id: 's', profile_id: 'default', active_provider: 'openrouter', requested_source_id: null, missing_source: false, sources: [] })),
+  // The quotas route's own schema checks each answer a test sets.
+  fetchProviderQuotas: vi.fn(async () => (await import('@maudecode/talaria-web-contracts')).ProviderQuotasSchema.parse(quotaResponse.current ?? { version: 1, computed_at: '2026-09-28T08:00:00Z', scope_id: 's', profile_id: 'default', active_provider: 'openrouter', requested_source_id: null, missing_source: false, sources: [] })),
 }))
 vi.mock('../../api/client', async (original) => ({ ...await original<typeof import('../../api/client')>(), post: vi.fn(() => Promise.resolve({ ok: true })) }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
@@ -45,6 +49,7 @@ import { ProvidersPage, ProvidersSection } from './ProvidersSection'
 import { ProviderDetail } from './ProviderDetail'
 import { QuotaAlertsPage } from './QuotaAlerts'
 import { testQueryClient } from '../../test/fixtures'
+import { contractOutput } from '../../test/responses'
 
 const renderSection = (ui = <ProvidersSection />) => {
   const qc = testQueryClient()
@@ -371,7 +376,7 @@ describe('ProviderDetail (TAL-2135)', () => {
   it('pins and unpins the quota to the sidebar at once, rolls back a refusal, and respects the pin limit', async () => {
     providersResponse.current = { active_provider: 'anthropic', providers: [anthropic] }
     quotaResponse.current = { ...quotas, sidebar_source_ids: [], sidebar_can_pin: true }
-    let settle: (value: never) => void = () => undefined
+    let settle: (value: Awaited<ReturnType<typeof api.saveSettings>>) => void = () => undefined
     vi.mocked(api.saveSettings).mockImplementationOnce(() => new Promise((resolve) => { settle = resolve }))
     await renderAt('/settings/providers/anthropic')
     const pin = await screen.findByRole('switch', { name: 'Show in sidebar' })
@@ -381,7 +386,7 @@ describe('ProviderDetail (TAL-2135)', () => {
     expect(pin).toBeChecked()
     expect(api.saveSettings).toHaveBeenCalledWith({ sidebar_quota_sources: [ANTHROPIC_SOURCE] })
     quotaResponse.current = { ...quotas, sidebar_source_ids: [ANTHROPIC_SOURCE], sidebar_can_pin: true }
-    settle({ sidebar_quota_sources: [ANTHROPIC_SOURCE], sidebar_source_ids: [ANTHROPIC_SOURCE], sidebar_can_pin: true } as never)
+    settle(contractOutput('settings.save', { sidebar_quota_sources: [ANTHROPIC_SOURCE] }))
     await waitFor(() => expect(pin).toBeChecked())
     vi.mocked(api.saveSettings).mockRejectedValueOnce(Object.assign(new Error('Refused'), { status: 400 }))
     await userEvent.click(pin)

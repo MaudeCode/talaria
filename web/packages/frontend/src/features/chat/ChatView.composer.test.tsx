@@ -12,35 +12,38 @@ import { dispatch, resetStreamStoreForTests } from '../../stream/store'
 import { resetConnectionsForTests } from '../../stream/connection'
 
 const { composerRenders, statusRenders, navigate } = vi.hoisted(() => ({ composerRenders: vi.fn(), statusRenders: vi.fn(), navigate: vi.fn() }))
-vi.mock('@tanstack/react-router', async (original) => ({ ...await original<object>(), useNavigate: () => navigate, useSearch: () => ({}) }))
+vi.mock('@tanstack/react-router', async (original) => ({ ...await original(), useNavigate: () => navigate, useSearch: () => ({}) }))
 vi.mock('../../shell/AppShell', () => ({ MAIN_VIEW: '' }))
 vi.mock('../../app/bootstrap', async (original) => {
   const { DEFAULT_BOOTSTRAP } = await import('../../schemas/adapters/memory')
-  return { ...await original<object>(), useBootstrap: () => DEFAULT_BOOTSTRAP }
+  return { ...await original(), useBootstrap: () => DEFAULT_BOOTSTRAP }
 })
 vi.mock('../../app/queries', async (original) => {
   const settings = { auto_scroll_follow: false, show_tps: true }
-  return { ...await original<object>(), useSettingsQuery: () => ({ data: settings }), useSetting: (key: keyof typeof settings) => settings[key], useWorkspacesQuery: () => ({ data: { workspaces: [] } }) }
+  return { ...await original(), useSettingsQuery: () => ({ data: settings }), useSetting: (key: keyof typeof settings) => settings[key], useWorkspacesQuery: () => ({ data: { workspaces: [] } }) }
 })
 vi.mock('./ChatSidePanel', () => ({ ChatSidePanel: () => null }))
 vi.mock('./useMarkViewed', () => ({ useMarkViewed: () => undefined }))
 vi.mock('../../shell/ProfileMenu', () => ({ ProfileMenu: () => null }))
-vi.mock('../../api/endpoints', async (original) => ({
-  ...await original<object>(), fetchSession: vi.fn(),
-  fetchSessionYolo: () => Promise.resolve({ yolo_enabled: false }),
-  fetchReasoning: () => Promise.resolve({ reasoning_effort: null }),
-  fetchClarifyPending: () => Promise.resolve({ pending: null }),
-  fetchAgentHealth: () => Promise.resolve({ alive: true }),
-  fetchTranscribeCapability: () => Promise.resolve({ streaming: false }),
-  fetchBackgroundTasks: () => Promise.resolve({ tasks: [] }),
-  fetchBotDeliveries: () => Promise.resolve({ state: 'not_bot_chat', reason: null, deliveries: [] }),
-  fetchCommands: () => Promise.resolve({ commands: [] }),
-  classifyCommand: vi.fn(() => Promise.resolve({ kind: 'text' })),
-  fetchModels: () => Promise.resolve({ models: [], groups: [] }),
-  fetchToolsetsCatalog: () => Promise.resolve({ toolsets: [] }),
-  fetchDraft: () => Promise.resolve({ draft: { text: '' }, draft_version: '0' }),
-  saveDraft: () => Promise.resolve({ draft_version: '1' }),
-}))
+vi.mock(import('../../api/endpoints'), async (original) => {
+  const { agentHealth, clarifyPending, contractOutput: out } = await import('../../test/responses')
+  return {
+    ...await original(), fetchSession: vi.fn(),
+    fetchSessionYolo: () => Promise.resolve(out('session.yoloGet', { yolo_enabled: false })),
+    fetchReasoning: () => Promise.resolve(out('reasoning.get', { reasoning_effort: null })),
+    fetchClarifyPending: () => Promise.resolve(clarifyPending()),
+    fetchAgentHealth: () => Promise.resolve(agentHealth()),
+    fetchTranscribeCapability: () => Promise.resolve(out('transcribeCapability', { ok: true, available: false, provider: '', streaming: false, warm_supported: false })),
+    fetchBackgroundTasks: () => Promise.resolve(out('background.tasks', { session_id: 's1', tasks: [], pinned_count: 0, agent_available: false })),
+    fetchBotDeliveries: () => Promise.resolve(out('session.botDeliveries', { session_id: 's1', state: 'not_bot_chat', reason: null, deliveries: [] })),
+    fetchCommands: () => Promise.resolve(out('commands.list', { commands: [] })),
+    classifyCommand: vi.fn(() => Promise.resolve(out('commands.classify', { kind: 'text' }))),
+    fetchModels: () => Promise.resolve(out('models.list', { groups: [] })),
+    fetchToolsetsCatalog: () => Promise.resolve(out('toolsetsCatalog', { toolsets: [], selected_toolsets: [], using_defaults: false, default_toolsets: [] })),
+    fetchDraft: () => Promise.resolve(out('session.draftGet', { draft: { text: '', files: [] }, draft_version: '0' })),
+    saveDraft: () => Promise.resolve(out('session.draftSave', { ok: true, draft: { text: '', files: [] }, draft_version: '1' })),
+  }
+})
 // Count the real body, retaining React.memo when present. No production test props.
 vi.mock('../composer/Composer', async (original) => {
   const module = await original<typeof import('../composer/Composer')>()

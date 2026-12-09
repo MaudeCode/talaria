@@ -187,7 +187,7 @@ describe('clarification through the composer (TAL-362)', () => {
   })
 
   it('hides the question as soon as the last answer is sent (TAL-1384)', async () => {
-    vi.mocked(api.respondClarify).mockReturnValueOnce(new Promise(() => undefined) as never)
+    vi.mocked(api.respondClarify).mockReturnValueOnce(new Promise<never>(() => undefined))
     head = single
     renderChat()
     await screen.findByRole('dialog')

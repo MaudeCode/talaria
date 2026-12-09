@@ -15,18 +15,18 @@ const waiting: ConnectorOperationView = { op_id: 'op-page', settled: false, outc
   { name: 'gmail', title: 'Gmail', kind: 'connector', state: 'initiated', detail: '', connect_url: 'https://vendor.example.test/authorize/conn-1', launch: null, actions: ['skip'], env_fields: [] },
 ] }
 let operation = waiting
-vi.mock('../../api/endpoints', () => ({
+vi.mock(import('../../api/endpoints'), () => ({
   fetchConnectors: vi.fn(() => Promise.resolve(shared.page)),
   fetchConnectorTools: vi.fn(),
   dismissConnectorOffer: vi.fn(),
   onboardingOauthStart: vi.fn(),
   onboardingOauthPoll: vi.fn(),
   onboardingOauthCancel: vi.fn(),
-  setConnectorRule: vi.fn(() => Promise.resolve({ ok: true, revision: 'rev-8' })),
+  setConnectorRule: vi.fn(() => Promise.resolve(contractOutput('connectors.setPolicy', { ok: true, revision: 'rev-8' }))),
   connectConnector: vi.fn(() => Promise.resolve(waiting)),
   fetchConnectorOperation: vi.fn(() => Promise.resolve(operation)),
   respondConnectorOperation: vi.fn(({ action }: { action: string }) => { operation = { ...operation, settled: action === 'continue' }; return Promise.resolve(operation) }),
-  removeConnectorAccount: vi.fn(() => Promise.resolve({ ok: true })),
+  removeConnectorAccount: vi.fn(() => Promise.resolve(contractOutput('connectors.removeAccount', { ok: true }))),
 }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
@@ -34,6 +34,7 @@ import { showToast } from '../toast/toast'
 import { ConnectorsSection } from './ConnectorsSection'
 import { ConnectCard } from './ConnectCard'
 import { testQueryClient } from '../../test/fixtures'
+import { contractOutput } from '../../test/responses'
 
 function renderWith(ui: React.ReactNode) {
   const qc = testQueryClient()

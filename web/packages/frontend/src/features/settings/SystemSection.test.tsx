@@ -13,10 +13,12 @@ import { keys } from '../../api/queryKeys'
 let settingsState: Record<string, unknown> = {}
 /** Fields the server derives into every settings response (TAL-1569). */
 const SERVER_FIELDS = { update_channels: ['stable', 'nightly', 'experimental'] }
-vi.mock('../../api/endpoints', () => ({
+vi.mock(import('../../api/endpoints'), async () => {
+  const { agentHealth, contractOutput } = await import('../../test/responses')
+  return {
   restartAgent: vi.fn(), shutdownServer: vi.fn(), passkeyRegisterOptions: vi.fn(), passkeyRegister: vi.fn(), passkeyDelete: vi.fn(),
   fetchSettings: vi.fn(() => Promise.resolve(settingsState)),
-  fetchSystemHealth: vi.fn(() => Promise.resolve({ status: 'ok', display_state: 'ok', display_reason: null })),
+  fetchSystemHealth: vi.fn(() => Promise.resolve(contractOutput('ops.system', { status: 'ok', display_state: 'ok', display_reason: null }))),
   fetchAgentBackup: vi.fn(() => Promise.resolve({
     scope: 'agent_home', available: false, unavailable_reason: 'agent_unavailable',
     server: 'fixture.invalid', profile: 'default', retention_seconds: 3600, job: null,
@@ -25,18 +27,24 @@ vi.mock('../../api/endpoints', () => ({
   fetchAgentRestore: vi.fn(() => Promise.resolve({
     available: false, can_upload: false, server: 'fixture.invalid', profile: 'default', job: null,
   } satisfies AgentRestoreStatus)),
-  fetchAgentHealth: vi.fn(() => Promise.resolve({ alive: true, display_state: 'ok', display_reason: null })),
+  fetchAgentHealth: vi.fn(() => Promise.resolve(agentHealth({ display_reason: null }))),
   fetchUpdatesCheck: vi.fn(() => Promise.resolve({ cached: true, webui: current, agent: current })),
   checkUpdatesNow: vi.fn(),
   passkeysList: vi.fn(),
   applyUpdates: vi.fn(),
-  cancelUpdateNotification: vi.fn(() => Promise.resolve({ id: '00000000-0000-4000-8000-000000000001' })),
+  cancelUpdateNotification: vi.fn((id: string) => Promise.resolve(contractOutput('updateNotifications.cancel', {
+    id, kind: 'update', target: 'webui', phase: 'failed', severity: 'warning', persistent: false, requires_acknowledgement: false, actions: [], destination: null,
+    title: 'Talaria Web update', message: 'Update cancelled', created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:01Z', read_at: null, acknowledged_at: null,
+    acknowledged_action_id: null, verified_revision: null, verified_version: null, detail: null, unread: false, active: false, requires_interaction: false, can_dismiss: true,
+    steps: [], waiting_for_restart: false, presents_dialog: false, dialog_close: 'none',
+  }))),
   saveSettings: vi.fn(),
-  fetchMcpServers: vi.fn(() => Promise.resolve({ servers: [] })),
-  fetchMcpTools: vi.fn(() => Promise.resolve({ tools: [] })),
+  fetchMcpServers: vi.fn(() => Promise.resolve(contractOutput('mcp.servers', { servers: [] }))),
+  fetchMcpTools: vi.fn(() => Promise.resolve(contractOutput('mcp.tools', { tools: [] }))),
   toggleMcpServer: vi.fn(),
   fetchUpdatesSummary: vi.fn(),
-}))
+  }
+})
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { showToast } from '../toast/toast'
@@ -45,6 +53,7 @@ import { AccessSection } from './AccessSection'
 import { UpdatesCheckSchema, type UpdateTargetSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import { testQueryClient } from '../../test/fixtures'
+import { passkeysList } from '../../test/responses'
 
 /** A server-decided update target (TAL-559): the raw check fields plus the server's state and apply availability. */
 type Target = z.infer<typeof UpdateTargetSchema>
@@ -738,8 +747,8 @@ describe('SystemSection Web versions and the installed Agent (TAL-2836)', () => 
 describe('Access passkeys (TAL-1179)', () => {
   it('removes a deleted passkey at once and restores it with the error on refusal', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.passkeysList).mockResolvedValue({ credentials: [{ id: 'k1', label: 'Laptop' }, { id: 'k2', label: 'Phone' }] } as never)
-    vi.mocked(api.passkeyDelete).mockReturnValue(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.passkeysList).mockResolvedValue(passkeysList(['k1', 'Laptop'], ['k2', 'Phone']))
+    vi.mocked(api.passkeyDelete).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
     const qc = testQueryClient()
     const bootstrap = { ...DEFAULT_BOOTSTRAP, auth: { ...DEFAULT_BOOTSTRAP.auth, passkey_feature_flag: true } }
     render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={bootstrap}><AccessSection /></BootstrapContext.Provider></QueryClientProvider>)

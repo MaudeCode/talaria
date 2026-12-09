@@ -6,7 +6,7 @@ import type { Bootstrap } from '@maudecode/talaria-web-contracts'
 import { ApiError } from '../../schemas/common'
 import { resetAppRootForTests } from '../../lib/appRoot'
 
-vi.mock('../../api/endpoints', () => ({ login: vi.fn(), passkeyOptions: vi.fn(), passkeyLogin: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ login: vi.fn(), passkeyOptions: vi.fn(), passkeyLogin: vi.fn() }))
 vi.mock('./passkeys', () => ({ passkeysSupported: () => true, decodeRequestOptions: (pk: unknown) => pk, encodeAssertion: () => ({ id: 'synthetic-credential' }) }))
 import * as api from '../../api/endpoints'
 import { LoginPage } from './LoginPage'

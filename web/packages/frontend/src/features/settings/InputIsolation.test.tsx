@@ -42,34 +42,37 @@ vi.mock('../../app/bootstrap', async (original) => {
 })
 const skills = ['abcdefghij one', 'abcdefghij two', 'zebra'].map((name) => ({ name, description: name, category: 'test' }))
 const tools = skills.map((s) => ({ name: s.name, server: 'test', status: 'active' }))
-vi.mock('../../api/endpoints', async (original) => ({
-  ...await original<typeof import('../../api/endpoints')>(),
-  fetchWorkspaces: vi.fn(() => Promise.resolve({ workspaces: [{ path: '/test/one', name: 'One' }, { path: '/test/two', name: 'Two' }], last: null })),
+vi.mock(import('../../api/endpoints'), async (original) => {
+  const { agentHealth, contractOutput, passkeysList, pendingWritesList } = await import('../../test/responses')
+  return {
+  ...await original(),
+  fetchWorkspaces: vi.fn(() => Promise.resolve(contractOutput('workspaces.list', { workspaces: [{ path: '/test/one', name: 'One' }, { path: '/test/two', name: 'Two' }], last: null }))),
   // The server's filter answer: each call returns new row objects, as a real response does.
   fetchProviders: vi.fn((q = '') => {
     const providers = [{ id: 'one', has_key: true, setup: 'key' as const }, { id: 'two', has_key: true, setup: 'key' as const }, { id: 'local', has_key: true, is_self_hosted: true, base_url: '', setup: 'self_hosted' as const }].filter((p) => p.id.includes(q))
-    return Promise.resolve({ providers, groups: providers.length ? [{ id: 'available', provider_ids: providers.map((p) => p.id) }] : [] })
+    return Promise.resolve(contractOutput('providers.list', { providers, groups: providers.length ? [{ id: 'available', provider_ids: providers.map((p) => p.id) }] : [] }))
   }),
-  fetchProviderQuotas: vi.fn(() => Promise.resolve({ sources: [] })),
-  fetchModels: vi.fn(() => Promise.resolve({ groups: [] })),
+  fetchProviderQuotas: vi.fn(() => Promise.resolve(contractOutput('providers.quotas', { version: 1, computed_at: '2030-01-01T00:00:00Z', scope_id: 's', profile_id: 'default', active_provider: null, requested_source_id: null, missing_source: false, sources: [] }))),
+  fetchModels: vi.fn(() => Promise.resolve(contractOutput('models.list', { groups: [] }))),
 
   saveSettings: vi.fn(),
-  fetchSkillContent: vi.fn(() => Promise.resolve({ content: 'Skill content', editable: false })),
-  fetchSettings: vi.fn(() => Promise.resolve({ password_auth_enabled: true, password_state: 'ok' as const, default_model: '' })),
-  fetchSystemHealth: vi.fn(() => Promise.resolve({ status: 'ok' })),
-  fetchAgentHealth: vi.fn(() => Promise.resolve({ alive: true })),
-  fetchUpdatesCheck: vi.fn(() => Promise.resolve({})),
-  fetchWhatsNew: vi.fn(() => Promise.resolve({ announcement: null, eligible: false, observation: null, acknowledgement: null })),
-  passkeysList: vi.fn(() => Promise.resolve({ credentials: [{ id: 'one', label: 'Laptop' }, { id: 'two', label: 'Phone' }] })),
+  fetchSkillContent: vi.fn(() => Promise.resolve(contractOutput('skills.content', { content: 'Skill content', editable: false }))),
+  fetchSettings: vi.fn(() => Promise.resolve(contractOutput('settings.get', { password_auth_enabled: true, password_state: 'ok' as const, default_model: '' }))),
+  fetchSystemHealth: vi.fn(() => Promise.resolve(contractOutput('ops.system', { status: 'ok', display_state: 'ok' }))),
+  fetchAgentHealth: vi.fn(() => Promise.resolve(agentHealth())),
+  fetchUpdatesCheck: vi.fn(() => Promise.resolve(contractOutput('updates.check', {}))),
+  fetchWhatsNew: vi.fn(() => Promise.resolve(contractOutput('whatsNew', { announcement: null, presentation: null, eligible: false, observation: null, acknowledgement: null }))),
+  passkeysList: vi.fn(() => Promise.resolve(passkeysList(['one', 'Laptop'], ['two', 'Phone']))),
   // The server's filter answer, as for providers and plugins.
-  fetchSkills: vi.fn(({ q = '' } = {}) => Promise.resolve({ skills: skills.filter((s) => s.name.includes(q)).map((s) => ({ ...s })), total: 3, categories: ['test'] })),
-  fetchSkillsUsage: vi.fn(() => Promise.resolve({ usage: Object.fromEntries(skills.map((s, i) => [s.name, { use_count: i + 1 }])) })),
-  fetchPendingWrites: vi.fn(() => Promise.resolve({ kind: 'skills', visible: false, enabled: false, items: [] })),
-  fetchMcpServers: vi.fn(() => Promise.resolve({ toggle_supported: true, servers: [{ name: 'test', status: 'configured', enabled: true, can_toggle: true, tool_count: 3 }] })),
+  fetchSkills: vi.fn(({ q = '' } = {}) => Promise.resolve(contractOutput('skills.list', { skills: skills.filter((s) => s.name.includes(q)).map((s) => ({ ...s })), total: 3, categories: ['test'], profile: 'default' }))),
+  fetchSkillsUsage: vi.fn(() => Promise.resolve(contractOutput('skills.usage', { usage: Object.fromEntries(skills.map((s, i) => [s.name, { use_count: i + 1 }])) }))),
+  fetchPendingWrites: vi.fn(() => Promise.resolve(pendingWritesList('skills'))),
+  fetchMcpServers: vi.fn(() => Promise.resolve(contractOutput('mcp.servers', { toggle_supported: true, servers: [{ name: 'test', status: 'configured', enabled: true, can_toggle: true, tool_count: 3 }] }))),
   // The server's filter answer: each call returns new row objects, as a real response does.
-  fetchPlugins: vi.fn((q = '') => Promise.resolve({ read_only: false, total: 2, plugins: [{ key: 'one', name: 'One', enabled: true, update: { available: true } }, { key: 'two', name: 'Two', enabled: true, settings: [] }].filter((p) => p.key.includes(q)) })),
-  fetchMcpTools: vi.fn((q: string) => Promise.resolve({ tools: tools.filter((t) => t.name.includes(q)).map((t) => ({ ...t })), total: 3 })),
-}))
+  fetchPlugins: vi.fn((q = '') => Promise.resolve(contractOutput('plugins', { read_only: false, total: 2, plugins: [{ key: 'one', name: 'One', enabled: true, update: { available: true } }, { key: 'two', name: 'Two', enabled: true, settings: [] }].filter((p) => p.key.includes(q)) }))),
+  fetchMcpTools: vi.fn((q: string) => Promise.resolve(contractOutput('mcp.tools', { tools: tools.filter((t) => t.name.includes(q)).map((t) => ({ ...t })), total: 3 }))),
+  }
+})
 import * as api from '../../api/endpoints'
 import { configureClient, post, resetClientForTests, type Transport } from '../../api/client'
 import { ApiError } from '../../schemas/common'

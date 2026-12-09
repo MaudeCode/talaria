@@ -31,7 +31,7 @@ vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class { dispose = noop
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 vi.mock('../../api/client', async (importOriginal) => ({ ...await importOriginal<typeof import('../../api/client')>(), post: vi.fn() }))
-vi.mock('../../api/endpoints', async (importOriginal) => ({ ...await importOriginal<typeof import('../../api/endpoints')>(), saveSettings: vi.fn() }))
+vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...await importOriginal(), saveSettings: vi.fn() }))
 import { post } from '../../api/client'
 import { saveSettings } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'

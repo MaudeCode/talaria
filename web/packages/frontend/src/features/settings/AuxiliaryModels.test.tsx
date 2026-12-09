@@ -29,7 +29,7 @@ const CATALOG = {
 
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('../toast/toast', () => ({ showToast: toast }))
-vi.mock('../../api/endpoints', () => ({
+vi.mock(import('../../api/endpoints'), () => ({
   fetchAuxiliaryModels: vi.fn(),
   setAuxiliaryModel: vi.fn(),
   setDelegation: vi.fn(),

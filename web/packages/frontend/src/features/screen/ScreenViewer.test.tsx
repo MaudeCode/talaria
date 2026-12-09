@@ -19,7 +19,7 @@ vi.mock('@novnc/novnc', () => ({
     disconnect() { (this as unknown as { disconnected: boolean }).disconnected = true }
   },
 }))
-vi.mock('../../api/endpoints', async (original) => ({ ...await original<object>(), leaseScreen, fetchScreenView }))
+vi.mock(import('../../api/endpoints'), async (original) => ({ ...await original(), leaseScreen, fetchScreenView }))
 
 const { ScreenViewer } = await import('./ScreenViewer')
 const running: ScreenView = { available: true, state: 'running', control: 'agent', install_command: null }

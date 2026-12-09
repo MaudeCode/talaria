@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 
-vi.mock('../../api/endpoints', () => ({ onboardingOauthStart: vi.fn(), onboardingOauthPoll: vi.fn(), onboardingOauthCancel: vi.fn(), connectConnector: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ onboardingOauthStart: vi.fn(), onboardingOauthPoll: vi.fn(), onboardingOauthCancel: vi.fn(), connectConnector: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { OAuthSignIn } from './OAuthSignIn'
 
@@ -174,7 +174,7 @@ describe('OAuthSignIn', () => {
   it('closes the sign-in on Cancel at once and brings it back when the cancel is refused (TAL-1179)', async () => {
     vi.mocked(api.onboardingOauthPoll).mockResolvedValue({ ok: true, status: 'pending', flow_id: 'flow-1' })
     let refuse!: (error: unknown) => void
-    vi.mocked(api.onboardingOauthCancel).mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.onboardingOauthCancel).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
     render(<OAuthSignIn provider="openai-codex" label="ChatGPT" signedIn={false} onApproved={vi.fn()} />)
     await startFlow()
     await act(async () => { screen.getByRole('button', { name: 'Cancel' }).click(); await Promise.resolve() })

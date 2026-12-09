@@ -16,7 +16,7 @@ import { renderRouted } from '../../test/router'
 import * as api from '../../api/endpoints'
 import { showToast } from '../toast/toast'
 
-vi.mock('../../api/endpoints', () => ({ fetchSettings: vi.fn(), saveSettings: vi.fn(), fetchModels: vi.fn(), fetchAuxiliaryModels: vi.fn(), fetchAgentHealth: vi.fn(), restartAgent: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchSettings: vi.fn(), saveSettings: vi.fn(), fetchModels: vi.fn(), fetchAuxiliaryModels: vi.fn(), fetchAgentHealth: vi.fn(), restartAgent: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 const initial = { bot_name: 'Hermes', send_key: 'enter', pinned_sessions_limit: 3, max_tokens: null, show_cli_sessions: false, sound_enabled: false }
 let user: UserEvent

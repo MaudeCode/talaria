@@ -6,7 +6,7 @@ import { PluginsSection } from './PluginsSection'
 import { deferred, testQueryClient } from '../../test/fixtures'
 import { showToast } from '../toast/toast'
 
-vi.mock('../../api/endpoints', () => ({ fetchPlugins: vi.fn(), updatePlugin: vi.fn(), updateAllPlugins: vi.fn(), setPluginAutoUpdate: vi.fn(), fetchPluginCatalog: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchPlugins: vi.fn(), updatePlugin: vi.fn(), updateAllPlugins: vi.fn(), setPluginAutoUpdate: vi.fn(), fetchPluginCatalog: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 
 beforeEach(() => vi.resetAllMocks())

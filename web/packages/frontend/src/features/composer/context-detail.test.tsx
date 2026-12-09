@@ -12,7 +12,7 @@ import { keys } from '../../api/queryKeys'
 import { invalidateSessionQueries } from '../../api/sessionQueries'
 import { testQueryClient } from '../../test/fixtures'
 
-vi.mock('../../api/endpoints', () => ({ fetchContextDetail: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchContextDetail: vi.fn() }))
 const detail: ContextDetail = { ...unavailableContextDetail(), available: true, reason: null, source: 'local_estimate', estimated: true,
   used_tokens: 3790, window_tokens: 256000, estimated_total: 3500,
   categories: [{ id: 'rules', tokens: 1000, percent: 0.390625, estimated: true }, { id: 'conversation', tokens: 0, percent: 0, estimated: true }],

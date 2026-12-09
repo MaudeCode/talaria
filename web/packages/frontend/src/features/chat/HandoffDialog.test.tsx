@@ -6,7 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionHandoff } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({ nativeHandoff: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ nativeHandoff: vi.fn() }))
 vi.mock('../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { showErrorToast } from '../toast/errorToast'

@@ -11,7 +11,7 @@ import { parseChatEvent } from '@maudecode/talaria-web-contracts'
 let readyState = 1
 const opened: { streamId: string; replay: { afterSeq: number; afterEventId: string } | 'tail' | null; onEvent: (event: ChatEvent, lastEventId: string) => void; onOpen: () => void; onError: (readyState: number) => void; close: ReturnType<typeof vi.fn> }[] = []
 
-vi.mock('../api/endpoints', () => ({
+vi.mock(import('../api/endpoints'), () => ({
   fetchStreamStatus: vi.fn(() => Promise.resolve({ active: true, replay_available: true, stream_id: 'run-a', blocking_stream_id: null })),
   fetchSession: vi.fn(),
   startChat: vi.fn(),

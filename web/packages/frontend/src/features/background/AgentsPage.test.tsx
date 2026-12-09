@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import type { ReactNode } from 'react'
 import type { BackgroundTask, DelegationStatus } from '@maudecode/talaria-web-contracts'
 
-vi.mock('../../api/endpoints', () => ({ fetchBackgroundTasks: vi.fn(), stopBackgroundTask: vi.fn(), dismissBackgroundTask: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ fetchBackgroundTasks: vi.fn(), stopBackgroundTask: vi.fn(), dismissBackgroundTask: vi.fn() }))
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: ReactNode }) => <a>{children}</a> }))
 import * as api from '../../api/endpoints'
 import { AgentsPage } from './AgentsPage'

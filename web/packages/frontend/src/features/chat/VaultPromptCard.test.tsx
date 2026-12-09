@@ -129,7 +129,7 @@ describe('password-manager prompts (TAL-887)', () => {
 
   it('leaves on Skip at once and comes back empty when the relay fails (TAL-1384)', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.respondClarify).mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.respondClarify).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
     renderHead(fixture.code.pending)
     expect(await screen.findByRole('dialog', { name: 'Code for login.example.com' })).toBeTruthy()
     await userEvent.type(screen.getByLabelText('Code'), '4815')

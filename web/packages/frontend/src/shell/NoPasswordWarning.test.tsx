@@ -18,8 +18,8 @@ import { closeMobileSidebar, toggleMobileSidebar, toggleSidebarCollapsed } from 
 vi.mock('../features/sessions/useNewChat', () => ({ useNewChat: () => vi.fn() }))
 vi.mock('../features/notifications/UpdateNotificationCenter', () => ({ UpdateNotificationCenterButton: () => null }))
 vi.mock('../extensions/registry', () => ({ useExtensionManifests: () => ({ data: { manifests: [] } }) }))
-vi.mock('../api/endpoints', async (original) => ({ ...await original<object>(), saveSettings: vi.fn(), fetchSettings: vi.fn(), fetchBootstrap: vi.fn() }))
-vi.mock('../app/queries', async (original) => ({ ...await original<object>(), useDashboardStatusQuery: () => ({ data: {} }) }))
+vi.mock(import('../api/endpoints'), async (original) => ({ ...await original(), saveSettings: vi.fn(), fetchSettings: vi.fn(), fetchBootstrap: vi.fn() }))
+vi.mock('../app/queries', async (original) => ({ ...await original(), useDashboardStatusQuery: () => ({ data: {} }) }))
 
 type Layout = 'expanded' | 'rail' | 'drawer'
 const MESSAGE = 'This instance is accessible without authentication.'

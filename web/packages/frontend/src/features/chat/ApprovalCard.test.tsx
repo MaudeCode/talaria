@@ -6,7 +6,7 @@ import { act, fireEvent, render as renderView, screen, waitFor } from '@testing-
 import { deferred, queryWrapper } from '../../test/fixtures'
 import userEvent from '@testing-library/user-event'
 
-vi.mock('../../api/endpoints', () => ({ respondApproval: vi.fn(() => Promise.resolve({ ok: true })), fetchApprovalPending: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ respondApproval: vi.fn(() => Promise.resolve({ ok: true })), fetchApprovalPending: vi.fn() }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { ApprovalCard, ApprovalCards } from './ApprovalCard'
@@ -119,7 +119,7 @@ describe('ApprovalCard', () => {
 
   it('leaves as soon as it is answered and comes back when the answer is refused (TAL-1384)', async () => {
     let refuse!: (error: unknown) => void
-    vi.mocked(api.respondApproval).mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }) as never)
+    vi.mocked(api.respondApproval).mockReturnValueOnce(new Promise<never>((_, reject) => { refuse = reject }))
     const onResolved = vi.fn()
     render(<ApprovalCard sessionId="s1" pending={{ allowed_choices: ALL, approval_id: 'a5', command: 'rm -rf build' }} onResolved={onResolved} />)
     await userEvent.click(screen.getByRole('button', { name: /deny/i }))
