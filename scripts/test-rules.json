@@ -317,6 +317,19 @@
       },
       "message": "test-audit oversized: put each hosted scenario that boots a new app fixture in its own test case (docs/testing.md)"
     },
+    "hosted-pose-round-trip": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "^\\s*for\\s+\\(?(?:closed|landscape)\\b[^\\n]*\\bin\\s+\\["
+      ],
+      "nearby": {
+        "lines": 4,
+        "pattern": "\\b(?:fold|rotateDuoOuter)\\("
+      },
+      "message": "test-audit oversized: test each pose change in its own case that starts in the opposite pose and changes it once (docs/testing.md)"
+    },
     "leak-pasteboard": {
       "paths": [
         "app/"

@@ -34,6 +34,7 @@ final class DuoFoldHostedTests: XCTestCase {
         _ scenario: [String] = [],
         size inner: CGSize = HostedSize.duoInner,
         closed: Bool,
+        landscape: Bool = false,
         linkedSessionID: String? = nil,
         list: @MainActor (FixtureApp) async throws -> AnyView = { AnyView($0.sessionList()) }
     ) async throws -> Folding {
@@ -41,10 +42,11 @@ final class DuoFoldHostedTests: XCTestCase {
         fixture.pendingSessionID = linkedSessionID
         let display = HostedDuoDisplay()
         display.sizeClass = closed ? .compact : .regular
-        let size = closed ? HostedSize.duoOuter : inner
+        // `landscape` turns the closed Duo's outer display, as Tent Stand does.
+        let size = closed ? (landscape ? HostedSize.duoOuterLandscape : HostedSize.duoOuter) : inner
         let window = try hostWindow(FoldingDisplay(display: display, content: try await list(fixture)), size: size) {
             $0.horizontalSizeClass = closed ? .compact : .regular
-            $0.verticalSizeClass = .regular
+            $0.verticalSizeClass = closed && landscape ? .compact : .regular
         }
         if linkedSessionID == nil {
             try await openSidebar(in: window)
@@ -143,35 +145,49 @@ final class DuoFoldHostedTests: XCTestCase {
         return UITestFixtureURLProtocol.answeredPaths.withLock { $0.filter(chatPaths.contains) }
     }
 
-    func testARunningResponseKeepsItsStreamAndFetchesNothingAcrossClosingAndOpening() async throws {
-        let folding = try await openChatOnInnerDisplay(["--ui-test-chat-controls"])
+    func testARunningResponseKeepsItsStreamAndFetchesNothingWhenClosing() async throws {
+        try await assertRunningResponseSurvivesFold(closed: true)
+    }
+
+    func testARunningResponseKeepsItsStreamAndFetchesNothingWhenOpening() async throws {
+        try await assertRunningResponseSurvivesFold(closed: false)
+    }
+
+    private func assertRunningResponseSurvivesFold(closed: Bool) async throws {
+        let folding = try await openChatOnDuo(["--ui-test-chat-controls"], closed: !closed)
         let window = folding.window
         try await sendFromComposer("Run the deterministic fixture", in: window)
         _ = try await requireElement(in: window, label: "Waiting for control input.")
         _ = await awaitRenderedQuiet(in: window) { self.chatRequests() }
         let before = chatRequests()
 
-        for closed in [true, false] {
-            let moment = closed ? "Closing" : "Opening"
-            fold(folding, closed: closed)
-            _ = try await requireElement(in: window, label: "Stop response", "\(moment) the Duo lost the running response")
-            // Runs the rebuilt chat's main-actor tasks until its requests stop changing, so it sends anything it would.
-            _ = await awaitRenderedQuiet(in: window) { self.chatRequests() }
-            XCTAssertEqual(Array(chatRequests().dropFirst(before.count)), [], "\(moment) the Duo fetched the chat again")
-            let pinned = await awaitCondition { (try? self.transcriptScrollView(in: window, timeout: 0)).map(self.isAtBottom) == true }
-            XCTAssertTrue(pinned, "\(moment) the Duo moved a transcript that followed the response off the latest message")
-        }
+        let moment = closed ? "Closing" : "Opening"
+        fold(folding, closed: closed)
+        _ = try await requireElement(in: window, label: "Stop response", "\(moment) the Duo lost the running response")
+        // Runs the rebuilt chat's main-actor tasks until its requests stop changing, so it sends anything it would.
+        _ = await awaitRenderedQuiet(in: window) { self.chatRequests() }
+        XCTAssertEqual(Array(chatRequests().dropFirst(before.count)), [], "\(moment) the Duo fetched the chat again")
+        let pinned = await awaitCondition { (try? self.transcriptScrollView(in: window, timeout: 0)).map(self.isAtBottom) == true }
+        XCTAssertTrue(pinned, "\(moment) the Duo moved a transcript that followed the response off the latest message")
 
         HostedAccessibility.activate(try await requireElement(in: window, label: "Stop response"))
         _ = try await requireElement(in: window, label: "Stopped", "The run's end never reached the transcript")
     }
 
-    /// TAL-1052: turning the closed Duo to its outer display's landscape, as Tent Stand does, and back keeps the same
-    /// chat with its draft, staged file and running response. Resizing neither sends the draft nor starts, reconnects
-    /// or refetches anything, and a transcript that followed the response stays on its latest message.
-    func testRotatingTheOuterDisplayKeepsTheChatDraftFileAndRun() async throws {
+    /// TAL-1052: turning the closed Duo's outer display to landscape, as Tent Stand does, or back to portrait keeps the
+    /// same chat with its draft, staged file and running response. Resizing neither sends the draft nor starts,
+    /// reconnects or refetches anything, and a transcript that followed the response stays on its latest message.
+    func testTurningTheOuterDisplayToLandscapeKeepsTheChatDraftFileAndRun() async throws {
+        try await assertRotationKeepsTheChatDraftFileAndRun(landscape: true)
+    }
+
+    func testTurningTheOuterDisplayToPortraitKeepsTheChatDraftFileAndRun() async throws {
+        try await assertRotationKeepsTheChatDraftFileAndRun(landscape: false)
+    }
+
+    private func assertRotationKeepsTheChatDraftFileAndRun(landscape: Bool) async throws {
         let chats = ChatViewModelCache()
-        let window = try await openChatOnDuo(["--ui-test-chat-controls"], closed: true) {
+        let window = try await openChatOnDuo(["--ui-test-chat-controls"], closed: true, landscape: !landscape) {
             AnyView($0.sessionList(chats: chats))
         }.window
         try await sendFromComposer("Run the deterministic fixture", in: window)
@@ -185,33 +201,37 @@ final class DuoFoldHostedTests: XCTestCase {
         _ = await awaitRenderedQuiet(in: window) { self.chatRequests() }
         let before = chatRequests()
 
-        for landscape in [true, false] {
-            let moment = landscape ? "Turning the outer display to landscape" : "Turning it back to portrait"
-            rotateDuoOuter(window, landscape: landscape)
-            // Runs the resized chat's main-actor tasks until its requests stop changing, so it sends anything it would.
-            _ = await awaitRenderedQuiet(in: window) { self.chatRequests() }
-            XCTAssertTrue(fixtureChat(in: chats).viewModel === viewModel, "\(moment) replaced the chat's view model")
-            XCTAssertEqual(composerDraftText(in: window), "Tent rotation draft", "\(moment) lost the draft")
-            XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.id), [file.id], "\(moment) lost the staged file")
-            _ = try await requireElement(in: window, label: "Open attachment tent-notes.txt", "\(moment) hid the staged file")
-            _ = try await requireElement(in: window, label: "Waiting for control input.", "\(moment) lost the running response")
-            XCTAssertEqual(viewModel.activeStreamID, stream, "\(moment) started another stream")
-            XCTAssertEqual(Array(chatRequests().dropFirst(before.count)), [], "\(moment) sent, reconnected or refetched")
-            let pinned = await awaitCondition { (try? self.transcriptScrollView(in: window, timeout: 0)).map(self.isAtBottom) == true }
-            XCTAssertTrue(pinned, "\(moment) moved a transcript that followed the response off the latest message")
-            attachHostedScreenshot(window, name: landscape ? "outer-rotated-landscape" : "outer-rotated-back")
-        }
+        let moment = landscape ? "Turning the outer display to landscape" : "Turning it to portrait"
+        rotateDuoOuter(window, landscape: landscape)
+        // Runs the resized chat's main-actor tasks until its requests stop changing, so it sends anything it would.
+        _ = await awaitRenderedQuiet(in: window) { self.chatRequests() }
+        XCTAssertTrue(fixtureChat(in: chats).viewModel === viewModel, "\(moment) replaced the chat's view model")
+        XCTAssertEqual(composerDraftText(in: window), "Tent rotation draft", "\(moment) lost the draft")
+        XCTAssertEqual(viewModel.attachmentCoordinator.composerAttachments.map(\.id), [file.id], "\(moment) lost the staged file")
+        _ = try await requireElement(in: window, label: "Open attachment tent-notes.txt", "\(moment) hid the staged file")
+        _ = try await requireElement(in: window, label: "Waiting for control input.", "\(moment) lost the running response")
+        XCTAssertEqual(viewModel.activeStreamID, stream, "\(moment) started another stream")
+        XCTAssertEqual(Array(chatRequests().dropFirst(before.count)), [], "\(moment) sent, reconnected or refetched")
+        let pinned = await awaitCondition { (try? self.transcriptScrollView(in: window, timeout: 0)).map(self.isAtBottom) == true }
+        XCTAssertTrue(pinned, "\(moment) moved a transcript that followed the response off the latest message")
+        attachHostedScreenshot(window, name: landscape ? "outer-rotated-landscape" : "outer-rotated-portrait")
     }
 
-    /// TAL-1052: a reader scrolled up keeps the row at the top while the outer display turns to landscape and back.
-    func testTheReadersRowStaysAtTheTopAcrossRotatingTheOuterDisplay() async throws {
-        let window = try await openChatOnDuo(closed: true).window
+    /// TAL-1052: a reader scrolled up keeps the row at the top while the outer display turns to landscape or portrait.
+    func testTheReadersRowStaysAtTheTopWhenTurningTheOuterDisplayToLandscape() async throws {
+        try await assertReadersRowSurvivesRotation(landscape: true)
+    }
+
+    func testTheReadersRowStaysAtTheTopWhenTurningTheOuterDisplayToPortrait() async throws {
+        try await assertReadersRowSurvivesRotation(landscape: false)
+    }
+
+    private func assertReadersRowSurvivesRotation(landscape: Bool) async throws {
+        let window = try await openChatOnDuo(closed: true, landscape: !landscape).window
         let reading = try await scrollReaderToMiddle(in: window)
-        for landscape in [true, false] {
-            rotateDuoOuter(window, landscape: landscape)
-            let kept = await awaitCondition { self.readingRow(in: window) == reading }
-            XCTAssertTrue(kept, "Turning to \(landscape ? "landscape" : "portrait") moved the reader from \(reading) to \(readingRow(in: window) ?? "nothing")")
-        }
+        rotateDuoOuter(window, landscape: landscape)
+        let kept = await awaitCondition { self.readingRow(in: window) == reading }
+        XCTAssertTrue(kept, "Turning to \(landscape ? "landscape" : "portrait") moved the reader from \(reading) to \(readingRow(in: window) ?? "nothing")")
     }
 
     /// A chat with a message queued behind its held run.
@@ -318,45 +338,65 @@ final class DuoFoldHostedTests: XCTestCase {
     }
 
     /// TAL-2565: only focus the writer left in place is handed over; a dismissed keyboard stays down.
-    func testADismissedKeyboardStaysDownAcrossClosingAndOpening() async throws {
-        let folding = try await openChatOnInnerDisplay()
+    func testADismissedKeyboardStaysDownWhenClosing() async throws {
+        try await assertDismissedKeyboardStaysDown(closed: true)
+    }
+
+    func testADismissedKeyboardStaysDownWhenOpening() async throws {
+        try await assertDismissedKeyboardStaysDown(closed: false)
+    }
+
+    private func assertDismissedKeyboardStaysDown(closed: Bool) async throws {
+        let folding = try await openChatOnDuo(closed: !closed)
         let window = folding.window
         _ = try await requireElement(in: window, "The transcript never loaded", where: FixtureApp.isLoadedTranscriptRow)
         try await typeIntoComposer("Unfocused draft", in: window)
         XCTAssertTrue(try XCTUnwrap(mountedEditor(in: window)).resignFirstResponder())
 
-        for closed in [true, false] {
-            fold(folding, closed: closed)
-            // Runs the rebuilt chat's main-actor work until the editor settles, so a focus request it queued gets to run.
-            _ = await awaitRenderedQuiet(in: window) {
-                [self.composerDraftText(in: window) ?? "", self.mountedEditor(in: window)?.isFirstResponder == true ? "focused" : ""]
-            }
-            XCTAssertEqual(composerDraftText(in: window), "Unfocused draft")
-            XCTAssertFalse(mountedEditor(in: window)?.isFirstResponder ?? false,
-                           "\(closed ? "Closing" : "Opening") the Duo raised a dismissed keyboard")
+        fold(folding, closed: closed)
+        // Runs the rebuilt chat's main-actor work until the editor settles, so a focus request it queued gets to run.
+        _ = await awaitRenderedQuiet(in: window) {
+            [self.composerDraftText(in: window) ?? "", self.mountedEditor(in: window)?.isFirstResponder == true ? "focused" : ""]
         }
+        XCTAssertEqual(composerDraftText(in: window), "Unfocused draft")
+        XCTAssertFalse(mountedEditor(in: window)?.isFirstResponder ?? false,
+                       "\(closed ? "Closing" : "Opening") the Duo raised a dismissed keyboard")
     }
 
-    func testTheReadersRowStaysAtTheTopAcrossClosingAndOpening() async throws {
-        let folding = try await openChatOnInnerDisplay()
+    func testTheReadersRowStaysAtTheTopWhenClosing() async throws {
+        try await assertReadersRowSurvivesFold(closed: true)
+    }
+
+    func testTheReadersRowStaysAtTheTopWhenOpening() async throws {
+        try await assertReadersRowSurvivesFold(closed: false)
+    }
+
+    private func assertReadersRowSurvivesFold(closed: Bool) async throws {
+        let folding = try await openChatOnDuo(closed: !closed)
         let window = folding.window
         let reading = try await scrollReaderToMiddle(in: window)
-        await attachRealizedTranscript(window, name: "duo-reader-1-open")
+        await attachRealizedTranscript(window, name: closed ? "duo-reader-open" : "duo-reader-closed")
 
-        for closed in [true, false] {
-            fold(folding, closed: closed)
-            let kept = await awaitCondition { self.readingRow(in: window) == reading }
-            XCTAssertTrue(kept, "\(closed ? "Closing" : "Opening") the Duo moved the reader from \(reading) to \(readingRow(in: window) ?? "nothing")")
-            await attachRealizedTranscript(window, name: closed ? "duo-reader-2-closed" : "duo-reader-3-reopened")
-        }
+        fold(folding, closed: closed)
+        let kept = await awaitCondition { self.readingRow(in: window) == reading }
+        XCTAssertTrue(kept, "\(closed ? "Closing" : "Opening") the Duo moved the reader from \(reading) to \(readingRow(in: window) ?? "nothing")")
+        await attachRealizedTranscript(window, name: closed ? "duo-reader-after-closing" : "duo-reader-after-opening")
     }
 
-    func testTheSameChatKeepsListenAndDictationAcrossClosingAndOpening() async throws {
+    func testTheSameChatKeepsListenAndDictationWhenClosing() async throws {
+        try await assertListenAndDictationSurviveFold(closed: true)
+    }
+
+    func testTheSameChatKeepsListenAndDictationWhenOpening() async throws {
+        try await assertListenAndDictationSurviveFold(closed: false)
+    }
+
+    private func assertListenAndDictationSurviveFold(closed: Bool) async throws {
         let player = HostedListenPlayer()
         var viewModel: ChatViewModel!
         var session: SessionSummary!
         let chats = ChatViewModelCache()
-        let folding = try await openChatOnInnerDisplay { fixture in
+        let folding = try await openChatOnDuo(closed: !closed) { fixture in
             session = try await fixture.session()
             viewModel = ChatViewModel(
                 session: session,
@@ -383,29 +423,35 @@ final class DuoFoldHostedTests: XCTestCase {
         let started = await awaitCondition { self.composerDraftText(in: window) == "Fold" }
         XCTAssertTrue(started, "Dictation never reached the composer")
 
-        for (closed, words) in [(true, "Fold the phone"), (false, "Fold the phone open")] {
-            let moment = closed ? "closing" : "opening"
-            fold(folding, closed: closed)
-            let kept = chats.chat(for: session, server: UITestFixtureEnvironment.serverURL) {
-                XCTFail("The chat's view model was not kept")
-                return viewModel
-            }
-            XCTAssertTrue(kept.viewModel === viewModel, "The chat has a new view model after \(moment)")
-            XCTAssertEqual(viewModel.listenPlaybackPhase, .playing, "Listen stopped on \(moment) the Duo")
-            _ = try await requireElement(in: window, label: "0:12 of 1:00", "The Listen bar lost its place on \(moment)")
-            XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Pause audio"), "Listen paused on \(moment)")
-
-            XCTAssertTrue(viewModel.voiceInput.isListening, "Dictation stopped on \(moment) the Duo")
-            viewModel.voiceInput.applyRecognizedTranscript(words)
-            let dictated = await awaitCondition { self.composerDraftText(in: window) == words }
-            XCTAssertTrue(dictated, "Dictation after \(moment) never reached the composer: \(composerDraftText(in: window) ?? "none")")
+        let moment = closed ? "closing" : "opening"
+        fold(folding, closed: closed)
+        let kept = chats.chat(for: session, server: UITestFixtureEnvironment.serverURL) {
+            XCTFail("The chat's view model was not kept")
+            return viewModel
         }
+        XCTAssertTrue(kept.viewModel === viewModel, "The chat has a new view model after \(moment)")
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .playing, "Listen stopped on \(moment) the Duo")
+        _ = try await requireElement(in: window, label: "0:12 of 1:00", "The Listen bar lost its place on \(moment)")
+        XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Pause audio"), "Listen paused on \(moment)")
+
+        XCTAssertTrue(viewModel.voiceInput.isListening, "Dictation stopped on \(moment) the Duo")
+        viewModel.voiceInput.applyRecognizedTranscript("Fold the phone")
+        let dictated = await awaitCondition { self.composerDraftText(in: window) == "Fold the phone" }
+        XCTAssertTrue(dictated, "Dictation after \(moment) never reached the composer: \(composerDraftText(in: window) ?? "none")")
         viewModel.voiceInput.stopBeforeSubmittingDraft()
         viewModel.stopListening()
     }
 
-    func testAnExpandedDisclosureStaysExpandedAcrossClosingAndOpening() async throws {
-        let folding = try await openChatOnInnerDisplay(["--ui-test-long-bodies"])
+    func testAnExpandedDisclosureStaysExpandedWhenClosing() async throws {
+        try await assertExpandedDisclosureSurvivesFold(closed: true)
+    }
+
+    func testAnExpandedDisclosureStaysExpandedWhenOpening() async throws {
+        try await assertExpandedDisclosureSurvivesFold(closed: false)
+    }
+
+    private func assertExpandedDisclosureSurvivesFold(closed: Bool) async throws {
+        let folding = try await openChatOnDuo(["--ui-test-long-bodies"], closed: !closed)
         let window = folding.window
         func isVisible(_ element: NSObject) -> Bool { window.bounds.contains(element.accessibilityFrame) }
         // The latest row finishes its entry before the toggle, as `testLongBodiesOpenCollapsedAndExpandInPlace` waits.
@@ -437,11 +483,9 @@ final class DuoFoldHostedTests: XCTestCase {
         // The expanded body is long enough that its Show less can sit below the screen.
         _ = try await requireElement(in: window, label: "Show less", "The long body did not expand")
 
-        for closed in [true, false] {
-            fold(folding, closed: closed)
-            let expanded = await awaitElement(in: window, label: "Show less")
-            XCTAssertNotNil(expanded, "\(closed ? "Closing" : "Opening") the Duo collapsed the expanded body")
-        }
+        fold(folding, closed: closed)
+        let expanded = await awaitElement(in: window, label: "Show less")
+        XCTAssertNotNil(expanded, "\(closed ? "Closing" : "Opening") the Duo collapsed the expanded body")
     }
 
     /// Folding consumes an explicit inspector presentation; unfolding needs a new Files tap.
