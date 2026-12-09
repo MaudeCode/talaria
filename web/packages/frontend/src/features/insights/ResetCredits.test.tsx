@@ -11,7 +11,8 @@ import { ProviderQuotasSchema } from '@maudecode/talaria-web-contracts'
 import { ProviderQuotaRows } from './ProviderQuotaRows'
 import { ResetCredits } from './ResetCredits'
 import { useProviderQuotas } from '../../lib/useProviderQuotas'
-import { providerQuotasFixture, testQueryClient } from '../../test/fixtures'
+import { testQueryClient } from '../../test/fixtures'
+import { providerQuotas } from '../../test/responses'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchResetCredits: vi.fn(), redeemResetCredit: vi.fn(), fetchProviderQuotas: vi.fn(), fetchOpenRouterCostHistory: vi.fn() }))
 
@@ -104,7 +105,7 @@ describe('ResetCredits (TAL-2681)', () => {
 
   it('offers the resets of an exhausted account, which has no windows to show', async () => {
     vi.mocked(api.fetchResetCredits).mockResolvedValue(listed([FULL_A]))
-    const quotas = providerQuotasFixture([
+    const quotas = providerQuotas([
       { source_id: 'qsrc_codex', provider_id: 'openai-codex', provider_label: 'OpenAI Codex', account_label: 'work@example.test', status: 'unavailable', status_message: 'OpenAI Codex credential is unavailable.', windows: [], reset_credits: true },
     ], { active_provider: 'openai-codex' })
     const query = { data: quotas, isPending: false, isError: false, isFetching: false, error: null } as unknown as UseQueryResult<z.infer<typeof ProviderQuotasSchema>>
@@ -116,7 +117,7 @@ describe('ResetCredits (TAL-2681)', () => {
   })
 
   it('rereads the grants when the quota list is refreshed', async () => {
-    const quotas = providerQuotasFixture([
+    const quotas = providerQuotas([
       { source_id: 'qsrc_codex', provider_id: 'openai-codex', provider_label: 'OpenAI Codex', account_label: 'work@example.test', status: 'unavailable', windows: [], reset_credits: true },
     ], { active_provider: 'openai-codex' })
     vi.mocked(api.fetchProviderQuotas).mockResolvedValue(quotas)

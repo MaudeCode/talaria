@@ -47,8 +47,8 @@ import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { ProvidersPage, ProvidersSection } from './ProvidersSection'
 import { ProviderDetail } from './ProviderDetail'
 import { QuotaAlertsPage } from './QuotaAlerts'
-import { providerQuotasFixture, testQueryClient } from '../../test/fixtures'
-import { contractOutput } from '../../test/responses'
+import { testQueryClient } from '../../test/fixtures'
+import { contractOutput, providerQuotas } from '../../test/responses'
 
 const renderSection = (ui = <ProvidersSection />) => {
   const qc = testQueryClient()
@@ -67,7 +67,7 @@ async function renderAt(path = '/settings/providers') {
   return router
 }
 const DEFAULTS = { warning_remaining_percent: 25, critical_remaining_percent: 10, pace_tolerance_percent: 3, pace_warning_burn_rate_percent: 125, pace_critical_burn_rate_percent: 175, pace_minimum_elapsed_hours: 12 }
-const quotasWith = (sources: Record<string, unknown>[]) => providerQuotasFixture(sources, { computed_at: '2026-09-28T08:00:00Z', scope_id: 's', active_provider: 'openrouter' })
+const quotasWith = (sources: Record<string, unknown>[]) => providerQuotas(sources, { computed_at: '2026-09-28T08:00:00Z', scope_id: 's', active_provider: 'openrouter' })
 const anthropic = { id: 'anthropic', display_name: 'Anthropic', has_key: true, configured: true, is_active: true, key_source: 'env_file', key_source_kind: 'env', removable: true, configurable: true, is_oauth: false }
 const openrouter = { id: 'openrouter', display_name: 'OpenRouter', has_key: true, configured: true, key_source: 'env_file', key_source_kind: 'env' }
 const block = (id: string) => document.querySelector<HTMLElement>(`[data-provider="${id}"]`)!

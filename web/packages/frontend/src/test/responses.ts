@@ -74,6 +74,16 @@ export const passkeysList = (...credentials: [id: string, label: string][]) => c
   credentials: credentials.map(([id, label]) => ({ id, label, created_at: 1_700_000_000, last_used_at: null, sign_count: 0 })),
 })
 
+type ProviderQuotas = RouteOutput<'providers.quotas'>
+/**
+ * `GET /api/provider/quotas` around the test's sources. Each source and window gets the freshness fields every server read
+ * sets (TAL-1533) unless it names its own.
+ */
+export const providerQuotas = (sources: Record<string, unknown>[], value: Partial<ProviderQuotas> = {}) => contractOutput('providers.quotas', {
+  version: 1, computed_at: '2030-01-01T00:00:00Z', scope_id: 'qscope_test', profile_id: 'default', active_provider: null, requested_source_id: null, missing_source: false, ...value,
+  sources: sources.map((s) => ({ is_stale: s.status === 'stale', stale_since: null, ...s, windows: (s.windows as Record<string, unknown>[] | undefined)?.map((w) => ({ pace_needs_refresh: false, ...w })) })) as ProviderQuotas['sources'],
+})
+
 /** The endpoints module with every function a mock whose promise never settles; a test then answers the reads it feeds. */
 export function pendingEndpoints<M extends object>(real: M): M {
   return Object.fromEntries(Object.entries(real).map(([name, value]) => [name, typeof value === 'function' ? vi.fn(() => new Promise<never>(() => undefined)) : value])) as M

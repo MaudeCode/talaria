@@ -11,7 +11,8 @@ import { keys } from '../../api/queryKeys'
 import { BarChart } from './BarChart'
 import { InsightsPage } from './InsightsPage'
 import { ProviderQuotaRows } from './ProviderQuotaRows'
-import { providerQuotasFixture, testQueryClient } from '../../test/fixtures'
+import { testQueryClient } from '../../test/fixtures'
+import { providerQuotas } from '../../test/responses'
 
 /** The page's URL search, which `navigate` replaces as the router would. */
 const router = vi.hoisted(() => {
@@ -30,7 +31,7 @@ vi.mock('@tanstack/react-router', async () => {
 beforeEach(() => { router.set({ tab: 'usage', days: 30 }) })
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchInsights: vi.fn(), fetchProviderQuotas: vi.fn(() => new Promise<never>(() => undefined)) }))
 
-const quotas = providerQuotasFixture([
+const quotas = providerQuotas([
     {
       source_id: 'qsrc_paced', provider_id: 'anthropic', provider_label: 'Claude', account_label: 'Claude', plan: 'Max', is_active_provider: true, status: 'available',
       computed_at: '2030-01-01T00:00:00Z', fetched_at: '2030-01-01T00:00:00Z', urgency: { remaining: 'healthy', pace: 'warning' },
