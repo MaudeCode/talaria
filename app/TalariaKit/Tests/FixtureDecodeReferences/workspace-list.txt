@@ -14,7 +14,7 @@ DirectoryListResponse
       name: "README.md"
       path: "README.md"
       type: "file"
-      size: 8
+      size: 8.0
       modified: nil
       isDirectory: nil
   path: "."

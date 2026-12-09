@@ -17,16 +17,6 @@ public struct DiffHunk: Identifiable, Equatable, Decodable, Sendable {
         case newEnd
     }
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        header = container.decodeLossyStringIfPresent(forKey: .header) ?? ""
-        newStart = container.decodeLossyIntIfPresent(forKey: .newStart)
-        newEnd = container.decodeLossyIntIfPresent(forKey: .newEnd)
-        additions = container.decodeLossyIntIfPresent(forKey: .additions) ?? 0
-        deletions = container.decodeLossyIntIfPresent(forKey: .deletions) ?? 0
-        lines = (try? container.decodeIfPresent([DiffLine].self, forKey: .lines)) ?? []
-    }
-
     public var displayLabel: String {
         guard let start = newStart else { return header.isEmpty ? "Patch \(id + 1) of \(patchCount)" : header }
         let end = max(newEnd ?? start, start)
@@ -41,7 +31,7 @@ public struct DiffHunk: Identifiable, Equatable, Decodable, Sendable {
 
     /// Line ids run across the whole diff: a lazy stack flattens each hunk's rows into one list, where ids repeated from
     /// hunk to hunk would show one hunk's rows under another's header.
-    private static func numbered(_ hunks: [DiffHunk]) -> [DiffHunk] {
+    static func numbered(_ hunks: [DiffHunk]) -> [DiffHunk] {
         var nextLineID = 0
         return hunks.enumerated().map { index, hunk in
             var hunk = hunk
@@ -59,8 +49,10 @@ public struct DiffHunk: Identifiable, Equatable, Decodable, Sendable {
 }
 
 public struct DiffLine: Identifiable, Equatable, Decodable, Sendable {
-    public enum Kind: String, Equatable, Sendable {
+    public enum Kind: String, Equatable, Sendable, DecodingFallback {
         case addition, deletion, context
+
+        public static var fallback: Kind { .context }
     }
 
     public internal(set) var id = 0
@@ -73,14 +65,6 @@ public struct DiffLine: Identifiable, Equatable, Decodable, Sendable {
         case kind, text
         case oldLineNumber = "oldLine"
         case newLineNumber = "newLine"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        kind = container.decodeLossyStringIfPresent(forKey: .kind).flatMap(Kind.init(rawValue:)) ?? .context
-        text = container.decodeLossyStringIfPresent(forKey: .text) ?? ""
-        oldLineNumber = container.decodeLossyIntIfPresent(forKey: .oldLineNumber)
-        newLineNumber = container.decodeLossyIntIfPresent(forKey: .newLineNumber)
     }
 
     public var gutterLabel: String {

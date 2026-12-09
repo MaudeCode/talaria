@@ -307,7 +307,7 @@ final class APIClientGitTests: APIClientTestCase {
         let binaryClient = makeClient { request in
             apiTestJSONResponse("""
             {"diff": {"path": "logo.png", "kind": "unstaged", "binary": true, "too_large": false,
-              "additions": 0, "deletions": 0, "diff": ""}}
+              "additions": 0, "deletions": 0, "diff": "", "hunks": []}}
             """, for: request)
         }
         let binaryResponse = try await binaryClient.gitDiff(sessionID: "abc123", path: "logo.png")
@@ -318,7 +318,7 @@ final class APIClientGitTests: APIClientTestCase {
         let largeClient = makeClient { request in
             apiTestJSONResponse("""
             {"diff": {"path": "huge.txt", "kind": "unstaged", "binary": false, "too_large": true,
-              "additions": 0, "deletions": 0, "diff": ""}}
+              "additions": 0, "deletions": 0, "diff": "", "hunks": []}}
             """, for: request)
         }
         let largeResponse = try await largeClient.gitDiff(sessionID: "abc123", path: "huge.txt")

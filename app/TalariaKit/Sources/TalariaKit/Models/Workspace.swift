@@ -99,7 +99,7 @@ public struct WorkspaceEntry: Decodable, Equatable, Identifiable, Sendable {
     public let name: String?
     public let path: String?
     public let type: String?
-    public let size: Int?
+    public let size: Double?
     let modified: Double?
     let isDirectory: Bool?
 
@@ -109,8 +109,7 @@ public struct WorkspaceEntry: Decodable, Equatable, Identifiable, Sendable {
         case type
         case size
         case modified
-        case isDirectory
-        case isDir
+        case isDirectory = "isDir"
     }
 
     /// A file named outside a directory listing, such as a chat link's target.
@@ -123,16 +122,6 @@ public struct WorkspaceEntry: Decodable, Equatable, Identifiable, Sendable {
         isDirectory = false
     }
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        name = try container.decodeIfPresent(String.self, forKey: .name)
-        path = try container.decodeIfPresent(String.self, forKey: .path)
-        type = try container.decodeIfPresent(String.self, forKey: .type)
-        size = try container.decodeIfPresent(Int.self, forKey: .size)
-        modified = try container.decodeIfPresent(Double.self, forKey: .modified)
-        isDirectory = try container.decodeIfPresent(Bool.self, forKey: .isDirectory)
-            ?? container.decodeIfPresent(Bool.self, forKey: .isDir)
-    }
 }
 
 public struct FileResponse: Decodable, Equatable, Sendable {
