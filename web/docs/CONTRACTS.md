@@ -223,7 +223,12 @@ profile and execution ID. A read targets the notification UUID. Opening the
 inbox, the task or its saved output leaves the completion unread. The history
 and run file routes take an optional `job_store` to resolve the task in that
 store under the same managed-task policy. Hermes output filenames have only
-second precision and carry no execution ID.
+second precision and carry no execution ID. Each task also carries
+`notify_on_success` and `notify_on_failure` (default `true`): turning either off
+suppresses inbox notifications, unread markers, and toasts for matching outcomes
+(`succeeded`, or `failed` and `cancelled`), and hides previously recorded notices
+of that outcome. `GET /api/crons` advertises `notification_controls_supported: true`
+so older-server clients omit those strict-schema write fields when absent.
 
 A PR that intentionally changes an existing contract includes a
 `Contract Change` section in its body with the previous contract, the new

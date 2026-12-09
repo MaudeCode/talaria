@@ -134,6 +134,44 @@ final class TasksHostedTests: XCTestCase {
             .contains { $0.localizedCaseInsensitiveContains("Send as Written") })
     }
 
+    func testTaskEditorShowsNotificationControlsAndDisablesToastsWhenBothAreOff() async throws {
+        let fixture = try FixtureApp(for: self)
+        let job = try decode(
+            CronJob.self,
+            #"{"id":"digest","name":"Digest","prompt":"Summarize releases.","schedule_input":"0 7 * * *","toast_notifications":true,"notify_on_success":false,"notify_on_failure":false}"#
+        )
+        let window = try hostWindow(CronJobEditorSheet(
+            title: "Edit Task", client: fixture.client, draft: CronJobEditorDraft(job: job),
+            saveTitle: "Save", isSaving: false, errorMessage: nil, onSave: { _ in false }
+        ))
+        _ = try await requireElementScrolling(in: window, "Missing Notify on Success toggle") {
+            $0.accessibilityLabel == "Notify on Success"
+        }
+        _ = try await requireElementScrolling(in: window, "Missing Notify on Failure toggle") {
+            $0.accessibilityLabel == "Notify on Failure"
+        }
+        let toasts = try await requireElementScrolling(in: window, "Missing Toast Notifications toggle") {
+            $0.accessibilityLabel == "Toast Notifications"
+        }
+        XCTAssertTrue(toasts.accessibilityTraits.contains(.notEnabled), "Toast Notifications should be disabled when both notification toggles are off")
+        attachHostedScreenshot(window, name: "task-editor-notification-controls")
+
+        let legacyJob = try decode(
+            CronJob.self,
+            #"{"id":"legacy","name":"Legacy","prompt":"Summarize releases.","schedule_input":"0 7 * * *","toast_notifications":true}"#
+        )
+        let legacyWindow = try hostWindow(CronJobEditorSheet(
+            title: "Edit Task", client: fixture.client, draft: CronJobEditorDraft(job: legacyJob),
+            saveTitle: "Save", isSaving: false, errorMessage: nil, onSave: { _ in false }
+        ))
+        let legacyToasts = try await requireElementScrolling(in: legacyWindow, "Legacy editor missing Toast Notifications toggle") {
+            $0.accessibilityLabel == "Toast Notifications"
+        }
+        XCTAssertFalse(legacyToasts.accessibilityTraits.contains(.notEnabled))
+        XCTAssertFalse(HostedAccessibility.labels(in: legacyWindow).contains("Notify on Success"))
+        XCTAssertFalse(HostedAccessibility.labels(in: legacyWindow).contains("Notify on Failure"))
+    }
+
     func testTaskEditorKeepsItsDraftWhenTheJobPollLands() async throws {
         let fixture = try FixtureApp([UITestFixtureEnvironment.cronCompletionNotificationsArgument], for: self)
         let advertised = try await fixture.client.crons()

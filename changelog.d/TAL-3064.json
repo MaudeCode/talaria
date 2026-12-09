@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Per-task notification toggles for successful and unsuccessful scheduled runs on Web and iOS.",
+      "highlight": true,
+      "components": ["web", "app"],
+      "announcement": {
+        "title": "Task notification controls",
+        "description": "Choose per scheduled task whether successful runs, failed or stopped runs, and completion toasts notify you.",
+        "icon": "notifications"
+      }
+    }
+  ]
+}

@@ -46,11 +46,11 @@ _UPDATE_FIELDS = frozenset({
     "name", "prompt", "schedule", "deliver", "failure_deliver", "skills", "skill", "enabled", "model",
     "provider", "base_url", "reasoning_effort", "pinned", "script", "monitor_script", "monitor_url", "interpreter",
     "context_from", "enabled_toolsets", "attach_to_session", "workdir", "no_agent", "timezone", "grace_minutes",
-    "catch_up", "wrap_response", "profile", "toast_notifications", "monitor", "continuity",
+    "catch_up", "wrap_response", "profile", "toast_notifications", "notify_on_success", "notify_on_failure", "monitor", "continuity",
 })
 _CREATE_FIELDS = frozenset({
     "prompt", "schedule", "name", "deliver", "skills", "model", "provider", "repeat", "profile", "toast_notifications",
-    "owner_profile", "monitor", "continuity", *_PASSTHROUGH_FIELDS, *_SCHEDULE_POLICY_FIELDS,
+    "notify_on_success", "notify_on_failure", "owner_profile", "monitor", "continuity", *_PASSTHROUGH_FIELDS, *_SCHEDULE_POLICY_FIELDS,
 })
 _RUNNING: dict[str, float] = {}
 _RUNNING_LOCK = threading.Lock()
@@ -232,10 +232,18 @@ def _field_updates(body: dict, current_context_from=None) -> dict:
     return updates
 
 
+def _validate_notification_fields(body: dict) -> None:
+    for key in ("notify_on_success", "notify_on_failure"):
+        if key in body and body[key] is not None and not isinstance(body[key], bool):
+            raise InvalidParams(f"{key} must be a boolean")
+
+
 def job_for_api(job: dict) -> dict:
     payload = dict(job or {})
     payload.setdefault("profile", None)
     payload["toast_notifications"] = payload.get("toast_notifications") is not False
+    payload["notify_on_success"] = payload.get("notify_on_success") is not False
+    payload["notify_on_failure"] = payload.get("notify_on_failure") is not False
     payload["monitor"] = payload.get("monitor_url") or payload.get("monitor_script") or ""
     payload["continuity"] = any(str(ref).strip().lower() == "self" for ref in (payload.get("context_from") or []))
     payload["wrap_response_supported"] = True
@@ -295,19 +303,34 @@ def _stoppable(home: Path, live: dict[str, dict]) -> dict[str, dict]:
 def _recent_completions(home: Path, listed: list[dict]) -> list[dict]:
     """Read the Agent ledger without creating or migrating it as a polling side effect."""
     path = home / "cron" / "executions.db"
-    ids = [job["id"] for job in listed if job.get("id") and not job.get("recovery_only")]
-    if not ids or not path.is_file():
+    both, success_only, failure_only = [], [], []
+    for job in listed:
+        jid = job.get("id")
+        if not jid or job.get("recovery_only"):
+            continue
+        on_success = job.get("notify_on_success") is not False
+        on_failure = job.get("notify_on_failure") is not False
+        if on_success and on_failure:
+            both.append(jid)
+        elif on_success:
+            success_only.append(jid)
+        elif on_failure:
+            failure_only.append(jid)
+    if not (both or success_only or failure_only) or not path.is_file():
         return []
     try:
         with contextlib.closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
             db.row_factory = sqlite3.Row
             return [dict(row) for row in db.execute(
                 """SELECT id AS execution_id, job_id, status, finished_at FROM executions
-                   WHERE job_id IN (SELECT value FROM json_each(?))
-                     AND started_at IS NOT NULL AND finished_at IS NOT NULL
-                     AND status IN ('completed', 'failed', 'cancelled')
+                   WHERE started_at IS NOT NULL AND finished_at IS NOT NULL
+                     AND (
+                       (job_id IN (SELECT value FROM json_each(?)) AND status IN ('completed', 'failed', 'cancelled'))
+                       OR (job_id IN (SELECT value FROM json_each(?)) AND status = 'completed')
+                       OR (job_id IN (SELECT value FROM json_each(?)) AND status IN ('failed', 'cancelled'))
+                     )
                    ORDER BY julianday(finished_at) DESC, finished_at DESC, id DESC LIMIT 50""",
-                (json.dumps(ids),),
+                (json.dumps(both), json.dumps(success_only), json.dumps(failure_only)),
             )]
     except sqlite3.Error:
         log.debug("Cron completion ledger unavailable in %s", home, exc_info=True)
@@ -867,6 +890,7 @@ def register(registry) -> None:
     def create(ctx: CallContext, params: dict) -> dict:
         body = params.get("job") or {}
         _admit_fields(body, _CREATE_FIELDS, "set")
+        _validate_notification_fields(body)
         if not body.get("schedule"):
             raise InvalidParams("Missing required field(s): schedule")
         if not body.get("prompt") and not body.get("script") and not body.get("skills"):
@@ -881,6 +905,10 @@ def register(registry) -> None:
             post["profile"] = str(body["profile"]).strip()
         if body.get("toast_notifications") is False:
             post["toast_notifications"] = False
+        if body.get("notify_on_success") is False:
+            post["notify_on_success"] = False
+        if body.get("notify_on_failure") is False:
+            post["notify_on_failure"] = False
         if body.get("owner_profile"):
             post["owner_profile"] = str(body["owner_profile"]).strip()
         execution_home = params.get("execution_home")
@@ -929,6 +957,7 @@ def register(registry) -> None:
         job_id = _job_ref(params)
         body = params.get("updates") or {}
         _admit_fields(body, _UPDATE_FIELDS, "updated")
+        _validate_notification_fields(body)
         with _owned_store(profile_home_param(params)):
             existing = jobs.get_job(job_id)
             if not existing:

@@ -255,6 +255,53 @@ final class APIClientCronEndpointTests: APIClientTestCase {
         XCTAssertEqual(response.job?.toastNotifications, false)
     }
 
+    func testCronNotificationPreferencesEncodeWhenProvidedAndOmitWhenNil() async throws {
+        let createClient = makeClient(handler: expectRequest(method: "POST", path: "/api/crons/create", body: { body in
+            XCTAssertEqual(body["notify_on_success"] as? Bool, false)
+            XCTAssertEqual(body["notify_on_failure"] as? Bool, true)
+        }, reply: """
+            {
+              "ok": true,
+              "job": {
+                "id": "job-notify",
+                "name": "Failure only",
+                "prompt": "Check",
+                "schedule": "0 7 * * *",
+                "schedule_display": "0 7 * * *",
+                "schedule_input": "0 7 * * *",
+                "toast_notifications": true,
+                "notify_on_success": false,
+                "notify_on_failure": true
+              }
+            }
+            """))
+
+        let created = try await createClient.createCron(
+            prompt: "Check",
+            schedule: "0 7 * * *",
+            name: "Failure only",
+            deliver: "local",
+            skills: [],
+            model: nil,
+            provider: nil,
+            profile: nil,
+            toastNotifications: true,
+            notifyOnSuccess: false,
+            notifyOnFailure: true
+        )
+        XCTAssertEqual(created.job?.notifyOnSuccess, false)
+        XCTAssertEqual(created.job?.notifyOnFailure, true)
+
+        let legacyUpdateClient = makeClient(handler: expectRequest(method: "POST", path: "/api/crons/update", body: { body in
+            XCTAssertNil(body["notify_on_success"], "Older strict-schema servers reject unknown notification fields.")
+            XCTAssertNil(body["notify_on_failure"], "Older strict-schema servers reject unknown notification fields.")
+        }, reply: """
+            { "ok": true, "job": { "id": "job-legacy", "schedule_display": "0 7 * * *", "schedule_input": "0 7 * * *" } }
+            """))
+
+        _ = try await legacyUpdateClient.updateCron(jobID: "job-legacy", toastNotifications: false)
+    }
+
     func testCronCreateSendsProviderWhenSet() async throws {
         let client = makeClient(handler: expectRequest(method: "POST", path: "/api/crons/create", body: { body in
             XCTAssertEqual(body["provider"] as? String, "openai")

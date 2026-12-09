@@ -147,3 +147,41 @@ def test_list_reports_bounded_terminal_execution_ids_from_the_task_store(methods
     assert [(row["execution_id"], row["finished_at"]) for row in result.get("completions", [])] == [
         (f"run-{i:02}", stamp) for i in range(51, 1, -1)
     ]
+
+
+def test_list_skips_muted_outcomes_so_noisy_tasks_cannot_crowd_out_notified_runs(methods, monkeypatch, tmp_path) -> None:
+    jobs = types.SimpleNamespace(
+        use_cron_store=lambda home: contextlib.nullcontext(),
+        _jobs_lock=contextlib.nullcontext,
+        list_jobs=lambda **params: [
+            {"id": "noisy", "notify_on_success": False, "notify_on_failure": True},
+            {"id": "ok-only", "notify_on_success": True, "notify_on_failure": False},
+            {"id": "quiet", "notify_on_success": False, "notify_on_failure": False},
+            {"id": "normal"},
+        ],
+    )
+    monkeypatch.setattr(cron, "_jobs", lambda: jobs)
+    monkeypatch.setattr(cron, "job_for_api", lambda job: {**job, "notify_on_success": job.get("notify_on_success") is not False, "notify_on_failure": job.get("notify_on_failure") is not False})
+    monkeypatch.setattr(cron, "_live_executions", lambda home, ids: {})
+    monkeypatch.setattr(cron, "_stoppable", lambda home, live: {})
+    path = tmp_path / "cron" / "executions.db"
+    old_stamp = "2026-11-10T11:00:00+00:00"
+    new_stamp = "2026-11-10T12:00:00+00:00"
+    with contextlib.closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE executions(id TEXT PRIMARY KEY, job_id TEXT, status TEXT, started_at TEXT, finished_at TEXT)")
+        db.executemany("INSERT INTO executions VALUES (?, ?, ?, ?, ?)", [
+            *((f"noisy-ok-{i:02}", "noisy", "completed", new_stamp, new_stamp) for i in range(55)),
+            ("noisy-fail", "noisy", "failed", old_stamp, old_stamp),
+            ("ok-only-ok", "ok-only", "completed", old_stamp, old_stamp),
+            ("ok-only-fail", "ok-only", "failed", new_stamp, new_stamp),
+            ("ok-only-stop", "ok-only", "cancelled", new_stamp, new_stamp),
+            ("quiet-ok", "quiet", "completed", new_stamp, new_stamp),
+            ("quiet-fail", "quiet", "failed", new_stamp, new_stamp),
+            ("normal-ok", "normal", "completed", old_stamp, old_stamp),
+        ])
+
+    result = methods["cron.list"](None, params(tmp_path))
+
+    assert sorted(row["execution_id"] for row in result.get("completions", [])) == [
+        "noisy-fail", "normal-ok", "ok-only-ok",
+    ]

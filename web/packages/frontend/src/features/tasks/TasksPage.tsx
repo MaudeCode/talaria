@@ -463,6 +463,8 @@ function TaskDetail({ job, jobs, starting, unwritable, back, jobActions, onActio
               {!isScript && <Row label={m.cron_continuity_label()}>{job.continuity ? m.cron_toast_notifications_enabled() : m.cron_toast_notifications_disabled()}</Row>}
               {contextFrom.length > 0 && <Row label={m.cron_context_from_label()}>{contextFrom.join(', ')}</Row>}
               {job.reasoning_effort && <Row label={m.cron_reasoning_effort_label()}>{job.reasoning_effort}</Row>}
+              <Row label={m.cron_notify_on_success_label()}>{job.notify_on_success === false ? m.cron_toast_notifications_disabled() : m.cron_toast_notifications_enabled()}</Row>
+              <Row label={m.cron_notify_on_failure_label()}>{job.notify_on_failure === false ? m.cron_toast_notifications_disabled() : m.cron_toast_notifications_enabled()}</Row>
               <Row label={m.cron_toast_notifications_label()}>{job.toast_notifications === false ? m.cron_toast_notifications_disabled() : m.cron_toast_notifications_enabled()}</Row>
             </dl>
           </section>

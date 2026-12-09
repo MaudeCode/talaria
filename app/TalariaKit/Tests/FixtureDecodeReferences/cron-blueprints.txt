@@ -826,4 +826,6 @@ CronBlueprintFillResponse
     modelOptionID: nil
     profile: ""
     toastNotifications: true
+    notifyOnSuccess: nil
+    notifyOnFailure: nil
     responseWrapping: nil

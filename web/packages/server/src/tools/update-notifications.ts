@@ -25,8 +25,13 @@ export function updateNotificationOwner(session: SessionInfo | null): string {
 export type UpdateNotificationTarget = 'webui' | 'agent'
 /** `verifying`: the gateway restarted; the server is checking that the new gateway process and the Agent runtime answer (TAL-1138). */
 export type UpdateNotificationPhase = (typeof UpdateNotificationPhaseSchema.options)[number]
+/** Per-task completion notification preferences resolved from the job record (TAL-3064). */
+export interface CronNotificationPreferences { toast: boolean; onSuccess: boolean; onFailure: boolean }
+/** Successful completions follow `onSuccess`; unsuccessful completions (`failed`, `cancelled`) follow `onFailure`. */
+export const cronOutcomeNotifies = (prefs: CronNotificationPreferences, outcome: string): boolean =>
+  outcome === 'succeeded' ? prefs.onSuccess : prefs.onFailure
 /** `tab` names one open Talaria Web tab; rows stamped with a tab are visible only to that tab. `rootProfile`: `profile` names the root profile, which profile notices store as `default`. */
-export interface UpdateNotificationScope { owner: string; profile: string; serverOwner?: boolean; tab?: string | null; rootProfile?: boolean; cronJobs?: ReadonlyMap<string, boolean> }
+export interface UpdateNotificationScope { owner: string; profile: string; serverOwner?: boolean; tab?: string | null; rootProfile?: boolean; cronJobs?: ReadonlyMap<string, CronNotificationPreferences> }
 
 export interface CronCompletionCandidate {
   destination: CronHistoryDestination
@@ -727,6 +732,8 @@ export class UpdateNotificationStore {
     const peers = this.rows.filter((row) => row.kind === 'cron_completion' && row.owner === scope.owner && row.profile === scope.profile)
     const existing = new Set(peers.map((row) => row.notice_key))
     const additions = candidates.flatMap(({ destination, title, completed_at, outcome }) => {
+      const prefs = scope.cronJobs?.get(cronNotificationJobKey(destination.profile, destination.job_id))
+      if (prefs && !cronOutcomeNotifies(prefs, outcome)) return []
       const key = JSON.stringify([destination.profile, destination.job_id, destination.execution_id])
       if (existing.has(key)) return []
       existing.add(key)
@@ -872,7 +879,7 @@ export class UpdateNotificationStore {
     const notifications = visible.map((row) => {
       const notice = this.publish(row, tab, stale)
       const key = cronNoticeJobKey(row)
-      return key === null ? notice : { ...notice, show_toast: scope.cronJobs?.get(key) === true }
+      return key === null ? notice : { ...notice, show_toast: scope.cronJobs?.get(key)?.toast === true }
     })
     const clearableCount = scoped.filter(isDismissible).length
     const joinedAt = (row: StoredUpdateNotification) => row.watchers.find((watcher) => watcher.tab === tab)?.at ?? ''
@@ -1070,7 +1077,8 @@ export class UpdateNotificationStore {
     if (row.owner !== scope.owner || row.profile !== scope.profile) return false
     if (row.kind !== 'cron_completion') return true
     const key = cronNoticeJobKey(row)
-    return key !== null && scope.cronJobs?.has(key) === true
+    const prefs = key === null ? undefined : scope.cronJobs?.get(key)
+    return prefs !== undefined && cronOutcomeNotifies(prefs, row.phase)
   }
 
   private hasProtectedCapacity(row: StoredUpdateNotification): boolean {

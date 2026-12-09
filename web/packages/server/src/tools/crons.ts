@@ -9,7 +9,7 @@ import { SidecarError } from '../sidecar/client.js'
 import { stateDbSessionReadAsync } from '../sessions/state-db.js'
 import type { ProfileReach } from '../sessions/list.js'
 import { str } from '../util.js'
-import { cronNotificationJobKey, type CronCompletionCandidate, type UpdateNotificationScope, type UpdateNotificationStore } from './update-notifications.js'
+import { cronNotificationJobKey, cronOutcomeNotifies, type CronCompletionCandidate, type CronNotificationPreferences, type UpdateNotificationScope, type UpdateNotificationStore } from './update-notifications.js'
 
 export interface CronDeps {
   sidecar: () => SidecarLike | null
@@ -76,6 +76,8 @@ export function jobForApi(job: Dict, running = false): Dict {
   payload.next_run_at = nextRunValue(job)
   payload.last_run_at = job.last_run_at ?? (typeof job.last_run === 'number' || typeof job.last_run === 'string' ? job.last_run : null)
   payload.toast_notifications = payload.toast_notifications !== false
+  payload.notify_on_success = payload.notify_on_success !== false
+  payload.notify_on_failure = payload.notify_on_failure !== false
   payload.monitor = str(payload.monitor_url) || str(payload.monitor_script) || ''
   payload.continuity = (Array.isArray(payload.context_from) ? payload.context_from : []).some((r) => str(r).trim().toLowerCase() === 'self')
   const state = cronDerivedState(job)
@@ -547,7 +549,7 @@ export class CronService {
     const probe: StoreProbe = { unwritable: [] }
     const all = reach === 'all'
     let rows: StoredJob[]
-    try { rows = await this.storedJobs(active, probe) } catch (error) { if (error instanceof SidecarError && error.condition === 'cron_unavailable') return { jobs: [], cron_unavailable: true, unwritable_stores: [], wrap_response_supported: false }; throw error }
+    try { rows = await this.storedJobs(active, probe) } catch (error) { if (error instanceof SidecarError && error.condition === 'cron_unavailable') return { jobs: [], cron_unavailable: true, unwritable_stores: [], wrap_response_supported: false, notification_controls_supported: true }; throw error }
     // TAL-1381: hidden foreign rows are only counted, so they cost no projection.
     const managed = rows.filter((row) => row.managed)
     const others = rows.filter((row) => !row.managed)
@@ -563,12 +565,12 @@ export class CronService {
     }
     // TAL-810: a failing store is reported for the active profile and for every store whose jobs this list shows.
     const shownStores = new Set([active, ...shown.map((row) => row.profile)])
-    return { jobs: jobs.sort(compareListedJobs), ordered: true, all_profiles: all, active_profile: active, other_profile_count: reach === 'counted' ? others.length : 0, unwritable_stores: probe.unwritable.filter((store) => shownStores.has(store.profile)), wrap_response_supported: (await this.listStore(pickerHome)).wrap_response_supported === true }
+    return { jobs: jobs.sort(compareListedJobs), ordered: true, all_profiles: all, active_profile: active, other_profile_count: reach === 'counted' ? others.length : 0, unwritable_stores: probe.unwritable.filter((store) => shownStores.has(store.profile)), wrap_response_supported: (await this.listStore(pickerHome)).wrap_response_supported === true, notification_controls_supported: true }
   }
 
   /** Both Tasks and the inbox reconcile the same store listing. No session, output-file or display timestamp is an execution ID. */
   async reconcileCompletions(scope: UpdateNotificationScope, rows?: StoredJob[]): Promise<UpdateNotificationScope> {
-    const cronJobs = new Map<string, boolean>()
+    const cronJobs = new Map<string, CronNotificationPreferences>()
     const result = { ...scope, cronJobs }
     if (!this.deps.notifications) return result
     if (!rows) {
@@ -583,11 +585,17 @@ export class CronService {
       const jobId = str(job.id)
       const key = cronNotificationJobKey(profile, jobId)
       if (!managed || job.recovery_only === true || !validJobId(jobId)) continue
-      cronJobs.set(key, job.toast_notifications !== false)
+      const prefs: CronNotificationPreferences = {
+        toast: job.toast_notifications !== false,
+        onSuccess: job.notify_on_success !== false,
+        onFailure: job.notify_on_failure !== false,
+      }
+      cronJobs.set(key, prefs)
       for (const completion of completions ?? []) {
         const completedAt = completedAtSeconds(completion.finished_at)
         const outcome = completionOutcome(completion.status)
         if (completedAt === null || !Number.isFinite(new Date(completedAt * 1000).valueOf()) || outcome === 'unknown') continue
+        if (!cronOutcomeNotifies(prefs, outcome)) continue
         candidates.push({
           destination: { key: 'tasks.history', label: 'Open task history', job_id: jobId, profile, execution_id: completion.execution_id },
           title: str(job.name).trim() || jobId, completed_at: completedAt, outcome,
@@ -654,6 +662,8 @@ export class CronService {
     if (body.repeat !== null && body.repeat !== undefined) job.repeat = body.repeat
     if (profile !== null) job.profile = profile
     if (body.toast_notifications === false) job.toast_notifications = false
+    if (body.notify_on_success === false) job.notify_on_success = false
+    if (body.notify_on_failure === false) job.notify_on_failure = false
     job.owner_profile = active
     refuseScriptOnlyMonitor(job)
     await this.requireOwnerFields(body, job)

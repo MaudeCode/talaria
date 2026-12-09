@@ -22,6 +22,8 @@ public final class TasksViewModel {
     private var listedRunningJobs: Set<String> = []
     /// TAL-810: listed cron stores whose scheduler skips every run until the store is writable again.
     public private(set) var unwritableStores: [CronStoreHealth] = []
+    /// TAL-3064: whether the connected server accepts per-task `notify_on_success` and `notify_on_failure` fields.
+    public private(set) var supportsNotificationControls = false
     /// Server-provided deliver targets; `nil` while unknown or when the
     /// endpoint is unavailable (the editor then falls back to free text).
     public private(set) var deliveryOptions: [CronDeliveryOption]?
@@ -147,7 +149,9 @@ public final class TasksViewModel {
                 model: draft.trimmedModel,
                 provider: draft.trimmedProvider,
                 profile: draft.trimmedProfile,
-                toastNotifications: draft.toastNotifications
+                toastNotifications: draft.toastNotifications,
+                notifyOnSuccess: draft.notifyOnSuccess,
+                notifyOnFailure: draft.notifyOnFailure
             )
 
             guard response.ok != false else {
@@ -211,6 +215,8 @@ public final class TasksViewModel {
         sortsLocally = response.ordered != true
         jobs = sortsLocally ? (response.jobs ?? []).sorted(by: sortJobs) : response.jobs ?? []
         unwritableStores = response.unwritableStores
+        supportsNotificationControls = response.notificationControlsSupported == true
+            || jobs.contains { $0.notifyOnSuccess != nil || $0.notifyOnFailure != nil }
     }
 
     private func sortJobs(_ left: CronJob, _ right: CronJob) -> Bool {

@@ -116,7 +116,22 @@ struct CronJobEditorSheet: View {
                             .autocorrectionDisabled()
                     }
 
+                    if draft.notifyOnSuccess != nil {
+                        Toggle("Notify on Success", isOn: Binding(
+                            get: { draft.notifyOnSuccess ?? true },
+                            set: { draft.notifyOnSuccess = $0 }
+                        ))
+                    }
+
+                    if draft.notifyOnFailure != nil {
+                        Toggle("Notify on Failure", isOn: Binding(
+                            get: { draft.notifyOnFailure ?? true },
+                            set: { draft.notifyOnFailure = $0 }
+                        ))
+                    }
+
                     Toggle("Toast Notifications", isOn: $draft.toastNotifications)
+                        .disabled(draft.notifyOnSuccess == false && draft.notifyOnFailure == false)
 
                     if let wrapping = draft.responseWrapping {
                         SettingsPickerRow(

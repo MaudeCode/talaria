@@ -7,6 +7,8 @@ public struct CronJobsResponse: Decodable, Equatable, Sendable {
     /// TAL-810: listed cron stores whose writes fail, so their schedulers skip every run. Absent from older servers.
     /// A row that names no store is skipped.
     @LossyArray public private(set) var unwritableStores: [CronStoreHealth]
+    /// TAL-3064: `true` when the server accepts per-task `notify_on_success` and `notify_on_failure` fields.
+    public let notificationControlsSupported: Bool?
 }
 
 /// TAL-810: a listed profile's cron store whose writes fail (full disk, read-only mount, permissions). `error` and
@@ -104,6 +106,8 @@ public struct CronJob: Decodable, Equatable, Identifiable, Sendable {
     public let hasUnreadCompletion: Bool?
     public let completionNotifications: [CronCompletionNotice]?
     public let toastNotifications: Bool?
+    public let notifyOnSuccess: Bool?
+    public let notifyOnFailure: Bool?
     /// Absent when the server does not offer a per-task override.
     public let responseWrapping: CronResponseWrapping?
     /// Server-derived (TAL-296): the status, attention flag, and Resume/Pause choice. Running state comes from the
@@ -138,6 +142,8 @@ public struct CronJob: Decodable, Equatable, Identifiable, Sendable {
         case hasUnreadCompletion
         case completionNotifications
         case toastNotifications
+        case notifyOnSuccess
+        case notifyOnFailure
         case wrapResponseSupported
         case wrapResponse
         case derivedState
@@ -170,6 +176,8 @@ public struct CronJob: Decodable, Equatable, Identifiable, Sendable {
         hasUnreadCompletion = try container.decodeIfPresent(Bool.self, forKey: .hasUnreadCompletion)
         completionNotifications = container.decodeLossyArrayIfPresent(CronCompletionNotice.self, forKey: .completionNotifications)
         toastNotifications = try container.decodeIfPresent(Bool.self, forKey: .toastNotifications)
+        notifyOnSuccess = try container.decodeIfPresent(Bool.self, forKey: .notifyOnSuccess)
+        notifyOnFailure = try container.decodeIfPresent(Bool.self, forKey: .notifyOnFailure)
         if (try? container.decode(Bool.self, forKey: .wrapResponseSupported)) == true {
             switch try? container.decode(Bool.self, forKey: .wrapResponse) {
             case true?: responseWrapping = .on
@@ -650,6 +658,8 @@ public struct CronJobEditorDraft: Equatable, Sendable {
     public var modelOptionID: String?
     public var profile: String
     public var toastNotifications: Bool
+    public var notifyOnSuccess: Bool?
+    public var notifyOnFailure: Bool?
     public var responseWrapping: CronResponseWrapping?
 
     public init(
@@ -663,6 +673,8 @@ public struct CronJobEditorDraft: Equatable, Sendable {
         modelOptionID: String? = nil,
         profile: String = "",
         toastNotifications: Bool = true,
+        notifyOnSuccess: Bool? = nil,
+        notifyOnFailure: Bool? = nil,
         responseWrapping: CronResponseWrapping? = nil
     ) {
         self.name = name
@@ -675,6 +687,8 @@ public struct CronJobEditorDraft: Equatable, Sendable {
         self.modelOptionID = modelOptionID
         self.profile = profile
         self.toastNotifications = toastNotifications
+        self.notifyOnSuccess = notifyOnSuccess
+        self.notifyOnFailure = notifyOnFailure
         self.responseWrapping = responseWrapping
     }
 
@@ -690,6 +704,8 @@ public struct CronJobEditorDraft: Equatable, Sendable {
             modelOptionID: job.modelOptionID,
             profile: job.profile ?? "",
             toastNotifications: job.toastNotifications ?? true,
+            notifyOnSuccess: job.notifyOnSuccess,
+            notifyOnFailure: job.notifyOnFailure,
             responseWrapping: job.responseWrapping
         )
     }

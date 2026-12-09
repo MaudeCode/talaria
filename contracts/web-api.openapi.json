@@ -166167,6 +166167,12 @@
                           "toast_notifications": {
                             "type": "boolean"
                           },
+                          "notify_on_success": {
+                            "type": "boolean"
+                          },
+                          "notify_on_failure": {
+                            "type": "boolean"
+                          },
                           "running": {
                             "type": "boolean"
                           },
@@ -166486,6 +166492,9 @@
                       }
                     },
                     "wrap_response_supported": {
+                      "type": "boolean"
+                    },
+                    "notification_controls_supported": {
                       "type": "boolean"
                     }
                   },
@@ -167194,6 +167203,12 @@
                         "toast_notifications": {
                           "type": "boolean"
                         },
+                        "notify_on_success": {
+                          "type": "boolean"
+                        },
+                        "notify_on_failure": {
+                          "type": "boolean"
+                        },
                         "running": {
                           "type": "boolean"
                         },
@@ -167785,7 +167800,13 @@
                   "catch_up": {},
                   "grace_minutes": {},
                   "wrap_response": {},
-                  "repeat": {}
+                  "repeat": {},
+                  "notify_on_success": {
+                    "type": "boolean"
+                  },
+                  "notify_on_failure": {
+                    "type": "boolean"
+                  }
                 },
                 "additionalProperties": false
               }
@@ -168130,6 +168151,12 @@
                           ]
                         },
                         "toast_notifications": {
+                          "type": "boolean"
+                        },
+                        "notify_on_success": {
+                          "type": "boolean"
+                        },
+                        "notify_on_failure": {
                           "type": "boolean"
                         },
                         "running": {
@@ -168461,7 +168488,13 @@
                   "interpreter": {},
                   "enabled_toolsets": {},
                   "attach_to_session": {},
-                  "workdir": {}
+                  "workdir": {},
+                  "notify_on_success": {
+                    "type": "boolean"
+                  },
+                  "notify_on_failure": {
+                    "type": "boolean"
+                  }
                 },
                 "additionalProperties": false
               }
@@ -168806,6 +168839,12 @@
                           ]
                         },
                         "toast_notifications": {
+                          "type": "boolean"
+                        },
+                        "notify_on_success": {
+                          "type": "boolean"
+                        },
+                        "notify_on_failure": {
                           "type": "boolean"
                         },
                         "running": {
@@ -169455,6 +169494,12 @@
                         "toast_notifications": {
                           "type": "boolean"
                         },
+                        "notify_on_success": {
+                          "type": "boolean"
+                        },
+                        "notify_on_failure": {
+                          "type": "boolean"
+                        },
                         "running": {
                           "type": "boolean"
                         },
@@ -170101,6 +170146,12 @@
                           ]
                         },
                         "toast_notifications": {
+                          "type": "boolean"
+                        },
+                        "notify_on_success": {
+                          "type": "boolean"
+                        },
+                        "notify_on_failure": {
                           "type": "boolean"
                         },
                         "running": {
@@ -170765,6 +170816,12 @@
                         "toast_notifications": {
                           "type": "boolean"
                         },
+                        "notify_on_success": {
+                          "type": "boolean"
+                        },
+                        "notify_on_failure": {
+                          "type": "boolean"
+                        },
                         "running": {
                           "type": "boolean"
                         },
@@ -171415,6 +171472,12 @@
                           ]
                         },
                         "toast_notifications": {
+                          "type": "boolean"
+                        },
+                        "notify_on_success": {
+                          "type": "boolean"
+                        },
+                        "notify_on_failure": {
                           "type": "boolean"
                         },
                         "running": {

@@ -311,6 +311,14 @@ struct TaskDetailView: View {
                 CronJobMetadataRow(title: String(localized: "Profile"), value: profile)
             }
 
+            if let notifyOnSuccess = viewModel.job.notifyOnSuccess {
+                CronJobMetadataRow(title: String(localized: "Notify on Success"), value: notifyOnSuccess ? String(localized: "On") : String(localized: "Off"))
+            }
+
+            if let notifyOnFailure = viewModel.job.notifyOnFailure {
+                CronJobMetadataRow(title: String(localized: "Notify on Failure"), value: notifyOnFailure ? String(localized: "On") : String(localized: "Off"))
+            }
+
             if let toastNotifications = viewModel.job.toastNotifications {
                 CronJobMetadataRow(title: String(localized: "Toasts"), value: toastNotifications ? String(localized: "On") : String(localized: "Off"))
             }

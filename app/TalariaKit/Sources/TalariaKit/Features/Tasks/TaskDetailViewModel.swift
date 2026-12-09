@@ -267,6 +267,8 @@ public final class TaskDetailViewModel {
                 provider: draft.provider.trimmingCharacters(in: .whitespacesAndNewlines),
                 profile: draft.profile.trimmingCharacters(in: .whitespacesAndNewlines),
                 toastNotifications: draft.toastNotifications,
+                notifyOnSuccess: job.notifyOnSuccess == nil ? nil : draft.notifyOnSuccess,
+                notifyOnFailure: job.notifyOnFailure == nil ? nil : draft.notifyOnFailure,
                 wrapResponse: wrapping
             )
         }

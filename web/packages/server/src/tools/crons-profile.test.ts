@@ -381,6 +381,64 @@ describe('cross-profile cron routes', () => {
     completions.clear()
   })
 
+  it('respects per-task notify_on_success and notify_on_failure preferences for notifications and unread markers', async () => {
+    cronJobs.clear()
+    completions.clear()
+    const base = { profile: null, toast_notifications: true, monitor: '', continuity: false }
+    cronJobs.set(s.state, [
+      { ...base, id: 'fail-only', name: 'Fail only', notify_on_success: false, notify_on_failure: true },
+      { ...base, id: 'ok-only', name: 'Success only', notify_on_success: true, notify_on_failure: false },
+      { ...base, id: 'quiet', name: 'Quiet', notify_on_success: false, notify_on_failure: false },
+    ])
+    const finished_at = new Date(cronClock.now() * 1000).toISOString()
+    completions.set(s.state, [
+      { execution_id: 'fo-ok', job_id: 'fail-only', status: 'completed', finished_at },
+      { execution_id: 'fo-fail', job_id: 'fail-only', status: 'failed', finished_at },
+      { execution_id: 'fo-stop', job_id: 'fail-only', status: 'cancelled', finished_at },
+      { execution_id: 'oo-ok', job_id: 'ok-only', status: 'completed', finished_at },
+      { execution_id: 'oo-fail', job_id: 'ok-only', status: 'failed', finished_at },
+      { execution_id: 'oo-stop', job_id: 'ok-only', status: 'cancelled', finished_at },
+      { execution_id: 'q-ok', job_id: 'quiet', status: 'completed', finished_at },
+      { execution_id: 'q-fail', job_id: 'quiet', status: 'failed', finished_at },
+    ])
+    cronClock.skip()
+
+    const poll = async () => await json(await s.get('/api/update-notifications?cron_completions=1'))
+    const inbox = await poll()
+    const ids = (inbox.notifications as Json[]).map((row) => ((row.destination as Json)?.execution_id as string)).sort()
+    expect(ids).toEqual(['fo-fail', 'fo-stop', 'oo-ok'])
+    expect(inbox.unread_count).toBe(3)
+
+    const listed = await json(await s.get('/api/crons'))
+    expect(listed.notification_controls_supported).toBe(true)
+    const byId = new Map((listed.jobs as Json[]).map((job) => [job.id as string, job]))
+    expect(byId.get('fail-only')).toMatchObject({ notify_on_success: false, notify_on_failure: true, has_unread_completion: true })
+    expect(byId.get('ok-only')).toMatchObject({ notify_on_success: true, notify_on_failure: false, has_unread_completion: true })
+    expect(byId.get('quiet')).toMatchObject({ notify_on_success: false, notify_on_failure: false, has_unread_completion: false, completion_notifications: [] })
+
+    // Turning notify_on_success off immediately hides the already-recorded success notice.
+    const updated = await post(s, '/api/crons/update', { job_id: 'ok-only', notify_on_success: false })
+    expect(updated.status).toBe(200)
+    expect((await json(updated)).job).toMatchObject({ id: 'ok-only', notify_on_success: false, notify_on_failure: false })
+    cronClock.skip()
+    const afterMute = await poll()
+    expect((afterMute.notifications as Json[]).map((row) => ((row.destination as Json)?.execution_id as string)).sort()).toEqual(['fo-fail', 'fo-stop'])
+    expect(afterMute.unread_count).toBe(2)
+
+    // Invalid non-boolean values are refused with HTTP 400.
+    expect((await post(s, '/api/crons/update', { job_id: 'ok-only', notify_on_success: 'no' })).status).toBe(400)
+    expect((await post(s, '/api/crons/create', { schedule: 'every 1h', prompt: 'hi', notify_on_failure: 'no' })).status).toBe(400)
+
+    // Creating a job with both flags off persists them.
+    const created = await post(s, '/api/crons/create', { schedule: 'every 1h', prompt: 'hi', notify_on_success: false, notify_on_failure: false })
+    expect(created.status).toBe(200)
+    expect((await json(created)).job).toMatchObject({ notify_on_success: false, notify_on_failure: false, toast_notifications: true })
+
+    cronJobs.delete(s.state)
+    completions.clear()
+    cronClock.skip()
+  })
+
   it('foreign cron jobs are hidden by default and counted; all_profiles shows them read-only', async () => {
     cronJobs.clear()
     cronJobs.set(s.state, [{ id: 'd1', name: 'mine', profile: null, toast_notifications: true, monitor: '', continuity: false }])

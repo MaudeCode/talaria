@@ -34,12 +34,12 @@ const TIME_ZONES = Intl.supportedValuesOf('timeZone')
 
 interface FormValues {
   name: string; schedule: string; prompt: string; script: string; no_agent: boolean; deliver: string; repeat: string; profile: string
-  model: string; model_provider: string | null; toast_notifications: boolean; skills: string; monitor: string; continuity: boolean; context_from: string[]; reasoning_effort: string
+  model: string; model_provider: string | null; notify_on_success: boolean; notify_on_failure: boolean; toast_notifications: boolean; skills: string; monitor: string; continuity: boolean; context_from: string[]; reasoning_effort: string
   timezone: string; catch_up: string; grace_minutes: string; wrap_response: string
 }
 
 interface JobWrite { resource: string; body: Record<string, unknown>; shown: Record<string, unknown> }
-const cronReads = () => [keys.crons.list(false), keys.crons.list(true), keys.crons.status]
+const cronReads = () => [keys.crons.list(false), keys.crons.list(true), keys.crons.status, keys.updateNotifications]
 // docs/scheduled-jobs.md: the server refuses a script-only job with a monitor; the toast names it in the user's language.
 const showError = (e: unknown) => { if (isApiError(e) && e.code === 'cron_monitor_no_agent') showToast(m.cron_monitor_no_agent_conflict(), 4000, 'error'); else showErrorToast(e) }
 
@@ -96,6 +96,8 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, onCancel, onSu
       // The entry the server says the stored pair selects (else the stored model) until a pick replaces it.
       model: initialModel,
       model_provider: job?.provider ?? null,
+      notify_on_success: job?.notify_on_success !== false,
+      notify_on_failure: job?.notify_on_failure !== false,
       toast_notifications: job?.toast_notifications !== false,
       skills: job?.skills?.join(', ') ?? '',
       monitor: job?.monitor ?? '',
@@ -125,7 +127,7 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, onCancel, onSu
       const policy = { timezone: zone, catch_up: v.catch_up === '' ? null : v.catch_up === 'true', grace_minutes: v.grace_minutes === '' ? null : Number(v.grace_minutes),
         ...(wrapSupported ? { wrap_response: v.wrap_response === '' ? null : v.wrap_response === 'true' } : {}) }
       // Shown in the list until the server's reread replaces it.
-      const shown = { ...policy, name: v.name, schedule_input: v.schedule, schedule_display: zone ? `${v.schedule} (${zone})` : v.schedule, prompt: v.prompt, script: v.script, no_agent: v.no_agent, monitor: v.monitor, continuity: v.continuity, context_from: v.context_from, deliver: v.deliver || 'local', deliver_label: platforms.find((p) => p.value === v.deliver)?.label ?? (v.deliver || 'local'), profile: v.profile, toast_notifications: v.toast_notifications, reasoning_effort: v.reasoning_effort || null,
+      const shown = { ...policy, name: v.name, schedule_input: v.schedule, schedule_display: zone ? `${v.schedule} (${zone})` : v.schedule, prompt: v.prompt, script: v.script, no_agent: v.no_agent, monitor: v.monitor, continuity: v.continuity, context_from: v.context_from, deliver: v.deliver || 'local', deliver_label: platforms.find((p) => p.value === v.deliver)?.label ?? (v.deliver || 'local'), profile: v.profile, notify_on_success: v.notify_on_success, notify_on_failure: v.notify_on_failure, toast_notifications: v.toast_notifications, reasoning_effort: v.reasoning_effort || null,
         // A picked catalog entry shows as its bare model, as the server stores it.
         model: untouched ? model : catalogEntryById(models.data, v.model)?.bare_id ?? model, provider, model_option_id: untouched ? job?.model_option_id ?? null : v.model || null }
       if (isEdit && job) {
@@ -134,7 +136,7 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, onCancel, onSu
         // turns continuity off, null clears the model pin). `repeat` and
         // `skills` are create-only in the store.
         const body: Record<string, unknown> = {
-          job_id: sourceId, name: v.name, schedule: v.schedule, deliver: v.deliver || 'local', profile: v.profile, toast_notifications: v.toast_notifications,
+          job_id: sourceId, name: v.name, schedule: v.schedule, deliver: v.deliver || 'local', profile: v.profile, notify_on_success: v.notify_on_success, notify_on_failure: v.notify_on_failure, toast_notifications: v.toast_notifications,
           ...(canManage ? { script: v.script, no_agent: v.no_agent } : {}), monitor: v.monitor, continuity: v.continuity, context_from: v.context_from,
           reasoning_effort: v.reasoning_effort, model, provider, ...policy,
         }
@@ -143,7 +145,7 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, onCancel, onSu
         onSubmitted(sourceId)
       } else {
         // Omitted when unset so agent-side defaults still apply.
-        const body: Record<string, unknown> = { schedule: v.schedule, prompt: v.prompt, deliver: v.deliver || 'local', profile: v.profile, toast_notifications: v.toast_notifications, ...Object.fromEntries(Object.entries(policy).filter(([, value]) => value !== null)) }
+        const body: Record<string, unknown> = { schedule: v.schedule, prompt: v.prompt, deliver: v.deliver || 'local', profile: v.profile, notify_on_success: v.notify_on_success, notify_on_failure: v.notify_on_failure, toast_notifications: v.toast_notifications, ...Object.fromEntries(Object.entries(policy).filter(([, value]) => value !== null)) }
         if (v.name) body.name = v.name
         if (skillList.length) body.skills = skillList
         if (canManage && v.script) body.script = v.script
@@ -280,7 +282,11 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, onCancel, onSu
                   </FieldRow>
                 )
                 }}</form.Field>
-                <form.Field name="toast_notifications">{(f) => <FieldRow label={m.cron_toast_notifications_label()} hint={m.cron_toast_notifications_hint()} htmlFor="cronToast" inline><Switch id="cronToast" checked={f.state.value} onCheckedChange={(checked) => f.handleChange(checked)} /></FieldRow>}</form.Field>
+                <form.Field name="notify_on_success">{(f) => <FieldRow label={m.cron_notify_on_success_label()} hint={m.cron_notify_on_success_hint()} htmlFor="cronNotifySuccess" inline><Switch id="cronNotifySuccess" checked={f.state.value} onCheckedChange={(checked) => f.handleChange(checked)} /></FieldRow>}</form.Field>
+                <form.Field name="notify_on_failure">{(f) => <FieldRow label={m.cron_notify_on_failure_label()} hint={m.cron_notify_on_failure_hint()} htmlFor="cronNotifyFailure" inline><Switch id="cronNotifyFailure" checked={f.state.value} onCheckedChange={(checked) => f.handleChange(checked)} /></FieldRow>}</form.Field>
+                <form.Subscribe selector={(s) => s.values.notify_on_success || s.values.notify_on_failure}>{(anyNotification) => (
+                  <form.Field name="toast_notifications">{(f) => <FieldRow label={m.cron_toast_notifications_label()} hint={m.cron_toast_notifications_hint()} htmlFor="cronToast" inline><Switch id="cronToast" checked={f.state.value} onCheckedChange={(checked) => f.handleChange(checked)} disabled={!anyNotification} /></FieldRow>}</form.Field>
+                )}</form.Subscribe>
               </div>
               <details className="mt-6" open={!!(job && (job.monitor || job.continuity || job.reasoning_effort || contextFromList(job).length || job.catch_up != null || job.grace_minutes != null || job.wrap_response != null))}>
                 <summary className="cursor-pointer text-xs font-medium text-muted">{m.cron_advanced_label()}</summary>
