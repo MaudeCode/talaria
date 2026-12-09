@@ -13,7 +13,7 @@ export function sessionFixture(value: Partial<Session> & Pick<Session, 'session_
 }
 
 /** A settled turn's activity scene with no activity: the reply is its final answer. */
-export const answerScene = (text: string, extra: Partial<ActivityScene> = {}): ActivityScene =>
+const answerScene = (text: string, extra: Partial<ActivityScene> = {}): ActivityScene =>
   ({ version: 'activity_scene_v1', activity_rows: [], final_answer: text, terminal_state: 'completed', ...extra })
 
 /** Plain question and answer rows as the server sends a settled chat: each user row opens a turn, and each answer carries its turn's scene. */
@@ -27,7 +27,7 @@ export function answeredTurns(messages: Message[]): Message[] {
 }
 
 /** A server-decided update target (TAL-559): the raw check fields plus the server's state and apply availability. */
-export type UpdateTarget = z.infer<typeof UpdateTargetSchema>
+type UpdateTarget = z.infer<typeof UpdateTargetSchema>
 export const updateTarget = (state: UpdateTarget['state'], availability: UpdateTarget['availability'], fields: Record<string, unknown> = {}): UpdateTarget =>
   ({ availability, can_apply: false, installed_unverified: false, manual_link: false, target_version: null, summary_available: false, versions: [], folded_count: 0, ...fields, state })
 

@@ -412,14 +412,6 @@ public final class ChatAttachmentCoordinator {
         }
     }
 
-    func clearPendingAttachments() {
-        generation += 1
-        stagedContexts.removeAll()
-        startupAttachmentIDs.removeAll()
-        pendingAttachments.removeAll()
-        setUploadAttachmentError(nil)
-    }
-
     public func removePendingAttachment(id: UUID) {
         startupAttachmentIDs.remove(id)
         let file = pendingAttachments.first(where: { $0.id == id })?.draftFileName
