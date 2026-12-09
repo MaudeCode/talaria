@@ -140,7 +140,6 @@ final class LocalizationCatalogTests: XCTestCase {
         "Input needed",
         "Just now",
         "Kanban could not reach the server.",
-        "Kanban is available with limited capabilities.",
         "Live Activities & widgets",
         "Loading Kanban",
         "Loading audio",

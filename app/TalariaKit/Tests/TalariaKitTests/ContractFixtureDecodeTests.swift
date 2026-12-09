@@ -28,10 +28,6 @@ final class ContractFixtureDecodeTests: XCTestCase {
         row(fixture, path) { SSEEventDecoder.decodeFrame(eventType: event, data: String(decoding: $0, as: UTF8.self)) }
     }
 
-    static func sessionFrame(_ fixture: String, _ path: String, event: String) -> Row {
-        row(fixture, path) { SessionEventFrameDecoder.decode(eventType: event, data: String(decoding: $0, as: UTF8.self)) }
-    }
-
     /// An error body production reads through `APIError`: the code, message and reason it shows or branches on.
     static func errorBody(_ fixture: String, _ path: String) -> Row {
         row(fixture, path) {

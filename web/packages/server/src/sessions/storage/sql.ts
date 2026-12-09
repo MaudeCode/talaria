@@ -9,7 +9,6 @@ export interface Statement { mode: 'rows' | 'row' | 'run'; sql: string; params: 
  */
 export type Steps<T> = Generator<Statement, T, unknown>
 
-export function* rows<T>(sql: string, ...params: Param[]): Steps<T[]> { return (yield { mode: 'rows', sql, params }) as T[] }
 export function* row<T>(sql: string, ...params: Param[]): Steps<T | undefined> { return (yield { mode: 'row', sql, params }) as T | undefined }
 export function* run(sql: string, ...params: Param[]): Steps<number> { return (yield { mode: 'run', sql, params }) as number }
 
