@@ -46,7 +46,9 @@ struct HostedVariant {
     /// Every one of `variants` in a screenshot run; otherwise only the named ones, for a test whose assertions do not
     /// depend on the rest.
     static func rendered(_ variants: [Self] = gallery, otherwise names: Set<String>) -> [Self] {
-        keepsHostedScreenshots ? variants : variants.filter { names.contains($0.name) }
+        // A misspelt name would otherwise leave the caller's loop empty, and the test would pass having rendered nothing.
+        precondition(names.isSubset(of: variants.map(\.name)), "Unknown variant names: \(names.subtracting(variants.map(\.name)))")
+        return keepsHostedScreenshots ? variants : variants.filter { names.contains($0.name) }
     }
 }
 

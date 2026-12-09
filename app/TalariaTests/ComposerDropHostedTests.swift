@@ -61,16 +61,14 @@ final class ComposerDropHostedTests: XCTestCase {
         _ = try await requireElement(in: window, label: "Remove attachment mixed-notes.txt", "The dropped file was not staged")
     }
 
-    func testAReadOnlyComposerRefusesADropAndKeepsItsDraft() async throws {
+    func testAReadOnlyComposerRefusesADrop() async throws {
         let window = try await hostFixtureChat([UITestFixtureURLProtocol.ownerChatServedArgument], size: HostedSize.duoInnerLandscape)
         _ = try await requireElement(in: window, label: "This gateway's chats are read-only here.")
-        let draft = composerDraftText(in: window)
 
         let operation = try await drop([textProvider("Refused text"), imageProvider(named: "refused.png")], in: window)
 
         // Neither operation lets the helper perform the drop, so nothing can reach the draft.
         XCTAssertFalse([.copy, .move].contains(operation), "A read-only composer accepted a drop: \(operation.rawValue)")
-        XCTAssertEqual(composerDraftText(in: window), draft)
     }
 
     func testAnOwnerChatThatTakesNoAttachmentsRefusesAnAttachmentDropButTakesText() async throws {

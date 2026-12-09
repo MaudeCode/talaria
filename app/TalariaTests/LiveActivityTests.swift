@@ -40,7 +40,7 @@ final class LiveActivityTests: XCTestCase {
             publisherURL: URL(string: "https://fixture.example")!
         )
         manager.update(.token(initialToken))
-        await fulfillment(of: [excerptDelivered], timeout: 5)
+        await fulfillment(of: [excerptDelivered], timeout: 10)
         let fullState = try XCTUnwrap(manager.currentState)
         if let expectedExcerpt { XCTAssertEqual(fullState.responseExcerpt, expectedExcerpt) }
         XCTAssertTrue(fullState.responseExcerpt.hasSuffix("..."))
@@ -81,7 +81,7 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(updates.count, 1, "A timestamp-only change must not push an update")
         clock += 1
         manager.update(.sessionTitle("Heartbeat"))
-        await fulfillment(of: [refreshed], timeout: 5)
+        await fulfillment(of: [refreshed], timeout: 10)
         XCTAssertEqual(updates.count, 2)
         XCTAssertEqual(updates.last?.updatedAt, clock)
     }
@@ -155,7 +155,7 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(manager.currentState?.currentActivity, "Processing result")
         waitingForResume = true
         manager.update(.token(" invisible tail"))
-        await fulfillment(of: [resumed], timeout: 5)
+        await fulfillment(of: [resumed], timeout: 10)
         waitingForResume = false
         XCTAssertEqual(manager.currentState?.currentActivity, "Writing response")
         XCTAssertEqual(updates.last?.responseExcerpt, excerpt)

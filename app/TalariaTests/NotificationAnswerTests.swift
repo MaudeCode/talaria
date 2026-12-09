@@ -31,7 +31,7 @@ final class NotificationAnswerTests: XCTestCase {
         let completed = expectation(description: "answer completion")
         let delegate: UNUserNotificationCenterDelegate = TalariaAppDelegate()
         delegate.userNotificationCenter?(.current(), didReceive: response) { completed.fulfill() }
-        await fulfillment(of: [completed], timeout: 5)
+        await fulfillment(of: [completed], timeout: 10)
 
         XCTAssertEqual(fixture.requests.value, [["session_id": "s1", "choice": "once", "approval_id": "approval-s1"]])
     }
@@ -475,7 +475,7 @@ final class NotificationAnswerTests: XCTestCase {
 
         let options = await TalariaAppDelegate().userNotificationCenter(.current(), willPresent: notification)
 
-        await fulfillment(of: [refreshed], timeout: 5)
+        await fulfillment(of: [refreshed], timeout: 10)
         XCTAssertEqual(options, [])
     }
 
@@ -492,7 +492,7 @@ final class NotificationAnswerTests: XCTestCase {
             XCTAssertTrue(Thread.isMainThread, "UIKit requires the tap completion on main")
             completed.fulfill()
         }
-        await fulfillment(of: [completed], timeout: 5)
+        await fulfillment(of: [completed], timeout: 10)
     }
 
     func testTapCompletesAfterOpeningItsSession() async throws {

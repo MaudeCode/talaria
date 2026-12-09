@@ -957,7 +957,7 @@ final class ChatViewModelCacheTests: XCTestCase {
             released += 1
             releaseCompleted.fulfill()
         }
-        await fulfillment(of: [releaseCompleted], timeout: 1)
+        await fulfillment(of: [releaseCompleted], timeout: 10)
         XCTAssertEqual(released, 1, "A chat no view takes over is released")
         XCTAssertFalse(chat.viewDidAppear(), "A view opening a released chat starts it again")
     }

@@ -326,7 +326,7 @@
       ],
       "nearby": {
         "lines": 4,
-        "pattern": "\\b(?:fold|rotateDuoOuter)\\("
+        "pattern": "\\b(?:fold|foldDuo|rotateDuoOuter)\\("
       },
       "message": "test-audit oversized: test each pose change in its own case that starts in the opposite pose and changes it once (docs/testing.md)"
     },

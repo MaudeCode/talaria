@@ -291,8 +291,9 @@ final class WhatsNewHostedTests: XCTestCase {
         // Settings is open over the launch, and its About replay closes with every packaged row acknowledged.
         queued.acknowledge(defaults: defaults)
         host.state.showsOther = false
-        let offered = await awaitCondition { presenter.presented != nil }
-        XCTAssertFalse(offered, "Rows acknowledged by a replay are not offered again")
+        // The offer returns once the acknowledgement clears what it waited to present.
+        await offer.value
+        XCTAssertNil(presenter.presented, "Rows acknowledged by a replay are not offered again")
         XCTAssertNil(HostedAccessibility.element(in: window, label: WhatsNewSheet.title))
     }
 

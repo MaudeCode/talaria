@@ -3350,7 +3350,7 @@ extension RegularSplitHostedTests {
         UITestFixtureURLProtocol.advanceCompanionRun()
         _ = try await requireElement(in: window, "The run stopped") { $0.accessibilityLabel?.contains("Writing Delta.swift.") == true }
         settle(0.3)
-        let found1 = await companionTitle("Gamma.swift", in: window, timeout: 1)
+        let found1 = await companionTitle("Gamma.swift", in: window)
         XCTAssertNotNil(found1, "A write moved the pinned page")
         let found2 = await companionTitle("Delta.swift", in: window, timeout: 1)
         XCTAssertNil(found2, "A write moved the pinned page")
