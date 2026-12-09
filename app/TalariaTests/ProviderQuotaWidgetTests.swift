@@ -334,8 +334,7 @@ final class ProviderQuotaWidgetTests: XCTestCase {
         XCTAssertTrue(state(early, session, fetched.addingTimeInterval(31)).isStale)
     }
 
-    /// TAL-45: a credit source shows the server's percents of its cap, the sidebar names an uncapped one's amount, and
-    /// only a payload from before the server block keeps the App's own percent (TAL-2624 deletes that fallback).
+    /// TAL-45: a credit source shows the server's percents of its cap, and the sidebar names an uncapped one's amount.
     func testCreditPercentsAndAmountsComeFromTheServerBlock() throws {
         // app/TalariaTests/<file> -> repository root
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -387,12 +386,6 @@ final class ProviderQuotaWidgetTests: XCTestCase {
             quota["percent_used"] = NSNull(); quota["percent_remaining"] = NSNull()
         }
         XCTAssertEqual(ProviderQuotaSidebarPresentation.detail(mode: .percentage, source: usageOnly, state: state(usageOnly, .used)), "$7.50 used")
-        // A server without the block keeps the device percent until TAL-2624.
-        let preServer = try credits { quota in
-            for key in ["currency", "is_capped", "percent_used", "percent_remaining", "over_limit"] { quota[key] = nil }
-        }
-        XCTAssertEqual(state(preServer, .used).percent, 37.5)
-        XCTAssertEqual(preServer.quota?.usageLabel, "7.5 used of 20")
     }
 
     func testWidgetProfilesCaptureProviderIconVisibilityAndStyle() throws {

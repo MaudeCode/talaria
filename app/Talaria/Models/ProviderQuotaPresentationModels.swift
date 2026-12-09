@@ -143,8 +143,7 @@ extension ProviderQuotaAmount {
     /// "$7.50 used of $20.00", "$7.50 used" without a cap; nil without usage.
     var usageLabel: String? {
         guard let usage else { return nil }
-        // TAL-2624 deletes the `limit > 0` fallback for a server without `is_capped`.
-        if let limit, isCapped ?? (limit > 0) {
+        if let limit, isCapped {
             return String(localized: "\(formatted(usage)) used of \(formatted(limit))")
         }
         return String(localized: "\(formatted(usage)) used")

@@ -62,15 +62,10 @@ enum ProviderQuotaPresentation {
         )
     }
 
-    /// The server's percents of a credit cap; nil when uncapped. TAL-2624 deletes the fallback for a server without them.
+    /// The server's percents of a credit cap; nil when uncapped.
     private static func creditPercents(_ quota: ProviderQuotaAmount) -> (used: Double, remaining: Double)? {
-        if quota.isCapped != nil {
-            guard let used = quota.percentUsed, let remaining = quota.percentRemaining else { return nil }
-            return (used, remaining)
-        }
-        guard let usage = quota.usage, let limit = quota.limit, limit > 0 else { return nil }
-        let used = min(max(usage / limit * 100, 0), 100)
-        return (used, 100 - used)
+        guard let used = quota.percentUsed, let remaining = quota.percentRemaining else { return nil }
+        return (used, remaining)
     }
 
     static func periods(
