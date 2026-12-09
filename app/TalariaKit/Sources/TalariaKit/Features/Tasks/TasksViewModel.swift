@@ -103,7 +103,7 @@ public final class TasksViewModel {
         let generation = recentCompletionsGeneration
         guard let response = try? await client.cronRecentCompletions(),
               generation == recentCompletionsGeneration else { return }
-        recentCompletions = response.completions ?? []
+        recentCompletions = response.completions
     }
 
     /// The job a completion row opens, by job ID only. `nil` leaves the row
@@ -210,7 +210,7 @@ public final class TasksViewModel {
     private func setJobs(from response: CronJobsResponse) {
         sortsLocally = response.ordered != true
         jobs = sortsLocally ? (response.jobs ?? []).sorted(by: sortJobs) : response.jobs ?? []
-        unwritableStores = response.unwritableStores ?? []
+        unwritableStores = response.unwritableStores
     }
 
     private func sortJobs(_ left: CronJob, _ right: CronJob) -> Bool {

@@ -14,16 +14,16 @@ final class CronManagementModelTests: XCTestCase {
               "job": {
                 "job_id": "job-aliased",
                 "name": "Aliased task",
-                "prompt": 42,
+                "prompt": "Summarize the inbox",
                 "schedule": "0 9 * * *",
                 "schedule_display": "0 9 * * *",
                 "schedule_input": "0 9 * * *",
-                "enabled": "true",
+                "enabled": true,
                 "state": "scheduled",
                 "derived_state": "active",
                 "model": "@openai:gpt-5.5",
                 "profile": "work",
-                "toast_notifications": "yes"
+                "toast_notifications": true
               }
             }
             """.utf8)
@@ -31,7 +31,7 @@ final class CronManagementModelTests: XCTestCase {
 
         let job = try XCTUnwrap(response.job)
         XCTAssertEqual(job.jobId, "job-aliased")
-        XCTAssertEqual(job.prompt, "42")
+        XCTAssertEqual(job.prompt, "Summarize the inbox")
         XCTAssertEqual(job.scheduleText, "0 9 * * *")
         XCTAssertEqual(job.status, .active)
         XCTAssertEqual(job.model, "@openai:gpt-5.5")
@@ -78,7 +78,7 @@ final class CronManagementModelTests: XCTestCase {
         XCTAssertNil(stores[1].since)
 
         let older = try decoder.decode(CronJobsResponse.self, from: Data(#"{"jobs": [{"id": "job-a", "name": "Digest"}]}"#.utf8))
-        XCTAssertNil(older.unwritableStores)
+        XCTAssertEqual(older.unwritableStores, [])
         XCTAssertNil(older.jobs?.first?.running)
         XCTAssertNil(older.jobs?.first?.lastFailure)
     }

@@ -1,0 +1,22 @@
+## view
+DirectoryListResponse
+  entries: Array<WorkspaceEntry> (2)
+    [0]: WorkspaceEntry
+      fallbackIdentity: <decoded identity>
+      name: "docs"
+      path: "docs"
+      type: "dir"
+      size: nil
+      modified: nil
+      isDirectory: nil
+    [1]: WorkspaceEntry
+      fallbackIdentity: <decoded identity>
+      name: "README.md"
+      path: "README.md"
+      type: "file"
+      size: 8.0
+      modified: nil
+      isDirectory: nil
+  path: "."
+  workspace: nil
+  error: nil

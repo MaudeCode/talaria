@@ -1,0 +1,64 @@
+## view
+CronJobsResponse
+  jobs: Array<CronJob> (2)
+    [0]: CronJob
+      fallbackIdentity: <decoded identity>
+      jobId: "daily-brief"
+      name: "Daily brief"
+      prompt: "Summarize the overnight notes"
+      scheduleDisplay: "0 8 * * *"
+      scheduleInput: "0 8 * * *"
+      nextRunAt: CronDateValue
+        date: Date(4071024000.0)
+      lastRunAt: CronDateValue
+        date: Date(1796716800.0)
+      lastStatus: "ok"
+      lastError: nil
+      lastDeliveryError: nil
+      deliver: "local"
+      skills: Array<String> (1)
+        [0]: "notes"
+      model: "gpt-5.5"
+      provider: "openai"
+      modelOptionID: nil
+      profile: "default"
+      ownerProfile: "default"
+      hasUnreadCompletion: false
+      completionNotifications: Array<CronCompletionNotice> (0)
+      toastNotifications: true
+      responseWrapping: nil
+      derivedState: "active"
+      needsAttention: false
+      resumable: false
+      running: false
+      lastFailure: nil
+    [1]: CronJob
+      fallbackIdentity: <decoded identity>
+      jobId: "weekly-report"
+      name: "Weekly report"
+      prompt: "Write the weekly report"
+      scheduleDisplay: "every 10080m"
+      scheduleInput: "every 10080m"
+      nextRunAt: nil
+      lastRunAt: nil
+      lastStatus: "error"
+      lastError: "Provider timed out"
+      lastDeliveryError: nil
+      deliver: "origin"
+      skills: nil
+      model: nil
+      provider: nil
+      modelOptionID: nil
+      profile: "default"
+      ownerProfile: "default"
+      hasUnreadCompletion: false
+      completionNotifications: Array<CronCompletionNotice> (0)
+      toastNotifications: false
+      responseWrapping: nil
+      derivedState: "paused"
+      needsAttention: false
+      resumable: true
+      running: false
+      lastFailure: nil
+  ordered: true
+  unwritableStores: Array<CronStoreHealth> (0)

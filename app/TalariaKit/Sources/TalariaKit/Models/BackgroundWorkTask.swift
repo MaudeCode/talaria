@@ -1,7 +1,7 @@
 import Foundation
 
 /// TAL-372: one piece of background work a session owns (a delegated agent, a notified process, or a `/background`
-/// task), as the server records it for every client. Decoded with `convertFromSnakeCase`; unknown values decode leniently.
+/// task), as the server records it for every client. An unknown kind or status reads as `backgroundCommand` or `unknown`.
 public struct BackgroundWorkTask: Decodable, Equatable, Identifiable, Sendable {
     public enum Kind: String, Equatable, Sendable {
         case delegation, process
@@ -107,24 +107,26 @@ public struct BackgroundWorkTask: Decodable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        guard let taskId = container.decodeLossyStringIfPresent(forKey: .taskId), !taskId.isEmpty else {
+        let taskId = try container.decode(String.self, forKey: .taskId)
+        guard !taskId.isEmpty else {
             throw DecodingError.dataCorruptedError(forKey: .taskId, in: container, debugDescription: "A background task needs its id")
         }
         self.taskId = taskId
-        kind = container.decodeLossyStringIfPresent(forKey: .kind).flatMap(Kind.init(rawValue:)) ?? .backgroundCommand
-        status = container.decodeLossyStringIfPresent(forKey: .status).flatMap(Status.init(rawValue:)) ?? .unknown
-        title = container.decodeLossyStringIfPresent(forKey: .title) ?? ""
-        agents = try? container.decodeIfPresent(Agents.self, forKey: .agents)
-        exitCode = container.decodeLossyIntIfPresent(forKey: .exitCode)
-        resultAvailable = container.decodeLossyBoolIfPresent(forKey: .resultAvailable) ?? false
-        pinned = container.decodeLossyBoolIfPresent(forKey: .pinned) ?? false
-        dismissible = container.decodeLossyBoolIfPresent(forKey: .dismissible) ?? false
-        active = container.decodeLossyBoolIfPresent(forKey: .active) ?? false
-        canStop = container.decodeLossyBoolIfPresent(forKey: .canStop) ?? false
-        canSteer = container.decodeLossyBoolIfPresent(forKey: .canSteer) ?? false
+        kind = Kind(rawValue: try container.decode(String.self, forKey: .kind)) ?? .backgroundCommand
+        status = Status(rawValue: try container.decode(String.self, forKey: .status)) ?? .unknown
+        title = try container.decode(String.self, forKey: .title)
+        agents = try container.decodeIfPresent(Agents.self, forKey: .agents)
+        exitCode = try container.decodeIfPresent(Int.self, forKey: .exitCode)
+        resultAvailable = try container.decodeIfPresent(Bool.self, forKey: .resultAvailable) ?? false
+        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        dismissible = try container.decodeIfPresent(Bool.self, forKey: .dismissible) ?? false
+        active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? false
+        canStop = try container.decodeIfPresent(Bool.self, forKey: .canStop) ?? false
+        canSteer = try container.decodeIfPresent(Bool.self, forKey: .canSteer) ?? false
+        // A child without its id is dropped; the task still lists.
         childSessions = container.decodeLossyArrayIfPresent(ChildSession.self, forKey: .childSessions) ?? []
-        processId = container.decodeLossyStringIfPresent(forKey: .processId)
-        outputTail = container.decodeLossyStringIfPresent(forKey: .outputTail).flatMap { $0.isEmpty ? nil : $0 }
+        processId = try container.decodeIfPresent(String.self, forKey: .processId)
+        outputTail = try container.decodeIfPresent(String.self, forKey: .outputTail).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -185,31 +187,24 @@ public struct BackgroundLink: Decodable, Equatable, Sendable {
 
 public struct BackgroundTasksResponse: Decodable, Equatable, Sendable {
     /// TAL-1336, on an owner chat only: its owner's processes and subagents are in `tasks` (`available`), run in a
-    /// worker the owner cannot show (`unsupported`), or could not be read now (`unavailable`).
-    public enum OwnerWork: String, Equatable, Sendable { case available, unsupported, unavailable }
-    public let tasks: [BackgroundWorkTask]
-    public let agentAvailable: Bool
+    /// worker the owner cannot show (`unsupported`), or could not be read now (`unavailable`). `unknown` is a value this App
+    /// does not know yet, read like no answer.
+    public enum OwnerWork: String, DecodingFallback, Equatable, Sendable {
+        case available, unsupported, unavailable, unknown
+        public static var fallback: OwnerWork { .unknown }
+    }
+    public enum NonePinned: DecodingDefault { public static var value: Int { 0 } }
+    /// A task without its id is dropped.
+    @LossyArray public private(set) var tasks: [BackgroundWorkTask]
+    @Default<DefaultTrue> public private(set) var agentAvailable: Bool
     public let activityPhase: String?
     public let ownerWork: OwnerWork?
     /// TAL-1531: how many of `tasks` the server pins.
-    public let pinnedCount: Int
+    @Default<NonePinned> public private(set) var pinnedCount: Int
     /// TAL-1579: the server's delegation delivery summary. Nil from a server older than the field.
     public let delegationStatus: DelegationStatus?
     /// TAL-1422: the session's running workers, as its Live Activity shows them. Nil from a server older than the field.
     public let workerCount: Int?
-
-    enum CodingKeys: String, CodingKey { case tasks, agentAvailable, activityPhase, ownerWork, pinnedCount, delegationStatus, workerCount }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        tasks = container.decodeLossyArrayIfPresent(BackgroundWorkTask.self, forKey: .tasks) ?? []
-        activityPhase = container.decodeLossyStringIfPresent(forKey: .activityPhase)
-        agentAvailable = container.decodeLossyBoolIfPresent(forKey: .agentAvailable) ?? true
-        ownerWork = container.decodeLossyStringIfPresent(forKey: .ownerWork).flatMap(OwnerWork.init(rawValue:))
-        pinnedCount = max(container.decodeLossyIntIfPresent(forKey: .pinnedCount) ?? 0, 0)
-        delegationStatus = try? container.decodeIfPresent(DelegationStatus.self, forKey: .delegationStatus)
-        workerCount = container.decodeLossyIntIfPresent(forKey: .workerCount).flatMap { $0 >= 0 ? $0 : nil }
-    }
 }
 
 /// TAL-1579: the server's advisory summary of a session's delegations, never a promise that nothing arrives later.
@@ -259,12 +254,12 @@ public struct DelegationStatus: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        availability = container.decodeLossyStringIfPresent(forKey: .availability).map(Availability.init) ?? .unknown
-        runningCount = container.decodeLossyIntIfPresent(forKey: .runningCount).flatMap { $0 >= 0 ? $0 : nil }
-        awaitingDeliveryCount = container.decodeLossyIntIfPresent(forKey: .awaitingDeliveryCount).flatMap { $0 >= 0 ? $0 : nil }
-        memoryLive = container.decodeLossyBoolIfPresent(forKey: .memoryLive)
-        visible = container.decodeLossyBoolIfPresent(forKey: .visible) ?? false
-        refresh = container.decodeLossyBoolIfPresent(forKey: .refresh) ?? false
+        availability = Availability(try container.decode(String.self, forKey: .availability))
+        runningCount = try container.decodeIfPresent(Int.self, forKey: .runningCount)
+        awaitingDeliveryCount = try container.decodeIfPresent(Int.self, forKey: .awaitingDeliveryCount)
+        memoryLive = try container.decodeIfPresent(Bool.self, forKey: .memoryLive)
+        visible = try container.decode(Bool.self, forKey: .visible)
+        refresh = try container.decode(Bool.self, forKey: .refresh)
     }
 }
 

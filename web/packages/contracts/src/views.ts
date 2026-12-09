@@ -19,7 +19,7 @@ import { TerminalRefSchema } from './terminal.js'
 import { DiffLineSchema } from './diff-line.js'
 import { DisplayMediaSchema } from './display-media.js'
 import { ProviderPhaseSchema, RateLimitWaitSchema } from './run-status.js'
-import { AgentRefreshConfirmationSchema, AgentUpdateOperationSchema, CronRunNowRefusalSchema, RecoveryFailureReasonSchema } from './sidecar-shared.js'
+import { AgentRefreshConfirmationSchema, AgentUpdateOperationSchema, CronRunNowRefusalSchema, KanbanTaskAgeSchema, RecoveryFailureReasonSchema } from './sidecar-shared.js'
 import { SpeedTierSchema } from './speed.js'
 import { TranscribeResultSchema } from './transcribe-stream.js'
 import { ExecutionModeSchema, OwnerAttachmentSchema, MessageReactionViewSchema, SideLaunchStateSchema } from './gateway-session.js'
@@ -2427,10 +2427,19 @@ export const CronStatusSchema = z.looseObject({ running: z.union([z.boolean(), z
 /** Card actions the server offers for a task's current status (TAL-557); clients show exactly these. `move_to` lists the statuses a Move may target, in display order. */
 export const KanbanTaskActionsSchema = z.object({ block: z.boolean(), unblock: z.boolean(), complete: z.boolean(), archive: z.boolean(), move_to: z.array(z.string()) })
 export const KanbanStalenessSchema = z.enum(['none', 'warning', 'critical'])
+/**
+ * The Agent task keys a card shows (TAL-3025), each normalized to its type by the server; `comment_count` and `link_counts`
+ * come with board rows only. `selected_age_seconds` is the age the card shows.
+ */
+export const KanbanTaskCardShape = {
+  body: NullableString.optional(), tenant: NullableString.optional(), comment_count: z.number().int().optional(), link_counts: z.object({ parents: z.number().int(), children: z.number().int() }).optional(),
+  claim_lock: NullableString.optional(), claim_expires: z.number().nullable().optional(), current_run_id: z.number().int().nullable().optional(),
+  max_runtime_seconds: z.number().int().nullable().optional(), worker_pid: z.number().int().nullable().optional(), age_seconds: KanbanTaskAgeSchema.optional(),
+}
 /** Server-computed card policy on every task the Kanban routes return (TAL-557). `requires_running_exit_confirmation`: any action takes the task out of a live run, so clients confirm first.
  * `selected_age_seconds`: the age a card shows, a running task's since its start and any other's since its creation, `null` when unknown; `staleness`: how stale the server judges that age (TAL-2648). */
 export const KanbanTaskPolicyShape = { available_actions: KanbanTaskActionsSchema, requires_running_exit_confirmation: z.boolean(), selected_age_seconds: z.number().nullable(), staleness: KanbanStalenessSchema }
-export const KanbanTaskViewSchema = z.looseObject({ id: z.union([z.string(), z.number()]), title: z.string().optional(), status: z.string().optional(), assignee: NullableString.optional(), priority: z.union([z.string(), z.number()]).nullable().optional(), description: z.string().optional(), tags: z.array(z.string()).optional(), session_id: NullableString.optional(), archived: z.boolean().optional(), created_at: Json.optional(), updated_at: Json.optional(), ...KanbanTaskPolicyShape })
+export const KanbanTaskViewSchema = z.looseObject({ id: z.union([z.string(), z.number()]), title: z.string().optional(), status: z.string().optional(), assignee: NullableString.optional(), priority: z.union([z.string(), z.number()]).nullable().optional(), tags: z.array(z.string()).optional(), session_id: NullableString.optional(), archived: z.boolean().optional(), created_at: Json.optional(), updated_at: Json.optional(), ...KanbanTaskCardShape, ...KanbanTaskPolicyShape })
 /** A board column in the Agent workflow's order (TAL-796): `name` is the status key, `label` the Agent's English label. */
 export const KanbanColumnSchema = z.looseObject({ name: z.string(), label: z.string(), tasks: z.array(KanbanTaskViewSchema) })
 /** One bounded profile-scoped read shared by timeline and relationship layouts. Null timing means unknown, never planned effort. */

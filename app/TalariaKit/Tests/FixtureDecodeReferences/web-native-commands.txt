@@ -6,7 +6,6 @@ AgentCommand
   category: "User commands"
   aliases: Array<String> (0)
   argsHint: ""
-  subcommands: Array<String> (0)
   cliOnly: false
   gatewayOnly: false
   handler: "agent"

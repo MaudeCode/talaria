@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Kanban cards show their text again, and the text you type in New task is saved with the card.",
+      "highlight": false,
+      "components": ["web"]
+    },
+    {
+      "category": "Changed",
+      "summary": "The App reads settings, scheduled job, workspace, approval and Kanban replies exactly as the server sends them.",
+      "highlight": false,
+      "components": ["app"],
+      "announce": false
+    }
+  ]
+}

@@ -572,6 +572,16 @@
         "spyOn\\([^)]*workspaces, '(?:resolveTrusted|validateToAdd|resolveImplicitWithRecovery)'\\)"
       ],
       "message": "test-audit vacuous: assert the refusal itself (status, reason, no side effect) for an input only the owner may use, and the owner's success, never the authority argument a spied workspace check received (docs/testing.md)"
+    },
+    "fake-tolerance-decode": {
+      "paths": [
+        "app/TalariaKit/Tests/",
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "func test\\w*(?:Tolerant|Tolerate|Tolerates|Tolerating|Malformed)\\w*\\("
+      ],
+      "message": "test-audit fake: build a decode test's payload from the contract's own types; a value of another type than the field declares proves tolerance no validated server needs. Prove tolerance only where the contract leaves the field loose (Json, a union, an undeclared key) (docs/testing.md)"
     }
   }
 }

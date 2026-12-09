@@ -5,20 +5,8 @@ public struct CronJobsResponse: Decodable, Equatable, Sendable {
     /// `true` when `jobs` arrive in the server's display order (TAL-601).
     public let ordered: Bool?
     /// TAL-810: listed cron stores whose writes fail, so their schedulers skip every run. Absent from older servers.
-    public let unwritableStores: [CronStoreHealth]?
-
-    enum CodingKeys: String, CodingKey {
-        case jobs
-        case ordered
-        case unwritableStores
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        jobs = try container.decodeIfPresent([CronJob].self, forKey: .jobs)
-        ordered = container.decodeLossyBoolIfPresent(forKey: .ordered)
-        unwritableStores = container.decodeLossyArrayIfPresent(CronStoreHealth.self, forKey: .unwritableStores)
-    }
+    /// A row that names no store is skipped.
+    @LossyArray public private(set) var unwritableStores: [CronStoreHealth]
 }
 
 /// TAL-810: a listed profile's cron store whose writes fail (full disk, read-only mount, permissions). `error` and
@@ -163,25 +151,25 @@ public struct CronJob: Decodable, Equatable, Identifiable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         jobId = container.decodeLossyStringIfPresent(forKey: .id)
             ?? container.decodeLossyStringIfPresent(forKey: .jobId)
-        name = container.decodeLossyStringIfPresent(forKey: .name)
-        prompt = container.decodeLossyStringIfPresent(forKey: .prompt)
-        scheduleDisplay = container.decodeLossyStringIfPresent(forKey: .scheduleDisplay)
-        scheduleInput = container.decodeLossyStringIfPresent(forKey: .scheduleInput)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        prompt = try container.decodeIfPresent(String.self, forKey: .prompt)
+        scheduleDisplay = try container.decodeIfPresent(String.self, forKey: .scheduleDisplay)
+        scheduleInput = try container.decodeIfPresent(String.self, forKey: .scheduleInput)
         nextRunAt = (try? container.decodeIfPresent(CronDateValue.self, forKey: .nextRunAt)) ?? nil
         lastRunAt = (try? container.decodeIfPresent(CronDateValue.self, forKey: .lastRunAt)) ?? nil
-        lastStatus = container.decodeLossyStringIfPresent(forKey: .lastStatus)
-        lastError = container.decodeLossyStringIfPresent(forKey: .lastError)
-        lastDeliveryError = container.decodeLossyStringIfPresent(forKey: .lastDeliveryError)
-        deliver = container.decodeLossyStringIfPresent(forKey: .deliver)
-        skills = (try? container.decodeIfPresent([String].self, forKey: .skills)) ?? nil
-        model = container.decodeLossyStringIfPresent(forKey: .model)
-        provider = container.decodeLossyStringIfPresent(forKey: .provider)
-        modelOptionID = container.decodeLossyStringIfPresent(forKey: .modelOptionID)
-        profile = container.decodeLossyStringIfPresent(forKey: .profile)
-        ownerProfile = container.decodeLossyStringIfPresent(forKey: .ownerProfile)
-        hasUnreadCompletion = container.decodeLossyBoolIfPresent(forKey: .hasUnreadCompletion)
+        lastStatus = try container.decodeIfPresent(String.self, forKey: .lastStatus)
+        lastError = try container.decodeIfPresent(String.self, forKey: .lastError)
+        lastDeliveryError = try container.decodeIfPresent(String.self, forKey: .lastDeliveryError)
+        deliver = try container.decodeIfPresent(String.self, forKey: .deliver)
+        skills = try container.decodeIfPresent([String].self, forKey: .skills)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
+        provider = try container.decodeIfPresent(String.self, forKey: .provider)
+        modelOptionID = try container.decodeIfPresent(String.self, forKey: .modelOptionID)
+        profile = try container.decodeIfPresent(String.self, forKey: .profile)
+        ownerProfile = try container.decodeIfPresent(String.self, forKey: .ownerProfile)
+        hasUnreadCompletion = try container.decodeIfPresent(Bool.self, forKey: .hasUnreadCompletion)
         completionNotifications = container.decodeLossyArrayIfPresent(CronCompletionNotice.self, forKey: .completionNotifications)
-        toastNotifications = container.decodeLossyBoolIfPresent(forKey: .toastNotifications)
+        toastNotifications = try container.decodeIfPresent(Bool.self, forKey: .toastNotifications)
         if (try? container.decode(Bool.self, forKey: .wrapResponseSupported)) == true {
             switch try? container.decode(Bool.self, forKey: .wrapResponse) {
             case true?: responseWrapping = .on
@@ -191,11 +179,11 @@ public struct CronJob: Decodable, Equatable, Identifiable, Sendable {
         } else {
             responseWrapping = nil
         }
-        derivedState = container.decodeLossyStringIfPresent(forKey: .derivedState)
-        needsAttention = container.decodeLossyBoolIfPresent(forKey: .needsAttention)
-        resumable = container.decodeLossyBoolIfPresent(forKey: .resumable)
-        running = container.decodeLossyBoolIfPresent(forKey: .running)
-        lastFailure = (try? container.decodeIfPresent(CronJobFailure.self, forKey: .lastFailure)) ?? nil
+        derivedState = try container.decodeIfPresent(String.self, forKey: .derivedState)
+        needsAttention = try container.decodeIfPresent(Bool.self, forKey: .needsAttention)
+        resumable = try container.decodeIfPresent(Bool.self, forKey: .resumable)
+        running = try container.decodeIfPresent(Bool.self, forKey: .running)
+        lastFailure = try container.decodeIfPresent(CronJobFailure.self, forKey: .lastFailure)
     }
 
     public var displayName: String {
@@ -304,7 +292,7 @@ public struct CronHistoryResponse: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        jobId = container.decodeLossyStringIfPresent(forKey: .jobId)
+        jobId = try container.decodeIfPresent(String.self, forKey: .jobId)
         total = container.decodeLossyIntIfPresent(forKey: .total)
         offset = container.decodeLossyIntIfPresent(forKey: .offset)
 
@@ -331,10 +319,10 @@ public struct CronRunSummary: Decodable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        filename = container.decodeLossyStringIfPresent(forKey: .filename)
+        filename = try container.decodeIfPresent(String.self, forKey: .filename)
         size = container.decodeLossyIntIfPresent(forKey: .size)
-        modified = try? container.decodeIfPresent(CronDateValue.self, forKey: .modified)
-        usage = try? container.decodeIfPresent(CronRunUsage.self, forKey: .usage)
+        modified = try container.decodeIfPresent(CronDateValue.self, forKey: .modified)
+        usage = try container.decodeIfPresent(CronRunUsage.self, forKey: .usage)
     }
 }
 
@@ -360,10 +348,10 @@ public struct CronRunUsage: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        model = container.decodeLossyStringIfPresent(forKey: .model)
-        provider = container.decodeLossyStringIfPresent(forKey: .provider)
-        estimatedCostUsd = container.decodeLossyDoubleIfPresent(forKey: .estimatedCostUsd)
-        durationSeconds = container.decodeLossyDoubleIfPresent(forKey: .durationSeconds)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
+        provider = try container.decodeIfPresent(String.self, forKey: .provider)
+        estimatedCostUsd = try container.decodeIfPresent(Double.self, forKey: .estimatedCostUsd)
+        durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
         inputTokens = container.decodeLossyIntIfPresent(forKey: .inputTokens)
         outputTokens = container.decodeLossyIntIfPresent(forKey: .outputTokens)
         totalTokens = container.decodeLossyIntIfPresent(forKey: .totalTokens)
@@ -395,26 +383,17 @@ public struct CronRunDetailResponse: Decodable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         jobId = container.decodeLossyStringIfPresent(forKey: .jobId)
         filename = container.decodeLossyStringIfPresent(forKey: .filename)
-        content = container.decodeLossyStringIfPresent(forKey: .content)
-        snippet = container.decodeLossyStringIfPresent(forKey: .snippet)
-        usage = try? container.decodeIfPresent(CronRunUsage.self, forKey: .usage)
+        content = try container.decodeIfPresent(String.self, forKey: .content)
+        snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
+        usage = try container.decodeIfPresent(CronRunUsage.self, forKey: .usage)
     }
 }
 
 /// `GET /api/crons/recent`: one row per job that has ever completed, carrying
 /// only that job's latest run, newest first. Not a run archive; `cronHistory` is.
 public struct CronRecentCompletionsResponse: Decodable, Equatable, Sendable {
-    public let completions: [CronRecentCompletion]?
-
-    public enum CodingKeys: String, CodingKey, Sendable {
-        case completions
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        // Skip malformed rows instead of dropping the whole feed.
-        completions = container.decodeLossyArrayIfPresent(CronRecentCompletion.self, forKey: .completions)
-    }
+    /// A row that names no job is skipped.
+    @LossyArray public private(set) var completions: [CronRecentCompletion]
 }
 
 /// An execution notice and its read state from the server's notification store.
@@ -429,11 +408,13 @@ public struct CronCompletionNotice: Decodable, Equatable, Identifiable, Sendable
 
 /// The server orders the feed and owns `outcome`; the app renders both as sent.
 public struct CronRecentCompletion: Decodable, Equatable, Identifiable, Sendable {
-    public enum Outcome: String, Decodable, Sendable {
+    public enum Outcome: String, DecodingFallback, Sendable {
         case succeeded
         case failed
         case cancelled
         case unknown
+
+        public static let fallback = Self.unknown
     }
 
     public var id: String { jobId }
@@ -460,9 +441,9 @@ public struct CronRecentCompletion: Decodable, Equatable, Identifiable, Sendable
             )
         }
         self.jobId = jobId
-        name = container.decodeLossyStringIfPresent(forKey: .name)
-        outcome = (try? container.decodeIfPresent(Outcome.self, forKey: .outcome)) ?? .unknown
-        completedAt = (try? container.decodeIfPresent(Double.self, forKey: .completedAt))
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        outcome = try container.decodeIfPresent(Outcome.self, forKey: .outcome) ?? .unknown
+        completedAt = try container.decodeIfPresent(Double.self, forKey: .completedAt)
             .map { Date(timeIntervalSince1970: $0) }
     }
 
@@ -477,17 +458,8 @@ public struct CronRecentCompletion: Decodable, Equatable, Identifiable, Sendable
 public struct CronDeliveryOptionsResponse: Decodable, Equatable, Sendable {
     public let platforms: [CronDeliveryOption]?
 
-    public enum CodingKeys: String, CodingKey, Sendable {
-        case platforms
-    }
-
     init(platforms: [CronDeliveryOption]?) {
         self.platforms = platforms
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        platforms = (try? container.decodeIfPresent([CronDeliveryOption].self, forKey: .platforms)) ?? nil
     }
 }
 
@@ -506,12 +478,6 @@ public struct CronDeliveryOption: Decodable, Equatable, Identifiable, Sendable {
     init(value: String?, label: String?) {
         self.value = value
         self.label = label
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        value = container.decodeLossyStringIfPresent(forKey: .value)
-        label = container.decodeLossyStringIfPresent(forKey: .label)
     }
 }
 
@@ -912,11 +878,11 @@ extension CronJobEditorDraft: Decodable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
-            name: c.decodeLossyStringIfPresent(forKey: .name) ?? "",
-            prompt: c.decodeLossyStringIfPresent(forKey: .prompt) ?? "",
-            schedule: c.decodeLossyStringIfPresent(forKey: .schedule) ?? "",
-            deliver: c.decodeLossyStringIfPresent(forKey: .deliver) ?? "local",
-            skillsText: (c.decodeLossyArrayIfPresent(String.self, forKey: .skills) ?? []).joined(separator: ", ")
+            name: try c.decodeIfPresent(String.self, forKey: .name) ?? "",
+            prompt: try c.decodeIfPresent(String.self, forKey: .prompt) ?? "",
+            schedule: try c.decodeIfPresent(String.self, forKey: .schedule) ?? "",
+            deliver: try c.decodeIfPresent(String.self, forKey: .deliver) ?? "local",
+            skillsText: (try c.decodeIfPresent([String].self, forKey: .skills) ?? []).joined(separator: ", ")
         )
     }
 }

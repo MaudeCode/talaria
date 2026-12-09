@@ -314,16 +314,6 @@ final class APIClientCronEndpointTests: APIClientTestCase {
         XCTAssertNil(platforms.last?.label)
     }
 
-    func testCronDeliveryOptionsToleratesUnexpectedPlatformsShape() async throws {
-        let client = makeClient { request in
-            apiTestJSONResponse(#"{"platforms": "unexpected"}"#, for: request)
-        }
-
-        let response = try await client.cronDeliveryOptions()
-
-        XCTAssertNil(response.platforms)
-    }
-
     func testCronJobIDMutationsBuildExpectedPathsAndBodies() async throws {
         var expectedRequests: [(path: String, reason: String?)] = [
             ("/api/crons/run", nil),
@@ -367,7 +357,7 @@ final class APIClientCronEndpointTests: APIClientTestCase {
         XCTAssertTrue(expectedRequests.isEmpty)
     }
 
-    func testCronRecentCompletionsDecodesTolerantly() async throws {
+    func testCronRecentCompletionsSkipsRowsWithoutAJobAndFallsBackOnNewOutcomes() async throws {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/crons/recent")
             XCTAssertEqual(request.httpMethod, "GET")
@@ -387,7 +377,7 @@ final class APIClientCronEndpointTests: APIClientTestCase {
                   "message_count": 4
                 },
                 {"job_id": "job456", "name": null, "status": "error", "outcome": "failed", "completed_at": 1777892300},
-                {"job_id": "job789", "outcome": "a-new-outcome", "completed_at": "1777892200"},
+                {"job_id": "job789", "outcome": "a-new-outcome", "completed_at": 1777892200},
                 {"job_id": "", "name": "Legacy", "outcome": "failed", "completed_at": 1},
                 "not-a-completion",
                 {}
@@ -404,10 +394,9 @@ final class APIClientCronEndpointTests: APIClientTestCase {
         XCTAssertEqual(completions.map(\.outcome), [.succeeded, .failed, .unknown])
         XCTAssertEqual(completions[0].completedAt?.timeIntervalSince1970, 1777892400.5)
         XCTAssertEqual(completions[1].displayName, "Untitled Task")
-        XCTAssertNil(completions[2].completedAt, "The app must not parse string timestamps.")
     }
 
-    func testCronHistoryBuildsExpectedQueryAndSkipsMalformedRows() async throws {
+    func testCronHistoryBuildsExpectedQueryAndSkipsNonObjectRows() async throws {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/crons/history")
             XCTAssertEqual(request.httpMethod, "GET")
@@ -429,7 +418,7 @@ final class APIClientCronEndpointTests: APIClientTestCase {
                   "modified": 1777892400.5,
                   "usage": {
                     "model": "fixture-model",
-                    "input_tokens": "1,200",
+                    "input_tokens": 1200,
                     "output_tokens": 300,
                     "total_tokens": 1500,
                     "estimated_cost_usd": 0.0123,
@@ -438,7 +427,7 @@ final class APIClientCronEndpointTests: APIClientTestCase {
                   }
                 },
                 "not-a-run",
-                {"filename": "2026-05-04_09-00-00.md", "size": "oops", "modified": "garbage", "usage": []},
+                {"filename": "2026-05-04_09-00-00.md", "size": 512, "modified": 1777888800},
                 {"filename": "2026-05-04_08-00-00.md", "size": 0, "modified": 1777885200, "usage": {}}
               ],
               "total": 57,
@@ -459,16 +448,15 @@ final class APIClientCronEndpointTests: APIClientTestCase {
         XCTAssertEqual(first.size, 2048)
         XCTAssertEqual(try XCTUnwrap(first.modified).date.timeIntervalSince1970, 1_777_892_400.5, accuracy: 0.01)
         XCTAssertEqual(first.usage?.model, "fixture-model")
-        XCTAssertEqual(first.usage?.inputTokens, nil, "Non-numeric token strings decode to nil rather than failing the row.")
+        XCTAssertEqual(first.usage?.inputTokens, 1200)
         XCTAssertEqual(first.usage?.outputTokens, 300)
         XCTAssertEqual(first.usage?.totalTokens, 1500)
         XCTAssertEqual(first.usage?.estimatedCostUsd, 0.0123)
         XCTAssertEqual(first.usage?.durationSeconds, 4.5)
 
-        let malformed = runs[1]
-        XCTAssertNil(malformed.size)
-        XCTAssertNil(malformed.modified)
-        XCTAssertNil(malformed.usage)
+        let withoutUsage = runs[1]
+        XCTAssertEqual(withoutUsage.size, 512)
+        XCTAssertNil(withoutUsage.usage)
 
         let empty = runs[2]
         XCTAssertEqual(empty.size, 0)

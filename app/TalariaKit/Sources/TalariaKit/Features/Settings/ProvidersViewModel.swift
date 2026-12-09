@@ -342,8 +342,9 @@ public final class ProvidersViewModel {
     /// Catalog size to advertise on the models disclosure: the server's `models_total` (TAL-603). A pre-TAL-603
     /// server (no `is_active`) can report fewer than it lists; delete that guard once every supported server ships the field.
     public static func modelCount(for provider: ProviderSummary) -> Int {
-        guard provider.isActive == nil else { return provider.modelsTotal ?? 0 }
-        return max(provider.modelsTotal ?? 0, provider.models?.count ?? 0)
+        let total = provider.modelsTotal.flatMap { Int(exactly: $0) } ?? 0
+        guard provider.isActive == nil else { return total }
+        return max(total, provider.models?.count ?? 0)
     }
 
     /// Non-nil only when the server trimmed the model list (`models_total` exceeds
@@ -351,7 +352,7 @@ public final class ProvidersViewModel {
     public static func truncatedModelInfo(for provider: ProviderSummary) -> (shown: Int, total: Int)? {
         let shown = provider.models?.count ?? 0
 
-        guard let total = provider.modelsTotal, shown > 0, total > shown else {
+        guard let total = provider.modelsTotal.flatMap({ Int(exactly: $0) }), shown > 0, total > shown else {
             return nil
         }
 

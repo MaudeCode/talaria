@@ -86,40 +86,22 @@ public struct SpeechVoice: Decodable, Equatable, Sendable {
         static let empty = Self(gender: [], age: [], language: [])
     }
 
+    public enum NoFilters: DecodingDefault { public static var value: Filters { .empty } }
+
     /// Nil when the profile names no engine, which `/api/tts` refuses.
     public var provider: String?
-    public var providers: [Engine]
-    public var keySupported: Bool
-    public var keySet: Bool
-    public var voiceSupported: Bool
+    @Default<DefaultEmpty<[Engine]>> public var providers: [Engine]
+    @Default<DefaultFalse> public var keySupported: Bool
+    @Default<DefaultFalse> public var keySet: Bool
+    @Default<DefaultFalse> public var voiceSupported: Bool
     public var voiceId: String?
     /// The name voice search showed when the voice was picked there; nil for a typed ID.
     public var voiceName: String?
     public var modelId: String?
-    public var modelOptions: [Model]
+    @Default<DefaultEmpty<[Model]>> public var modelOptions: [Model]
     /// `GET /api/speech/voices` answers; otherwise the voice is typed as an ID.
-    public var voiceSearchAvailable: Bool
-    public let voiceFilters: Filters
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        provider = try container.decodeIfPresent(String.self, forKey: .provider)
-        providers = try container.decodeIfPresent([Engine].self, forKey: .providers) ?? []
-        keySupported = try container.decodeIfPresent(Bool.self, forKey: .keySupported) ?? false
-        keySet = try container.decodeIfPresent(Bool.self, forKey: .keySet) ?? false
-        voiceSupported = try container.decodeIfPresent(Bool.self, forKey: .voiceSupported) ?? false
-        voiceId = try container.decodeIfPresent(String.self, forKey: .voiceId)
-        voiceName = try container.decodeIfPresent(String.self, forKey: .voiceName)
-        modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
-        modelOptions = try container.decodeIfPresent([Model].self, forKey: .modelOptions) ?? []
-        voiceSearchAvailable = try container.decodeIfPresent(Bool.self, forKey: .voiceSearchAvailable) ?? false
-        voiceFilters = try container.decodeIfPresent(Filters.self, forKey: .voiceFilters) ?? .empty
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case provider, providers, keySupported, keySet, voiceSupported, voiceId, voiceName, modelId, modelOptions
-        case voiceSearchAvailable, voiceFilters
-    }
+    @Default<DefaultFalse> public var voiceSearchAvailable: Bool
+    @Default<NoFilters> public private(set) var voiceFilters: Filters
 }
 
 /// TAL-2854: `POST /api/speech/voice`; only the fields set are sent.

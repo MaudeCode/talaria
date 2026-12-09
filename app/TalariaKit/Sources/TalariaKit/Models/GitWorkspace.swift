@@ -107,25 +107,25 @@ public struct GitFile: Decodable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        path = container.decodeLossyStringIfPresent(forKey: .path)
-        oldPath = container.decodeLossyStringIfPresent(forKey: .oldPath)
-        workspacePath = container.decodeLossyStringIfPresent(forKey: .workspacePath)
-        status = container.decodeLossyStringIfPresent(forKey: .status)
-        changeKind = container.decodeLossyStringIfPresent(forKey: .changeKind).flatMap(ChangeKind.init(rawValue:)) ?? .unknown
-        staged = container.decodeLossyBoolIfPresent(forKey: .staged)
-        unstaged = container.decodeLossyBoolIfPresent(forKey: .unstaged)
-        untracked = container.decodeLossyBoolIfPresent(forKey: .untracked)
-        conflict = container.decodeLossyBoolIfPresent(forKey: .conflict)
-        switch container.decodeLossyStringIfPresent(forKey: .diffKind) {
+        path = try container.decodeIfPresent(String.self, forKey: .path)
+        oldPath = try container.decodeIfPresent(String.self, forKey: .oldPath)
+        workspacePath = try container.decodeIfPresent(String.self, forKey: .workspacePath)
+        status = try container.decodeIfPresent(String.self, forKey: .status)
+        changeKind = try container.decodeIfPresent(ChangeKind.self, forKey: .changeKind) ?? .unknown
+        staged = try container.decodeIfPresent(Bool.self, forKey: .staged)
+        unstaged = try container.decodeIfPresent(Bool.self, forKey: .unstaged)
+        untracked = try container.decodeIfPresent(Bool.self, forKey: .untracked)
+        conflict = try container.decodeIfPresent(Bool.self, forKey: .conflict)
+        switch try container.decodeIfPresent(String.self, forKey: .diffKind) {
         case "staged": diffKind = "staged"
         case "unstaged": diffKind = "unstaged"
         default:
             // Compatibility with servers that predate diff_kind.
             diffKind = (staged == true && unstaged != true) ? "staged" : "unstaged"
         }
-        additions = container.decodeLossyIntIfPresent(forKey: .additions)
-        deletions = container.decodeLossyIntIfPresent(forKey: .deletions)
-        binary = container.decodeLossyBoolIfPresent(forKey: .binary)
+        additions = try container.decodeIfPresent(Int.self, forKey: .additions)
+        deletions = try container.decodeIfPresent(Int.self, forKey: .deletions)
+        binary = try container.decodeIfPresent(Bool.self, forKey: .binary)
 
         if let stablePath = Self.stablePath(path: path, workspacePath: workspacePath, oldPath: oldPath) {
             id = stablePath
@@ -144,7 +144,7 @@ public struct GitFile: Decodable, Equatable, Identifiable, Sendable {
 
 extension GitFile {
     /// The server's change kind for one file. UI maps this to a localized chip + colour.
-    public enum ChangeKind: String, Equatable, Sendable {
+    public enum ChangeKind: String, Equatable, Sendable, DecodingFallback {
         case conflict
         case untracked
         case added
@@ -152,6 +152,8 @@ extension GitFile {
         case renamed
         case modified
         case unknown
+
+        public static var fallback: ChangeKind { .unknown }
     }
 
     /// Last path component, e.g. `ContentView.swift`.
@@ -327,6 +329,6 @@ public struct GitDiff: Decodable, Equatable, Sendable {
         additions = try container.decode(Int.self, forKey: .additions)
         deletions = try container.decode(Int.self, forKey: .deletions)
         diff = try container.decodeIfPresent(String.self, forKey: .diff)
-        hunks = DiffHunk.resolved(try container.decodeIfPresent(JSONValue.self, forKey: .hunks))
+        hunks = DiffHunk.numbered(try container.decode([DiffHunk].self, forKey: .hunks))
     }
 }

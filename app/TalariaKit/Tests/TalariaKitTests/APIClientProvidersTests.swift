@@ -371,7 +371,7 @@ final class APIClientProvidersTests: APIClientTestCase {
               "key_source": "keychain",
               "future_field": { "nested": true },
               "models": [ { "id": "m-1" }, "m-2" ],
-              "models_total": "7"
+              "models_total": 7
             }
           ]
         }
@@ -393,18 +393,6 @@ final class APIClientProvidersTests: APIClientTestCase {
         XCTAssertEqual(mystery.models?[1].id, "m-2")
         XCTAssertEqual(mystery.models?[1].label, "m-2")
         XCTAssertEqual(mystery.modelsTotal, 7)
-    }
-
-    func testProvidersDecodingSurvivesUnexpectedProvidersShape() throws {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-
-        let response = try decoder.decode(ProvidersResponse.self, from: Data("""
-        { "providers": "unexpected", "active_provider": 7 }
-        """.utf8))
-
-        XCTAssertNil(response.providers)
-        XCTAssertEqual(response.activeProvider, "7")
     }
 }
 

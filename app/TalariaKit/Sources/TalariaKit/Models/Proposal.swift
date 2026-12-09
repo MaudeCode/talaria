@@ -22,14 +22,6 @@ public struct Proposal: Decodable, Equatable, Sendable {
             self.canApprove = canApprove
             self.canReject = canReject
         }
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            canApprove = (try? container.decode(Bool.self, forKey: .canApprove)) ?? false
-            canReject = (try? container.decode(Bool.self, forKey: .canReject)) ?? false
-        }
-
-        enum CodingKeys: String, CodingKey { case canApprove, canReject }
     }
 
     /// The route's result text once applied, its error once failed; both nil until decided.
@@ -63,8 +55,8 @@ public struct Proposal: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         proposalId = try container.decode(String.self, forKey: .proposalId)
-        sessionId = container.decodeLossyStringIfPresent(forKey: .sessionId) ?? ""
-        summary = container.decodeLossyStringIfPresent(forKey: .summary) ?? ""
+        sessionId = try container.decode(String.self, forKey: .sessionId)
+        summary = try container.decode(String.self, forKey: .summary)
         let rawLines = (try? container.decodeIfPresent([JSONValue].self, forKey: .diff)) ?? nil
         let lines = (rawLines ?? []).compactMap { $0.decoded(as: DiffLine.self) }
         diff = lines.enumerated().map { index, line in
@@ -72,15 +64,15 @@ public struct Proposal: Decodable, Equatable, Sendable {
             line.id = index
             return line
         }
-        fields = container.decodeLossyArrayIfPresent(Field.self, forKey: .fields) ?? []
-        riskNotes = container.decodeLossyArrayIfPresent(String.self, forKey: .riskNotes) ?? []
-        payloadHash = container.decodeLossyStringIfPresent(forKey: .payloadHash) ?? ""
+        fields = try container.decode([Field].self, forKey: .fields)
+        riskNotes = try container.decode([String].self, forKey: .riskNotes)
+        payloadHash = try container.decode(String.self, forKey: .payloadHash)
         let known = try? container.decode(Status.self, forKey: .status)
         status = known ?? .pending
         // A status this App does not know offers no action.
         actions = known == nil ? Actions(canApprove: false, canReject: false)
-            : (try? container.decode(Actions.self, forKey: .actions)) ?? Actions(canApprove: false, canReject: false)
-        outcome = (try? container.decode(Outcome.self, forKey: .outcome)) ?? Outcome()
+            : try container.decode(Actions.self, forKey: .actions)
+        outcome = try container.decode(Outcome.self, forKey: .outcome)
     }
 }
 

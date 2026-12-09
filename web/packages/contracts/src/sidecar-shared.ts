@@ -92,6 +92,18 @@ export const KanbanRunStartShape = { current_run_started_at: z.number().nullable
 export const KanbanAssigneeSchema = z.union([z.string(), z.object({ name: z.string(), on_disk: z.boolean().optional(), counts: z.record(z.string(), z.number().int()).optional() }).catchall(Json)])
 export const KanbanEventSchema = z.object({ id: z.number().int(), task_id: z.string().nullable(), run_id: z.union([z.number().int(), z.string()]).nullable(), kind: z.string(), payload: Json, created_at: z.number().nullable() })
 export const KanbanBoardMetaSchema = z.object({ slug: z.string(), name: z.string().nullable().optional(), archived: z.boolean().optional() }).catchall(Json)
+/** The board's columns, assignees and view defaults, from `GET` and `PATCH /api/kanban/config` (TAL-3025). */
+export const KanbanConfigSchema = z.object({ columns: z.array(z.string()), assignees: z.array(KanbanAssigneeSchema), default_tenant: z.string(), lane_by_profile: z.boolean(), include_archived_by_default: z.boolean(), render_markdown: z.boolean(), read_only: z.boolean() })
+export const KanbanLinkResultSchema = z.object({ ok: z.literal(true), parent_id: z.string(), child_id: z.string(), read_only: z.boolean() })
+/** `changed` is false when the two tasks were not linked. */
+export const KanbanUnlinkResultSchema = KanbanLinkResultSchema.extend({ changed: z.boolean() })
+export const KanbanCommentResultSchema = z.object({ ok: z.literal(true), comment_id: z.union([z.number().int(), z.string()]), read_only: z.boolean() })
+const KanbanDispatchCategory = z.union([z.number(), z.array(Json)]).optional()
+/** One dispatch pass (TAL-3025): each category is a count, or from newer Agents the list of tasks it covers. Other Agent keys pass through. */
+export const KanbanDispatchSchema = z.looseObject({
+  spawned: KanbanDispatchCategory, promoted: KanbanDispatchCategory, reclaimed: KanbanDispatchCategory, skipped_unassigned: KanbanDispatchCategory,
+  skipped_nonspawnable: KanbanDispatchCategory, auto_blocked: KanbanDispatchCategory, timed_out: KanbanDispatchCategory, crashed: KanbanDispatchCategory,
+})
 export const KanbanInspectionEdgeSchema = z.object({ source: z.string(), target: z.string() })
 export const KanbanInspectionNodeSchema = z.object({ key: z.string(), board: z.string(), board_name: z.string(), task: KanbanTaskSchema.extend(KanbanRunStartShape) })
 export const KanbanInspectionSnapshotSchema = z.object({

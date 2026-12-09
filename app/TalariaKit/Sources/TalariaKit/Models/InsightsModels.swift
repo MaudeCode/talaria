@@ -37,19 +37,19 @@ public struct InsightsResponse: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         periodDays = container.decodeLossyIntIfPresent(forKey: .periodDays)
-        range = (try? container.decodeIfPresent(InsightsRange.self, forKey: .range)) ?? nil
+        range = try container.decodeIfPresent(InsightsRange.self, forKey: .range)
         totalSessions = container.decodeLossyIntIfPresent(forKey: .totalSessions)
         totalMessages = container.decodeLossyIntIfPresent(forKey: .totalMessages)
         totalInputTokens = container.decodeLossyIntIfPresent(forKey: .totalInputTokens)
         totalOutputTokens = container.decodeLossyIntIfPresent(forKey: .totalOutputTokens)
         totalTokens = container.decodeLossyIntIfPresent(forKey: .totalTokens)
-        totalCost = container.decodeLossyCurrencyDoubleIfPresent(forKey: .totalCost)
+        totalCost = try container.decodeIfPresent(Double.self, forKey: .totalCost)
         totalCacheReadTokens = container.decodeLossyIntIfPresent(forKey: .totalCacheReadTokens)
-        totalCacheHitPercent = container.decodeLossyCurrencyDoubleIfPresent(forKey: .totalCacheHitPercent)
-        models = (try? container.decodeIfPresent([InsightsModelBreakdown].self, forKey: .models)) ?? nil
-        dailyTokens = (try? container.decodeIfPresent([InsightsDailyToken].self, forKey: .dailyTokens)) ?? nil
-        activityByDay = (try? container.decodeIfPresent([InsightsActivityByDay].self, forKey: .activityByDay)) ?? nil
-        activityByHour = (try? container.decodeIfPresent([InsightsActivityByHour].self, forKey: .activityByHour)) ?? nil
+        totalCacheHitPercent = try container.decodeIfPresent(Double.self, forKey: .totalCacheHitPercent)
+        models = try container.decodeIfPresent([InsightsModelBreakdown].self, forKey: .models)
+        dailyTokens = try container.decodeIfPresent([InsightsDailyToken].self, forKey: .dailyTokens)
+        activityByDay = try container.decodeIfPresent([InsightsActivityByDay].self, forKey: .activityByDay)
+        activityByHour = try container.decodeIfPresent([InsightsActivityByHour].self, forKey: .activityByHour)
     }
 }
 
@@ -83,13 +83,13 @@ public struct InsightsModelBreakdown: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        model = container.decodeLossyStringIfPresent(forKey: .model)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
         sessions = container.decodeLossyIntIfPresent(forKey: .sessions)
         inputTokens = container.decodeLossyIntIfPresent(forKey: .inputTokens)
         outputTokens = container.decodeLossyIntIfPresent(forKey: .outputTokens)
         totalTokens = container.decodeLossyIntIfPresent(forKey: .totalTokens)
-        cost = container.decodeLossyCurrencyDoubleIfPresent(forKey: .cost)
-        cacheHitPercent = container.decodeLossyCurrencyDoubleIfPresent(forKey: .cacheHitPercent)
+        cost = try container.decodeIfPresent(Double.self, forKey: .cost)
+        cacheHitPercent = try container.decodeIfPresent(Double.self, forKey: .cacheHitPercent)
         sessionShare = container.decodeLossyIntIfPresent(forKey: .sessionShare)
         tokenShare = container.decodeLossyIntIfPresent(forKey: .tokenShare)
         costShare = container.decodeLossyIntIfPresent(forKey: .costShare)
@@ -127,13 +127,13 @@ public struct InsightsDailyToken: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        date = container.decodeLossyStringIfPresent(forKey: .date)
+        date = try container.decodeIfPresent(String.self, forKey: .date)
         inputTokens = container.decodeLossyIntIfPresent(forKey: .inputTokens)
         outputTokens = container.decodeLossyIntIfPresent(forKey: .outputTokens)
         serverTotalTokens = container.decodeLossyIntIfPresent(forKey: .serverTotalTokens)
         cacheReadTokens = container.decodeLossyIntIfPresent(forKey: .cacheReadTokens)
         sessions = container.decodeLossyIntIfPresent(forKey: .sessions)
-        cost = container.decodeLossyCurrencyDoubleIfPresent(forKey: .cost)
+        cost = try container.decodeIfPresent(Double.self, forKey: .cost)
     }
 
     public var totalTokens: Int {
@@ -181,30 +181,7 @@ public struct InsightsRange: Codable, Equatable, Sendable {
     /// Why a requested custom range was not served: `invalid_start`, `invalid_end` or `future`.
     public let fallbackReason: String?
     /// `reversed` and/or `capped` when the served custom range differs from the request.
-    public let adjustments: [String]
-
-    enum CodingKeys: String, CodingKey {
-        case mode
-        case startDate
-        case endDate
-        case today
-        case timezone
-        case bucket
-        case fallbackReason
-        case adjustments
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        mode = container.decodeLossyStringIfPresent(forKey: .mode)
-        startDate = container.decodeLossyStringIfPresent(forKey: .startDate)
-        endDate = container.decodeLossyStringIfPresent(forKey: .endDate)
-        today = container.decodeLossyStringIfPresent(forKey: .today)
-        timezone = container.decodeLossyStringIfPresent(forKey: .timezone)
-        bucket = container.decodeLossyStringIfPresent(forKey: .bucket)
-        fallbackReason = container.decodeLossyStringIfPresent(forKey: .fallbackReason)
-        adjustments = ((try? container.decodeIfPresent([String].self, forKey: .adjustments)) ?? nil) ?? []
-    }
+    @Default<DefaultEmpty<[String]>> public private(set) var adjustments: [String]
 
     public var isCustom: Bool { mode == "custom" }
     public var isMonthly: Bool { bucket == "month" }
@@ -222,7 +199,7 @@ public struct InsightsActivityByDay: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        day = container.decodeLossyStringIfPresent(forKey: .day)
+        day = try container.decodeIfPresent(String.self, forKey: .day)
         sessions = container.decodeLossyIntIfPresent(forKey: .sessions)
     }
 }
@@ -240,29 +217,5 @@ public struct InsightsActivityByHour: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         hour = container.decodeLossyIntIfPresent(forKey: .hour)
         sessions = container.decodeLossyIntIfPresent(forKey: .sessions)
-    }
-}
-
-private extension KeyedDecodingContainer {
-    func decodeLossyCurrencyDoubleIfPresent(forKey key: Key) -> Double? {
-        if let value = try? decodeIfPresent(Double.self, forKey: key) {
-            return value
-        }
-
-        if let value = try? decodeIfPresent(Int.self, forKey: key) {
-            return Double(value)
-        }
-
-        guard let stringValue = try? decodeIfPresent(String.self, forKey: key) else {
-            return nil
-        }
-
-        let normalized = stringValue
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "$", with: "")
-            .replacingOccurrences(of: ",", with: "")
-
-        guard !normalized.isEmpty else { return nil }
-        return Double(normalized)
     }
 }

@@ -277,24 +277,15 @@ ApprovalPendingResponse
 ## approval_instruction.responses.steered
 ApprovalRespondResponse
   ok: true
-  choice: TalariaKit.ApprovalChoice.deny
   staleCleared: nil
-  relayed: nil
-  stale: nil
 ## approval_instruction.responses.queued
 ApprovalRespondResponse
   ok: true
-  choice: TalariaKit.ApprovalChoice.deny
   staleCleared: nil
-  relayed: nil
-  stale: nil
 ## approval_instruction.responses.unconfirmed
 ApprovalRespondResponse
   ok: true
-  choice: TalariaKit.ApprovalChoice.deny
   staleCleared: nil
-  relayed: nil
-  stale: nil
 ## voice_stop_response
 ChatStartResponse
   streamId: nil

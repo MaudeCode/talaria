@@ -97,7 +97,6 @@ ModelsResponse
           "nous"
         "quota_level": JSONValue.string
           "critical"
-  models: nil
   defaultModel: "claude-sonnet-4.5"
   activeProvider: "anthropic"
   defaultProviderID: "anthropic"

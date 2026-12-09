@@ -7,18 +7,6 @@ public struct CatalogAvailability: Codable, Equatable, Sendable {
     public let unavailableReason: String?
     public let generation: String?
 
-    enum CodingKeys: String, CodingKey {
-        case status, authoritative, unavailableReason, generation
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        status = try? c.decodeIfPresent(String.self, forKey: .status)
-        authoritative = try? c.decodeIfPresent(Bool.self, forKey: .authoritative)
-        unavailableReason = try? c.decodeIfPresent(String.self, forKey: .unavailableReason)
-        generation = try? c.decodeIfPresent(String.self, forKey: .generation)
-    }
-
     public var displayLabel: String? {
         switch status {
         case "stale": String(localized: "Last-confirmed data")
@@ -38,7 +26,6 @@ public struct ModelsResponse: Decodable, Equatable, Sendable {
     public let providers: [ModelPickerProvider]?
     public let totalCount: Int?
     let groups: [JSONValue]?
-    let models: [JSONValue]?
     public let defaultModel: String?
     public let activeProvider: String?
     /// The server's split of `defaultModel` (TAL-301).
@@ -50,32 +37,12 @@ public struct ModelsResponse: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case availability, favorites, favoriteModels, visibleFavoriteModels, profile, preferencesSupported, providers, totalCount
         case groups
-        case models
         case defaultModel
         case activeProvider
         case defaultProviderID = "defaultProviderId"
         case defaultBareID = "defaultBareId"
         case defaultOptionID = "defaultOptionId"
     }
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        availability = try? c.decodeIfPresent(CatalogAvailability.self, forKey: .availability)
-        favorites = try? c.decodeIfPresent([ModelPreference].self, forKey: .favorites)
-        favoriteModels = try? c.decodeIfPresent([JSONValue].self, forKey: .favoriteModels)
-        visibleFavoriteModels = try? c.decodeIfPresent([JSONValue].self, forKey: .visibleFavoriteModels)
-        profile = try? c.decodeIfPresent(String.self, forKey: .profile)
-        preferencesSupported = try? c.decodeIfPresent(Bool.self, forKey: .preferencesSupported)
-        providers = try? c.decodeIfPresent([ModelPickerProvider].self, forKey: .providers)
-        totalCount = try? c.decodeIfPresent(Int.self, forKey: .totalCount)
-        groups = try? c.decodeIfPresent([JSONValue].self, forKey: .groups)
-        models = try? c.decodeIfPresent([JSONValue].self, forKey: .models)
-        defaultModel = c.decodeLossyStringIfPresent(forKey: .defaultModel)
-        activeProvider = c.decodeLossyStringIfPresent(forKey: .activeProvider)
-        defaultProviderID = c.decodeLossyStringIfPresent(forKey: .defaultProviderID)
-        defaultBareID = c.decodeLossyStringIfPresent(forKey: .defaultBareID)
-        defaultOptionID = c.decodeLossyStringIfPresent(forKey: .defaultOptionID)
-    }
-
 }
 
 public struct CommandsResponse: Decodable, Equatable, Sendable {
@@ -98,7 +65,6 @@ public struct AgentCommand: Decodable, Equatable, Identifiable, Sendable {
     let category: String?
     let aliases: [String]?
     public let argsHint: String?
-    let subcommands: [String]?
     public let cliOnly: Bool?
     public let gatewayOnly: Bool?
     /// `client` or `agent`; absent from servers that predate the catalog.
@@ -116,7 +82,6 @@ public struct AgentCommand: Decodable, Equatable, Identifiable, Sendable {
         case category
         case aliases
         case argsHint
-        case subcommands
         case cliOnly
         case gatewayOnly
         case handler
@@ -131,7 +96,6 @@ public struct AgentCommand: Decodable, Equatable, Identifiable, Sendable {
         category: String? = nil,
         aliases: [String]? = nil,
         argsHint: String? = nil,
-        subcommands: [String]? = nil,
         cliOnly: Bool? = nil,
         gatewayOnly: Bool? = nil,
         handler: String? = nil,
@@ -144,29 +108,12 @@ public struct AgentCommand: Decodable, Equatable, Identifiable, Sendable {
         self.category = category
         self.aliases = aliases
         self.argsHint = argsHint
-        self.subcommands = subcommands
         self.cliOnly = cliOnly
         self.gatewayOnly = gatewayOnly
         self.handler = handler
         self.clients = clients
         self.unsupportedMessage = unsupportedMessage
         self.exec = exec
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        name = container.decodeLossyStringIfPresent(forKey: .name)
-        description = container.decodeLossyStringIfPresent(forKey: .description)
-        category = container.decodeLossyStringIfPresent(forKey: .category)
-        aliases = try? container.decodeIfPresent([String].self, forKey: .aliases)
-        argsHint = container.decodeLossyStringIfPresent(forKey: .argsHint)
-        subcommands = try? container.decodeIfPresent([String].self, forKey: .subcommands)
-        cliOnly = container.decodeLossyBoolIfPresent(forKey: .cliOnly)
-        gatewayOnly = container.decodeLossyBoolIfPresent(forKey: .gatewayOnly)
-        handler = container.decodeLossyStringIfPresent(forKey: .handler)
-        clients = try? container.decodeIfPresent([String].self, forKey: .clients)
-        unsupportedMessage = container.decodeLossyStringIfPresent(forKey: .unsupportedMessage)
-        exec = container.decodeLossyBoolIfPresent(forKey: .exec)
     }
 
     /// A catalog entry carries `handler` and `clients`; rows from older servers carry neither and are never suggested.
@@ -213,19 +160,6 @@ public struct ProvidersResponse: Decodable, Equatable, Sendable {
         self.providers = providers
         self.activeProvider = activeProvider
     }
-
-    enum CodingKeys: String, CodingKey {
-        case availability
-        case providers
-        case activeProvider
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        availability = try? container.decodeIfPresent(CatalogAvailability.self, forKey: .availability)
-        providers = try? container.decodeIfPresent([ProviderSummary].self, forKey: .providers)
-        activeProvider = container.decodeLossyStringIfPresent(forKey: .activeProvider)
-    }
 }
 
 
@@ -251,25 +185,7 @@ public struct ProviderSummary: Decodable, Equatable, Sendable {
     public let models: [ProviderModel]?
     /// Size of the provider's complete catalog, never below `models.count`. Exceeds it
     /// when the server trims the list to a featured subset (e.g. large Nous Portal accounts).
-    public let modelsTotal: Int?
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case displayName
-        case hasKey
-        case configurable
-        case isSelfHosted
-        case baseUrl
-        case isPluginProvider
-        case isOauth
-        case isCustom
-        case keySource
-        case keySourceKind
-        case isActive
-        case authError
-        case models
-        case modelsTotal
-    }
+    public let modelsTotal: Double?
 
     init(
         id: String?,
@@ -286,7 +202,7 @@ public struct ProviderSummary: Decodable, Equatable, Sendable {
         isActive: Bool? = nil,
         authError: String? = nil,
         models: [ProviderModel]? = nil,
-        modelsTotal: Int? = nil
+        modelsTotal: Double? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -303,25 +219,6 @@ public struct ProviderSummary: Decodable, Equatable, Sendable {
         self.authError = authError
         self.models = models
         self.modelsTotal = modelsTotal
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = container.decodeLossyStringIfPresent(forKey: .id)
-        displayName = container.decodeLossyStringIfPresent(forKey: .displayName)
-        hasKey = container.decodeLossyBoolIfPresent(forKey: .hasKey)
-        configurable = container.decodeLossyBoolIfPresent(forKey: .configurable)
-        isSelfHosted = container.decodeLossyBoolIfPresent(forKey: .isSelfHosted)
-        baseUrl = container.decodeLossyStringIfPresent(forKey: .baseUrl)
-        isPluginProvider = container.decodeLossyBoolIfPresent(forKey: .isPluginProvider)
-        isOauth = container.decodeLossyBoolIfPresent(forKey: .isOauth)
-        isCustom = container.decodeLossyBoolIfPresent(forKey: .isCustom)
-        keySource = container.decodeLossyStringIfPresent(forKey: .keySource)
-        keySourceKind = container.decodeLossyStringIfPresent(forKey: .keySourceKind)
-        isActive = container.decodeLossyBoolIfPresent(forKey: .isActive)
-        authError = container.decodeLossyStringIfPresent(forKey: .authError)
-        models = try? container.decodeIfPresent([ProviderModel].self, forKey: .models)
-        modelsTotal = container.decodeLossyIntIfPresent(forKey: .modelsTotal)
     }
 }
 

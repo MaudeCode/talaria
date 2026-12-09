@@ -18,6 +18,10 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet
 import { KanbanSearchSchema } from '../../schemas/url'
 import { stubAnimate } from '../../test/animate'
 import { testQueryClient } from '../../test/fixtures'
+import { contractOutput } from '../../test/responses'
+
+/** `PATCH /api/kanban/config`'s answer; the page reads only that the write landed. */
+const kanbanConfig = (lane_by_profile: boolean) => contractOutput('kanban.updateConfig', { columns: ['todo', 'ready', 'done'], assignees: [], default_tenant: '', lane_by_profile, include_archived_by_default: false, render_markdown: true, read_only: false })
 
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (error: unknown) => void
@@ -186,7 +190,7 @@ describe('Kanban board motion (TAL-1754)', () => {
       await userEvent.click(screen.getByRole('button', { name: /^Task filters/ }))
       await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Only mine' }))
     } else if (change === 'lanes') {
-      vi.mocked(api.updateKanbanConfig).mockResolvedValue({})
+      vi.mocked(api.updateKanbanConfig).mockResolvedValue(kanbanConfig(true))
       await userEvent.click(await lanesItem())
     } else {
       vi.stubGlobal('matchMedia', () => ({ matches: true }))
@@ -281,7 +285,7 @@ describe('Kanban writes show their result while the server is held (TAL-1179)', 
     await act(async () => { await qc.invalidateQueries({ queryKey: ['kanban'] }) })
     expect(dialog.queryByRole('listitem')).not.toBeInTheDocument()
     vi.mocked(api.fetchKanbanTask).mockResolvedValue({ task: task(), links: { parents: [], children: [] }, link_tasks: [], last_card_action: null })
-    await act(async () => { write.resolve({ ok: true }); await Promise.resolve() })
+    await act(async () => { write.resolve(contractOutput('kanban.unlink', { ok: true, changed: true, parent_id: 'P1', child_id: 'T', read_only: false })); await Promise.resolve() })
     await waitFor(() => expect(api.fetchKanbanTask).toHaveBeenCalledTimes(3))
     expect(dialog.queryByRole('listitem')).not.toBeInTheDocument()
   })
@@ -331,7 +335,7 @@ describe('Kanban writes show their result while the server is held (TAL-1179)', 
     expect(toggle).toHaveAttribute('aria-disabled', 'true')
     await userEvent.keyboard('{Escape}')
     vi.mocked(api.fetchKanbanBoard).mockResolvedValue(snapshot(undefined, true))
-    await act(async () => { write.resolve({}); await Promise.resolve() })
+    await act(async () => { write.resolve(kanbanConfig(true)); await Promise.resolve() })
     await screen.findByRole('region', { name: 'scout' })
     toggle = await lanesItem()
     expect(toggle).toBeChecked()
@@ -480,7 +484,7 @@ describe('Kanban writes show their result while the server is held (TAL-1179)', 
     vi.mocked(api.updateKanbanConfig).mockReturnValue(view.promise)
     await userEvent.click(await lanesItem())
     vi.mocked(api.fetchKanbanBoard).mockImplementation((slug) => slug === 'other' ? Promise.reject(new Error('board deleted')) : Promise.resolve(snapshot([task('A', 'done')], true)))
-    await act(async () => { view.resolve({}); await Promise.resolve() })
+    await act(async () => { view.resolve(kanbanConfig(true)); await Promise.resolve() })
     await screen.findByRole('region', { name: 'scout' })
     expect(await lanesItem()).not.toHaveAttribute('aria-disabled')
   })
@@ -501,6 +505,23 @@ describe('Kanban writes show their result while the server is held (TAL-1179)', 
     await waitFor(() => expect(api.kanbanTaskAction).toHaveBeenLastCalledWith('default', 'A', 'comments', { body: 'Looks good', text: 'Looks good' }))
     await waitFor(() => expect(dialog.queryByRole('button', { name: 'Retry' })).toBeNull())
     await waitFor(() => expect(dialog.getAllByText('Looks good')).toHaveLength(1))
+  })
+
+  it('shows a card\'s text from the body the Agent stores and sends New task\'s text as that body (TAL-3025)', async () => {
+    const card = { ...task('A'), body: 'Draft the notes from the fragments.' }
+    vi.mocked(api.fetchKanbanBoard).mockResolvedValue(snapshot([card, task('B')]))
+    vi.mocked(api.fetchKanbanTask).mockResolvedValue({ task: card, links: { parents: [], children: [] }, link_tasks: [], last_card_action: null })
+    vi.mocked(api.createKanbanTask).mockReturnValue(new Promise<never>(() => undefined))
+    renderPage()
+    const dialog = await openTask()
+    expect(await dialog.findByText('Draft the notes from the fragments.')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'New task' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Fresh task')
+    await userEvent.type(screen.getByRole('textbox', { name: /^Optional — what needs to happen/ }), 'Collect every fragment.')
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(api.createKanbanTask).toHaveBeenCalledWith('default', { title: 'Fresh task', body: 'Collect every fragment.', status: 'todo' }))
   })
 
   it('closes New task on Create and shows the card at once; a refusal removes it with the error', async () => {
@@ -590,7 +611,7 @@ describe('inspection optimistic relationships and board removal', () => {
     const linked = operation === 'remove'
     vi.mocked(api.fetchKanbanInspection).mockResolvedValue(inspectionSnapshot([inspectionNode('other', 'A', linked ? ['other/B'] : []), inspectionNode('other', 'B', [], linked ? ['other/A'] : []), inspectionNode('default', 'A')]))
     vi.mocked(api.fetchKanbanTask).mockResolvedValue({ task: task(), links: { parents: linked ? ['B'] : [], children: [] }, link_tasks: [{ id: 'B', title: 'Task B', status: 'todo' }], last_card_action: null })
-    const write = deferred<Awaited<ReturnType<typeof api.linkKanbanTasks>>>()
+    const write = deferred<Awaited<ReturnType<typeof api.unlinkKanbanTasks>>>()
     vi.mocked(api.linkKanbanTasks).mockReturnValue(write.promise)
     vi.mocked(api.unlinkKanbanTasks).mockReturnValue(write.promise)
     renderPage()

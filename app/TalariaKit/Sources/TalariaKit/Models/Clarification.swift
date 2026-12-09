@@ -163,7 +163,7 @@ public struct VaultPrompt: Decodable, Equatable, Sendable {
     /// Empty when this viewer cannot answer.
     public let fields: [Field]
     /// False when only the server owner may answer and this viewer is not them; an older server omits it.
-    public let canAnswer: Bool
+    @Default<DefaultTrue> public private(set) var canAnswer: Bool
     public let timeoutAt: Double
 
     public struct Secret: Decodable, Equatable, Sendable {
@@ -171,12 +171,6 @@ public struct VaultPrompt: Decodable, Equatable, Sendable {
         public let purpose: String
         public let optional: Bool
         public let existedBefore: Bool
-
-        enum CodingKeys: String, CodingKey {
-            case purpose, optional
-            case envName
-            case existedBefore
-        }
     }
 
     public struct Skill: Decodable, Equatable, Sendable {
@@ -184,34 +178,6 @@ public struct VaultPrompt: Decodable, Equatable, Sendable {
         public let skillName: String
         public let help: String?
         public let requiredFor: String?
-
-        enum CodingKeys: String, CodingKey {
-            case help
-            case envVar
-            case skillName
-            case requiredFor
-        }
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case kind, backend, site, hint, skill, secret, fields
-        case displayName
-        case canAnswer
-        case timeoutAt
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        kind = try container.decode(Kind.self, forKey: .kind)
-        backend = try container.decodeIfPresent(String.self, forKey: .backend)
-        displayName = try container.decodeIfPresent(String.self, forKey: .displayName)
-        site = try container.decodeIfPresent(String.self, forKey: .site)
-        hint = try container.decodeIfPresent(String.self, forKey: .hint)
-        skill = try container.decodeIfPresent(Skill.self, forKey: .skill)
-        secret = try container.decodeIfPresent(Secret.self, forKey: .secret)
-        fields = try container.decode([Field].self, forKey: .fields)
-        canAnswer = try container.decodeIfPresent(Bool.self, forKey: .canAnswer) ?? true
-        timeoutAt = try container.decode(Double.self, forKey: .timeoutAt)
     }
 }
 
@@ -221,18 +187,6 @@ public struct ClarificationStep: Decodable, Equatable, Sendable {
     public let question: String
     public let choices: [String]
     public let multiSelect: Bool
-
-    enum CodingKeys: String, CodingKey {
-        case qid, question, choices, multiSelect
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        qid = try container.decode(String.self, forKey: .qid)
-        question = try container.decode(String.self, forKey: .question)
-        choices = try container.decode([String].self, forKey: .choices)
-        multiSelect = try container.decode(Bool.self, forKey: .multiSelect)
-    }
 }
 
 public struct ClarificationRespondResponse: Decodable, Equatable, Sendable {
@@ -240,25 +194,4 @@ public struct ClarificationRespondResponse: Decodable, Equatable, Sendable {
     let response: String?
     /// The prompt already expired or was resolved (paired with a 409; issue #25).
     let stale: Bool?
-    /// Server cleared a stale card whose prompt already resolved (mirrors approvals).
-    let staleCleared: Bool?
-    /// The respond was relayed to a gateway-managed run rather than resolved locally.
-    let relayed: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case ok
-        case response
-        case stale
-        case staleCleared
-        case relayed
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        ok = container.decodeLossyBoolIfPresent(forKey: .ok)
-        response = container.decodeLossyStringIfPresent(forKey: .response)
-        stale = container.decodeLossyBoolIfPresent(forKey: .stale)
-        staleCleared = container.decodeLossyBoolIfPresent(forKey: .staleCleared)
-        relayed = container.decodeLossyBoolIfPresent(forKey: .relayed)
-    }
 }

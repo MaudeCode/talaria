@@ -164,12 +164,12 @@ final class APIClientKanbanTests: APIClientTestCase {
         XCTAssertEqual(activated.current, "release board")
     }
 
-    func testBoardManagementPathKeepsSlugInOneEncodedSegmentAndResponsesDecodeTolerantly() async throws {
+    func testBoardManagementPathKeepsSlugInOneEncodedSegment() async throws {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/kanban/boards/../release/switch")
             XCTAssertTrue(request.url?.absoluteString.contains("%2E%2E%2Frelease") == true)
             return apiTestJSONResponse(
-                #"{"current":42,"read_only":"false","unknown":{"db_path":"/secret"}}"#,
+                #"{"current":"release","read_only":false}"#,
                 for: request
             )
         }
@@ -178,7 +178,7 @@ final class APIClientKanbanTests: APIClientTestCase {
             KanbanBoardMutationRequest(slug: "../release")
         )
 
-        XCTAssertEqual(result.current, "42")
+        XCTAssertEqual(result.current, "release")
         XCTAssertEqual(result.readOnly, false)
     }
 
@@ -278,11 +278,11 @@ final class APIClientKanbanTests: APIClientTestCase {
             return apiTestJSONResponse("""
             {
               "events": [{
-                "id": "8", "task_id": "CARD-8", "run_id": null,
+                "id": 8, "task_id": "CARD-8", "run_id": null,
                 "kind": "future_event_kind", "payload": {"secret":"not retained"},
-                "created_at": "1700000000", "future_field": true
+                "created_at": 1700000000, "future_field": true
               }],
-              "cursor": "8", "latest_event_id": 8, "read_only": false,
+              "cursor": 8, "latest_event_id": 8, "read_only": false,
               "future_envelope_field": {"nested": true}
             }
             """, for: request)
@@ -535,23 +535,22 @@ final class APIClientKanbanTests: APIClientTestCase {
         }
     }
 
-    func testBulkResultsTolerateMalformedAndUnknownMembers() throws {
+    func testBulkResultsKeepMembersWithUnreadableIdentities() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let envelope = try decoder.decode(
             KanbanBulkActionEnvelope.self,
             from: Data(
-                #"{"results":[{"id":"CARD-1","ok":"true","future":1},42,{"id":{"bad":true},"ok":false}],"read_only":"false"}"#.utf8
+                #"{"results":[{"id":"CARD-1","ok":true,"future":1},{"id":{"bad":true},"ok":false}],"read_only":false}"#.utf8
             )
         )
 
         XCTAssertEqual(envelope.readOnly, false)
-        XCTAssertEqual(envelope.results?.count, 3)
+        XCTAssertEqual(envelope.results?.count, 2)
         XCTAssertEqual(envelope.results?.first?.cardID, "CARD-1")
         XCTAssertEqual(envelope.results?.first?.ok, true)
         XCTAssertNil(envelope.results?[1].cardID)
-        XCTAssertNil(envelope.results?[2].cardID)
-        XCTAssertEqual(envelope.results?[2].ok, false)
+        XCTAssertEqual(envelope.results?[1].ok, false)
     }
 
     func testWorkflowAndDependencyMutationsUseExactVerifiedContracts() async throws {

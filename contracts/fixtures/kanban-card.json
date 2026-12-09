@@ -1,0 +1,631 @@
+{
+  "board": {
+    "agent": {
+      "changed": true,
+      "columns": [
+        {
+          "name": "ready",
+          "label": "Ready",
+          "tasks": [
+            {
+              "id": "t_ready",
+              "title": "Collect fragments",
+              "body": null,
+              "assignee": null,
+              "status": "ready",
+              "priority": 0,
+              "created_by": "webui",
+              "created_at": 1769990000,
+              "started_at": null,
+              "completed_at": null,
+              "workspace_kind": "scratch",
+              "workspace_path": null,
+              "claim_lock": null,
+              "claim_expires": null,
+              "tenant": null,
+              "result": null,
+              "worker_pid": null,
+              "max_runtime_seconds": null,
+              "current_run_id": null,
+              "skills": null,
+              "session_id": null,
+              "claim_live": false,
+              "has_completion_evidence": false,
+              "agent_move_targets": [
+                "todo",
+                "blocked"
+              ],
+              "age_seconds": {
+                "created_age_seconds": 13600,
+                "started_age_seconds": null,
+                "time_to_complete_seconds": null
+              },
+              "age": {
+                "created_age_seconds": 13600,
+                "started_age_seconds": null,
+                "time_to_complete_seconds": null
+              },
+              "progress": null,
+              "link_counts": {
+                "parents": 0,
+                "children": 1
+              },
+              "comment_count": 0
+            }
+          ]
+        },
+        {
+          "name": "running",
+          "label": "Running",
+          "tasks": [
+            {
+              "id": "t_run",
+              "title": "Ship the release notes",
+              "body": "Draft the notes from the changelog fragments.",
+              "assignee": "builder",
+              "status": "running",
+              "priority": 2,
+              "created_by": "webui",
+              "created_at": 1770000000,
+              "started_at": 1770003000,
+              "completed_at": null,
+              "workspace_kind": "scratch",
+              "workspace_path": "/tmp/kanban/t_run",
+              "claim_lock": "host:4242",
+              "claim_expires": 1770003900,
+              "tenant": "acme",
+              "result": null,
+              "worker_pid": 4242,
+              "max_runtime_seconds": 1800,
+              "current_run_id": 7,
+              "skills": [
+                "release-notes"
+              ],
+              "session_id": null,
+              "claim_live": true,
+              "has_completion_evidence": false,
+              "agent_move_targets": [
+                "blocked"
+              ],
+              "age_seconds": {
+                "created_age_seconds": 3600,
+                "started_age_seconds": 600,
+                "time_to_complete_seconds": null
+              },
+              "age": {
+                "created_age_seconds": 3600,
+                "started_age_seconds": 600,
+                "time_to_complete_seconds": null
+              },
+              "progress": null,
+              "link_counts": {
+                "parents": 1,
+                "children": 0
+              },
+              "comment_count": 1
+            }
+          ]
+        }
+      ],
+      "tenants": [
+        "acme"
+      ],
+      "assignees": [
+        "builder"
+      ],
+      "latest_event_id": 12,
+      "read_only": false,
+      "filters": {
+        "tenant": null,
+        "assignee": null,
+        "include_archived": false,
+        "only_mine": false,
+        "profile": null
+      }
+    },
+    "view": {
+      "columns": [
+        {
+          "name": "ready",
+          "label": "Ready",
+          "tasks": [
+            {
+              "id": "t_ready",
+              "title": "Collect fragments",
+              "status": "ready",
+              "assignee": null,
+              "priority": 0,
+              "session_id": null,
+              "created_at": 1769990000,
+              "body": null,
+              "tenant": null,
+              "comment_count": 0,
+              "link_counts": {
+                "parents": 0,
+                "children": 1
+              },
+              "claim_lock": null,
+              "claim_expires": null,
+              "current_run_id": null,
+              "max_runtime_seconds": null,
+              "worker_pid": null,
+              "age_seconds": {
+                "created_age_seconds": 13600,
+                "started_age_seconds": null,
+                "time_to_complete_seconds": null
+              },
+              "available_actions": {
+                "block": true,
+                "unblock": false,
+                "complete": false,
+                "archive": true,
+                "move_to": [
+                  "todo"
+                ]
+              },
+              "requires_running_exit_confirmation": false,
+              "selected_age_seconds": 13600,
+              "staleness": "warning",
+              "claim_live": false,
+              "has_completion_evidence": false,
+              "age": {
+                "created_age_seconds": 13600,
+                "started_age_seconds": null,
+                "time_to_complete_seconds": null
+              },
+              "created_by": "webui",
+              "started_at": null,
+              "completed_at": null,
+              "workspace_kind": "scratch",
+              "workspace_path": null,
+              "result": null,
+              "skills": null,
+              "progress": null
+            }
+          ]
+        },
+        {
+          "name": "running",
+          "label": "Running",
+          "tasks": [
+            {
+              "id": "t_run",
+              "title": "Ship the release notes",
+              "status": "running",
+              "assignee": "builder",
+              "priority": 2,
+              "session_id": null,
+              "created_at": 1770000000,
+              "body": "Draft the notes from the changelog fragments.",
+              "tenant": "acme",
+              "comment_count": 1,
+              "link_counts": {
+                "parents": 1,
+                "children": 0
+              },
+              "claim_lock": "host:4242",
+              "claim_expires": 1770003900,
+              "current_run_id": 7,
+              "max_runtime_seconds": 1800,
+              "worker_pid": 4242,
+              "age_seconds": {
+                "created_age_seconds": 3600,
+                "started_age_seconds": 600,
+                "time_to_complete_seconds": null
+              },
+              "available_actions": {
+                "block": false,
+                "unblock": false,
+                "complete": false,
+                "archive": true,
+                "move_to": []
+              },
+              "requires_running_exit_confirmation": true,
+              "selected_age_seconds": 600,
+              "staleness": "warning",
+              "claim_live": true,
+              "has_completion_evidence": false,
+              "age": {
+                "created_age_seconds": 3600,
+                "started_age_seconds": 600,
+                "time_to_complete_seconds": null
+              },
+              "created_by": "webui",
+              "started_at": 1770003000,
+              "completed_at": null,
+              "workspace_kind": "scratch",
+              "workspace_path": "/tmp/kanban/t_run",
+              "result": null,
+              "skills": [
+                "release-notes"
+              ],
+              "progress": null
+            }
+          ]
+        }
+      ],
+      "assignees": [
+        "builder"
+      ],
+      "filters": {
+        "tenant": null,
+        "assignee": null,
+        "include_archived": false,
+        "only_mine": false,
+        "profile": null
+      },
+      "latest_event_id": 12,
+      "read_only": false,
+      "tenants": [
+        "acme"
+      ],
+      "changed": true,
+      "bulk_move_targets": [
+        "triage",
+        "todo",
+        "ready",
+        "blocked",
+        "done"
+      ],
+      "create_statuses": [
+        "triage",
+        "todo",
+        "ready",
+        "blocked"
+      ],
+      "lane_by_profile": true,
+      "lanes": [
+        {
+          "assignee": "builder",
+          "count": 1,
+          "columns": [
+            {
+              "name": "ready",
+              "label": "Ready",
+              "tasks": []
+            },
+            {
+              "name": "running",
+              "label": "Running",
+              "tasks": [
+                {
+                  "id": "t_run",
+                  "title": "Ship the release notes",
+                  "status": "running",
+                  "assignee": "builder",
+                  "priority": 2,
+                  "session_id": null,
+                  "created_at": 1770000000,
+                  "body": "Draft the notes from the changelog fragments.",
+                  "tenant": "acme",
+                  "comment_count": 1,
+                  "link_counts": {
+                    "parents": 1,
+                    "children": 0
+                  },
+                  "claim_lock": "host:4242",
+                  "claim_expires": 1770003900,
+                  "current_run_id": 7,
+                  "max_runtime_seconds": 1800,
+                  "worker_pid": 4242,
+                  "age_seconds": {
+                    "created_age_seconds": 3600,
+                    "started_age_seconds": 600,
+                    "time_to_complete_seconds": null
+                  },
+                  "available_actions": {
+                    "block": false,
+                    "unblock": false,
+                    "complete": false,
+                    "archive": true,
+                    "move_to": []
+                  },
+                  "requires_running_exit_confirmation": true,
+                  "selected_age_seconds": 600,
+                  "staleness": "warning",
+                  "claim_live": true,
+                  "has_completion_evidence": false,
+                  "age": {
+                    "created_age_seconds": 3600,
+                    "started_age_seconds": 600,
+                    "time_to_complete_seconds": null
+                  },
+                  "created_by": "webui",
+                  "started_at": 1770003000,
+                  "completed_at": null,
+                  "workspace_kind": "scratch",
+                  "workspace_path": "/tmp/kanban/t_run",
+                  "result": null,
+                  "skills": [
+                    "release-notes"
+                  ],
+                  "progress": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "assignee": null,
+          "count": 1,
+          "columns": [
+            {
+              "name": "ready",
+              "label": "Ready",
+              "tasks": [
+                {
+                  "id": "t_ready",
+                  "title": "Collect fragments",
+                  "status": "ready",
+                  "assignee": null,
+                  "priority": 0,
+                  "session_id": null,
+                  "created_at": 1769990000,
+                  "body": null,
+                  "tenant": null,
+                  "comment_count": 0,
+                  "link_counts": {
+                    "parents": 0,
+                    "children": 1
+                  },
+                  "claim_lock": null,
+                  "claim_expires": null,
+                  "current_run_id": null,
+                  "max_runtime_seconds": null,
+                  "worker_pid": null,
+                  "age_seconds": {
+                    "created_age_seconds": 13600,
+                    "started_age_seconds": null,
+                    "time_to_complete_seconds": null
+                  },
+                  "available_actions": {
+                    "block": true,
+                    "unblock": false,
+                    "complete": false,
+                    "archive": true,
+                    "move_to": [
+                      "todo"
+                    ]
+                  },
+                  "requires_running_exit_confirmation": false,
+                  "selected_age_seconds": 13600,
+                  "staleness": "warning",
+                  "claim_live": false,
+                  "has_completion_evidence": false,
+                  "age": {
+                    "created_age_seconds": 13600,
+                    "started_age_seconds": null,
+                    "time_to_complete_seconds": null
+                  },
+                  "created_by": "webui",
+                  "started_at": null,
+                  "completed_at": null,
+                  "workspace_kind": "scratch",
+                  "workspace_path": null,
+                  "result": null,
+                  "skills": null,
+                  "progress": null
+                }
+              ]
+            },
+            {
+              "name": "running",
+              "label": "Running",
+              "tasks": []
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "detail": {
+    "agent": {
+      "task": {
+        "id": "t_run",
+        "title": "Ship the release notes",
+        "body": "Draft the notes from the changelog fragments.",
+        "assignee": "builder",
+        "status": "running",
+        "priority": 2,
+        "created_by": "webui",
+        "created_at": 1770000000,
+        "started_at": 1770003000,
+        "completed_at": null,
+        "workspace_kind": "scratch",
+        "workspace_path": "/tmp/kanban/t_run",
+        "claim_lock": "host:4242",
+        "claim_expires": 1770003900,
+        "tenant": "acme",
+        "result": null,
+        "worker_pid": 4242,
+        "max_runtime_seconds": 1800,
+        "current_run_id": 7,
+        "skills": [
+          "release-notes"
+        ],
+        "session_id": null,
+        "claim_live": true,
+        "has_completion_evidence": false,
+        "agent_move_targets": [
+          "blocked"
+        ],
+        "age_seconds": {
+          "created_age_seconds": 3600,
+          "started_age_seconds": 600,
+          "time_to_complete_seconds": null
+        },
+        "age": {
+          "created_age_seconds": 3600,
+          "started_age_seconds": 600,
+          "time_to_complete_seconds": null
+        },
+        "progress": null,
+        "current_run_started_at": 1770003000
+      },
+      "comments": [
+        {
+          "id": 3,
+          "task_id": "t_run",
+          "author": "webui",
+          "body": "Use the changelog fragments.",
+          "created_at": 1770003100
+        }
+      ],
+      "events": [
+        {
+          "id": 12,
+          "task_id": "t_run",
+          "run_id": 7,
+          "kind": "claimed",
+          "payload": {
+            "status": "running"
+          },
+          "created_at": 1770003000
+        }
+      ],
+      "links": {
+        "parents": [
+          "t_ready"
+        ],
+        "children": []
+      },
+      "link_tasks": [
+        {
+          "id": "t_ready",
+          "title": "Collect fragments",
+          "status": "ready"
+        }
+      ],
+      "runs": [
+        {
+          "id": 7,
+          "task_id": "t_run",
+          "profile": "builder",
+          "status": "running",
+          "claim_lock": "host:4242",
+          "worker_pid": 4242,
+          "started_at": 1770003000,
+          "ended_at": null,
+          "outcome": null,
+          "summary": null,
+          "error": null
+        }
+      ],
+      "read_only": false
+    },
+    "view": {
+      "task": {
+        "id": "t_run",
+        "title": "Ship the release notes",
+        "status": "running",
+        "priority": 2,
+        "claim_live": true,
+        "has_completion_evidence": false,
+        "age_seconds": {
+          "created_age_seconds": 3600,
+          "started_age_seconds": 600,
+          "time_to_complete_seconds": null
+        },
+        "age": {
+          "created_age_seconds": 3600,
+          "started_age_seconds": 600,
+          "time_to_complete_seconds": null
+        },
+        "body": "Draft the notes from the changelog fragments.",
+        "tenant": "acme",
+        "claim_lock": "host:4242",
+        "claim_expires": 1770003900,
+        "current_run_id": 7,
+        "max_runtime_seconds": 1800,
+        "worker_pid": 4242,
+        "available_actions": {
+          "block": false,
+          "unblock": false,
+          "complete": false,
+          "archive": true,
+          "move_to": []
+        },
+        "requires_running_exit_confirmation": true,
+        "selected_age_seconds": 600,
+        "staleness": "warning",
+        "current_run_started_at": 1770003000,
+        "assignee": "builder",
+        "created_by": "webui",
+        "created_at": 1770000000,
+        "started_at": 1770003000,
+        "completed_at": null,
+        "workspace_kind": "scratch",
+        "workspace_path": "/tmp/kanban/t_run",
+        "result": null,
+        "skills": [
+          "release-notes"
+        ],
+        "session_id": null,
+        "progress": null
+      },
+      "last_card_action": null,
+      "links": {
+        "parents": [
+          "t_ready"
+        ],
+        "children": []
+      },
+      "link_tasks": [
+        {
+          "id": "t_ready",
+          "title": "Collect fragments",
+          "status": "ready"
+        }
+      ],
+      "comments": [
+        {
+          "id": 3,
+          "task_id": "t_run",
+          "author": "webui",
+          "body": "Use the changelog fragments.",
+          "created_at": 1770003100
+        }
+      ],
+      "events": [
+        {
+          "id": 12,
+          "task_id": "t_run",
+          "run_id": 7,
+          "kind": "claimed",
+          "payload": {
+            "status": "running"
+          },
+          "created_at": 1770003000
+        }
+      ],
+      "runs": [
+        {
+          "id": 7,
+          "task_id": "t_run",
+          "profile": "builder",
+          "status": "running",
+          "claim_lock": "host:4242",
+          "worker_pid": 4242,
+          "started_at": 1770003000,
+          "ended_at": null,
+          "outcome": null,
+          "summary": null,
+          "error": null
+        }
+      ],
+      "read_only": false
+    }
+  },
+  "comment": {
+    "agent": {
+      "ok": true,
+      "comment_id": 4,
+      "read_only": false
+    },
+    "view": {
+      "ok": true,
+      "comment_id": 4,
+      "read_only": false
+    }
+  }
+}

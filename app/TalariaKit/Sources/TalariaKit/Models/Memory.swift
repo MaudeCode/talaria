@@ -59,16 +59,16 @@ public struct MemoryResponse: Decodable, Equatable, Sendable {
         memoryPath = try container.decodeIfPresent(String.self, forKey: .memoryPath)
         userPath = try container.decodeIfPresent(String.self, forKey: .userPath)
         soulPath = try container.decodeIfPresent(String.self, forKey: .soulPath)
-        memoryMtime = container.decodeLossyDoubleIfPresent(forKey: .memoryMtime)
-        userMtime = container.decodeLossyDoubleIfPresent(forKey: .userMtime)
-        soulMtime = container.decodeLossyDoubleIfPresent(forKey: .soulMtime)
-        memoryRevision = try? container.decodeIfPresent(String.self, forKey: .memoryRevision)
-        userRevision = try? container.decodeIfPresent(String.self, forKey: .userRevision)
-        soulRevision = try? container.decodeIfPresent(String.self, forKey: .soulRevision)
+        memoryMtime = try container.decodeIfPresent(Double.self, forKey: .memoryMtime)
+        userMtime = try container.decodeIfPresent(Double.self, forKey: .userMtime)
+        soulMtime = try container.decodeIfPresent(Double.self, forKey: .soulMtime)
+        memoryRevision = try container.decodeIfPresent(String.self, forKey: .memoryRevision)
+        userRevision = try container.decodeIfPresent(String.self, forKey: .userRevision)
+        soulRevision = try container.decodeIfPresent(String.self, forKey: .soulRevision)
         projectContext = try container.decodeIfPresent(String.self, forKey: .projectContext)
         projectContextPath = try container.decodeIfPresent(String.self, forKey: .projectContextPath)
         projectContextDetail = try container.decodeIfPresent(String.self, forKey: .projectContextDetail)
-        projectContextMtime = container.decodeLossyDoubleIfPresent(forKey: .projectContextMtime)
+        projectContextMtime = try container.decodeIfPresent(Double.self, forKey: .projectContextMtime)
         // Upstream (routes.py @ 312d3fab, verified live 2026-07-03) returns a *list* of
         // shadowed-file objects here; the API docs describe a boolean flag. Accept both:
         // `true` or a non-empty list means the active document shadows another file.
@@ -79,7 +79,7 @@ public struct MemoryResponse: Decodable, Equatable, Sendable {
         } else {
             projectContextShadowed = nil
         }
-        externalNotesEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .externalNotesEnabled)) ?? nil
+        externalNotesEnabled = try container.decodeIfPresent(Bool.self, forKey: .externalNotesEnabled)
     }
 }
 

@@ -314,7 +314,7 @@ struct BackgroundWorkSheet: View {
         switch ownerWork {
         case .unsupported: String(localized: "This chat’s agents run in a worker Talaria can’t show")
         case .unavailable: String(localized: "The agent can’t report status right now.")
-        case .available, nil: nil
+        case .available, .unknown, nil: nil
         }
     }
 

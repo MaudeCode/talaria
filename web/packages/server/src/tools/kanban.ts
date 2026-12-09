@@ -1,4 +1,4 @@
-import type { SidecarMethodName, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
+import { KanbanTaskAgeSchema, type SidecarMethodName, type SidecarParams, type SidecarResult } from '@maudecode/talaria-web-contracts'
 /** Kanban HTTP shapes over the sidecar `kanban.*` namespace (Python `api/kanban_bridge.py`). */
 import { createHash } from 'node:crypto'
 import type { SidecarLike } from '../sidecar/client.js'
@@ -93,12 +93,24 @@ function kanbanTaskAge(task: Dict): { selected_age_seconds: number | null; stale
   return { selected_age_seconds: age, staleness: age === null || !limits ? 'none' : age >= limits[1] ? 'critical' : age >= limits[0] ? 'warning' : 'none' }
 }
 
+const text = (v: unknown): string | null => (typeof v === 'string' ? v : null)
+const whole = (v: unknown): number | null => (Number.isSafeInteger(v) ? (v as number) : null)
+/** The Agent task keys a card shows, each normalized to its contract type when the Agent sent it (TAL-3025). */
+const CARD_FIELDS: Record<string, (v: unknown) => unknown> = {
+  body: text, tenant: text, claim_lock: text, current_run_id: whole, max_runtime_seconds: whole, worker_pid: whole,
+  claim_expires: (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null),
+  comment_count: (v) => whole(v) ?? 0,
+  link_counts: (v) => ({ parents: whole(dict(v).parents) ?? 0, children: whole(dict(v).children) ?? 0 }),
+  age_seconds: (v) => (KanbanTaskAgeSchema.safeParse(v).success ? v : null),
+}
+
 /** One task with its server-owned card policy; the Agent's move table it was computed from stays on the server. */
 export function withTaskPolicy(task: unknown): unknown {
   if (!task || typeof task !== 'object' || Array.isArray(task)) return task
   const t: Dict = { ...(task as Dict) }
   const available_actions = kanbanTaskActions(t)
   delete t.agent_move_targets
+  for (const [key, normalize] of Object.entries(CARD_FIELDS)) if (key in t) t[key] = normalize(t[key])
   return { ...t, available_actions, requires_running_exit_confirmation: t.read_only !== true && str(t.status) === 'running', ...kanbanTaskAge(t) }
 }
 
@@ -438,7 +450,7 @@ export class KanbanService {
     return this.call('kanban.events', { profile_home: home, board, since: intQuery(since, 0, 0) ?? 0, limit: intQuery(limit, 200, 1, 200) ?? 200 }, allowed).catch(kanbanFailure)
   }
 
-  async updateConfig(home: string, body: Dict, allowed: string[] | null): Promise<Dict> {
+  async updateConfig(home: string, body: Dict, allowed: string[] | null): Promise<SidecarResult<'kanban.config'>> {
     if (!('lane_by_profile' in body)) throw new HttpFailure(400, 'lane_by_profile is required')
     if (typeof body.lane_by_profile !== 'boolean') throw new HttpFailure(400, 'lane_by_profile must be boolean')
     const lane = body.lane_by_profile

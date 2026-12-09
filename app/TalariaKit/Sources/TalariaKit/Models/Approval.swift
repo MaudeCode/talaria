@@ -304,46 +304,13 @@ public struct PendingApproval: Decodable, Equatable, Identifiable, Sendable {
 
 public struct ApprovalRespondResponse: Decodable, Equatable, Sendable {
     public let ok: Bool?
-    let choice: ApprovalChoice?
     /// Server cleared a stale card whose approval already resolved (benign 200; issue #25).
     public let staleCleared: Bool?
-    /// The respond was relayed to a gateway-managed run rather than resolved locally.
-    let relayed: Bool?
-    /// The prompt already expired (paired with a 409 on the docs' respond contract).
-    let stale: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case ok
-        case choice
-        case staleCleared
-        case relayed
-        case stale
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        ok = container.decodeLossyBoolIfPresent(forKey: .ok)
-        choice = try? container.decodeIfPresent(ApprovalChoice.self, forKey: .choice)
-        staleCleared = container.decodeLossyBoolIfPresent(forKey: .staleCleared)
-        relayed = container.decodeLossyBoolIfPresent(forKey: .relayed)
-        stale = container.decodeLossyBoolIfPresent(forKey: .stale)
-    }
 }
 
 public struct SessionYoloResponse: Decodable, Equatable, Sendable {
     let ok: Bool?
     public let yoloEnabled: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case ok
-        case yoloEnabled
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        ok = container.decodeLossyBoolIfPresent(forKey: .ok)
-        yoloEnabled = container.decodeLossyBoolIfPresent(forKey: .yoloEnabled)
-    }
 }
 
 private extension JSONValue {

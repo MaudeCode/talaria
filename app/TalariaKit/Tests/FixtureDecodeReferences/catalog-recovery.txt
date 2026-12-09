@@ -41,7 +41,6 @@ ModelsResponse
           "OpenAI Codex"
         "provider_id": JSONValue.string
           "openai-codex"
-  models: nil
   defaultModel: "gpt-6.1-sol"
   activeProvider: "openai-codex"
   defaultProviderID: "openai-codex"
