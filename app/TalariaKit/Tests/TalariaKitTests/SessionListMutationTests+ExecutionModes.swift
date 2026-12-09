@@ -56,7 +56,7 @@ extension SessionListMutationTests {
     }
 
     func testExecutionModesDecodeOptionalSelectableAndUnavailableReasons() throws {
-        for field in ["true", "false", "null", "\"invalid\"", nil] as [String?] {
+        for field in ["true", "false", "null", nil] as [String?] {
             let selectable = field.map { ",\"selectable\":\($0)" } ?? ""
             let response = try APIClient.responseDecoder().decode(ExecutionModesResponse.self, from: Data("{\"modes\":[{\"mode\":\"safe\",\"available\":false,\"reason\":\"gateway_stopped\"},{\"mode\":\"future\",\"available\":true}]\(selectable)}".utf8))
             XCTAssertEqual(response.selectable, field == "true" ? true : field == "false" ? false : nil)

@@ -70,21 +70,11 @@ public struct ExecutionModeOption: Decodable, Equatable, Sendable, Identifiable 
 
 public struct ExecutionModesResponse: Decodable, Equatable, Sendable {
     /// Rows with a mode this App does not know are dropped.
-    public let modes: [ExecutionModeOption]
+    @LossyArray public private(set) var modes: [ExecutionModeOption]
     public let selectable: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case modes, selectable
-    }
 
     public init(modes: [ExecutionModeOption], selectable: Bool? = nil) {
         self.selectable = selectable
         self.modes = modes
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        selectable = container.decodeLossyBoolIfPresent(forKey: .selectable)
-        modes = container.decodeLossyArrayIfPresent(ExecutionModeOption.self, forKey: .modes) ?? []
     }
 }

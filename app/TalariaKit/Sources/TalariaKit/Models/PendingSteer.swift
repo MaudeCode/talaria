@@ -105,18 +105,12 @@ public struct SteerWithdrawResponse: Decodable, Equatable, Sendable {
 }
 
 public struct SteerSendNowResponse: Decodable, Equatable, Sendable {
-    public enum Outcome: String, Equatable, Sendable {
+    public enum Outcome: String, Equatable, Sendable, DecodingFallback {
         case delivered, nextStep = "next_step", notRunning = "not_running", taken, failed, other
+        public static var fallback: Self { .other }
     }
 
     public let outcome: Outcome
-
-    enum CodingKeys: String, CodingKey { case outcome }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        outcome = container.decodeLossyStringIfPresent(forKey: .outcome).flatMap(Outcome.init(rawValue:)) ?? .other
-    }
 }
 
 public enum PendingSteerWithdrawReason: String, Encodable, Sendable {

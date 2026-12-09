@@ -5,8 +5,9 @@ import Foundation
 /// Every decision model decodes with `APIClient.responseDecoder()`, so a payload read from the API, a session detail, a
 /// tool result or a stream event lands in the same camel-case keys.
 public struct DecisionReview: Decodable, Equatable, Sendable {
-    public enum Status: String, Decodable, Equatable, Sendable {
+    public enum Status: String, Equatable, Sendable, DecodingFallback {
         case open, submitted, applied, cancelled
+        public static var fallback: Self { .open }
     }
 
     public let reviewId: String
@@ -19,7 +20,7 @@ public struct DecisionReview: Decodable, Equatable, Sendable {
     public let progress: DecisionProgress
     public let submit: DecisionSubmit
     /// In display order: the server's, never re-sorted.
-    public var items: [DecisionItem]
+    @LossyArray public var items: [DecisionItem]
     /// TAL-1964: the answers view's filters, item ids in display order; `all` is `items`.
     public let filters: DecisionFilters
     /// TAL-1964: the item Continue opens; nil when none is left.
@@ -40,25 +41,6 @@ public struct DecisionReview: Decodable, Equatable, Sendable {
         self.items = items
         self.filters = filters
         self.nextItemId = nextItemId
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case reviewId, sessionId, title, intro, status, updatedAt, progress, submit, items, filters, nextItemId
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        reviewId = try container.decode(String.self, forKey: .reviewId)
-        sessionId = container.decodeLossyStringIfPresent(forKey: .sessionId) ?? ""
-        title = container.decodeLossyStringIfPresent(forKey: .title) ?? ""
-        intro = container.decodeLossyStringIfPresent(forKey: .intro)
-        status = (try? container.decode(Status.self, forKey: .status)) ?? .open
-        updatedAt = container.decodeLossyDoubleIfPresent(forKey: .updatedAt) ?? 0
-        progress = (try? container.decode(DecisionProgress.self, forKey: .progress)) ?? DecisionProgress(total: 0, answered: 0)
-        submit = (try? container.decode(DecisionSubmit.self, forKey: .submit)) ?? DecisionSubmit(allowed: false, reason: nil)
-        items = container.decodeLossyArrayIfPresent(DecisionItem.self, forKey: .items) ?? []
-        filters = (try? container.decode(DecisionFilters.self, forKey: .filters)) ?? DecisionFilters(new: [], pending: [])
-        nextItemId = container.decodeLossyStringIfPresent(forKey: .nextItemId)
     }
 
     /// A decision model held in an already-decoded JSON field; nil when it is absent or unreadable.
@@ -87,19 +69,11 @@ public struct DecisionChoice: Decodable, Equatable, Sendable, Identifiable {
 
 public struct DecisionTechnical: Decodable, Equatable, Sendable {
     public let detail: String?
-    public let sources: [String]
+    @Default<DefaultEmpty<[String]>> public private(set) var sources: [String]
 
     public init(detail: String? = nil, sources: [String] = []) {
         self.detail = detail
         self.sources = sources
-    }
-
-    enum CodingKeys: String, CodingKey { case detail, sources }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        detail = container.decodeLossyStringIfPresent(forKey: .detail)
-        sources = (try? container.decode([String].self, forKey: .sources)) ?? []
     }
 }
 
@@ -123,25 +97,13 @@ public struct DecisionAnswer: Decodable, Equatable, Sendable {
         self.custom = custom
         self.version = version
     }
-
-    enum CodingKeys: String, CodingKey { case value, label, effect, notes, deferred, custom, version }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        value = container.decodeLossyStringIfPresent(forKey: .value)
-        label = container.decodeLossyStringIfPresent(forKey: .label)
-        effect = container.decodeLossyStringIfPresent(forKey: .effect)
-        notes = container.decodeLossyStringIfPresent(forKey: .notes) ?? ""
-        deferred = container.decodeLossyBoolIfPresent(forKey: .deferred) ?? false
-        custom = container.decodeLossyBoolIfPresent(forKey: .custom) ?? false
-        version = try container.decode(Int.self, forKey: .version)
-    }
 }
 
 /// What the agent recorded for an answer. A state this build does not know decodes as `.other`.
 public struct DecisionOutcome: Decodable, Equatable, Sendable {
-    public enum State: String, Equatable, Sendable {
+    public enum State: String, Equatable, Sendable, DecodingFallback {
         case applied, kept, blocked, reviewed, planned, other
+        public static var fallback: Self { .other }
     }
 
     public let state: State
@@ -150,14 +112,6 @@ public struct DecisionOutcome: Decodable, Equatable, Sendable {
     public init(state: State, note: String? = nil) {
         self.state = state
         self.note = note
-    }
-
-    enum CodingKeys: String, CodingKey { case state, note }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        state = container.decodeLossyStringIfPresent(forKey: .state).flatMap(State.init(rawValue:)) ?? .other
-        note = container.decodeLossyStringIfPresent(forKey: .note)
     }
 }
 
@@ -173,7 +127,7 @@ public struct DecisionItem: Decodable, Equatable, Sendable, Identifiable {
     public let current: String
     public let recommendation: String
     public let recommendedChoice: String
-    public let choices: [DecisionChoice]
+    @LossyArray public private(set) var choices: [DecisionChoice]
     public let technical: DecisionTechnical
     public let contentHash: String
     public var needsReview: Bool
@@ -202,30 +156,6 @@ public struct DecisionItem: Decodable, Equatable, Sendable, Identifiable {
         self.answerVersion = answerVersion
         self.outcome = outcome
     }
-
-    enum CodingKeys: String, CodingKey {
-        case id, title, question, explanation, example, current, recommendation, recommendedChoice, choices, technical
-        case contentHash, needsReview, answer, answerVersion, outcome
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(String.self, forKey: .id)
-        title = container.decodeLossyStringIfPresent(forKey: .title) ?? ""
-        question = container.decodeLossyStringIfPresent(forKey: .question) ?? ""
-        explanation = container.decodeLossyStringIfPresent(forKey: .explanation) ?? ""
-        example = container.decodeLossyStringIfPresent(forKey: .example)
-        current = container.decodeLossyStringIfPresent(forKey: .current) ?? ""
-        recommendation = container.decodeLossyStringIfPresent(forKey: .recommendation) ?? ""
-        recommendedChoice = container.decodeLossyStringIfPresent(forKey: .recommendedChoice) ?? ""
-        choices = container.decodeLossyArrayIfPresent(DecisionChoice.self, forKey: .choices) ?? []
-        technical = (try? container.decode(DecisionTechnical.self, forKey: .technical)) ?? DecisionTechnical()
-        contentHash = container.decodeLossyStringIfPresent(forKey: .contentHash) ?? ""
-        needsReview = container.decodeLossyBoolIfPresent(forKey: .needsReview) ?? false
-        answer = try? container.decodeIfPresent(DecisionAnswer.self, forKey: .answer)
-        answerVersion = container.decodeLossyIntIfPresent(forKey: .answerVersion) ?? 0
-        outcome = try? container.decodeIfPresent(DecisionOutcome.self, forKey: .outcome)
-    }
 }
 
 /// `answered` counts chosen and custom answers, `deferred` deferred ones.
@@ -241,8 +171,9 @@ public struct DecisionProgress: Decodable, Equatable, Hashable, Sendable {
 
 /// Submit is allowed on an open review with at least one answered item; otherwise `reason` says why.
 public struct DecisionSubmit: Decodable, Equatable, Sendable {
-    public enum Reason: String, Equatable, Sendable {
+    public enum Reason: String, Equatable, Sendable, DecodingFallback {
         case nothingAnswered = "nothing_answered", notOpen = "not_open", other
+        public static var fallback: Self { .other }
     }
 
     public let allowed: Bool
@@ -251,14 +182,6 @@ public struct DecisionSubmit: Decodable, Equatable, Sendable {
     public init(allowed: Bool, reason: Reason?) {
         self.allowed = allowed
         self.reason = reason
-    }
-
-    enum CodingKeys: String, CodingKey { case allowed, reason }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        allowed = container.decodeLossyBoolIfPresent(forKey: .allowed) ?? false
-        reason = container.decodeLossyStringIfPresent(forKey: .reason).map { Reason(rawValue: $0) ?? .other }
     }
 }
 
@@ -305,18 +228,6 @@ public struct DecisionReviewRow: Decodable, Equatable, Hashable, Identifiable, S
         self.title = title
         self.status = status
         self.progress = progress
-    }
-
-    enum CodingKeys: String, CodingKey { case reviewId, sessionId, sessionTitle, title, status, progress }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        reviewId = try container.decode(String.self, forKey: .reviewId)
-        sessionId = container.decodeLossyStringIfPresent(forKey: .sessionId) ?? ""
-        sessionTitle = container.decodeLossyStringIfPresent(forKey: .sessionTitle)
-        title = container.decodeLossyStringIfPresent(forKey: .title) ?? ""
-        status = (try? container.decode(DecisionReview.Status.self, forKey: .status)) ?? .open
-        progress = (try? container.decode(DecisionProgress.self, forKey: .progress)) ?? DecisionProgress(total: 0, answered: 0)
     }
 }
 

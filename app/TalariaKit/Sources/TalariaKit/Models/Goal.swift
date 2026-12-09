@@ -29,9 +29,10 @@ public struct GoalSubmissionResponse: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        ok = container.decodeLossyBoolIfPresent(forKey: .ok)
-        action = container.decodeLossyStringIfPresent(forKey: .action)
-        message = container.decodeLossyStringIfPresent(forKey: .message)
+        ok = try container.decodeIfPresent(Bool.self, forKey: .ok)
+        action = try container.decodeIfPresent(String.self, forKey: .action)
+        message = try container.decodeIfPresent(String.self, forKey: .message)
+        // `goal`, `kickoff_prompt` and `decision` carry Agent keys GoalResponseSchema does not declare (views.ts:1080).
         goal = try? container.decodeIfPresent(SubmittedGoal.self, forKey: .goal)
         kickoffPrompt = container.decodeLossyStringIfPresent(forKey: .kickoffPrompt)
         decision = try? container.decodeIfPresent(GoalDecision.self, forKey: .decision)

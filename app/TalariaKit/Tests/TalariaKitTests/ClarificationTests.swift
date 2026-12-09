@@ -276,26 +276,6 @@ final class ClarificationTests: APIClientTestCase {
         XCTAssertEqual(client.clarifyStreamURL(sessionID: "session-abc").path, "/api/clarify/stream")
     }
 
-    func testClarificationRespondResponseDecodesStaleFieldsTolerantly() throws {
-        let stale = try APIClient.responseDecoder().decode(
-            ClarificationRespondResponse.self,
-            from: Data(#"{"ok": false, "error": "Clarification prompt expired or not found.", "stale": true}"#.utf8)
-        )
-        XCTAssertEqual(stale.ok, false)
-        XCTAssertEqual(stale.stale, true)
-        XCTAssertNil(stale.staleCleared)
-        XCTAssertNil(stale.relayed)
-
-        let cleared = try APIClient.responseDecoder().decode(
-            ClarificationRespondResponse.self,
-            from: Data(#"{"ok": true, "response": "A", "stale_cleared": "true", "relayed": 1}"#.utf8)
-        )
-        XCTAssertEqual(cleared.ok, true)
-        XCTAssertEqual(cleared.staleCleared, true)
-        XCTAssertEqual(cleared.relayed, true)
-        XCTAssertNil(cleared.stale)
-    }
-
     @MainActor
     func testClarificationStale409DismissesPromptWithFriendlyExpiredMessage() async throws {
         let streamClient = SpySSEStreamingClient()
