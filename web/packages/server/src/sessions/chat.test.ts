@@ -2526,12 +2526,13 @@ describe('chat turns through the sidecar', () => {
     // (its pending text shrank to the tail); the second steer stays pending and is reported as a leftover at `done`.
     emitLive!({ event: 'steer_pending', data: { text: 'second' } })
     emitLive!({ event: 'token', data: { text: ' more' } })
-    const live = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}&replay=1`, (f) => f.event === 'steer_consumed')
+    // Released as soon as the live read returns, so a failed assertion below never leaves the turn held.
+    const live = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}&replay=1`, (f) => f.event === 'token' && String((f.data as Json).text) === ' more')
+      .finally(() => { release() })
     const consumedIdx = live.findIndex((f) => f.event === 'steer_consumed')
     expect(consumedIdx).toBeGreaterThan(-1)
     expect(live[consumedIdx]?.data).toMatchObject({ steer_id: 'steer-1', text: 'Prefer tests', agent_text: 'prefer tests' })
     expect(live.slice(consumedIdx + 1).some((f) => f.event === 'token' && String((f.data as Json).text) === ' more')).toBe(true)
-    release()
     const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}&replay=1`, (f) => f.event === 'stream_end')
     expect(frames.filter((f) => f.event === 'steer_consumed')).toHaveLength(1)
     // TAL-424: the server, not each client, sends the steer the turn ended without taking: one follow-up turn.
