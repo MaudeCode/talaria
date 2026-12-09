@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { render, waitFor } from '@testing-library/react'
 import Markdown from './MarkdownRenderer'
 
@@ -18,11 +18,7 @@ vi.mock('shiki/core', async (importOriginal) => {
   }
 })
 
-afterEach(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo') })
-
 it('highlights each line of a streaming code block once (TAL-1402)', async () => {
-  // jsdom has no scrolling implementation for Streamdown's live code-block effect.
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
   const lines = Array.from({ length: 500 }, (_, index) => `const value${index} = ${index}`)
   const code = lines.join('\n')
   const fence = (body: string) => `\`\`\`ts\n${body}`
@@ -44,7 +40,6 @@ it('highlights each line of a streaming code block once (TAL-1402)', async () =>
 const colored = () => [...document.querySelectorAll('[data-streamdown="code-block-body"] code > span')].map((line) => line.querySelector('[style*="--sdm-c"]') !== null)
 
 it('highlights a streamed line as soon as its line break arrives', async () => {
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
   const view = render(<Markdown text={'```ts\nconst a = 1\nconst b'} streaming />)
   await waitFor(() => { expect(colored()).toEqual([true, false]) })
   // Streamdown hands the fence's code over with the same trailing newline either way; only the stream knows.

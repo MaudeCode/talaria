@@ -21,13 +21,8 @@ vi.mock(import('../toast/toast'), async (importOriginal) => ({ ...(await importO
 
 const render = (ui: ReactElement) => renderView(ui, { wrapper: queryWrapper() })
 
-const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')
-beforeEach(() => { resetStreamStoreForTests(); vi.mocked(api.fetchSettings).mockResolvedValue({ show_tps: true }); Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() }) })
-afterEach(() => {
-  cleanup()
-  if (originalScroll) Object.defineProperty(HTMLElement.prototype, 'scrollTo', originalScroll)
-  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
-})
+beforeEach(() => { resetStreamStoreForTests(); vi.mocked(api.fetchSettings).mockResolvedValue({ show_tps: true }) })
+afterEach(cleanup)
 
 function liveRun() {
   storeDispatch({ type: 'start', sessionId: 's', streamId: 'run', turnId: 'turn', userMessageId: 'u', userText: 'Inspect', now: 0 })

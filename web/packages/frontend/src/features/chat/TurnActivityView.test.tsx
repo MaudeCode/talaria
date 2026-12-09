@@ -3,7 +3,7 @@ import sceneCases from './__fixtures__/activity-scene-boundaries.json'
 import canonicalScene from './__fixtures__/activity-scene.json'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Transcript } from './Transcript'
 import { TurnActivityView } from './TurnActivityView'
@@ -52,15 +52,6 @@ const partKinds = (root: HTMLElement) => [...root.querySelectorAll('.msg-body:no
   .map((node) => node.hasAttribute('data-activity-steering') ? 'steering' : node.hasAttribute('data-tool-id') ? 'tool' : 'prose')
 const rows = (...list: Record<string, unknown>[]): SceneRows => list.map((row, order_index) => ({ ...row, order_index })) as SceneRows
 function completed(id: string, group = 'group:0') { return { event: 'tool_complete', data: { id, name: 'read_file', kind: 'read', target: `${id}.txt`, result: `Contents of ${id}`, group_id: group } } as const }
-/** Stubs the `scrollTo` jsdom lacks and the transcript calls; returns the restore. */
-function stubScrollTo() {
-  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
-  return () => {
-    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollTo', original)
-    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
-  }
-}
 const transcript = (messages: Message[], live: LiveTurn | null, mode: 'compact_worklog' | 'transparent_stream' = 'compact_worklog', base = 0) => <Transcript rows={projectMessages(messages, base)} live={live} assistantName="Assistant" mode={mode} renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={{}} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />
 
 describe('turn worklog presentation', () => {
@@ -468,7 +459,6 @@ describe('turn worklog presentation', () => {
     const run = liveRun()
     run.emit(tool('a'))
     run.emit({ event: 'done', data: { session, terminal_state: 'tool_limit_reached' } })
-    onTestFinished(stubScrollTo())
     const view = render(transcript(session.messages ?? [], { ...run.turn, userMessageId }, 'compact_worklog', 40))
     expect(view.container.querySelectorAll('.assistant-turn')).toHaveLength(1)
     expect(view.container.querySelector('.live-turn')).toBeNull()
@@ -486,7 +476,6 @@ describe('turn worklog presentation', () => {
     const run = liveRun()
     run.emit(tool('a'))
     run.emit(event === 'apperror' ? { event, data: { type: 'error', message: 'boom', session } } : { event, data: { session } })
-    onTestFinished(stubScrollTo())
     const view = render(transcript(session.messages ?? [], run.turn))
     expect(view.container.querySelector('.live-turn')).toBeNull()
     expect(view.container.querySelector('.tool-worklog-summary')).toHaveAttribute('aria-expanded', 'true')
@@ -551,7 +540,6 @@ describe('turn worklog presentation', () => {
 })
 
 describe('thinking card disclosure across settle (TAL-1175)', () => {
-  beforeEach(stubScrollTo)
   const thinking = (container: HTMLElement) => [...container.querySelectorAll('.thinking-card-header')].map((el) => el.getAttribute('aria-expanded'))
   const toolOpen = (container: HTMLElement) => container.querySelector('[data-tool-id="a"] .tool-card-header')?.getAttribute('aria-expanded')
 
@@ -613,7 +601,6 @@ describe('a running turn with no journal to replay (TAL-374)', () => {
   }
   /** Each assistant turn's blocks in document order: reasoning, tool cards and prose. */
   const blocks = (container: HTMLElement) => [...container.querySelectorAll('.assistant-turn')].map((turn) => [...turn.querySelectorAll('.thinking-card, [data-tool-id], .msg-body')].map((el) => (el.matches('.thinking-card') ? 'reasoning' : el.matches('[data-tool-id]') ? `tool:${el.getAttribute('data-tool-id') ?? ''}` : (el.textContent ?? '').trim())))
-  beforeEach(stubScrollTo)
 
   it('shows every persisted row open with no Worked disclosure or outcome, continues it with live rows, and settles to the completed scene once', () => {
     const run = attached()

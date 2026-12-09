@@ -34,7 +34,6 @@ beforeEach(() => {
     disconnect = vi.fn()
   })
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 600 })
-  HTMLElement.prototype.scrollTo = vi.fn()
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); vi.restoreAllMocks() })
 

@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AssistantMessageRow, BackgroundUpdateRow, NoticeRow, UserMessageRow } from './MessageRow'
 import { Transcript } from './Transcript'
@@ -18,14 +18,8 @@ beforeAll(() => preloadMarkdownRenderer())
 /** One session's messages from the shared `web-session.json` contract fixture. */
 const sessionFixture = (name: string): Message[] => (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/web-session.json'), 'utf8')) as Record<string, { messages: Message[] }>)[name]!.messages
 
-/** Renders `messages` as a settled transcript, stubbing the `scrollTo` jsdom lacks until the test ends. */
+/** Renders `messages` as a settled transcript. */
 function renderTranscript(messages: Message[], actions: ComponentProps<typeof Transcript>['actions'] = {}) {
-  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
-  onTestFinished(() => {
-    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollTo', original)
-    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
-  })
   return render(<Transcript rows={projectMessages(messages)} live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow={false} sessionId="s" actions={actions} tts={false} truncated={false} loadedFrom={0} onLoadOlder={() => undefined} loadingOlder={false} emptyState={null} showJumpButtons={false} virtualizeLongTranscripts={false} />)
 }
 

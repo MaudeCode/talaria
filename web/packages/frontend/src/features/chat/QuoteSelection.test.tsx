@@ -3,8 +3,6 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Transcript, type TranscriptProps } from './Transcript'
 import { preloadMarkdownRenderer } from './render/Markdown'
 
-Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
-
 // jsdom lays nothing out: each test states the selection's end line, the pane and the action's size.
 const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) }) as DOMRect
 let selectionEnd = box(0, 0, 0, 0)

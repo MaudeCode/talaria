@@ -9,8 +9,6 @@ vi.mock('./render/MarkdownRenderer', async () => {
   return { default: ({ text }: { text: string }) => <p>{text}</p> }
 })
 
-Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
-
 it('holds the history until the renderer loads and shows the message the user sends meanwhile (TAL-2410)', async () => {
   render(<Transcript rows={[{ key: '1', index: 0, message: { role: 'user', content: 'Earlier question' } }, { key: '2', index: 1, message: { role: 'assistant', content: 'Earlier answer' } }]}
     pendingUserText="Sent while loading" live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow

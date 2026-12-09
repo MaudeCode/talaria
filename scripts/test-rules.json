@@ -349,6 +349,19 @@
       ],
       "message": "test-audit leak: never redefine a global the test runtime already provides (Node ships globalThis.crypto as webcrypto); stub one with vi.stubGlobal and restore it with vi.unstubAllGlobals() (docs/testing.md)"
     },
+    "leak-jsdom-gap": {
+      "paths": [
+        "web/packages/frontend/src/"
+      ],
+      "excludePaths": [
+        "web/packages/frontend/src/test/setup.ts"
+      ],
+      "patterns": [
+        "\\bHTMLElement\\.prototype\\.scrollTo\\s*=[^=]",
+        "\\b(?:Object\\.defineProperty|Reflect\\.deleteProperty)\\(\\s*HTMLElement\\.prototype\\s*,\\s*['\"]scrollTo['\"]"
+      ],
+      "message": "test-audit leak: src/test/setup.ts fills the element scrollTo jsdom lacks; never stub or delete it per file, and spy on it with vi.spyOn(HTMLElement.prototype, 'scrollTo') when a test asserts on scroll calls (docs/testing.md)"
+    },
     "leak-account-launch-files": {
       "paths": [
         "web/sidecar/tests/"

@@ -8,7 +8,7 @@ const { controlRender, streamdownProps, parseInput, parserProbe } = vi.hoisted((
 
 beforeEach(() => { vi.clearAllMocks(); parserProbe.full = false })
 
-afterEach(() => { vi.unstubAllGlobals(); Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo') })
+afterEach(() => { vi.unstubAllGlobals() })
 
 vi.mock('streamdown', async (importOriginal) => {
   const actual = await importOriginal<typeof import('streamdown')>()
@@ -61,7 +61,6 @@ it.each(['\n\n', '\r\n\r\n', '\n  \n', '\r\n \t\r\n'])('lexes a 200-paragraph re
 })
 
 it.each(Object.entries(fixtures))('converges to the static DOM and snapshot for %s', async (name, text) => {
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
   const view = render(<Markdown text="" streaming />)
   for (let length = 1; length <= text.length; length += 3) {
     view.rerender(<Markdown text={text.slice(0, length)} streaming />)
@@ -79,8 +78,6 @@ it.each(Object.entries(fixtures))('converges to the static DOM and snapshot for 
 })
 
 it('keeps a completed code-block control stable while subsequent text streams', async () => {
-  // jsdom has no scrolling implementation for Streamdown's live code-block effect.
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
   const code = '```json\n{"answer": 42}\n```\n\n'
   let text = `${code}A response`
   const view = render(<Markdown text={text} streaming />)
