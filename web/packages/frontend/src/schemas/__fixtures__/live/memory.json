@@ -2,6 +2,7 @@
   "body": {
     "external_notes_enabled": false,
     "memory": "",
+    "memory_enabled": true,
     "memory_entries": [],
     "memory_mtime": null,
     "memory_name": "MEMORY.md",
@@ -21,6 +22,7 @@
     "soul_path": "/tmp/hermes-state/SOUL.md",
     "soul_revision": "682fabe9a0813fbfe6693fcddd4d8e321cd13f11601741de58ef0c19440fdb43",
     "user": "",
+    "user_enabled": true,
     "user_entries": [],
     "user_mtime": null,
     "user_name": "USER.md",
