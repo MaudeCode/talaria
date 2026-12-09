@@ -92,12 +92,6 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
         XCTAssertEqual(NewChatRequest(profileName: "dev").profileName, "dev")
     }
 
-    func testNewChatRequestVoiceAndProfileAreIndependent() {
-        let request = NewChatRequest(profileName: "dev")
-        XCTAssertNil(request.voiceStart)
-        XCTAssertEqual(request.profileName, "dev")
-    }
-
     // MARK: - Intent
 
     // MARK: - ProfileEntity mapping

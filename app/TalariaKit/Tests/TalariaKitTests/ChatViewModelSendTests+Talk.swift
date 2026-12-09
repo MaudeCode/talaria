@@ -89,48 +89,33 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(viewModel.talkReplyText, "The first part.\n\nThe second part.")
     }
 
-    func testTalkReplyIsAbsentWhenTranscriptRowsHaveNoTurnID() async throws {
-        let stream = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: stream) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(
-                #"{"session_id":"session-abc","stream_id":"stream-1","turn_id":"spoken-turn"}"#, for: request
-            )
+    func testTalkReplyIsAbsentWhenTheSettledTranscriptCannotPairIt() async throws {
+        let rows: [(name: String, messages: String)] = [
+            ("transcript rows have no turn ID", """
+            {"role":"user","content":"What changed?","message_id":"user-1"},
+            {"role":"assistant","content":"An unstamped reply.","message_id":"reply-1","_spoken_reply":"An unstamped reply."}
+            """),
+            ("the server omits the settled reply field", """
+            {"role":"user","content":"What changed?","message_id":"user-1","_turn_id":"spoken-turn"},
+            {"role":"assistant","content":"An older transcript reply.","message_id":"reply-1","_turn_id":"spoken-turn"}
+            """),
+        ]
+        for row in rows {
+            let stream = SpySSEStreamingClient()
+            let viewModel = try makeViewModel(streamClient: stream) { request in
+                XCTAssertEqual(request.url?.path, "/api/chat/start")
+                return apiTestJSONResponse(
+                    #"{"session_id":"session-abc","stream_id":"stream-1","turn_id":"spoken-turn"}"#, for: request
+                )
+            }
+
+            let result = await viewModel.sendSpokenTurn("What changed?")
+            XCTAssertEqual(result, .started, row.name)
+            let completed = try makeSessionDetail(#"{"session_id":"session-abc","messages":[\#(row.messages)]}"#)
+            stream.emit(.done(DoneStreamEvent(session: completed)))
+
+            XCTAssertNil(viewModel.talkReplyText, row.name)
         }
-
-        let result = await viewModel.sendSpokenTurn("What changed?")
-        XCTAssertEqual(result, .started)
-        let completed = try makeSessionDetail("""
-        {"session_id":"session-abc","messages":[
-          {"role":"user","content":"What changed?","message_id":"user-1"},
-          {"role":"assistant","content":"An unstamped reply.","message_id":"reply-1","_spoken_reply":"An unstamped reply."}
-        ]}
-        """)
-        stream.emit(.done(DoneStreamEvent(session: completed)))
-
-        XCTAssertNil(viewModel.talkReplyText)
-    }
-
-    func testTalkReplyIsAbsentWhenTheServerOmitsTheSettledReplyField() async throws {
-        let stream = SpySSEStreamingClient()
-        let viewModel = try makeViewModel(streamClient: stream) { request in
-            XCTAssertEqual(request.url?.path, "/api/chat/start")
-            return apiTestJSONResponse(
-                #"{"session_id":"session-abc","stream_id":"stream-1","turn_id":"spoken-turn"}"#, for: request
-            )
-        }
-
-        let result = await viewModel.sendSpokenTurn("What changed?")
-        XCTAssertEqual(result, .started)
-        let completed = try makeSessionDetail("""
-        {"session_id":"session-abc","messages":[
-          {"role":"user","content":"What changed?","message_id":"user-1","_turn_id":"spoken-turn"},
-          {"role":"assistant","content":"An older transcript reply.","message_id":"reply-1","_turn_id":"spoken-turn"}
-        ]}
-        """)
-        stream.emit(.done(DoneStreamEvent(session: completed)))
-
-        XCTAssertNil(viewModel.talkReplyText)
     }
 
     func testTalkReplyIsAbsentWhenTheStartResponseHasNoTurnID() async throws {

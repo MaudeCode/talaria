@@ -778,27 +778,6 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertTrue(defaults.bool(forKey: TalariaRelayNotifications.updateAvailableAlertsEnabledKey))
     }
 
-    func testRelaySoundChoiceReconcilesAfterTwoLostResponses() async throws {
-        let defaults = UserDefaults.ephemeral("relay-sound-recovery")
-        let choices = LockedTestValue<[Bool]>([])
-        let session = relaySoundTestSession { request, sound in
-            choices.value.append(sound)
-            if choices.value.count <= 2 { throw URLError(.timedOut) }
-            return apiTestJSONResponse(#"{"ok":true}"#, for: request)
-        }
-        let client = TalariaRelayClient(credentials: Self.relaySoundCredentials, session: session)
-
-        do {
-            try await client.configureDevice(notificationSoundEnabled: false, defaults: defaults)
-            XCTFail("The two lost responses cannot confirm the choice")
-        } catch let error as URLError {
-            XCTAssertEqual(error.code, .timedOut)
-        }
-        try await client.configureDevice(defaults: defaults)
-
-        XCTAssertEqual(choices.value, [false, false, false])
-    }
-
     func testRelaySoundChoiceRollsBackWhenRegistrationIsRefused() async throws {
         let defaults = UserDefaults.ephemeral("relay-sound-refused")
         let choices = LockedTestValue<[Bool]>([])

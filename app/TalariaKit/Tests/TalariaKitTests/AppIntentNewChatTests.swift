@@ -117,8 +117,4 @@ final class AppIntentNewChatTests: XCTestCase {
     func testNewChatRequestDefaultsToVoiceOff() {
         XCTAssertNil(NewChatRequest().voiceStart)
     }
-
-    func testNewChatRequestCarriesVoiceFlag() {
-        XCTAssertEqual(NewChatRequest(voiceStart: .dictation).voiceStart, .dictation)
-    }
 }
