@@ -1896,7 +1896,7 @@ final class LiveActivityTests: XCTestCase {
         streamClient.emit(.toolCompleted(frame))
         XCTAssertEqual(manager.updates, [.promptSettled])
         // The call an approval holds carries the same flag, so the waiting activity names no call either.
-        let held = try JSONDecoder().decode(PendingApproval.self, from: Data(#"{"approval_id":"held","command":"npm test","tool":{"name":"terminal","kind":"shell","target":"npm test","activity_unnamed":true}}"#.utf8))
+        let held = try APIClient.responseDecoder().decode(PendingApproval.self, from: Data(#"{"approval_id":"held","command":"npm test","tool":{"name":"terminal","kind":"shell","target":"npm test","activity_unnamed":true}}"#.utf8))
         streamClient.emit(.approvalPending(ApprovalPendingResponse(pending: held, pendingCount: 1)))
         XCTAssertEqual(manager.updates.last, .waitingForApproval(headID: held.headId, text: held.actionText, tool: nil))
     }

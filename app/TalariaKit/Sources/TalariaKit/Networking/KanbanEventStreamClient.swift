@@ -10,8 +10,7 @@ public enum KanbanStreamFrame: Equatable, Sendable {
 
 enum KanbanStreamFrameDecoder {
     static func decode(eventType: String, data: String, frameID: String?) -> KanbanStreamFrame {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let decoder = APIClient.responseDecoder()
 
         switch eventType {
         case "hello":

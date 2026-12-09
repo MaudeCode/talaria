@@ -6,14 +6,14 @@ final class ToolProgressTests: XCTestCase {
     func testRunningCallTimerCountsFromTheServerStartUntilItEnds() throws {
         let english = Locale(identifier: "en_US")
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let event = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"bg","name":"terminal","started_at":1700000000}"#.utf8))
+        let event = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"bg","name":"terminal","started_at":1700000000}"#.utf8))
         var call = ToolCall(id: "bg", name: "terminal", preview: nil, args: nil)
         call.timerStart = event.startedAt
         XCTAssertEqual(ToolCallStatusDisplay.runningElapsed(for: call, now: start.addingTimeInterval(34.6), locale: english), "34s")
         XCTAssertEqual(ToolCallStatusDisplay.runningElapsed(for: call, now: start.addingTimeInterval(125), locale: english), "2m")
         // A row without the server's start never shows a clock that would restart when the row is rebuilt.
         XCTAssertNil(ToolCallStatusDisplay.runningElapsed(for: ToolCall(id: "old", name: "terminal", preview: nil, args: nil), now: start))
-        let completion = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"bg","name":"terminal","duration":35.2,"process_id":"proc_0123456789ab"}"#.utf8))
+        let completion = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"bg","name":"terminal","duration":35.2,"process_id":"proc_0123456789ab"}"#.utf8))
         let done = call.applyingCompletionPayload(completion)
         XCTAssertNil(ToolCallStatusDisplay.runningElapsed(for: done, now: start.addingTimeInterval(40), locale: english))
         XCTAssertEqual(done.processID, "proc_0123456789ab")
@@ -60,7 +60,7 @@ final class ToolProgressTests: XCTestCase {
             (#"{"percent":null,"message":null}"#, nil)
         ] {
             var call = ToolCall(name: "mcp__index", preview: nil, args: nil,
-                                progress: try JSONDecoder().decode(ToolProgress.self, from: Data(json.utf8)))
+                                progress: try APIClient.responseDecoder().decode(ToolProgress.self, from: Data(json.utf8)))
             XCTAssertEqual(ToolCallStatusDisplay(toolCall: call).progressText, expected)
             call.isCompleted = true
             XCTAssertNil(ToolCallStatusDisplay(toolCall: call).progressText)

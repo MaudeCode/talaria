@@ -1,0 +1,214 @@
+## ref
+ShowBlockRef
+  blockId: "sb_0a1b2c3d4e5f"
+  kind: "table"
+  title: "Latency by region"
+## file_image
+ShowBlock
+  blockId: "sb_100000000001"
+  sessionId: "20261109_090000_caller"
+  title: "Signup funnel"
+  kind: TalariaKit.ShowBlock.Kind.file
+  file: File
+    path: "reports/funnel.png"
+    name: "funnel.png"
+    size: 48213
+  media: Media
+    url: "./api/file/raw?session_id=20261109_090000_caller&path=reports%2Ffunnel.png&inline=1"
+    name: "funnel.png"
+    mime: "image/png"
+    kind: "image"
+  focusPath: nil
+  delivery: nil
+  columns: Array<String> (0)
+  rows: Array<Array<String>> (0)
+  truncation: nil
+  tsv: ""
+  chart: nil
+  series: Array<Series> (0)
+  frameUrl: nil
+## file_text
+ShowBlock
+  blockId: "sb_100000000002"
+  sessionId: "20261109_090000_caller"
+  title: "notes.md"
+  kind: TalariaKit.ShowBlock.Kind.file
+  file: File
+    path: "docs/notes.md"
+    name: "notes.md"
+    size: 812
+  media: nil
+  focusPath: "docs/notes.md"
+  delivery: nil
+  columns: Array<String> (0)
+  rows: Array<Array<String>> (0)
+  truncation: nil
+  tsv: ""
+  chart: nil
+  series: Array<Series> (0)
+  frameUrl: nil
+## file_delivered
+ShowBlock
+  blockId: "sb_100000000006"
+  sessionId: "20261109_090000_caller"
+  title: "Weekly report"
+  kind: TalariaKit.ShowBlock.Kind.file
+  file: File
+    path: "reports/week-45.xlsx"
+    name: "week-45.xlsx"
+    size: 1843200
+  media: nil
+  focusPath: nil
+  delivery: Delivery
+    downloadUrl: "./api/file/raw?session_id=20261109_090000_caller&path=reports%2Fweek-45.xlsx&download=1"
+    mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    changed: true
+  columns: Array<String> (0)
+  rows: Array<Array<String>> (0)
+  truncation: nil
+  tsv: ""
+  chart: nil
+  series: Array<Series> (0)
+  frameUrl: nil
+## table
+ShowBlock
+  blockId: "sb_0a1b2c3d4e5f"
+  sessionId: "20261109_090000_caller"
+  title: "Latency by region"
+  kind: TalariaKit.ShowBlock.Kind.table
+  file: nil
+  media: nil
+  focusPath: nil
+  delivery: nil
+  columns: Array<String> (3)
+    [0]: "Region"
+    [1]: "p50 ms"
+    [2]: "p99 ms"
+  rows: Array<Array<String>> (3)
+    [0]: Array<String> (3)
+      [0]: "us-east"
+      [1]: "42"
+      [2]: "180"
+    [1]: Array<String> (3)
+      [0]: "eu-west"
+      [1]: "57"
+      [2]: "210"
+    [2]: Array<String> (3)
+      [0]: "ap-south"
+      [1]: "88"
+      [2]: "340"
+  truncation: Truncation
+    totalRows: 812
+    totalColumns: 3
+  tsv: "Region\tp50 ms\tp99 ms\nus-east\t42\t180\neu-west\t57\t210\nap-south\t88\t340"
+  chart: nil
+  series: Array<Series> (0)
+  frameUrl: nil
+## chart
+ShowBlock
+  blockId: "sb_100000000003"
+  sessionId: "20261109_090000_caller"
+  title: "Requests per day"
+  kind: TalariaKit.ShowBlock.Kind.chart
+  file: nil
+  media: nil
+  focusPath: nil
+  delivery: nil
+  columns: Array<String> (0)
+  rows: Array<Array<String>> (0)
+  truncation: nil
+  tsv: ""
+  chart: "bar"
+  series: Array<Series> (1)
+    [0]: Series
+      name: "Requests"
+      points: Array<Point> (3)
+        [0]: Point
+          label: "Mon"
+          value: 1200.0
+          display: "1,200"
+        [1]: Point
+          label: "Tue"
+          value: 1850.5
+          display: "1,850.5"
+        [2]: Point
+          label: "Wed"
+          value: 900.0
+          display: "900"
+      maxDisplay: "1,850.5"
+      peak: Peak
+        label: "Tue"
+        display: "1,850.5"
+  frameUrl: nil
+## chart_line
+ShowBlock
+  blockId: "sb_100000000004"
+  sessionId: "20261109_090000_caller"
+  title: "Error rate"
+  kind: TalariaKit.ShowBlock.Kind.chart
+  file: nil
+  media: nil
+  focusPath: nil
+  delivery: nil
+  columns: Array<String> (0)
+  rows: Array<Array<String>> (0)
+  truncation: nil
+  tsv: ""
+  chart: "line"
+  series: Array<Series> (2)
+    [0]: Series
+      name: "API"
+      points: Array<Point> (3)
+        [0]: Point
+          label: "Mon"
+          value: 1.5
+          display: "1.5%"
+        [1]: Point
+          label: "Tue"
+          value: 0.75
+          display: "0.75%"
+        [2]: Point
+          label: "Wed"
+          value: 2.0
+          display: "2%"
+      maxDisplay: "2%"
+      peak: Peak
+        label: "Wed"
+        display: "2%"
+    [1]: Series
+      name: "Web"
+      points: Array<Point> (3)
+        [0]: Point
+          label: "Mon"
+          value: 0.5
+          display: "0.5%"
+        [1]: Point
+          label: "Tue"
+          value: 0.25
+          display: "0.25%"
+        [2]: Point
+          label: "Wed"
+          value: 1.0
+          display: "1%"
+      maxDisplay: "1%"
+      peak: Peak
+        label: "Wed"
+        display: "1%"
+  frameUrl: nil
+## html
+ShowBlock
+  blockId: "sb_100000000005"
+  sessionId: "20261109_090000_caller"
+  title: "Release checklist"
+  kind: TalariaKit.ShowBlock.Kind.html
+  file: nil
+  media: nil
+  focusPath: nil
+  delivery: nil
+  columns: Array<String> (0)
+  rows: Array<Array<String>> (0)
+  truncation: nil
+  tsv: ""
+  chart: nil
+  series: Array<Series> (0)
+  frameUrl: "show-frame/c2JfMTAwMDAwMDAwMDA1.1794103200.0f3c"

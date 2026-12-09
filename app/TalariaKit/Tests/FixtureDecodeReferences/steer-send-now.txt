@@ -1,0 +1,20 @@
+## delivered
+SteerSendNowResponse
+  redirected: true
+  outcome: TalariaKit.SteerSendNowResponse.Outcome.delivered
+## next_step
+SteerSendNowResponse
+  redirected: false
+  outcome: TalariaKit.SteerSendNowResponse.Outcome.nextStep
+## not_running
+SteerSendNowResponse
+  redirected: false
+  outcome: TalariaKit.SteerSendNowResponse.Outcome.notRunning
+## taken
+SteerSendNowResponse
+  redirected: false
+  outcome: TalariaKit.SteerSendNowResponse.Outcome.taken
+## failed
+SteerSendNowResponse
+  redirected: false
+  outcome: TalariaKit.SteerSendNowResponse.Outcome.failed

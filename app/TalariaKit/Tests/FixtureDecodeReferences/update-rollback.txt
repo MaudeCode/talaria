@@ -1,0 +1,24 @@
+## (whole file)
+UpdatesCheckResponse
+  webui: UpdateTargetInfo
+    name: "webui"
+    behind: 1
+    currentSha: nil
+    latestSha: nil
+    branch: nil
+    repoUrl: nil
+    compareUrl: nil
+    currentVersion: "web-v1.0.0"
+    state: "release_ready"
+    canApply: true
+    availability: "available"
+    targetVersion: "web-v2.0.0"
+    latestReleaseTag: nil
+    latestReleaseTagDistinct: nil
+    summaryAvailable: true
+    agentSupport: nil
+    agentSupportLabel: nil
+    agentCompatibleRef: nil
+  agent: nil
+  checkedAt: nil
+  disabled: nil

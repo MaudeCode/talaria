@@ -89,7 +89,7 @@ func testToolCallDisplayFormatterShowsAnOlderServersPreviewAsSent() {
 
 func testToolStreamEventDecodesTheServerResultView() throws {
     let data = Data(#"{"id":"call-make","name":"terminal","preview":"built","result_view":{"stdout":"built","stderr":"warn","exit_code":2}}"#.utf8)
-    let event = try JSONDecoder().decode(ToolStreamEvent.self, from: data)
+    let event = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: data)
     XCTAssertEqual(event.resultView, ToolResultView(stdout: "built", stderr: "warn", exitCode: 2))
     let completed = ToolCall(id: "call-make", name: "terminal", preview: nil, args: nil).applyingCompletionPayload(event)
     XCTAssertEqual(ToolCallDisplayFormatter.content(for: completed).result?.text, "built\nwarn\nExit code: 2")
@@ -97,7 +97,7 @@ func testToolStreamEventDecodesTheServerResultView() throws {
 
 /// TAL-2335: a call's outcome decodes from a tool frame and a stored view; an outcome a newer server adds drops alone.
 func testToolResultViewDecodesTheServerOutcome() throws {
-    let event = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-make","name":"terminal","result_view":{"stderr":"boom","exit_code":2,"outcome":{"key":"exit","tone":"error","count":2}}}"#.utf8))
+    let event = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-make","name":"terminal","result_view":{"stderr":"boom","exit_code":2,"outcome":{"key":"exit","tone":"error","count":2}}}"#.utf8))
     XCTAssertEqual(event.resultView?.outcome, ToolOutcome(key: .exit, tone: .error, count: 2))
     let failed = ToolResultView(.object(["error": .string("denied"), "outcome": .object(["key": .string("failed"), "tone": .string("error"), "value": .string("Resource not accessible by integration")])]))
     XCTAssertEqual(failed?.outcome, ToolOutcome(key: .failed, tone: .error, value: "Resource not accessible by integration"))
@@ -110,7 +110,7 @@ func testToolResultViewDecodesTheServerOutcome() throws {
 func testTheCardShowsTheServerArgumentAndResultRows() throws {
     let rows = #"[{"key":"names","value":"- a\n- b","multiline":true},{"key":"limit","value":"3","multiline":false}]"#
     let result = #"{"text":"{}","fields":[{"key":"total","value":"2","multiline":false}]}"#
-    let event = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-list","name":"session_list","args":{"limit":3,"names":["a","b"]},"args_fields":\#(rows),"result_view":\#(result)}"#.utf8))
+    let event = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-list","name":"session_list","args":{"limit":3,"names":["a","b"]},"args_fields":\#(rows),"result_view":\#(result)}"#.utf8))
     let completed = ToolCall(id: "call-list", name: "session_list", preview: nil, args: nil).applyingCompletionPayload(event)
     let content = ToolCallDisplayFormatter.content(for: completed)
     XCTAssertEqual(content.argumentRows.map(\.key), ["names", "limit"])
@@ -120,19 +120,19 @@ func testTheCardShowsTheServerArgumentAndResultRows() throws {
 
 /// TAL-2338: the server's raw view rides a call from its start and completion frames; formatted Copy copies the rows shown.
 func testTheRowCarriesTheServerRawViewAndCopiesWhatShows() throws {
-    let start = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-list","name":"session_list","args_fields":[{"key":"limit","value":"3","multiline":false}],"raw_args":"{\n  \"limit\": 3\n}"}"#.utf8))
-    let complete = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-list","name":"session_list","raw_result":"{\n  \"token\": \"***\"\n}","result_view":{"text":"{}","fields":[{"key":"names","value":"- a\n- b","multiline":true}]}}"#.utf8))
+    let start = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-list","name":"session_list","args_fields":[{"key":"limit","value":"3","multiline":false}],"raw_args":"{\n  \"limit\": 3\n}"}"#.utf8))
+    let complete = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-list","name":"session_list","raw_result":"{\n  \"token\": \"***\"\n}","result_view":{"text":"{}","fields":[{"key":"names","value":"- a\n- b","multiline":true}]}}"#.utf8))
     let running = ToolCall(id: "call-list", name: start.name, preview: nil, args: nil, argsFields: start.argsFields, rawArgs: start.rawArgs)
     let completed = running.applyingCompletionPayload(complete)
     XCTAssertEqual(completed.rawArgs, "{\n  \"limit\": 3\n}")
     XCTAssertEqual(completed.rawResult, "{\n  \"token\": \"***\"\n}")
     XCTAssertEqual(ToolCallDisplayFormatter.copyText(for: completed), "limit: 3\n\nnames:\n- a\n- b")
     // A typed result copies as it shows, not the text it stands in for.
-    let memory = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-memory","name":"memory","result_view":{"text":"Applied 1 operation(s).","rows":{"title":"User memory","rows":[{"label":"Added","detail":"Prefers short replies"}]}}}"#.utf8))
+    let memory = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-memory","name":"memory","result_view":{"text":"Applied 1 operation(s).","rows":{"title":"User memory","rows":[{"label":"Added","detail":"Prefers short replies"}]}}}"#.utf8))
     let saved = ToolCall(id: "call-memory", name: "memory", preview: nil, args: nil).applyingCompletionPayload(memory)
     XCTAssertEqual(ToolCallDisplayFormatter.copyText(for: saved), "User memory\nAdded: Prefers short replies")
     // A file edit shows only its change, so Copy copies that diff, not the arguments and result it hides.
-    let write = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-write","name":"write_file","args_fields":[{"key":"path","value":"a.txt","multiline":false}],"result_view":{"text":"{}","fields":[{"key":"bytes_written","value":"3","multiline":false}]},"edit_diff":{"added":1,"removed":0,"diff":"--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +1 @@\n+abc","truncated":false,"hunks":[]}}"#.utf8))
+    let write = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-write","name":"write_file","args_fields":[{"key":"path","value":"a.txt","multiline":false}],"result_view":{"text":"{}","fields":[{"key":"bytes_written","value":"3","multiline":false}]},"edit_diff":{"added":1,"removed":0,"diff":"--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +1 @@\n+abc","truncated":false,"hunks":[]}}"#.utf8))
     let written = ToolCall(id: "call-write", name: "write_file", preview: nil, args: nil).applyingCompletionPayload(write)
     XCTAssertNotNil(written.editDiff)
     XCTAssertEqual(ToolCallDisplayFormatter.copyText(for: written), "--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +1 @@\n+abc")
@@ -141,7 +141,7 @@ func testTheRowCarriesTheServerRawViewAndCopiesWhatShows() throws {
 /// TAL-2341: the server's Tool calls switches ride a call from its live frames and from a settled scene row; a call without
 /// them (the switch on, or an older server) opens formatted with its media in view.
 func testTheRowCarriesTheServerDisplayFlags() throws {
-    let complete = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-image","name":"image_generate","opens_raw":true,"media_in_details":true}"#.utf8))
+    let complete = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-image","name":"image_generate","opens_raw":true,"media_in_details":true}"#.utf8))
     let running = ToolCall(id: "call-image", name: "image_generate", preview: nil, args: nil)
     XCTAssertEqual(running.applyingCompletionPayload(complete).displayFlags, ToolDisplayFlags(opensRaw: true, mediaInDetails: true))
     let decoder = JSONDecoder()
@@ -151,7 +151,7 @@ func testTheRowCarriesTheServerDisplayFlags() throws {
     let settled = AssistantTurnLayout(message: message, liveRows: [], archivedRows: []).rows.flatMap(\.toolCalls)
     XCTAssertEqual(settled.map(\.displayFlags), [ToolDisplayFlags(opensRaw: true)])
     XCTAssertEqual(ToolCall(id: "plain", name: "read_file", preview: nil, args: nil).applyingCompletionPayload(
-        try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"plain","name":"read_file"}"#.utf8))
+        try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"plain","name":"read_file"}"#.utf8))
     ).displayFlags, ToolDisplayFlags())
 }
 
@@ -159,7 +159,7 @@ func testTheRowCarriesTheServerDisplayFlags() throws {
 func testTheReviewReferenceDecodesFromAToolResultAndASessionDetail() throws {
     let ref = try DecisionReviewModelTests.fixture("ref")
     let expected = DecisionReviewRef(reviewId: "dr_0a1b2c3d", title: "Workspace defaults", progress: DecisionProgress(total: 3, answered: 2))
-    let event = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-review","name":"decision_review_put","result_view":{"text":"opened","decision_review":\#(ref)}}"#.utf8))
+    let event = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"call-review","name":"decision_review_put","result_view":{"text":"opened","decision_review":\#(ref)}}"#.utf8))
     XCTAssertEqual(event.resultView?.decisionReview, expected)
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -170,13 +170,13 @@ func testTheReviewReferenceDecodesFromAToolResultAndASessionDetail() throws {
 
 func testToolStreamEventCarriesAFileEditsDiffOntoItsCall() throws {
     let data = Data(#"{"id":"call-patch","name":"patch","kind":"write","target":"a.txt","edit_diff":{"added":2,"removed":1,"diff":"@@ -1 +1,2 @@\n-a\n+b\n+c","truncated":true}}"#.utf8)
-    let event = try JSONDecoder().decode(ToolStreamEvent.self, from: data)
+    let event = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: data)
     let expected = ToolEditDiff(added: 2, removed: 1, diff: "@@ -1 +1,2 @@\n-a\n+b\n+c", truncated: true)
     XCTAssertEqual(event.editDiff, expected)
     let completed = ToolCall(id: "call-patch", name: "patch", preview: nil, args: nil).applyingCompletionPayload(event)
     XCTAssertEqual(completed.editDiff, expected)
     // A malformed field is dropped, never fatal to the frame.
-    let malformed = try JSONDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"x","name":"patch","edit_diff":{"diff":"d"}}"#.utf8))
+    let malformed = try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(#"{"id":"x","name":"patch","edit_diff":{"diff":"d"}}"#.utf8))
     XCTAssertNil(malformed.editDiff)
     XCTAssertEqual(malformed.name, "patch")
 }

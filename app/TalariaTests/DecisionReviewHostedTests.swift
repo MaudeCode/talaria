@@ -26,7 +26,7 @@ final class DecisionReviewHostedTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://decisions.test")!, session: URLSession(configuration: configuration))
-        let review = try DecisionReview.decoder.decode(DecisionReview.self, from: body)
+        let review = try APIClient.responseDecoder().decode(DecisionReview.self, from: body)
         return DecisionReviewModel(reviewID: review.reviewId, client: client, review: review)
     }
 
@@ -71,8 +71,8 @@ final class DecisionReviewHostedTests: XCTestCase {
 
     /// The transcript card shows the review's title, status and progress, and Open asks the chat to push the review.
     func testTheTranscriptCardShowsTheReviewAndOpensIt() throws {
-        let reference = try DecisionReview.decoder.decode(DecisionReviewRef.self, from: reviewFixture("ref"))
-        let review = try DecisionReview.decoder.decode(DecisionReview.self, from: reviewFixture("review"))
+        let reference = try APIClient.responseDecoder().decode(DecisionReviewRef.self, from: reviewFixture("ref"))
+        let review = try APIClient.responseDecoder().decode(DecisionReview.self, from: reviewFixture("review"))
         var opened: [String] = []
         let card = DecisionReviewResultSection(reference: reference)
             .chatEnvironmentAction(\.chatDecisionReviewLoader) { _ in { review } }

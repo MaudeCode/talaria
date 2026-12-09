@@ -1,0 +1,105 @@
+## (whole file)
+ModelsResponse
+  availability: nil
+  favorites: nil
+  favoriteModels: nil
+  visibleFavoriteModels: nil
+  profile: nil
+  preferencesSupported: nil
+  providers: nil
+  totalCount: nil
+  groups: Array<JSONValue> (3)
+    [0]: JSONValue.object
+      Dictionary<String, JSONValue> (5)
+        "limit": JSONValue.object
+          Dictionary<String, JSONValue> (2)
+            "models": JSONValue.object
+              Dictionary<String, JSONValue> (1)
+                "claude-opus-4.1": JSONValue.string
+                  "2026-10-14T16:30:00Z"
+            "scope": JSONValue.string
+              "models"
+        "models": JSONValue.array
+          Array<JSONValue> (2)
+            [0]: JSONValue.object
+              Dictionary<String, JSONValue> (4)
+                "bare_id": JSONValue.string
+                  "claude-sonnet-4.5"
+                "id": JSONValue.string
+                  "claude-sonnet-4.5"
+                "label": JSONValue.string
+                  "Claude Sonnet 4.5"
+                "provider_id": JSONValue.string
+                  "anthropic"
+            [1]: JSONValue.object
+              Dictionary<String, JSONValue> (5)
+                "bare_id": JSONValue.string
+                  "claude-opus-4.1"
+                "id": JSONValue.string
+                  "claude-opus-4.1"
+                "label": JSONValue.string
+                  "Claude Opus 4.1"
+                "limit": JSONValue.object
+                  Dictionary<String, JSONValue> (2)
+                    "resets_at": JSONValue.string
+                      "2026-10-14T16:30:00Z"
+                    "scope": JSONValue.string
+                      "model"
+                "provider_id": JSONValue.string
+                  "anthropic"
+        "provider": JSONValue.string
+          "Anthropic"
+        "provider_id": JSONValue.string
+          "anthropic"
+        "quota_level": JSONValue.string
+          "warning"
+    [1]: JSONValue.object
+      Dictionary<String, JSONValue> (4)
+        "limit": JSONValue.object
+          Dictionary<String, JSONValue> (2)
+            "resets_at": JSONValue.string
+              "2026-10-15T09:00:00Z"
+            "scope": JSONValue.string
+              "account"
+        "models": JSONValue.array
+          Array<JSONValue> (1)
+            [0]: JSONValue.object
+              Dictionary<String, JSONValue> (4)
+                "bare_id": JSONValue.string
+                  "gpt-5.5"
+                "id": JSONValue.string
+                  "@openai-codex:gpt-5.5"
+                "label": JSONValue.string
+                  "GPT-5.5"
+                "provider_id": JSONValue.string
+                  "openai-codex"
+        "provider": JSONValue.string
+          "OpenAI Codex"
+        "provider_id": JSONValue.string
+          "openai-codex"
+    [2]: JSONValue.object
+      Dictionary<String, JSONValue> (4)
+        "models": JSONValue.array
+          Array<JSONValue> (1)
+            [0]: JSONValue.object
+              Dictionary<String, JSONValue> (4)
+                "bare_id": JSONValue.string
+                  "hermes-4"
+                "id": JSONValue.string
+                  "@nous:hermes-4"
+                "label": JSONValue.string
+                  "Hermes 4"
+                "provider_id": JSONValue.string
+                  "nous"
+        "provider": JSONValue.string
+          "Nous"
+        "provider_id": JSONValue.string
+          "nous"
+        "quota_level": JSONValue.string
+          "critical"
+  models: nil
+  defaultModel: "claude-sonnet-4.5"
+  activeProvider: "anthropic"
+  defaultProviderID: "anthropic"
+  defaultBareID: "claude-sonnet-4.5"
+  defaultOptionID: "claude-sonnet-4.5"

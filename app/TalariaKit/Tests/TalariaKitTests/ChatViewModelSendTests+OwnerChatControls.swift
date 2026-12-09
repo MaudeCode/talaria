@@ -595,7 +595,7 @@ extension ChatViewModelSendTests {
             let streamed = try XCTUnwrap(viewModel.pendingActionCoordinator.approvalPrompt?.pending, shape.choices)
             XCTAssertEqual(streamed.approvalId, "prompt-\(index)", shape.choices)
             XCTAssertEqual(ApprovalChoice.allCases.filter(streamed.allows), shape.offered, "stream \(shape.choices)")
-            let fetched = try XCTUnwrap(JSONDecoder().decode(ApprovalPendingResponse.self, from: Data(#"{"pending":\#(frame),"pending_count":1}"#.utf8)).pending)
+            let fetched = try XCTUnwrap(APIClient.responseDecoder().decode(ApprovalPendingResponse.self, from: Data(#"{"pending":\#(frame),"pending_count":1}"#.utf8)).pending)
             XCTAssertEqual(ApprovalChoice.allCases.filter(fetched.allows), shape.offered, "API \(shape.choices)")
         }
     }

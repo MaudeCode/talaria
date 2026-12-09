@@ -13,8 +13,8 @@ public struct DiffHunk: Identifiable, Equatable, Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case header, additions, deletions, lines
-        case newStart = "new_start"
-        case newEnd = "new_end"
+        case newStart
+        case newEnd
     }
 
     public init(from decoder: Decoder) throws {
@@ -35,10 +35,7 @@ public struct DiffHunk: Identifiable, Equatable, Decodable, Sendable {
 
     /// The server's hunks, numbered for display; none when the field is missing or malformed.
     static func resolved(_ value: JSONValue?) -> [DiffHunk] {
-        guard let value,
-              let data = try? JSONEncoder().encode(value),
-              let hunks = try? JSONDecoder().decode([DiffHunk].self, from: data)
-        else { return [] }
+        guard let hunks = value?.decoded(as: [DiffHunk].self) else { return [] }
         return numbered(hunks)
     }
 
@@ -74,8 +71,8 @@ public struct DiffLine: Identifiable, Equatable, Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case kind, text
-        case oldLineNumber = "old_line"
-        case newLineNumber = "new_line"
+        case oldLineNumber = "oldLine"
+        case newLineNumber = "newLine"
     }
 
     public init(from decoder: Decoder) throws {

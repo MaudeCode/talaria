@@ -1,0 +1,12 @@
+## ownerSubscription
+PublisherSubscription
+  publisherId: "https://hermes.example"
+  label: "Home"
+  subscribed: false
+  canRevokeKeys: true
+## invalidInvitation
+"Relay HTTP 400 invalid_invitation"
+## publisherAlreadyRegistered
+"Relay HTTP 409 publisher_already_registered"
+## publisherNotOwned
+"Relay HTTP 403 publisher_not_owned"

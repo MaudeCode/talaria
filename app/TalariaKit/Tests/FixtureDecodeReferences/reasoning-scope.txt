@@ -1,0 +1,67 @@
+## status
+ReasoningStatusResponse
+  ok: nil
+  showReasoning: nil
+  reasoningEffort: "medium"
+  effort: nil
+  effortOptions: nil
+  supportsReasoningEffort: nil
+  supportsThinkingToggle: nil
+  supportsSessionScope: true
+  error: nil
+  auxiliaryReasoning: nil
+## auxiliary_preview.status
+ReasoningStatusResponse
+  ok: nil
+  showReasoning: nil
+  reasoningEffort: nil
+  effort: nil
+  effortOptions: nil
+  supportsReasoningEffort: nil
+  supportsThinkingToggle: nil
+  supportsSessionScope: nil
+  error: nil
+  auxiliaryReasoning: AuxiliaryReasoning
+    saved: "medium"
+    effective: "medium"
+    inherited: false
+    defaultSource: "provider"
+    options: Array<String> (3)
+      [0]: "low"
+      [1]: "high"
+      [2]: "none"
+    unavailable: nil
+## speed.status
+ReasoningStatusResponse
+  ok: nil
+  showReasoning: nil
+  reasoningEffort: "medium"
+  effort: nil
+  effortOptions: nil
+  supportsReasoningEffort: nil
+  supportsThinkingToggle: nil
+  supportsSessionScope: true
+  error: nil
+  auxiliaryReasoning: nil
+## speed.unavailable
+ReasoningStatusResponse
+  ok: nil
+  showReasoning: nil
+  reasoningEffort: "medium"
+  effort: nil
+  effortOptions: nil
+  supportsReasoningEffort: nil
+  supportsThinkingToggle: nil
+  supportsSessionScope: true
+  error: nil
+  auxiliaryReasoning: nil
+## refusal
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: "reasoning_unsupported"
+  message: "Reasoning changes are unavailable for this conversation"
+  reason: nil
+## speed.refusal
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: "speed_unsupported"
+  message: "This speed is not available for the conversation\'s model"
+  reason: nil

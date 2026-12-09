@@ -1,0 +1,13 @@
+## compressing.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.compressing
+    (startedAt: Date)
+      startedAt: Date(1800000000.0)
+## heartbeat.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.compressing
+    (startedAt: Date)
+      startedAt: Date(1800000000.0)
+## compressed.data
+Array<SSEEvent> (1)
+  [0]: TalariaKit.SSEEvent.compressed

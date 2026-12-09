@@ -1,0 +1,8 @@
+## (whole file)
+Array<TranscriptMediaReference> (1)
+  [0]: TranscriptMediaReference
+    url: "./api/media?path=%2Ftalaria-contract%2Fout%2Fsummary.html&session_id=contract-media-session"
+    name: "summary.html"
+    mime: "text/html"
+    mediaKind: TalariaKit.TranscriptMediaKind.html
+    previewURL: "workspace-preview/example-grant/summary.html"

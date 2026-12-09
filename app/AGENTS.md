@@ -48,8 +48,19 @@ Every exception requires a non-empty reason.
 - For API requests, JSON decoding, SSE or streaming, and server-version
   compatibility, use `$talaria-upstream-contract`.
 - Never invent API endpoints or JSON shapes; verify them against the Web
-  contracts or a running server. Every `Codable` model decodes tolerantly and
-  never crashes on unknown fields.
+  contracts or a running server. Every decode of server data, a JSON field
+  re-decoded from a `JSONValue` included, goes through
+  `APIClient.responseDecoder()` (snake case converts to camel case, so a
+  `…ID` or `…URL` property names its key, `sessionId`); device-persisted
+  stores and the offline cache keep their own plain decoder. A server model
+  ignores unknown fields, reads a missing or null optional as nil or its
+  declared default (`@Default`), maps an unknown enum case to a fallback
+  (`DecodingFallback`) and skips one bad list element (`@LossyArray`). It does
+  not accept a wrong JSON type for a field the contract gives one type on a
+  response the server validates. Hand-written coercion stays only for data
+  nothing validates: SSE frames, WebSocket messages and raw handlers, fields
+  typed `Json` or a `string | number` union, routes with untyped output, and
+  device-persisted data.
 - Follow root server-owned state (`../AGENTS.md`): views and view models render
   decoded contract fields; derivation from server data goes on the server
   through `$talaria-upstream-contract`.

@@ -1,0 +1,6 @@
+## (whole file)
+SessionEventFrame.talkCheckin
+  (sessionID: String, text: String, workID: String)
+    sessionID: "chat-1"
+    text: "I’m still checking the timetable."
+    workID: "task-1"

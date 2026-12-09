@@ -26,7 +26,7 @@ final class ProposalHostedTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://proposals.test")!, session: URLSession(configuration: configuration))
-        let reference = try DecisionReview.decoder.decode(ProposalRef.self, from: proposalFixture("ref"))
+        let reference = try APIClient.responseDecoder().decode(ProposalRef.self, from: proposalFixture("ref"))
         let call = ToolCall(id: "call-propose", name: "propose", preview: nil, args: nil, resultView: ToolResultView(proposal: reference), isCompleted: true)
         return ScrollView { ToolCallCardView(toolCall: call).padding() }
             .chatEnvironmentAction(\.chatProposalModel) { ProposalCardModel(proposalID: $0, client: client) }

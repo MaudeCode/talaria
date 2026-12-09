@@ -1,0 +1,10 @@
+## (whole file)
+UpdatesApplyResponse
+  ok: false
+  status: nil
+  message: "The target Agent cannot reconcile retained manual task recovery and pending Bot Chat delivery. Reconcile these records with a capable Agent before retrying the update."
+  restartBlocked: nil
+  recoveryPending: nil
+  notificationId: nil
+  interruptConfirmation: nil
+  agentConfirmation: nil

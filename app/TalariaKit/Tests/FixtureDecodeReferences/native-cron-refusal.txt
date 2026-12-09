@@ -1,0 +1,7 @@
+## event.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.error
+    (String, terminalState: Optional<String>, withdrawn: Optional<PromptWithdrawal>)
+      .0: "⚠️ This chat belongs to a scheduled job and only runs that job, so your message was not run. Start a new chat to send it."
+      terminalState: "error"
+      withdrawn: nil

@@ -1,0 +1,37 @@
+## (whole file)
+SnapshotResponse
+  aggregate: ContentState
+    schemaVersion: 1
+    isFinal: false
+    isStale: false
+    activeCount: 1
+    title: "Talaria"
+    subtitle: "1 active session"
+    updatedAt: 1800000000000.0
+    rows: Array<Row> (1)
+      [0]: Row
+        completionId: nil
+        streamId: "contract-stream"
+        publisherId: "https://contract.example"
+        publisherLabel: "Contract publisher"
+        sessionId: "contract-session"
+        title: "Contract fixture"
+        phase: "running"
+        status: "Working"
+        updatedAt: 1800000000000.0
+        deepLink: "/sessions/contract-session"
+        approvalHeadId: nil
+        isDenying: nil
+        planCompleted: 2
+        planTotal: 5
+        workerCount: 3
+        currentTool: AgentRunActivityTool
+          kind: "shell"
+          target: "npm test"
+          done: false
+          failed: nil
+          verb: nil
+          app: nil
+          outcome: nil
+    answerError: nil
+  waitingCount: nil

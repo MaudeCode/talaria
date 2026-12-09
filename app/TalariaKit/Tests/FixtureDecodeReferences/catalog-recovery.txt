@@ -1,0 +1,155 @@
+## models
+ModelsResponse
+  availability: CatalogAvailability
+    status: "stale"
+    authoritative: false
+    unavailableReason: "Provider data is temporarily unavailable. Showing last-confirmed data."
+    generation: "synthetic-generation"
+  favorites: nil
+  favoriteModels: nil
+  visibleFavoriteModels: nil
+  profile: nil
+  preferencesSupported: nil
+  providers: nil
+  totalCount: nil
+  groups: Array<JSONValue> (1)
+    [0]: JSONValue.object
+      Dictionary<String, JSONValue> (4)
+        "availability": JSONValue.object
+          Dictionary<String, JSONValue> (4)
+            "authoritative": JSONValue.bool
+              false
+            "generation": JSONValue.string
+              "synthetic-generation"
+            "status": JSONValue.string
+              "stale"
+            "unavailable_reason": JSONValue.string
+              "Provider data is temporarily unavailable. Showing last-confirmed data."
+        "models": JSONValue.array
+          Array<JSONValue> (1)
+            [0]: JSONValue.object
+              Dictionary<String, JSONValue> (4)
+                "bare_id": JSONValue.string
+                  "gpt-6.1-sol"
+                "id": JSONValue.string
+                  "gpt-6.1-sol"
+                "label": JSONValue.string
+                  "GPT-6.1 Sol"
+                "provider_id": JSONValue.string
+                  "openai-codex"
+        "provider": JSONValue.string
+          "OpenAI Codex"
+        "provider_id": JSONValue.string
+          "openai-codex"
+  models: nil
+  defaultModel: "gpt-6.1-sol"
+  activeProvider: "openai-codex"
+  defaultProviderID: "openai-codex"
+  defaultBareID: "gpt-6.1-sol"
+  defaultOptionID: "gpt-6.1-sol"
+## quotas
+ProviderQuotasResponse
+  availability: CatalogAvailability
+    status: "stale"
+    authoritative: false
+    unavailableReason: "Provider data is temporarily unavailable. Showing last-confirmed data."
+    generation: "synthetic-generation"
+  version: 1
+  scopeID: "qscope_7db910e89e3a2372073d47b80ac9f2cc"
+  profileID: "default"
+  activeProvider: "anthropic"
+  requestedSourceID: nil
+  missingSource: false
+  sources: Array<ProviderQuotaSource> (1)
+    [0]: ProviderQuotaSource
+      id: "qsrc_69e3029fba20a8b0ea82fff362e093f5"
+      providerID: "anthropic"
+      providerLabel: "Anthropic"
+      accountLabel: "Anthropic"
+      isActiveProvider: true
+      supported: true
+      status: "stale"
+      plan: "max"
+      windows: Array<ProviderQuotaWindow> (3)
+        [0]: ProviderQuotaWindow
+          label: "Session"
+          windowSeconds: 18000
+          usedPercent: 10.0
+          remainingPercent: 90.0
+          resetAt: "2026-09-28T12:00:00Z"
+          detail: nil
+          pace: ProviderQuotaWindowPace
+            expectedRemainingPercent: 80.0
+            paceDeltaPercent: 10.0
+            burnRate: 0.5
+            minutesToReset: 240.0
+            projectedMinutesToEmpty: 540.0
+            elapsedMinutes: 60.0
+            validUntil: "2026-09-28T12:00:00Z"
+            status: "under"
+          forecast: ProviderQuotaWindowForecast
+            outcome: TalariaKit.ProviderQuotaWindowForecast.Outcome.safe
+            budgetUnit: TalariaKit.ProviderQuotaWindowForecast.BudgetUnit.hour
+            budgetPercent: 22.5
+            depletionMarginMinutes: 300.0
+          projectionEligible: false
+          urgency: ProviderQuotaUrgencyLevels
+            remaining: TalariaKit.ProviderQuotaUrgency.healthy
+            pace: TalariaKit.ProviderQuotaUrgency.healthy
+          paceNeedsRefresh: nil
+        [1]: ProviderQuotaWindow
+          label: "Weekly"
+          windowSeconds: 604800
+          usedPercent: 32.0
+          remainingPercent: 68.0
+          resetAt: "2026-10-03T08:00:00Z"
+          detail: nil
+          pace: ProviderQuotaWindowPace
+            expectedRemainingPercent: 71.4
+            paceDeltaPercent: -3.4
+            burnRate: 1.12
+            minutesToReset: 7200.0
+            projectedMinutesToEmpty: 6120.0
+            elapsedMinutes: 2880.0
+            validUntil: "2026-10-03T08:00:00Z"
+            status: "over"
+          forecast: ProviderQuotaWindowForecast
+            outcome: TalariaKit.ProviderQuotaWindowForecast.Outcome.warning
+            budgetUnit: TalariaKit.ProviderQuotaWindowForecast.BudgetUnit.day
+            budgetPercent: 13.6
+            depletionMarginMinutes: -1080.0
+          projectionEligible: true
+          urgency: ProviderQuotaUrgencyLevels
+            remaining: TalariaKit.ProviderQuotaUrgency.healthy
+            pace: TalariaKit.ProviderQuotaUrgency.warning
+          paceNeedsRefresh: nil
+        [2]: ProviderQuotaWindow
+          label: "Monthly"
+          windowSeconds: nil
+          usedPercent: 5.0
+          remainingPercent: 95.0
+          resetAt: "2026-10-15T00:00:00Z"
+          detail: nil
+          pace: nil
+          forecast: nil
+          projectionEligible: false
+          urgency: ProviderQuotaUrgencyLevels
+            remaining: TalariaKit.ProviderQuotaUrgency.healthy
+            pace: TalariaKit.ProviderQuotaUrgency.healthy
+          paceNeedsRefresh: nil
+      quota: nil
+      details: Array<String> (0)
+      unavailableReason: "Provider data is temporarily unavailable. Showing last-confirmed data."
+      retryAfter: nil
+      fetchedAt: "2026-09-28T07:59:30Z"
+      message: "Provider data is temporarily unavailable. Showing last-confirmed data."
+      paceWindowIndex: 1
+      sessionWindowIndex: 0
+      weeklyWindowIndex: 1
+      computedAt: "2026-09-28T08:00:00Z"
+      urgency: ProviderQuotaUrgencyLevels
+        remaining: TalariaKit.ProviderQuotaUrgency.stale
+        pace: TalariaKit.ProviderQuotaUrgency.stale
+      isStale: nil
+      staleSince: nil
+  computedAt: "2026-09-28T08:00:00Z"

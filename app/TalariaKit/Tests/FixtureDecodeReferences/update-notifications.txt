@@ -1,0 +1,439 @@
+## (whole file)
+UpdateNotificationsResponse
+  scopeId: "fixture-owner-default"
+  notifications: Array<UpdateNotificationRecord> (6)
+    [0]: UpdateNotificationRecord
+      id: "00000000-0000-4000-8000-000000000004"
+      kind: "update"
+      target: "agent"
+      phase: "recovering"
+      severity: "info"
+      persistent: false
+      requiresAcknowledgement: false
+      actions: Array<UpdateNotificationAction> (0)
+      destination: UpdateNotificationDestination
+        key: "settings.system"
+        label: "Open System settings"
+        jobId: nil
+        profile: nil
+        executionId: nil
+      title: "Hermes Agent update"
+      message: "Attempting recovery"
+      createdAt: "2026-09-26T12:10:00Z"
+      updatedAt: "2026-09-26T12:11:00Z"
+      readAt: nil
+      acknowledgedAt: nil
+      acknowledgedActionId: nil
+      verifiedRevision: "cccccccccccccccccccccccccccccccccccccccc"
+      verifiedVersion: "v0.10.0"
+      detail: "Synthetic gateway resume failed. Automatic recovery is retrying."
+      unread: true
+      active: true
+      requiresInteraction: false
+      canDismiss: false
+      steps: Array<Step> (4)
+        [0]: Step
+          id: "install"
+          label: "Installing"
+          state: "done"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+        [1]: Step
+          id: "gateway_restart"
+          label: "Restarting gateway"
+          state: "failed"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+        [2]: Step
+          id: "recovery"
+          label: "Attempting recovery"
+          state: "active"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+        [3]: Step
+          id: "agent_ready"
+          label: "Agent responding"
+          state: "pending"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+      outputTail: nil
+      restartWaitingFor: nil
+      waitingForRestart: false
+      fromVersion: nil
+      toVersion: nil
+      startedAt: nil
+      finishedAt: nil
+      failureSummary: "2 gateway services: configuration changed"
+      failureReasons: Array<FailureReason> (2)
+        [0]: FailureReason
+          subject: "ai.hermes.gateway"
+          reason: "configuration changed"
+        [1]: FailureReason
+          subject: "ai.hermes.gateway-work"
+          reason: "configuration changed"
+      presentsDialog: true
+      dialogClose: "none"
+    [1]: UpdateNotificationRecord
+      id: "00000000-0000-4000-8000-000000000001"
+      kind: "system"
+      target: nil
+      phase: "attention"
+      severity: "critical"
+      persistent: true
+      requiresAcknowledgement: true
+      actions: Array<UpdateNotificationAction> (1)
+        [0]: UpdateNotificationAction
+          id: "acknowledge"
+          label: "Acknowledge"
+          style: "primary"
+          acknowledges: true
+      destination: UpdateNotificationDestination
+        key: "settings.system"
+        label: "Open System settings"
+        jobId: nil
+        profile: nil
+        executionId: nil
+      title: "Action required"
+      message: "Please acknowledge this server notice before it can be cleared."
+      createdAt: "2026-09-26T12:00:00Z"
+      updatedAt: "2026-09-26T12:00:00Z"
+      readAt: nil
+      acknowledgedAt: nil
+      acknowledgedActionId: nil
+      verifiedRevision: nil
+      verifiedVersion: nil
+      detail: nil
+      unread: true
+      active: false
+      requiresInteraction: true
+      canDismiss: false
+      steps: Array<Step> (0)
+      outputTail: nil
+      restartWaitingFor: nil
+      waitingForRestart: false
+      fromVersion: nil
+      toVersion: nil
+      startedAt: nil
+      finishedAt: nil
+      failureSummary: nil
+      failureReasons: nil
+      presentsDialog: false
+      dialogClose: "close"
+    [2]: UpdateNotificationRecord
+      id: "00000000-0000-4000-8000-000000000002"
+      kind: "update"
+      target: "webui"
+      phase: "succeeded"
+      severity: "info"
+      persistent: false
+      requiresAcknowledgement: false
+      actions: Array<UpdateNotificationAction> (0)
+      destination: UpdateNotificationDestination
+        key: "settings.system"
+        label: "Open System settings"
+        jobId: nil
+        profile: nil
+        executionId: nil
+      title: "Talaria Web update"
+      message: "Talaria Web was updated successfully."
+      createdAt: "2026-09-26T11:00:00Z"
+      updatedAt: "2026-09-26T11:01:00Z"
+      readAt: "2026-09-26T11:02:00Z"
+      acknowledgedAt: nil
+      acknowledgedActionId: nil
+      verifiedRevision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      verifiedVersion: "web-v1.2.3"
+      detail: nil
+      unread: false
+      active: false
+      requiresInteraction: false
+      canDismiss: true
+      steps: Array<Step> (3)
+        [0]: Step
+          id: "install"
+          label: "Installing"
+          state: "done"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+        [1]: Step
+          id: "web_restart"
+          label: "Restarting Talaria Web"
+          state: "done"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+        [2]: Step
+          id: "ready"
+          label: "Talaria Web 1.2.3 is ready"
+          state: "done"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+      outputTail: nil
+      restartWaitingFor: nil
+      waitingForRestart: false
+      fromVersion: nil
+      toVersion: nil
+      startedAt: nil
+      finishedAt: nil
+      failureSummary: nil
+      failureReasons: nil
+      presentsDialog: false
+      dialogClose: "auto"
+    [3]: UpdateNotificationRecord
+      id: "00000000-0000-4000-8000-000000000003"
+      kind: "update"
+      target: "agent"
+      phase: "waiting_for_idle"
+      severity: "info"
+      persistent: false
+      requiresAcknowledgement: false
+      actions: Array<UpdateNotificationAction> (1)
+        [0]: UpdateNotificationAction
+          id: "restart_gateway_now-5e1f0a7c3b92-2"
+          label: "Restart now"
+          style: "primary"
+          acknowledges: false
+      destination: UpdateNotificationDestination
+        key: "settings.system"
+        label: "Open System settings"
+        jobId: nil
+        profile: nil
+        executionId: nil
+      title: "Hermes Agent update"
+      message: "Waiting for 2 running gateway tasks to finish before restarting the gateway."
+      createdAt: "2026-09-26T10:00:00Z"
+      updatedAt: "2026-09-26T10:30:00Z"
+      readAt: nil
+      acknowledgedAt: nil
+      acknowledgedActionId: nil
+      verifiedRevision: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      verifiedVersion: "v0.9.0"
+      detail: nil
+      unread: true
+      active: false
+      requiresInteraction: false
+      canDismiss: false
+      steps: Array<Step> (5)
+        [0]: Step
+          id: "install"
+          label: "Installing"
+          state: "done"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+        [1]: Step
+          id: "web_restart"
+          label: "Restarting Talaria Web"
+          state: "done"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+        [2]: Step
+          id: "gateway_wait"
+          label: "Waiting for 2 gateway tasks"
+          state: "active"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+        [3]: Step
+          id: "gateway_restart"
+          label: "Restarting gateway"
+          state: "pending"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+        [4]: Step
+          id: "agent_ready"
+          label: "Agent responding"
+          state: "pending"
+          startedAt: nil
+          finishedAt: nil
+          detail: nil
+          progress: nil
+      outputTail: nil
+      restartWaitingFor: nil
+      waitingForRestart: true
+      fromVersion: nil
+      toVersion: nil
+      startedAt: nil
+      finishedAt: nil
+      failureSummary: nil
+      failureReasons: nil
+      presentsDialog: false
+      dialogClose: "restart_later"
+    [4]: UpdateNotificationRecord
+      id: "00000000-0000-4000-8000-000000000005"
+      kind: "agent_warning"
+      target: "agent"
+      phase: "active"
+      severity: "warning"
+      persistent: true
+      requiresAcknowledgement: false
+      actions: Array<UpdateNotificationAction> (0)
+      destination: nil
+      title: "Agent warning"
+      message: "Home Assistant moved out of core and its \'homeassistant\' plugin is not installed."
+      createdAt: "2026-09-26T11:00:00Z"
+      updatedAt: "2026-09-26T11:01:00Z"
+      readAt: nil
+      acknowledgedAt: nil
+      acknowledgedActionId: nil
+      verifiedRevision: nil
+      verifiedVersion: nil
+      detail: nil
+      unread: true
+      active: false
+      requiresInteraction: false
+      canDismiss: true
+      steps: Array<Step> (0)
+      outputTail: nil
+      restartWaitingFor: nil
+      waitingForRestart: false
+      fromVersion: nil
+      toVersion: nil
+      startedAt: nil
+      finishedAt: nil
+      failureSummary: nil
+      failureReasons: nil
+      presentsDialog: false
+      dialogClose: "close"
+    [5]: UpdateNotificationRecord
+      id: "00000000-0000-4000-8000-000000000006"
+      kind: "update_available"
+      target: "webui"
+      phase: "available"
+      severity: "info"
+      persistent: false
+      requiresAcknowledgement: false
+      actions: Array<UpdateNotificationAction> (0)
+      destination: UpdateNotificationDestination
+        key: "settings.system"
+        label: "Open System settings"
+        jobId: nil
+        profile: nil
+        executionId: nil
+      title: "Talaria Web update available"
+      message: "Talaria Web 1.3.0 is available."
+      createdAt: "2026-09-26T10:00:00Z"
+      updatedAt: "2026-09-26T10:00:00Z"
+      readAt: nil
+      acknowledgedAt: nil
+      acknowledgedActionId: nil
+      verifiedRevision: nil
+      verifiedVersion: nil
+      detail: nil
+      unread: true
+      active: false
+      requiresInteraction: false
+      canDismiss: true
+      steps: Array<Step> (0)
+      outputTail: nil
+      restartWaitingFor: nil
+      waitingForRestart: false
+      fromVersion: nil
+      toVersion: nil
+      startedAt: nil
+      finishedAt: nil
+      failureSummary: nil
+      failureReasons: nil
+      presentsDialog: false
+      dialogClose: "close"
+  tabUpdate: UpdateNotificationRecord
+    id: "00000000-0000-4000-8000-000000000004"
+    kind: "update"
+    target: "agent"
+    phase: "recovering"
+    severity: "info"
+    persistent: false
+    requiresAcknowledgement: false
+    actions: Array<UpdateNotificationAction> (0)
+    destination: UpdateNotificationDestination
+      key: "settings.system"
+      label: "Open System settings"
+      jobId: nil
+      profile: nil
+      executionId: nil
+    title: "Hermes Agent update"
+    message: "Attempting recovery"
+    createdAt: "2026-09-26T12:10:00Z"
+    updatedAt: "2026-09-26T12:11:00Z"
+    readAt: nil
+    acknowledgedAt: nil
+    acknowledgedActionId: nil
+    verifiedRevision: "cccccccccccccccccccccccccccccccccccccccc"
+    verifiedVersion: "v0.10.0"
+    detail: "Synthetic gateway resume failed. Automatic recovery is retrying."
+    unread: true
+    active: true
+    requiresInteraction: false
+    canDismiss: false
+    steps: Array<Step> (4)
+      [0]: Step
+        id: "install"
+        label: "Installing"
+        state: "done"
+        startedAt: nil
+        finishedAt: nil
+        detail: nil
+        progress: nil
+      [1]: Step
+        id: "gateway_restart"
+        label: "Restarting gateway"
+        state: "failed"
+        startedAt: nil
+        finishedAt: nil
+        detail: nil
+        progress: nil
+      [2]: Step
+        id: "recovery"
+        label: "Attempting recovery"
+        state: "active"
+        startedAt: nil
+        finishedAt: nil
+        detail: nil
+        progress: nil
+      [3]: Step
+        id: "agent_ready"
+        label: "Agent responding"
+        state: "pending"
+        startedAt: nil
+        finishedAt: nil
+        detail: nil
+        progress: nil
+    outputTail: nil
+    restartWaitingFor: nil
+    waitingForRestart: false
+    fromVersion: nil
+    toVersion: nil
+    startedAt: nil
+    finishedAt: nil
+    failureSummary: "2 gateway services: configuration changed"
+    failureReasons: Array<FailureReason> (2)
+      [0]: FailureReason
+        subject: "ai.hermes.gateway"
+        reason: "configuration changed"
+      [1]: FailureReason
+        subject: "ai.hermes.gateway-work"
+        reason: "configuration changed"
+    presentsDialog: true
+    dialogClose: "none"
+  unreadCount: 5
+  clearableCount: 3
+  canClear: true

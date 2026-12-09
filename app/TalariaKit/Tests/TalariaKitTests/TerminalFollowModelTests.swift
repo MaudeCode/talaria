@@ -12,7 +12,7 @@ final class TerminalFollowModelTests: XCTestCase {
     }
 
     private static func fixture() throws -> Fixture {
-        try DecisionReview.decoder.decode(Fixture.self, from: sharedContractFixture("terminal-view"))
+        try APIClient.responseDecoder().decode(Fixture.self, from: sharedContractFixture("terminal-view"))
     }
 
     private static func json(_ value: JSONValue) throws -> String {
@@ -41,7 +41,7 @@ final class TerminalFollowModelTests: XCTestCase {
     }
 
     func testATerminalOpenResultCarriesTheTerminalItsCardOpens() throws {
-        let view = try JSONDecoder().decode(ToolResultView.self, from: Data("{\"terminal\":\(try Self.json(Self.fixture().ref))}".utf8))
+        let view = try APIClient.responseDecoder().decode(ToolResultView.self, from: Data("{\"terminal\":\(try Self.json(Self.fixture().ref))}".utf8))
         XCTAssertEqual(view.terminal, TerminalRef(terminalId: "term_0a1b2c3d4e5f6071", title: "Run the tests", command: "npm test"))
     }
 

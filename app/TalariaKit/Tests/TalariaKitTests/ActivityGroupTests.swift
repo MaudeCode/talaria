@@ -54,10 +54,10 @@ final class ActivityGroupTests: XCTestCase {
     }
 
     func testLiveFramesCarryTheGroupAndItsLatestRecord() throws {
-        let decode = { (json: String) in try JSONDecoder().decode(ToolStreamEvent.self, from: Data(json.utf8)) }
+        let decode = { (json: String) in try APIClient.responseDecoder().decode(ToolStreamEvent.self, from: Data(json.utf8)) }
         let start = try decode(#"{"id":"a","name":"read_file","kind":"read","group_id":"group:0","group":{"group_id":"group:0","parts":[{"kind":"read","count":1,"failed":0}],"failed":0,"running":true}}"#)
         let next = try decode(#"{"id":"b","name":"web_search","kind":"web","group_id":"group:0","group":{"group_id":"group:0","parts":[{"kind":"read","count":1,"failed":0},{"kind":"web","count":1,"failed":0}],"failed":0,"running":true}}"#)
-        let reasoning = try JSONDecoder().decode(ReasoningStreamEvent.self, from: Data(#"{"text":"plan","group_id":"group:1"}"#.utf8))
+        let reasoning = try APIClient.responseDecoder().decode(ReasoningStreamEvent.self, from: Data(#"{"text":"plan","group_id":"group:1"}"#.utf8))
         XCTAssertEqual(reasoning.groupID, "group:1")
         var timeline = AssistantActivityTimeline()
         timeline.appendReasoning("look", groupID: "group:0")

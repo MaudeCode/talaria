@@ -1,0 +1,56 @@
+## available_zero
+DelegationStatus
+  availability: TalariaKit.DelegationStatus.Availability.available
+  runningCount: 0
+  awaitingDeliveryCount: 0
+  memoryLive: false
+  visible: false
+  refresh: false
+## running
+DelegationStatus
+  availability: TalariaKit.DelegationStatus.Availability.available
+  runningCount: 2
+  awaitingDeliveryCount: 0
+  memoryLive: true
+  visible: true
+  refresh: true
+## awaiting_delivery
+DelegationStatus
+  availability: TalariaKit.DelegationStatus.Availability.available
+  runningCount: 0
+  awaitingDeliveryCount: 1
+  memoryLive: false
+  visible: true
+  refresh: true
+## running_and_awaiting
+DelegationStatus
+  availability: TalariaKit.DelegationStatus.Availability.available
+  runningCount: 1
+  awaitingDeliveryCount: 3
+  memoryLive: true
+  visible: true
+  refresh: true
+## unknown
+DelegationStatus
+  availability: TalariaKit.DelegationStatus.Availability.unknown
+  runningCount: nil
+  awaitingDeliveryCount: nil
+  memoryLive: nil
+  visible: true
+  refresh: false
+## unsupported
+DelegationStatus
+  availability: TalariaKit.DelegationStatus.Availability.unsupported
+  runningCount: nil
+  awaitingDeliveryCount: nil
+  memoryLive: nil
+  visible: true
+  refresh: false
+## hidden
+DelegationStatus
+  availability: TalariaKit.DelegationStatus.Availability.available
+  runningCount: 0
+  awaitingDeliveryCount: 0
+  memoryLive: false
+  visible: false
+  refresh: false

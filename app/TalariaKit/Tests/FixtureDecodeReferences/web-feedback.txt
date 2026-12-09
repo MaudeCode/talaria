@@ -1,0 +1,61 @@
+## options
+FeedbackOptions
+  attachments: Attachments
+    enabled: true
+    videoAllowed: true
+    maxCount: 5
+    maxVideoCount: 1
+    maxImageBytes: 10000000
+    maxVideoBytes: 20000000
+    maxVideoSeconds: 120
+    acceptedTypes: Array<String> (7)
+      [0]: "image/png"
+      [1]: "image/jpeg"
+      [2]: "image/heic"
+      [3]: "image/webp"
+      [4]: "video/mp4"
+      [5]: "video/quicktime"
+      [6]: "video/webm"
+  diagnosticReportsSupported: true
+## staged
+FeedbackAttachmentStaged
+  attachmentId: UUID
+  contentType: "image/png"
+  bytes: 48213
+## diagnostics
+FeedbackDiagnostics
+  text: "Web: 1.4.0\nRelay registered: no"
+  bytes: 31
+## sent
+FeedbackResult
+  status: "sent"
+  reportId: "synthetic-report-1"
+  attachments: Array<FeedbackAttachmentResult> (2)
+    [0]: FeedbackAttachmentResult
+      attachmentId: UUID
+      status: "sent"
+      reason: nil
+    [1]: FeedbackAttachmentResult
+      attachmentId: UUID
+      status: "refused"
+      reason: "quota"
+## errors.0
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: nil
+  message: "rate_limited"
+  reason: nil
+## errors.1
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: nil
+  message: "feedback_unavailable"
+  reason: nil
+## errors.2
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: nil
+  message: "relay_unreachable"
+  reason: nil
+## errors.3
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: nil
+  message: "invalid"
+  reason: nil

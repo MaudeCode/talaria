@@ -1,0 +1,98 @@
+## authenticated.shell.profiles
+ProfilesResponse
+  profiles: Array<ProfileSummary> (2)
+    [0]: ProfileSummary
+      fallbackIdentity: <decoded identity>
+      name: "default"
+      path: nil
+      isDefault: true
+      isActive: true
+      gatewayRunning: nil
+      model: "claude-sonnet-4-6"
+      provider: "anthropic"
+      modelLabel: "Claude Sonnet 4.6"
+      providerLabel: "Anthropic"
+      hasEnv: nil
+      skillCount: nil
+      botDisplayName: nil
+      nameDiffers: false
+      description: nil
+      gatewayMode: nil
+      totalSkills: nil
+      enabledSkills: nil
+      pendingWrites: nil
+      displayNameOverridden: nil
+      canonicalSession: nil
+      hasAvatar: nil
+      avatarUrl: nil
+    [1]: ProfileSummary
+      fallbackIdentity: <decoded identity>
+      name: "scratch"
+      path: nil
+      isDefault: nil
+      isActive: nil
+      gatewayRunning: nil
+      model: nil
+      provider: nil
+      modelLabel: nil
+      providerLabel: nil
+      hasEnv: nil
+      skillCount: nil
+      botDisplayName: nil
+      nameDiffers: false
+      description: nil
+      gatewayMode: nil
+      totalSkills: nil
+      enabledSkills: nil
+      pendingWrites: nil
+      displayNameOverridden: nil
+      canonicalSession: nil
+      hasAvatar: nil
+      avatarUrl: nil
+  active: "default"
+  singleProfileMode: false
+  inheritCredentialsAvailable: nil
+## authenticated.shell.settings
+SettingsResponse
+  botName: "Hermes"
+  webuiVersion: "web-v0.0.0-fixture"
+  agentVersion: nil
+  theme: nil
+  checkForUpdates: nil
+  maxTokens: nil
+  maxTokensEffective: nil
+  authEnabled: nil
+  passwordAuthEnabled: nil
+  providerQuotaThresholds: nil
+  agentApprovals: nil
+  compressionPrepareAhead: nil
+  autoTitleRefreshEvery: nil
+  autoApplyUpdates: nil
+  summarizeUpdatesAutomatically: nil
+  updateChannel: nil
+  agentUpdateChannel: nil
+  ignoreAgentUpdates: nil
+  continueInterruptedChats: nil
+  toolCallSettings: Dictionary<ToolCallSetting, Bool> (0)
+  liveActivityCurrentTool: nil
+  activityCallDetails: nil
+  updateChannels: nil
+  hasMaxTokens: false
+  talk: nil
+  talkThinkingSound: nil
+## authenticated.shell.projects
+ProjectsResponse
+  projects: Array<ProjectSummary> (1)
+    [0]: ProjectSummary
+      fallbackIdentity: <decoded identity>
+      projectId: "a1b2c3d4e5f6"
+      name: "Synthetic project"
+      color: nil
+      createdAt: 1760000000.0
+## authenticated.shell.workspaces
+WorkspacesResponse
+  workspaces: Array<WorkspaceRoot> (1)
+    [0]: WorkspaceRoot
+      path: "/synthetic/home"
+      name: "Home"
+  last: "/synthetic/home"

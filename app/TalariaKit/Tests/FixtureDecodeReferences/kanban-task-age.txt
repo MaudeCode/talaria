@@ -1,0 +1,33 @@
+## board_task
+KanbanCard
+  cardID: "synthetic-ready"
+  title: "Synthetic ready task"
+  status: KanbanStatus
+    rawValue: "ready"
+  assignee: nil
+  body: nil
+  tenant: nil
+  priority: 0
+  commentCount: nil
+  linkCounts: nil
+  ageSeconds: nil
+  createdAt: nil
+  updatedAt: nil
+  workspaceKind: nil
+  workspacePath: nil
+  skills: nil
+  maxRuntimeSeconds: nil
+  currentRunID: nil
+  currentRunStartedAt: nil
+  claimLock: nil
+  claimExpires: nil
+  workerID: nil
+  availableActions: KanbanCardActions
+    block: true
+    unblock: false
+    complete: false
+    archive: true
+    moveTo: Array<String> (2)
+      [0]: "triage"
+      [1]: "todo"
+  requiresRunningExitConfirmation: false

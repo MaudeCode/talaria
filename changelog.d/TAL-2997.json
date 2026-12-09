@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "The App reads every server reply and live update through one decoder; what you see and do stays the same.",
+      "highlight": false,
+      "components": ["app"],
+      "announce": false
+    }
+  ]
+}

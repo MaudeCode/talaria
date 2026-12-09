@@ -1,0 +1,59 @@
+## cold
+SSEEvent.metering
+  MeteringStreamEvent
+    tokensPerSecond: nil
+    isTokensPerSecondAvailable: nil
+    isEstimated: nil
+    sessionId: nil
+    usage: ContextWindowSnapshot
+      contextUsedTokens: nil
+      contextWindowTokens: nil
+      contextUsagePercent: nil
+      contextThresholdPercent: nil
+      thresholdTokens: nil
+      inputTokens: nil
+      outputTokens: nil
+      estimatedCost: nil
+      tokensPerSecond: nil
+      durationSeconds: nil
+      promptCache: TalariaKit.PromptCacheStatus.cold
+## live
+SSEEvent.metering
+  MeteringStreamEvent
+    tokensPerSecond: nil
+    isTokensPerSecondAvailable: nil
+    isEstimated: nil
+    sessionId: nil
+    usage: ContextWindowSnapshot
+      contextUsedTokens: nil
+      contextWindowTokens: nil
+      contextUsagePercent: nil
+      contextThresholdPercent: nil
+      thresholdTokens: nil
+      inputTokens: nil
+      outputTokens: nil
+      estimatedCost: nil
+      tokensPerSecond: nil
+      durationSeconds: nil
+      promptCache: PromptCacheStatus.live
+        (until: Instant)
+          until: <clock>
+## unknown
+SSEEvent.metering
+  MeteringStreamEvent
+    tokensPerSecond: nil
+    isTokensPerSecondAvailable: nil
+    isEstimated: nil
+    sessionId: nil
+    usage: ContextWindowSnapshot
+      contextUsedTokens: nil
+      contextWindowTokens: nil
+      contextUsagePercent: nil
+      contextThresholdPercent: nil
+      thresholdTokens: nil
+      inputTokens: nil
+      outputTokens: nil
+      estimatedCost: nil
+      tokensPerSecond: nil
+      durationSeconds: nil
+      promptCache: nil

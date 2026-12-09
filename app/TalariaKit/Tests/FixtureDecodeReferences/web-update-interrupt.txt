@@ -1,0 +1,43 @@
+## offered
+UpdatesApplyResponse
+  ok: false
+  status: nil
+  message: "Cannot update webui while 2 active chat streams and 2 active agent runs is running. Wait for work to finish and close open terminals, then retry the update."
+  restartBlocked: true
+  recoveryPending: nil
+  notificationId: "00000000-0000-4000-8000-000000000002"
+  interruptConfirmation: InterruptConfirmation
+    token: "dddddddddddddddddddddddddddddddd"
+    runs: 2
+    expiresAt: "2026-11-08T12:02:00.000Z"
+  agentConfirmation: nil
+## not_offered
+UpdatesApplyResponse
+  ok: false
+  status: nil
+  message: "Cannot update webui while 1 active chat stream and 1 active agent run and 1 open terminal is running. Wait for work to finish and close open terminals, then retry the update."
+  restartBlocked: true
+  recoveryPending: nil
+  notificationId: "00000000-0000-4000-8000-000000000003"
+  interruptConfirmation: nil
+  agentConfirmation: nil
+## interrupt_failed
+UpdatesApplyResponse
+  ok: false
+  status: nil
+  message: "1 running chat could not be saved as interrupted, so Talaria Web was not updated."
+  restartBlocked: nil
+  recoveryPending: nil
+  notificationId: "00000000-0000-4000-8000-000000000004"
+  interruptConfirmation: nil
+  agentConfirmation: nil
+## confirmed
+UpdatesApplyResponse
+  ok: true
+  status: nil
+  message: "Updated Talaria Web to npm release 2.0.0."
+  restartBlocked: nil
+  recoveryPending: nil
+  notificationId: "00000000-0000-4000-8000-000000000005"
+  interruptConfirmation: nil
+  agentConfirmation: nil

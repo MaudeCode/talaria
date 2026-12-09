@@ -363,13 +363,7 @@ public struct ChatMessage: Decodable, Equatable, Identifiable, Sendable {
             return nil
         }
 
-        let itemDecoder = JSONDecoder()
-        itemDecoder.keyDecodingStrategy = .convertFromSnakeCase
-
-        return jsonValues.compactMap { value in
-            guard let data = try? JSONEncoder().encode(value) else { return nil }
-            return try? itemDecoder.decode(MessageAttachment.self, from: data)
-        }
+        return jsonValues.compactMap { $0.decoded(as: MessageAttachment.self) }
     }
 }
 
@@ -799,13 +793,8 @@ public struct AssistantActivitySceneRow: Codable, Equatable, Sendable {
 
     /// Rows decode one by one, so a malformed row never drops its neighbours.
     static func decodeLossily(_ values: [JSONValue], groups: [String: AssistantActivityGroup] = [:]) -> [AssistantActivitySceneRow] {
-        let rowDecoder = JSONDecoder()
-        rowDecoder.keyDecodingStrategy = .convertFromSnakeCase
         return values.compactMap { value in
-            guard case .object = value,
-                  let data = try? JSONEncoder().encode(value),
-                  var row = try? rowDecoder.decode(AssistantActivitySceneRow.self, from: data)
-            else { return nil }
+            guard case .object = value, var row = value.decoded(as: AssistantActivitySceneRow.self) else { return nil }
             row.group = row.groupID.flatMap { groups[$0] } ?? row.group
             return row
         }
@@ -872,19 +861,26 @@ public enum TranscriptTurnClassifier {
     }
 }
 
-extension KeyedDecodingContainer {
-    /// Skips elements that fail to decode instead of failing the whole array.
-    func decodeLossyArrayIfPresent<Element: Decodable>(_ type: Element.Type, forKey key: Key) -> [Element]? {
-        guard var rows = try? nestedUnkeyedContainer(forKey: key) else { return nil }
+extension UnkeyedDecodingContainer {
+    /// The elements that decode; one that fails is skipped instead of failing the whole array.
+    mutating func decodeLossyElements<Element: Decodable>(_ type: Element.Type) -> [Element] {
         var decoded: [Element] = []
-        while !rows.isAtEnd {
-            if let row = try? rows.decode(Element.self) {
+        while !isAtEnd {
+            if let row = try? decode(Element.self) {
                 decoded.append(row)
-            } else if (try? rows.decode(JSONValue.self)) == nil {
+            } else if (try? decode(JSONValue.self)) == nil {
                 break
             }
         }
         return decoded
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// Skips elements that fail to decode instead of failing the whole array.
+    func decodeLossyArrayIfPresent<Element: Decodable>(_ type: Element.Type, forKey key: Key) -> [Element]? {
+        guard var rows = try? nestedUnkeyedContainer(forKey: key) else { return nil }
+        return rows.decodeLossyElements(Element.self)
     }
 
     func decodeLossyStringIfPresent(forKey key: Key) -> String? {

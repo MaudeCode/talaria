@@ -1,0 +1,443 @@
+## normal
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: true
+  canInterrupt: false
+  canAttach: false
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: nil
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## images
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: true
+  canInterrupt: false
+  canAttach: true
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: nil
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## unknown
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: false
+  canInterrupt: false
+  canAttach: false
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: nil
+  admissions: Array<OwnerAdmission> (1)
+    [0]: OwnerAdmission
+      admissionId: "unknown-input"
+      status: "unknown"
+      text: "Inspect uncertain work"
+      executionGeneration: 1
+      actions: Array<Action> (2)
+        [0]: TalariaKit.OwnerAdmission.Action.retry
+        [1]: TalariaKit.OwnerAdmission.Action.discard
+  queuedInputCount: 1
+  connection: nil
+  statesConnection: false
+## served
+OwnerAttachment
+  state: "incompatible"
+  reason: "served_profile_sessions_unavailable"
+  canSubmit: false
+  canInterrupt: false
+  canAttach: false
+  revision: nil
+  executionGeneration: nil
+  modelChange: nil
+  reasoningControl: nil
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## restarting
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: false
+  canInterrupt: false
+  canAttach: false
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: nil
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## reasoning.pinned.attachment
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: true
+  canInterrupt: false
+  canAttach: false
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: ReasoningControl
+    reasoningEffort: "high"
+    effortOptions: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    settableEfforts: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    supportsReasoningEffort: true
+    actions: Array<String> (2)
+      [0]: "set"
+      [1]: "reset"
+    deferred: nil
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## reasoning.clamped.attachment
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: true
+  canInterrupt: false
+  canAttach: false
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: ReasoningControl
+    reasoningEffort: "high"
+    effortOptions: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    settableEfforts: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    supportsReasoningEffort: true
+    actions: Array<String> (2)
+      [0]: "set"
+      [1]: "reset"
+    deferred: nil
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## reasoning.unlisted.attachment
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: true
+  canInterrupt: false
+  canAttach: false
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: ReasoningControl
+    reasoningEffort: "xhigh"
+    effortOptions: Array<String> (4)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+      [3]: "xhigh"
+    settableEfforts: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    supportsReasoningEffort: true
+    actions: Array<String> (2)
+      [0]: "set"
+      [1]: "reset"
+    deferred: nil
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## reasoning.provider_default.attachment
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: true
+  canInterrupt: false
+  canAttach: false
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: ReasoningControl
+    reasoningEffort: nil
+    effortOptions: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    settableEfforts: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    supportsReasoningEffort: true
+    actions: Array<String> (2)
+      [0]: "set"
+      [1]: "reset"
+    deferred: nil
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## reasoning.deferred.attachment
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: true
+  canInterrupt: true
+  canAttach: false
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: ReasoningControl
+    reasoningEffort: "high"
+    effortOptions: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    settableEfforts: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    supportsReasoningEffort: true
+    actions: Array<String> (2)
+      [0]: "set"
+      [1]: "reset"
+    deferred: Deferred
+      effort: "low"
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## reasoning.restarting.attachment
+OwnerAttachment
+  state: "attached"
+  reason: nil
+  canSubmit: false
+  canInterrupt: false
+  canAttach: false
+  revision: 2
+  executionGeneration: 1
+  modelChange: nil
+  reasoningControl: ReasoningControl
+    reasoningEffort: "high"
+    effortOptions: Array<String> (3)
+      [0]: "low"
+      [1]: "medium"
+      [2]: "high"
+    settableEfforts: Array<String> (0)
+    supportsReasoningEffort: true
+    actions: Array<String> (0)
+    deferred: nil
+  admissions: Array<OwnerAdmission> (0)
+  queuedInputCount: 0
+  connection: nil
+  statesConnection: false
+## approval_instruction.pending
+ApprovalPendingResponse
+  pending: PendingApproval
+    approvalId: "approval-native"
+    headId: nil
+    command: "echo fixture"
+    description: nil
+    actionText: nil
+    tool: nil
+    allowText: nil
+    sendsAllowText: false
+    patternKey: nil
+    patternKeys: nil
+    scope: nil
+    sendsScope: false
+    explanation: nil
+    allowedChoices: Array<ApprovalChoice> (2)
+      [0]: TalariaKit.ApprovalChoice.once
+      [1]: TalariaKit.ApprovalChoice.deny
+    canEnableYolo: false
+  pendingCount: 1
+  withdrawn: nil
+## approval_instruction.responses.steered
+ApprovalRespondResponse
+  ok: true
+  choice: TalariaKit.ApprovalChoice.deny
+  staleCleared: nil
+  relayed: nil
+  stale: nil
+## approval_instruction.responses.queued
+ApprovalRespondResponse
+  ok: true
+  choice: TalariaKit.ApprovalChoice.deny
+  staleCleared: nil
+  relayed: nil
+  stale: nil
+## approval_instruction.responses.unconfirmed
+ApprovalRespondResponse
+  ok: true
+  choice: TalariaKit.ApprovalChoice.deny
+  staleCleared: nil
+  relayed: nil
+  stale: nil
+## voice_stop_response
+ChatStartResponse
+  streamId: nil
+  sessionId: "session-abc"
+  turnId: nil
+  pendingStartedAt: nil
+  error: nil
+  ownerAttachment: OwnerAttachment
+    state: "attached"
+    reason: nil
+    canSubmit: true
+    canInterrupt: false
+    canAttach: false
+    revision: 2
+    executionGeneration: 1
+    modelChange: nil
+    reasoningControl: nil
+    admissions: Array<OwnerAdmission> (0)
+    queuedInputCount: 0
+    connection: nil
+    statesConnection: false
+  session: SessionDetail
+    sessionId: "session-abc"
+    title: "Native chat"
+    workspace: nil
+    workspaceName: "Home"
+    placeLabel: "Home"
+    model: nil
+    modelProvider: nil
+    modelOptionID: nil
+    messageCount: nil
+    createdAt: nil
+    updatedAt: nil
+    lastMessageAt: nil
+    sortTs: 1.0
+    pinned: nil
+    archived: nil
+    sidebarGroup: nil
+    projectId: nil
+    profile: nil
+    inputTokens: nil
+    outputTokens: nil
+    estimatedCost: nil
+    activityPhase: nil
+    refreshAfter: nil
+    activeStreamId: nil
+    isStreaming: false
+    activeTurnOrigin: nil
+    pendingSteers: nil
+    notices: nil
+    pendingUserMessage: nil
+    pendingAttachments: nil
+    pendingStartedAt: nil
+    compressionStartedAt: nil
+    runStatus: nil
+    hasRunStatus: false
+    worktreePath: nil
+    thresholdTokens: nil
+    contextUsedTokens: nil
+    contextWindowTokens: nil
+    contextUsagePercent: nil
+    contextThresholdPercent: nil
+    promptCache: nil
+    isCliSession: nil
+    sourceTag: nil
+    rawSource: nil
+    sessionSource: nil
+    sourceLabel: nil
+    sourceKind: TalariaKit.SessionSourceKind.cli
+    parentSessionId: nil
+    relationshipType: nil
+    readOnly: true
+    ownerAttachment: OwnerAttachment
+      state: "attached"
+      reason: nil
+      canSubmit: true
+      canInterrupt: false
+      canAttach: false
+      revision: 2
+      executionGeneration: 1
+      modelChange: nil
+      reasoningControl: nil
+      admissions: Array<OwnerAdmission> (0)
+      queuedInputCount: 0
+      connection: nil
+      statesConnection: false
+    executionMode: nil
+    canBranch: false
+    canPin: false
+    canArchive: false
+    canDelete: false
+    canDuplicate: false
+    assistantName: nil
+    confirmsDeepTruncate: nil
+    clearGeneration: nil
+    goal: nil
+    decisionReview: nil
+    screen: nil
+    showReasoning: nil
+    messages: Array<ChatMessage> (1)
+      [0]: ChatMessage
+        role: "user"
+        content: "Started in the CLI"
+        timestamp: nil
+        messageId: "cli-1"
+        serverRowID: nil
+        name: nil
+        toolCallId: nil
+        toolUseId: nil
+        toolCalls: nil
+        contentParts: nil
+        reasoning: nil
+        reasoningTitles: nil
+        activityScene: nil
+        attachments: nil
+        turnDuration: nil
+        turnTps: nil
+        turnUsage: nil
+        turnSummary: nil
+        turnId: nil
+        spokenReply: nil
+        steer: nil
+        displayExcerpt: nil
+        copyButton: nil
+        reactionView: nil
+        linkPreviewURL: nil
+        collapsible: false
+        displayBody: nil
+        backgroundUpdate: nil
+        talariaActivity: nil
+        delivery: nil
+        backgroundSilent: false
+        markerKind: nil
+        markerBody: nil
+        display: nil
+        localVoicePhase: nil
+    toolCalls: nil
+    messagesTruncated: nil
+    messagesOffset: nil
+    unreadFromMessageId: nil
+    branchedFrom: nil
+    focusPath: nil
+    transcriptSeq: nil
+    enabledToolsets: nil
+    statesEnabledToolsets: false
+  reason: "voice_stopped"

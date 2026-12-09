@@ -30,7 +30,6 @@ public struct ApprovalPendingResponse: Decodable, Equatable, Sendable {
         case pending
         case pendingCount
         case withdrawn
-        case pendingCountSnake = "pending_count"
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,10 +37,10 @@ public struct ApprovalPendingResponse: Decodable, Equatable, Sendable {
         withdrawn = try? container.decodeIfPresent(PromptWithdrawal.self, forKey: .withdrawn)
         pending = try? container.decodeIfPresent(PendingApproval.self, forKey: .pending)
         pendingCount = container.decodeLossyIntIfPresent(forKey: .pendingCount)
-            ?? container.decodeLossyIntIfPresent(forKey: .pendingCountSnake)
     }
 
-    static func streamPayload(from data: Data, decoder: JSONDecoder = JSONDecoder()) -> ApprovalPendingResponse {
+    static func streamPayload(from data: Data) -> ApprovalPendingResponse {
+        let decoder = APIClient.responseDecoder()
         let wrapped = try? decoder.decode(Self.self, from: data)
         if let wrapped, wrapped.pending != nil {
             return wrapped
@@ -78,7 +77,6 @@ public struct ApprovalScope: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case kind, subject, alwaysIsSessionOnly
-        case alwaysIsSessionOnlySnake = "always_is_session_only"
     }
 
     public init(from decoder: Decoder) throws {
@@ -86,8 +84,7 @@ public struct ApprovalScope: Decodable, Equatable, Sendable {
         // A kind a newer server adds reads as the generic sentence.
         kind = container.decodeLossyStringIfPresent(forKey: .kind).flatMap(Kind.init(rawValue:)) ?? .unknown
         subject = container.decodeLossyStringIfPresent(forKey: .subject)
-        alwaysIsSessionOnly = container.decodeLossyBoolIfPresent(forKey: .alwaysIsSessionOnly)
-            ?? container.decodeLossyBoolIfPresent(forKey: .alwaysIsSessionOnlySnake) ?? false
+        alwaysIsSessionOnly = container.decodeLossyBoolIfPresent(forKey: .alwaysIsSessionOnly) ?? false
     }
 }
 
@@ -224,24 +221,16 @@ public struct PendingApproval: Decodable, Equatable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id
         case approvalId
-        case approvalIdSnake = "approval_id"
         case command
         case description
         case patternKey
-        case patternKeySnake = "pattern_key"
         case patternKeys
-        case patternKeysSnake = "pattern_keys"
         case allowedChoices
-        case allowedChoicesSnake = "allowed_choices"
         case canEnableYolo
-        case canEnableYoloSnake = "can_enable_yolo"
         case headId
-        case headIdSnake = "head_id"
         case actionText
-        case actionTextSnake = "action_text"
         case tool
         case allowText
-        case allowTextSnake = "allow_text"
         case scope
         case explanation
     }
@@ -251,23 +240,20 @@ public struct PendingApproval: Decodable, Equatable, Identifiable, Sendable {
         approvalId = Self.decodeApprovalId(from: container)
         explanation = try? container.decodeIfPresent(ApprovalExplanation.self, forKey: .explanation)
         headId = Self.normalizedApprovalId(
-            container.decodeLossyStringIfPresent(forKey: .headId) ?? container.decodeLossyStringIfPresent(forKey: .headIdSnake)
+            container.decodeLossyStringIfPresent(forKey: .headId)
         )
         command = container.decodeLossyStringIfPresent(forKey: .command)
         description = container.decodeLossyStringIfPresent(forKey: .description)
-        actionText = (container.decodeLossyStringIfPresent(forKey: .actionText)
-            ?? container.decodeLossyStringIfPresent(forKey: .actionTextSnake)).flatMap { $0.isEmpty ? nil : $0 }
+        actionText = container.decodeLossyStringIfPresent(forKey: .actionText).flatMap { $0.isEmpty ? nil : $0 }
         tool = Self.heldCall((try? container.decodeIfPresent(JSONValue.self, forKey: .tool)) ?? nil)
-        sendsAllowText = container.contains(.allowText) || container.contains(.allowTextSnake)
-        allowText = container.decodeLossyStringIfPresent(forKey: .allowText) ?? container.decodeLossyStringIfPresent(forKey: .allowTextSnake)
+        sendsAllowText = container.contains(.allowText)
+        allowText = container.decodeLossyStringIfPresent(forKey: .allowText)
         patternKey = container.decodeLossyStringIfPresent(forKey: .patternKey)
-            ?? container.decodeLossyStringIfPresent(forKey: .patternKeySnake)
-        patternKeys = Self.decodeStringArray(from: container, keys: [.patternKeys, .patternKeysSnake])
+        patternKeys = Self.decodeStringArray(from: container, forKey: .patternKeys)
         allowedChoices = Self.decodeAllowedChoices(from: container)
         sendsScope = container.contains(.scope)
         scope = try? container.decodeIfPresent(ApprovalScope.self, forKey: .scope)
         canEnableYolo = container.decodeLossyBoolIfPresent(forKey: .canEnableYolo)
-            ?? container.decodeLossyBoolIfPresent(forKey: .canEnableYoloSnake)
     }
 
     /// The held call as a running tool row, from the server's `tool` object (its keys kept as sent).
@@ -279,38 +265,29 @@ public struct PendingApproval: Decodable, Equatable, Identifiable, Sendable {
 
     private static func decodeStringArray(
         from container: KeyedDecodingContainer<CodingKeys>,
-        keys: [CodingKeys]
+        forKey key: CodingKeys
     ) -> [String]? {
-        for key in keys {
-            if let values = try? container.decodeIfPresent([String].self, forKey: key) {
-                return values
-            }
-
-            if let values = try? container.decodeIfPresent([JSONValue].self, forKey: key) {
-                return values.compactMap(\.lossyString)
-            }
-
-            if let value = container.decodeLossyStringIfPresent(forKey: key) {
-                return [value]
-            }
+        if let values = try? container.decodeIfPresent([String].self, forKey: key) {
+            return values
         }
 
-        return nil
+        if let values = try? container.decodeIfPresent([JSONValue].self, forKey: key) {
+            return values.compactMap(\.lossyString)
+        }
+
+        return container.decodeLossyStringIfPresent(forKey: key).map { [$0] }
     }
 
     /// TAL-1414: a present field offers only the listed choices Talaria can send; null, an object, a scalar, or a list
     /// holding a non-string offers none. Only an absent field keeps an older server's allow-all behavior.
     private static func decodeAllowedChoices(from container: KeyedDecodingContainer<CodingKeys>) -> [ApprovalChoice]? {
-        for key in [CodingKeys.allowedChoices, .allowedChoicesSnake] where container.contains(key) {
-            guard let values = try? container.decode([String].self, forKey: key) else { return [] }
-            return values.compactMap(ApprovalChoice.init(rawValue:))
-        }
-
-        return nil
+        guard container.contains(.allowedChoices) else { return nil }
+        guard let values = try? container.decode([String].self, forKey: .allowedChoices) else { return [] }
+        return values.compactMap(ApprovalChoice.init(rawValue:))
     }
 
     private static func decodeApprovalId(from container: KeyedDecodingContainer<CodingKeys>) -> String? {
-        for key in [CodingKeys.approvalId, .approvalIdSnake, .id] {
+        for key in [CodingKeys.approvalId, .id] {
             if let value = normalizedApprovalId(container.decodeLossyStringIfPresent(forKey: key)) {
                 return value
             }
@@ -339,7 +316,6 @@ public struct ApprovalRespondResponse: Decodable, Equatable, Sendable {
         case ok
         case choice
         case staleCleared
-        case staleClearedSnake = "stale_cleared"
         case relayed
         case stale
     }
@@ -349,7 +325,6 @@ public struct ApprovalRespondResponse: Decodable, Equatable, Sendable {
         ok = container.decodeLossyBoolIfPresent(forKey: .ok)
         choice = try? container.decodeIfPresent(ApprovalChoice.self, forKey: .choice)
         staleCleared = container.decodeLossyBoolIfPresent(forKey: .staleCleared)
-            ?? container.decodeLossyBoolIfPresent(forKey: .staleClearedSnake)
         relayed = container.decodeLossyBoolIfPresent(forKey: .relayed)
         stale = container.decodeLossyBoolIfPresent(forKey: .stale)
     }
@@ -362,14 +337,12 @@ public struct SessionYoloResponse: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case ok
         case yoloEnabled
-        case yoloEnabledSnake = "yolo_enabled"
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         ok = container.decodeLossyBoolIfPresent(forKey: .ok)
         yoloEnabled = container.decodeLossyBoolIfPresent(forKey: .yoloEnabled)
-            ?? container.decodeLossyBoolIfPresent(forKey: .yoloEnabledSnake)
     }
 }
 

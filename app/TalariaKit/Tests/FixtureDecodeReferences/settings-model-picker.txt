@@ -1,0 +1,84 @@
+## (whole file)
+ModelsResponse
+  availability: nil
+  favorites: Array<ModelPreference> (1)
+    [0]: ModelPreference
+      providerID: "alpha"
+      model: "shared"
+  favoriteModels: Array<JSONValue> (1)
+    [0]: JSONValue.object
+      Dictionary<String, JSONValue> (7)
+        "bare_id": JSONValue.string
+          "shared"
+        "favorite": JSONValue.bool
+          true
+        "hidden": JSONValue.bool
+          false
+        "id": JSONValue.string
+          "shared"
+        "label": JSONValue.string
+          "Shared model"
+        "preferences_editable": JSONValue.bool
+          true
+        "provider_id": JSONValue.string
+          "alpha"
+  visibleFavoriteModels: Array<JSONValue> (1)
+    [0]: JSONValue.object
+      Dictionary<String, JSONValue> (7)
+        "bare_id": JSONValue.string
+          "shared"
+        "favorite": JSONValue.bool
+          true
+        "hidden": JSONValue.bool
+          false
+        "id": JSONValue.string
+          "shared"
+        "label": JSONValue.string
+          "Shared model"
+        "preferences_editable": JSONValue.bool
+          true
+        "provider_id": JSONValue.string
+          "alpha"
+  profile: "work"
+  preferencesSupported: true
+  providers: Array<ModelPickerProvider> (2)
+    [0]: ModelPickerProvider
+      id: "alpha"
+      label: "Alpha Models"
+    [1]: ModelPickerProvider
+      id: "beta"
+      label: "Beta Models"
+  totalCount: 1
+  groups: Array<JSONValue> (1)
+    [0]: JSONValue.object
+      Dictionary<String, JSONValue> (4)
+        "model_count": JSONValue.number
+          1.0
+        "models": JSONValue.array
+          Array<JSONValue> (1)
+            [0]: JSONValue.object
+              Dictionary<String, JSONValue> (7)
+                "bare_id": JSONValue.string
+                  "shared"
+                "favorite": JSONValue.bool
+                  true
+                "hidden": JSONValue.bool
+                  false
+                "id": JSONValue.string
+                  "shared"
+                "label": JSONValue.string
+                  "Shared model"
+                "preferences_editable": JSONValue.bool
+                  true
+                "provider_id": JSONValue.string
+                  "alpha"
+        "provider": JSONValue.string
+          "Alpha Models"
+        "provider_id": JSONValue.string
+          "alpha"
+  models: nil
+  defaultModel: "shared"
+  activeProvider: nil
+  defaultProviderID: "alpha"
+  defaultBareID: "shared"
+  defaultOptionID: "shared"

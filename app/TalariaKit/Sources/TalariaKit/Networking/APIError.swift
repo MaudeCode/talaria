@@ -103,7 +103,7 @@ public enum APIError: LocalizedError, Sendable {
     /// TAL-1045: the classification a typed refusal carries beside its `code`, such as why an execution mode is unavailable.
     public var serverReason: String? {
         guard case .http(_, let body) = self, let body else { return nil }
-        return (try? JSONDecoder().decode(ReasonRefusal.self, from: Data(body.utf8)))?.reason
+        return (try? APIClient.responseDecoder().decode(ReasonRefusal.self, from: Data(body.utf8)))?.reason
     }
 
     /// TAL-1043: the owner's current state an owner chat's refusal carries.
@@ -195,7 +195,7 @@ private extension APIError {
 
         enum CodingKeys: String, CodingKey {
             case error, message, detail, code, stale
-            case activeStreamId = "active_stream_id"
+            case activeStreamId
         }
     }
 
@@ -253,7 +253,7 @@ private extension APIError {
 
     static func serverErrorPayload(from body: String?) -> ErrorPayload? {
         guard let body, let data = body.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(ErrorPayload.self, from: data)
+        return try? APIClient.responseDecoder().decode(ErrorPayload.self, from: data)
     }
 }
 

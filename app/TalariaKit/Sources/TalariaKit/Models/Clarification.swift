@@ -15,7 +15,6 @@ public struct ClarificationPendingResponse: Decodable, Equatable, Sendable {
         case pending
         case pendingCount
         case withdrawn
-        case pendingCountSnake = "pending_count"
     }
 
     public init(from decoder: Decoder) throws {
@@ -23,10 +22,10 @@ public struct ClarificationPendingResponse: Decodable, Equatable, Sendable {
         withdrawn = try? container.decodeIfPresent(PromptWithdrawal.self, forKey: .withdrawn)
         pending = try? container.decodeIfPresent(PendingClarification.self, forKey: .pending)
         pendingCount = container.decodeLossyIntIfPresent(forKey: .pendingCount)
-            ?? container.decodeLossyIntIfPresent(forKey: .pendingCountSnake)
     }
 
-    static func streamPayload(from data: Data, decoder: JSONDecoder = JSONDecoder()) -> ClarificationPendingResponse {
+    static func streamPayload(from data: Data) -> ClarificationPendingResponse {
+        let decoder = APIClient.responseDecoder()
         let wrapped = try? decoder.decode(Self.self, from: data)
         if let wrapped, wrapped.pending != nil {
             return wrapped
@@ -104,18 +103,12 @@ public struct PendingClarification: Decodable, Equatable, Identifiable, Sendable
 
     enum CodingKeys: String, CodingKey {
         case clarifyId
-        case clarifyIdSnake = "clarify_id"
         case headId
-        case headIdSnake = "head_id"
         case question
         case sessionId
-        case sessionIdSnake = "session_id"
         case requestedAt
-        case requestedAtSnake = "requested_at"
         case timeoutSeconds
-        case timeoutSecondsSnake = "timeout_seconds"
         case expiresAt
-        case expiresAtSnake = "expires_at"
         case steps
         case vault
     }
@@ -123,18 +116,12 @@ public struct PendingClarification: Decodable, Equatable, Identifiable, Sendable
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         clarifyId = container.decodeLossyStringIfPresent(forKey: .clarifyId)
-            ?? container.decodeLossyStringIfPresent(forKey: .clarifyIdSnake)
-        headId = (container.decodeLossyStringIfPresent(forKey: .headId)
-            ?? container.decodeLossyStringIfPresent(forKey: .headIdSnake)).flatMap { $0.isEmpty ? nil : $0 }
+        headId = container.decodeLossyStringIfPresent(forKey: .headId).flatMap { $0.isEmpty ? nil : $0 }
         question = container.decodeLossyStringIfPresent(forKey: .question)
         sessionId = container.decodeLossyStringIfPresent(forKey: .sessionId)
-            ?? container.decodeLossyStringIfPresent(forKey: .sessionIdSnake)
         requestedAt = container.decodeLossyDoubleIfPresent(forKey: .requestedAt)
-            ?? container.decodeLossyDoubleIfPresent(forKey: .requestedAtSnake)
         timeoutSeconds = container.decodeLossyIntIfPresent(forKey: .timeoutSeconds)
-            ?? container.decodeLossyIntIfPresent(forKey: .timeoutSecondsSnake)
         expiresAt = container.decodeLossyDoubleIfPresent(forKey: .expiresAt)
-            ?? container.decodeLossyDoubleIfPresent(forKey: .expiresAtSnake)
         steps = try container.decodeIfPresent([ClarificationStep].self, forKey: .steps)
         vault = try? container.decodeIfPresent(VaultPrompt.self, forKey: .vault)
     }
@@ -187,8 +174,8 @@ public struct VaultPrompt: Decodable, Equatable, Sendable {
 
         enum CodingKeys: String, CodingKey {
             case purpose, optional
-            case envName = "env_name"
-            case existedBefore = "existed_before"
+            case envName
+            case existedBefore
         }
     }
 
@@ -200,17 +187,17 @@ public struct VaultPrompt: Decodable, Equatable, Sendable {
 
         enum CodingKeys: String, CodingKey {
             case help
-            case envVar = "env_var"
-            case skillName = "skill_name"
-            case requiredFor = "required_for"
+            case envVar
+            case skillName
+            case requiredFor
         }
     }
 
     enum CodingKeys: String, CodingKey {
         case kind, backend, site, hint, skill, secret, fields
-        case displayName = "display_name"
-        case canAnswer = "can_answer"
-        case timeoutAt = "timeout_at"
+        case displayName
+        case canAnswer
+        case timeoutAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -237,7 +224,6 @@ public struct ClarificationStep: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case qid, question, choices, multiSelect
-        case multiSelectSnake = "multi_select"
     }
 
     public init(from decoder: Decoder) throws {
@@ -245,8 +231,7 @@ public struct ClarificationStep: Decodable, Equatable, Sendable {
         qid = try container.decode(String.self, forKey: .qid)
         question = try container.decode(String.self, forKey: .question)
         choices = try container.decode([String].self, forKey: .choices)
-        multiSelect = try container.decodeIfPresent(Bool.self, forKey: .multiSelect)
-            ?? container.decode(Bool.self, forKey: .multiSelectSnake)
+        multiSelect = try container.decode(Bool.self, forKey: .multiSelect)
     }
 }
 
@@ -265,7 +250,6 @@ public struct ClarificationRespondResponse: Decodable, Equatable, Sendable {
         case response
         case stale
         case staleCleared
-        case staleClearedSnake = "stale_cleared"
         case relayed
     }
 
@@ -275,7 +259,6 @@ public struct ClarificationRespondResponse: Decodable, Equatable, Sendable {
         response = container.decodeLossyStringIfPresent(forKey: .response)
         stale = container.decodeLossyBoolIfPresent(forKey: .stale)
         staleCleared = container.decodeLossyBoolIfPresent(forKey: .staleCleared)
-            ?? container.decodeLossyBoolIfPresent(forKey: .staleClearedSnake)
         relayed = container.decodeLossyBoolIfPresent(forKey: .relayed)
     }
 }

@@ -1,0 +1,382 @@
+## session_search.row
+AssistantActivitySceneRow
+  talariaActivity: nil
+  rowID: "tool:search"
+  orderIndex: 0
+  role: "tool"
+  text: nil
+  titles: nil
+  createdAt: nil
+  tool: Dictionary<String, JSONValue> (11)
+    "args": JSONValue.object
+      Dictionary<String, JSONValue> (3)
+        "limit": JSONValue.number
+          6.0
+        "profile": JSONValue.string
+          "work"
+        "query": JSONValue.string
+          "deploy"
+    "cost_usd": TalariaKit.JSONValue.null
+    "done": JSONValue.bool
+      true
+    "duration": TalariaKit.JSONValue.null
+    "id": JSONValue.string
+      "search"
+    "is_error": JSONValue.bool
+      false
+    "kind": JSONValue.string
+      "session"
+    "name": JSONValue.string
+      "session_search"
+    "preview": TalariaKit.JSONValue.null
+    "result_view": JSONValue.object
+      Dictionary<String, JSONValue> (1)
+        "rows": JSONValue.object
+          Dictionary<String, JSONValue> (2)
+            "rows": JSONValue.array
+              Array<JSONValue> (6)
+                [0]: JSONValue.object
+                  Dictionary<String, JSONValue> (3)
+                    "detail": JSONValue.string
+                      "November 20, 2026 at 09:00 AM · the deploy failed"
+                    "label": JSONValue.string
+                      "Deploy fix"
+                    "link": JSONValue.object
+                      Dictionary<String, JSONValue> (3)
+                        "id": JSONValue.string
+                          "w1"
+                        "kind": JSONValue.string
+                          "session"
+                        "profile": JSONValue.string
+                          "work"
+                [1]: JSONValue.object
+                  Dictionary<String, JSONValue> (3)
+                    "detail": JSONValue.string
+                      "November 19, 2026 at 09:00 AM · rolled back the deploy"
+                    "label": JSONValue.string
+                      "Rollback"
+                    "link": JSONValue.object
+                      Dictionary<String, JSONValue> (3)
+                        "id": JSONValue.string
+                          "w2"
+                        "kind": JSONValue.string
+                          "session"
+                        "profile": JSONValue.string
+                          "work"
+                [2]: JSONValue.object
+                  Dictionary<String, JSONValue> (3)
+                    "detail": JSONValue.string
+                      "November 18, 2026 at 09:00 AM · deploy window"
+                    "label": JSONValue.string
+                      "Untitled chat"
+                    "link": JSONValue.object
+                      Dictionary<String, JSONValue> (3)
+                        "id": JSONValue.string
+                          "w3"
+                        "kind": JSONValue.string
+                          "session"
+                        "profile": JSONValue.string
+                          "work"
+                [3]: JSONValue.object
+                  Dictionary<String, JSONValue> (3)
+                    "detail": JSONValue.string
+                      "November 17, 2026 at 09:00 AM · deploy notes"
+                    "label": JSONValue.string
+                      "Release notes"
+                    "link": JSONValue.object
+                      Dictionary<String, JSONValue> (3)
+                        "id": JSONValue.string
+                          "w4"
+                        "kind": JSONValue.string
+                          "session"
+                        "profile": JSONValue.string
+                          "work"
+                [4]: JSONValue.object
+                  Dictionary<String, JSONValue> (3)
+                    "detail": JSONValue.string
+                      "November 16, 2026 at 09:00 AM · deploy to staging"
+                    "label": JSONValue.string
+                      "Staging"
+                    "link": JSONValue.object
+                      Dictionary<String, JSONValue> (3)
+                        "id": JSONValue.string
+                          "w5"
+                        "kind": JSONValue.string
+                          "session"
+                        "profile": JSONValue.string
+                          "work"
+                [5]: JSONValue.object
+                  Dictionary<String, JSONValue> (2)
+                    "detail": JSONValue.string
+                      "November 15, 2026 at 09:00 AM · canary deploy"
+                    "label": JSONValue.string
+                      "Canary"
+            "title": JSONValue.string
+              "deploy"
+    "target": JSONValue.string
+      "deploy"
+  steering: nil
+  displayText: nil
+  media: nil
+  diagramPreviews: nil
+  groupID: nil
+  group: nil
+  mergedCount: nil
+  mergedInto: nil
+  disclosureKey: nil
+## session_search.row.tool.result_view
+ToolResultView
+  text: nil
+  stdout: nil
+  stderr: nil
+  error: nil
+  exitCode: nil
+  decisionReview: nil
+  proposal: nil
+  block: nil
+  terminal: nil
+  fields: nil
+  fileExcerpt: nil
+  matches: nil
+  links: nil
+  pages: nil
+  media: nil
+  analysis: nil
+  rows: ToolRows
+    title: "deploy"
+    rows: Array<ToolRow> (6)
+      [0]: ToolRow
+        label: "Deploy fix"
+        detail: "November 20, 2026 at 09:00 AM · the deploy failed"
+        status: nil
+        link: ToolRowLink
+          kind: "session"
+          id: "w1"
+          board: nil
+      [1]: ToolRow
+        label: "Rollback"
+        detail: "November 19, 2026 at 09:00 AM · rolled back the deploy"
+        status: nil
+        link: ToolRowLink
+          kind: "session"
+          id: "w2"
+          board: nil
+      [2]: ToolRow
+        label: "Untitled chat"
+        detail: "November 18, 2026 at 09:00 AM · deploy window"
+        status: nil
+        link: ToolRowLink
+          kind: "session"
+          id: "w3"
+          board: nil
+      [3]: ToolRow
+        label: "Release notes"
+        detail: "November 17, 2026 at 09:00 AM · deploy notes"
+        status: nil
+        link: ToolRowLink
+          kind: "session"
+          id: "w4"
+          board: nil
+      [4]: ToolRow
+        label: "Staging"
+        detail: "November 16, 2026 at 09:00 AM · deploy to staging"
+        status: nil
+        link: ToolRowLink
+          kind: "session"
+          id: "w5"
+          board: nil
+      [5]: ToolRow
+        label: "Canary"
+        detail: "November 15, 2026 at 09:00 AM · canary deploy"
+        status: nil
+        link: nil
+    markdown: nil
+  outcome: nil
+## cronjob_manage.row
+AssistantActivitySceneRow
+  talariaActivity: nil
+  rowID: "tool:cron"
+  orderIndex: 0
+  role: "tool"
+  text: nil
+  titles: nil
+  createdAt: nil
+  tool: Dictionary<String, JSONValue> (11)
+    "args": JSONValue.object
+      Dictionary<String, JSONValue> (4)
+        "action": JSONValue.string
+          "create"
+        "name": JSONValue.string
+          "Digest"
+        "prompt": JSONValue.string
+          "Summarize my inbox"
+        "schedule": JSONValue.string
+          "0 9 * * *"
+    "cost_usd": TalariaKit.JSONValue.null
+    "done": JSONValue.bool
+      true
+    "duration": TalariaKit.JSONValue.null
+    "id": JSONValue.string
+      "cron"
+    "is_error": JSONValue.bool
+      false
+    "kind": JSONValue.string
+      "schedule"
+    "name": JSONValue.string
+      "cronjob_manage"
+    "preview": TalariaKit.JSONValue.null
+    "result_view": JSONValue.object
+      Dictionary<String, JSONValue> (1)
+        "rows": JSONValue.object
+          Dictionary<String, JSONValue> (2)
+            "rows": JSONValue.array
+              Array<JSONValue> (1)
+                [0]: JSONValue.object
+                  Dictionary<String, JSONValue> (3)
+                    "detail": JSONValue.string
+                      "every day at 09:00 · next 2026-11-23 09:00"
+                    "label": JSONValue.string
+                      "Digest"
+                    "link": JSONValue.object
+                      Dictionary<String, JSONValue> (2)
+                        "id": JSONValue.string
+                          "j7"
+                        "kind": JSONValue.string
+                          "crons"
+            "title": JSONValue.string
+              "Created"
+    "target": JSONValue.string
+      "Digest"
+  steering: nil
+  displayText: nil
+  media: nil
+  diagramPreviews: nil
+  groupID: nil
+  group: nil
+  mergedCount: nil
+  mergedInto: nil
+  disclosureKey: nil
+## cronjob_manage.row.tool.result_view
+ToolResultView
+  text: nil
+  stdout: nil
+  stderr: nil
+  error: nil
+  exitCode: nil
+  decisionReview: nil
+  proposal: nil
+  block: nil
+  terminal: nil
+  fields: nil
+  fileExcerpt: nil
+  matches: nil
+  links: nil
+  pages: nil
+  media: nil
+  analysis: nil
+  rows: ToolRows
+    title: "Created"
+    rows: Array<ToolRow> (1)
+      [0]: ToolRow
+        label: "Digest"
+        detail: "every day at 09:00 · next 2026-11-23 09:00"
+        status: nil
+        link: ToolRowLink
+          kind: "crons"
+          id: "j7"
+          board: nil
+    markdown: nil
+  outcome: nil
+## kanban_show.row
+AssistantActivitySceneRow
+  talariaActivity: nil
+  rowID: "tool:card"
+  orderIndex: 0
+  role: "tool"
+  text: nil
+  titles: nil
+  createdAt: nil
+  tool: Dictionary<String, JSONValue> (12)
+    "args": JSONValue.object
+      Dictionary<String, JSONValue> (2)
+        "board": JSONValue.string
+          "ops"
+        "task_id": JSONValue.string
+          "t_7"
+    "cost_usd": TalariaKit.JSONValue.null
+    "done": JSONValue.bool
+      true
+    "duration": TalariaKit.JSONValue.null
+    "id": JSONValue.string
+      "card"
+    "is_error": JSONValue.bool
+      false
+    "kind": JSONValue.string
+      "kanban"
+    "name": JSONValue.string
+      "kanban_show"
+    "preview": TalariaKit.JSONValue.null
+    "result_view": JSONValue.object
+      Dictionary<String, JSONValue> (1)
+        "rows": JSONValue.object
+          Dictionary<String, JSONValue> (1)
+            "rows": JSONValue.array
+              Array<JSONValue> (1)
+                [0]: JSONValue.object
+                  Dictionary<String, JSONValue> (3)
+                    "detail": JSONValue.string
+                      "running · scout"
+                    "label": JSONValue.string
+                      "Fix login"
+                    "link": JSONValue.object
+                      Dictionary<String, JSONValue> (3)
+                        "board": JSONValue.string
+                          "ops"
+                        "id": JSONValue.string
+                          "t_7"
+                        "kind": JSONValue.string
+                          "kanban_task"
+    "target": JSONValue.string
+      "t_7"
+    "verb": JSONValue.string
+      "view"
+  steering: nil
+  displayText: nil
+  media: nil
+  diagramPreviews: nil
+  groupID: nil
+  group: nil
+  mergedCount: nil
+  mergedInto: nil
+  disclosureKey: nil
+## kanban_show.row.tool.result_view
+ToolResultView
+  text: nil
+  stdout: nil
+  stderr: nil
+  error: nil
+  exitCode: nil
+  decisionReview: nil
+  proposal: nil
+  block: nil
+  terminal: nil
+  fields: nil
+  fileExcerpt: nil
+  matches: nil
+  links: nil
+  pages: nil
+  media: nil
+  analysis: nil
+  rows: ToolRows
+    title: nil
+    rows: Array<ToolRow> (1)
+      [0]: ToolRow
+        label: "Fix login"
+        detail: "running · scout"
+        status: nil
+        link: ToolRowLink
+          kind: "kanban_task"
+          id: "t_7"
+          board: "ops"
+    markdown: nil
+  outcome: nil

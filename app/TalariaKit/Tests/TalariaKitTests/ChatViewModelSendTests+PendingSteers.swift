@@ -57,7 +57,7 @@ extension ChatViewModelSendTests {
         let viewModel = try runningViewModel(log, streamClient: streamClient)
         let started = await viewModel.sendMessage("Initial request")
         XCTAssertTrue(started)
-        let event = try JSONDecoder().decode(SteeringStreamEvent.self, from: Data(#"{"steer_id":"activity-steer","text":"Message from Reviewer","talaria_activity":{"version":1,"origin":"peer_agent","id":"peer-event","kind":"peer_message","summary":"Message from Reviewer","details":"Check the result.","sender":{"session_id":"reviewer","name":"Reviewer"}}}"#.utf8))
+        let event = try APIClient.responseDecoder().decode(SteeringStreamEvent.self, from: Data(#"{"steer_id":"activity-steer","text":"Message from Reviewer","talaria_activity":{"version":1,"origin":"peer_agent","id":"peer-event","kind":"peer_message","summary":"Message from Reviewer","details":"Check the result.","sender":{"session_id":"reviewer","name":"Reviewer"}}}"#.utf8))
         streamClient.emit(.token("Before the steer"))
         streamClient.emit(.steerConsumed(event))
         streamClient.emit(.token("After"))

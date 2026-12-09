@@ -1,0 +1,214 @@
+## tool_a.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.toolStarted
+    ToolStreamEvent
+      eventType: nil
+      name: "write_file"
+      preview: nil
+      args: Dictionary<String, JSONValue> (2)
+        "content": JSONValue.string
+          "struct Alpha {}"
+        "path": JSONValue.string
+          "Sources/Demo/Alpha.swift"
+      argsFields: Array<ToolField> (2)
+        [0]: ToolField
+          key: "path"
+          value: "Sources/Demo/Alpha.swift"
+          multiline: false
+        [1]: ToolField
+          key: "content"
+          value: "struct Alpha {}"
+          multiline: false
+      rawArgs: "{\n  \"path\": \"Sources/Demo/Alpha.swift\",\n  \"content\": \"struct Alpha {}\"\n}"
+      rawResult: nil
+      duration: nil
+      isError: nil
+      stableID: "call-alpha"
+      kind: TalariaKit.ToolDisplayKind.write
+      verb: nil
+      app: nil
+      target: "Sources/Demo/Alpha.swift"
+      progress: nil
+      resultView: nil
+      editDiff: nil
+      focusPath: "Sources/Demo/Alpha.swift"
+      isHidden: false
+      groupID: nil
+      group: nil
+      startedAt: nil
+      processID: nil
+      displayFlags: ToolDisplayFlags
+        opensRaw: false
+        mediaInDetails: false
+        activityUnnamed: false
+        showsCard: false
+      activityUnnamed: false
+      screenAction: false
+## tool_b.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.toolStarted
+    ToolStreamEvent
+      eventType: nil
+      name: "patch"
+      preview: nil
+      args: Dictionary<String, JSONValue> (3)
+        "new_string": JSONValue.string
+          "b"
+        "old_string": JSONValue.string
+          "a"
+        "path": JSONValue.string
+          "./Sources/Demo/Beta.swift"
+      argsFields: Array<ToolField> (3)
+        [0]: ToolField
+          key: "path"
+          value: "./Sources/Demo/Beta.swift"
+          multiline: false
+        [1]: ToolField
+          key: "old_string"
+          value: "a"
+          multiline: false
+        [2]: ToolField
+          key: "new_string"
+          value: "b"
+          multiline: false
+      rawArgs: "{\n  \"path\": \"./Sources/Demo/Beta.swift\",\n  \"old_string\": \"a\",\n  \"new_string\": \"b\"\n}"
+      rawResult: nil
+      duration: nil
+      isError: nil
+      stableID: "call-beta"
+      kind: TalariaKit.ToolDisplayKind.write
+      verb: nil
+      app: nil
+      target: "./Sources/Demo/Beta.swift"
+      progress: nil
+      resultView: nil
+      editDiff: nil
+      focusPath: "Sources/Demo/Beta.swift"
+      isHidden: false
+      groupID: nil
+      group: nil
+      startedAt: nil
+      processID: nil
+      displayFlags: ToolDisplayFlags
+        opensRaw: false
+        mediaInDetails: false
+        activityUnnamed: false
+        showsCard: false
+      activityUnnamed: false
+      screenAction: false
+## shell.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.toolStarted
+    ToolStreamEvent
+      eventType: nil
+      name: "terminal"
+      preview: nil
+      args: Dictionary<String, JSONValue> (1)
+        "command": JSONValue.string
+          "swift build"
+      argsFields: Array<ToolField> (1)
+        [0]: ToolField
+          key: "command"
+          value: "swift build"
+          multiline: false
+      rawArgs: "{\n  \"command\": \"swift build\"\n}"
+      rawResult: nil
+      duration: nil
+      isError: nil
+      stableID: "call-build"
+      kind: TalariaKit.ToolDisplayKind.shell
+      verb: nil
+      app: nil
+      target: "swift build"
+      progress: nil
+      resultView: nil
+      editDiff: nil
+      focusPath: nil
+      isHidden: false
+      groupID: nil
+      group: nil
+      startedAt: nil
+      processID: nil
+      displayFlags: ToolDisplayFlags
+        opensRaw: false
+        mediaInDetails: false
+        activityUnnamed: false
+        showsCard: false
+      activityUnnamed: false
+      screenAction: false
+## session
+SessionDetail
+  sessionId: nil
+  title: nil
+  workspace: nil
+  workspaceName: nil
+  placeLabel: nil
+  model: nil
+  modelProvider: nil
+  modelOptionID: nil
+  messageCount: nil
+  createdAt: nil
+  updatedAt: nil
+  lastMessageAt: nil
+  sortTs: nil
+  pinned: nil
+  archived: nil
+  sidebarGroup: nil
+  projectId: nil
+  profile: nil
+  inputTokens: nil
+  outputTokens: nil
+  estimatedCost: nil
+  activityPhase: nil
+  refreshAfter: nil
+  activeStreamId: nil
+  isStreaming: nil
+  activeTurnOrigin: nil
+  pendingSteers: nil
+  notices: nil
+  pendingUserMessage: nil
+  pendingAttachments: nil
+  pendingStartedAt: nil
+  compressionStartedAt: nil
+  runStatus: nil
+  hasRunStatus: false
+  worktreePath: nil
+  thresholdTokens: nil
+  contextUsedTokens: nil
+  contextWindowTokens: nil
+  contextUsagePercent: nil
+  contextThresholdPercent: nil
+  promptCache: nil
+  isCliSession: nil
+  sourceTag: nil
+  rawSource: nil
+  sessionSource: nil
+  sourceLabel: nil
+  sourceKind: nil
+  parentSessionId: nil
+  relationshipType: nil
+  readOnly: nil
+  ownerAttachment: nil
+  executionMode: nil
+  canBranch: nil
+  canPin: nil
+  canArchive: nil
+  canDelete: nil
+  canDuplicate: nil
+  assistantName: nil
+  confirmsDeepTruncate: nil
+  clearGeneration: nil
+  goal: nil
+  decisionReview: nil
+  screen: nil
+  showReasoning: nil
+  messages: nil
+  toolCalls: nil
+  messagesTruncated: nil
+  messagesOffset: nil
+  unreadFromMessageId: nil
+  branchedFrom: nil
+  focusPath: "Sources/Demo/Gamma.swift"
+  transcriptSeq: nil
+  enabledToolsets: nil
+  statesEnabledToolsets: false

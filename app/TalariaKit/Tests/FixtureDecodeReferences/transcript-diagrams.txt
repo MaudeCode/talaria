@@ -1,0 +1,74 @@
+## (whole file)
+ChatMessage
+  role: "assistant"
+  content: "```SVG sample\n<svg/>\n```\n\n```text\n<svg/>\n```\n\n~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~"
+  timestamp: nil
+  messageId: nil
+  serverRowID: nil
+  name: nil
+  toolCallId: nil
+  toolUseId: nil
+  toolCalls: nil
+  contentParts: nil
+  reasoning: nil
+  reasoningTitles: nil
+  activityScene: AssistantActivityScene
+    version: "activity_scene_v1"
+    finalAnswer: "```SVG sample\n<svg/>\n```\n\n```text\n<svg/>\n```\n\n~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~"
+    finalAnswerExcerpt: nil
+    finalAnswerDisplayText: "```SVG sample\n<svg/>\n```\n\n```text\n<svg/>\n```\n\n~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~"
+    finalAnswerMedia: nil
+    finalAnswerDiagramPreviews: Array<JSONValue> (2)
+      [0]: JSONValue.object
+        Dictionary<String, JSONValue> (2)
+          "kind": JSONValue.string
+            "svg"
+          "source": JSONValue.string
+            "<svg/>"
+      [1]: JSONValue.object
+        Dictionary<String, JSONValue> (2)
+          "kind": JSONValue.string
+            "mermaid"
+          "source": JSONValue.string
+            "flowchart LR\n  A --> B"
+    activityRows: Array<AssistantActivitySceneRow> (0)
+    turnDuration: nil
+    expandedByDefault: false
+    finalPhaseDuration: nil
+    terminalState: nil
+    activityRowsOffset: 0
+    activitySceneRef: nil
+    serverHasConsumedSteering: nil
+    fileChanges: nil
+    turnSummary: nil
+  attachments: nil
+  turnDuration: nil
+  turnTps: nil
+  turnUsage: nil
+  turnSummary: nil
+  turnId: nil
+  spokenReply: nil
+  steer: nil
+  displayExcerpt: nil
+  copyButton: nil
+  reactionView: nil
+  linkPreviewURL: nil
+  collapsible: false
+  displayBody: TranscriptDisplayBody
+    text: "```SVG sample\n<svg/>\n```\n\n```text\n<svg/>\n```\n\n~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~"
+    media: Array<TranscriptMediaReference> (0)
+    diagramPreviews: Array<TranscriptDiagramPreview> (2)
+      [0]: TranscriptDiagramPreview
+        kind: TalariaKit.TranscriptDiagramPreview.Kind.svg
+        source: "<svg/>"
+      [1]: TranscriptDiagramPreview
+        kind: TalariaKit.TranscriptDiagramPreview.Kind.mermaid
+        source: "flowchart LR\n  A --> B"
+  backgroundUpdate: nil
+  talariaActivity: nil
+  delivery: nil
+  backgroundSilent: false
+  markerKind: nil
+  markerBody: nil
+  display: nil
+  localVoicePhase: nil

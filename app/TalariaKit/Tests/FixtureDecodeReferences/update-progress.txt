@@ -1,0 +1,475 @@
+## installing
+UpdateNotificationRecord
+  id: "00000000-0000-4000-8000-000000000001"
+  kind: "update"
+  target: "webui"
+  phase: "applying"
+  severity: "info"
+  persistent: false
+  requiresAcknowledgement: false
+  actions: Array<UpdateNotificationAction> (0)
+  destination: UpdateNotificationDestination
+    key: "settings.system"
+    label: "Open System settings"
+    jobId: nil
+    profile: nil
+    executionId: nil
+  title: "Talaria Web update"
+  message: "Installing the selected Talaria Web update."
+  createdAt: "2026-12-03T10:00:00.000Z"
+  updatedAt: "2026-12-03T10:00:01.000Z"
+  readAt: nil
+  acknowledgedAt: nil
+  acknowledgedActionId: nil
+  verifiedRevision: nil
+  verifiedVersion: nil
+  detail: nil
+  unread: true
+  active: true
+  requiresInteraction: false
+  canDismiss: true
+  steps: Array<Step> (7)
+    [0]: Step
+      id: "download"
+      label: "Downloading"
+      state: "active"
+      startedAt: "2026-12-03T10:00:00.000Z"
+      finishedAt: nil
+      detail: nil
+      progress: Progress
+        done: 3145728
+        total: 8388608
+        unit: "bytes"
+    [1]: Step
+      id: "verify"
+      label: "Checking the package"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [2]: Step
+      id: "dependencies"
+      label: "Installing dependencies"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [3]: Step
+      id: "self_check"
+      label: "Checking the new build"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [4]: Step
+      id: "switch"
+      label: "Switching over"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [5]: Step
+      id: "web_restart"
+      label: "Restarting Talaria Web"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [6]: Step
+      id: "ready"
+      label: "Ready"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+  outputTail: Array<String> (0)
+  restartWaitingFor: nil
+  waitingForRestart: false
+  fromVersion: "1.25.2"
+  toVersion: "1.25.3"
+  startedAt: "2026-12-03T10:00:00.000Z"
+  finishedAt: nil
+  failureSummary: nil
+  failureReasons: nil
+  presentsDialog: true
+  dialogClose: "none"
+## waiting
+UpdateNotificationRecord
+  id: "00000000-0000-4000-8000-000000000002"
+  kind: "update"
+  target: "agent"
+  phase: "waiting_for_idle"
+  severity: "info"
+  persistent: false
+  requiresAcknowledgement: false
+  actions: Array<UpdateNotificationAction> (1)
+    [0]: UpdateNotificationAction
+      id: "restart_gateway_now-1efb6078db48-1"
+      label: "Restart now"
+      style: "primary"
+      acknowledges: false
+  destination: UpdateNotificationDestination
+    key: "settings.system"
+    label: "Open System settings"
+    jobId: nil
+    profile: nil
+    executionId: nil
+  title: "Hermes Agent update"
+  message: "Waiting for 1 running gateway task to finish before restarting the gateway."
+  createdAt: "2026-12-03T10:02:00.000Z"
+  updatedAt: "2026-12-03T10:02:30.000Z"
+  readAt: nil
+  acknowledgedAt: nil
+  acknowledgedActionId: nil
+  verifiedRevision: nil
+  verifiedVersion: nil
+  detail: nil
+  unread: true
+  active: false
+  requiresInteraction: false
+  canDismiss: false
+  steps: Array<Step> (6)
+    [0]: Step
+      id: "fetch"
+      label: "Fetched"
+      state: "done"
+      startedAt: "2026-12-03T10:02:00.000Z"
+      finishedAt: "2026-12-03T10:02:05.000Z"
+      detail: nil
+      progress: nil
+    [1]: Step
+      id: "merge"
+      label: "Applied"
+      state: "done"
+      startedAt: "2026-12-03T10:02:05.000Z"
+      finishedAt: "2026-12-03T10:02:05.000Z"
+      detail: nil
+      progress: nil
+    [2]: Step
+      id: "dependencies"
+      label: "Synced dependencies"
+      state: "done"
+      startedAt: "2026-12-03T10:02:05.000Z"
+      finishedAt: "2026-12-03T10:02:30.000Z"
+      detail: nil
+      progress: nil
+    [3]: Step
+      id: "gateway_wait"
+      label: "Waiting for 1 gateway task"
+      state: "active"
+      startedAt: "2026-12-03T10:02:30.000Z"
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [4]: Step
+      id: "gateway_restart"
+      label: "Restarting gateway"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [5]: Step
+      id: "agent_ready"
+      label: "Agent responding"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+  outputTail: Array<String> (0)
+  restartWaitingFor: Array<RestartWait> (1)
+    [0]: RestartWait
+      kind: "run"
+      label: "Gateway task"
+  waitingForRestart: true
+  fromVersion: "v0.23.4"
+  toVersion: "v0.23.5"
+  startedAt: "2026-12-03T10:02:00.000Z"
+  finishedAt: nil
+  failureSummary: nil
+  failureReasons: nil
+  presentsDialog: false
+  dialogClose: "restart_later"
+## restarting
+UpdateNotificationRecord
+  id: "00000000-0000-4000-8000-000000000001"
+  kind: "update"
+  target: "webui"
+  phase: "restarting"
+  severity: "info"
+  persistent: false
+  requiresAcknowledgement: false
+  actions: Array<UpdateNotificationAction> (0)
+  destination: UpdateNotificationDestination
+    key: "settings.system"
+    label: "Open System settings"
+    jobId: nil
+    profile: nil
+    executionId: nil
+  title: "Talaria Web update"
+  message: "The update is installed. Talaria Web is restarting."
+  createdAt: "2026-12-03T10:00:00.000Z"
+  updatedAt: "2026-12-03T10:00:40.000Z"
+  readAt: nil
+  acknowledgedAt: nil
+  acknowledgedActionId: nil
+  verifiedRevision: nil
+  verifiedVersion: nil
+  detail: nil
+  unread: true
+  active: true
+  requiresInteraction: false
+  canDismiss: true
+  steps: Array<Step> (7)
+    [0]: Step
+      id: "download"
+      label: "Downloaded"
+      state: "done"
+      startedAt: "2026-12-03T10:00:00.000Z"
+      finishedAt: "2026-12-03T10:00:20.000Z"
+      detail: nil
+      progress: nil
+    [1]: Step
+      id: "verify"
+      label: "Checked the package"
+      state: "done"
+      startedAt: "2026-12-03T10:00:20.000Z"
+      finishedAt: "2026-12-03T10:00:20.000Z"
+      detail: nil
+      progress: nil
+    [2]: Step
+      id: "dependencies"
+      label: "Installed dependencies"
+      state: "done"
+      startedAt: "2026-12-03T10:00:20.000Z"
+      finishedAt: "2026-12-03T10:00:20.000Z"
+      detail: nil
+      progress: nil
+    [3]: Step
+      id: "self_check"
+      label: "Checked the new build"
+      state: "done"
+      startedAt: "2026-12-03T10:00:20.000Z"
+      finishedAt: "2026-12-03T10:00:20.000Z"
+      detail: nil
+      progress: nil
+    [4]: Step
+      id: "switch"
+      label: "Switched over"
+      state: "done"
+      startedAt: "2026-12-03T10:00:20.000Z"
+      finishedAt: "2026-12-03T10:00:40.000Z"
+      detail: nil
+      progress: nil
+    [5]: Step
+      id: "web_restart"
+      label: "Restarting Talaria Web"
+      state: "active"
+      startedAt: "2026-12-03T10:00:40.000Z"
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [6]: Step
+      id: "ready"
+      label: "Ready"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+  outputTail: Array<String> (2)
+    [0]: "npm warn deprecated inflight@1.0.6"
+    [1]: "added 618 packages in 14s"
+  restartWaitingFor: Array<RestartWait> (2)
+    [0]: RestartWait
+      kind: "chat"
+      label: "Plan the launch"
+    [1]: RestartWait
+      kind: "terminal"
+      label: "Terminal"
+  waitingForRestart: true
+  fromVersion: "1.25.2"
+  toVersion: "1.25.3"
+  startedAt: "2026-12-03T10:00:00.000Z"
+  finishedAt: nil
+  failureSummary: nil
+  failureReasons: nil
+  presentsDialog: true
+  dialogClose: "none"
+## succeeded
+UpdateNotificationRecord
+  id: "00000000-0000-4000-8000-000000000001"
+  kind: "update"
+  target: "webui"
+  phase: "succeeded"
+  severity: "info"
+  persistent: false
+  requiresAcknowledgement: false
+  actions: Array<UpdateNotificationAction> (0)
+  destination: UpdateNotificationDestination
+    key: "settings.system"
+    label: "Open System settings"
+    jobId: nil
+    profile: nil
+    executionId: nil
+  title: "Talaria Web update"
+  message: "Talaria Web was updated successfully."
+  createdAt: "2026-12-03T10:00:00.000Z"
+  updatedAt: "2026-12-03T10:01:10.000Z"
+  readAt: nil
+  acknowledgedAt: nil
+  acknowledgedActionId: nil
+  verifiedRevision: "dddddddddddddddddddddddddddddddddddddddd"
+  verifiedVersion: "web-v1.25.3"
+  detail: nil
+  unread: true
+  active: false
+  requiresInteraction: false
+  canDismiss: true
+  steps: Array<Step> (7)
+    [0]: Step
+      id: "download"
+      label: "Downloaded"
+      state: "done"
+      startedAt: "2026-12-03T10:00:00.000Z"
+      finishedAt: "2026-12-03T10:00:20.000Z"
+      detail: nil
+      progress: nil
+    [1]: Step
+      id: "verify"
+      label: "Checked the package"
+      state: "done"
+      startedAt: "2026-12-03T10:00:20.000Z"
+      finishedAt: "2026-12-03T10:00:20.000Z"
+      detail: nil
+      progress: nil
+    [2]: Step
+      id: "dependencies"
+      label: "Installed dependencies"
+      state: "done"
+      startedAt: "2026-12-03T10:00:20.000Z"
+      finishedAt: "2026-12-03T10:00:20.000Z"
+      detail: nil
+      progress: nil
+    [3]: Step
+      id: "self_check"
+      label: "Checked the new build"
+      state: "done"
+      startedAt: "2026-12-03T10:00:20.000Z"
+      finishedAt: "2026-12-03T10:00:20.000Z"
+      detail: nil
+      progress: nil
+    [4]: Step
+      id: "switch"
+      label: "Switched over"
+      state: "done"
+      startedAt: "2026-12-03T10:00:20.000Z"
+      finishedAt: "2026-12-03T10:00:40.000Z"
+      detail: nil
+      progress: nil
+    [5]: Step
+      id: "web_restart"
+      label: "Restarting Talaria Web"
+      state: "done"
+      startedAt: "2026-12-03T10:00:40.000Z"
+      finishedAt: "2026-12-03T10:01:10.000Z"
+      detail: nil
+      progress: nil
+    [6]: Step
+      id: "ready"
+      label: "Talaria Web 1.25.3 is ready"
+      state: "done"
+      startedAt: "2026-12-03T10:01:10.000Z"
+      finishedAt: "2026-12-03T10:01:10.000Z"
+      detail: nil
+      progress: nil
+  outputTail: Array<String> (2)
+    [0]: "npm warn deprecated inflight@1.0.6"
+    [1]: "added 618 packages in 14s"
+  restartWaitingFor: nil
+  waitingForRestart: false
+  fromVersion: "1.25.2"
+  toVersion: "1.25.3"
+  startedAt: "2026-12-03T10:00:00.000Z"
+  finishedAt: "2026-12-03T10:01:10.000Z"
+  failureSummary: nil
+  failureReasons: nil
+  presentsDialog: false
+  dialogClose: "auto"
+## failed
+UpdateNotificationRecord
+  id: "00000000-0000-4000-8000-000000000003"
+  kind: "update"
+  target: "agent"
+  phase: "failed"
+  severity: "info"
+  persistent: false
+  requiresAcknowledgement: false
+  actions: Array<UpdateNotificationAction> (0)
+  destination: nil
+  title: "Hermes Agent update"
+  message: "The update could not be completed."
+  createdAt: "2026-12-03T10:03:00.000Z"
+  updatedAt: "2026-12-03T10:03:15.000Z"
+  readAt: nil
+  acknowledgedAt: nil
+  acknowledgedActionId: nil
+  verifiedRevision: nil
+  verifiedVersion: nil
+  detail: "fetch failed: Could not reach the remote repository."
+  unread: true
+  active: false
+  requiresInteraction: false
+  canDismiss: true
+  steps: Array<Step> (4)
+    [0]: Step
+      id: "fetch"
+      label: "Fetching"
+      state: "failed"
+      startedAt: "2026-12-03T10:03:00.000Z"
+      finishedAt: "2026-12-03T10:03:15.000Z"
+      detail: nil
+      progress: nil
+    [1]: Step
+      id: "merge"
+      label: "Applying"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [2]: Step
+      id: "dependencies"
+      label: "Syncing dependencies"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+    [3]: Step
+      id: "agent_ready"
+      label: "Agent responding"
+      state: "pending"
+      startedAt: nil
+      finishedAt: nil
+      detail: nil
+      progress: nil
+  outputTail: Array<String> (1)
+    [0]: "fatal: unable to access the remote"
+  restartWaitingFor: nil
+  waitingForRestart: false
+  fromVersion: nil
+  toVersion: nil
+  startedAt: "2026-12-03T10:03:00.000Z"
+  finishedAt: "2026-12-03T10:03:15.000Z"
+  failureSummary: nil
+  failureReasons: nil
+  presentsDialog: false
+  dialogClose: "close"

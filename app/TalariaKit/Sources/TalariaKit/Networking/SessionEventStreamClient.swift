@@ -20,52 +20,53 @@ public enum SessionEventFrame: Equatable, Sendable {
 enum SessionEventFrameDecoder {
     static func decode(eventType: String, data: String) -> SessionEventFrame {
         let bytes = Data(data.utf8)
+        let decoder = APIClient.responseDecoder()
         if eventType == "talk_checkin" {
-            guard let event = try? JSONDecoder().decode(Checkin.self, from: bytes),
-                  !event.session_id.isEmpty, !event.text.isEmpty, !event.work_id.isEmpty else { return .ignored }
-            return .talkCheckin(sessionID: event.session_id, text: event.text, workID: event.work_id)
+            guard let event = try? decoder.decode(Checkin.self, from: bytes),
+                  !event.sessionId.isEmpty, !event.text.isEmpty, !event.workId.isEmpty else { return .ignored }
+            return .talkCheckin(sessionID: event.sessionId, text: event.text, workID: event.workId)
         }
-        guard let payload = try? JSONDecoder().decode(Payload.self, from: bytes) else {
+        guard let payload = try? decoder.decode(Payload.self, from: bytes) else {
             return .ignored
         }
-        if eventType == "initial", let sessionID = payload.session_id, !sessionID.isEmpty { return .keepalive }
+        if eventType == "initial", let sessionID = payload.sessionId, !sessionID.isEmpty { return .keepalive }
         if eventType == "decision_review" {
-            guard let event = try? DecisionReview.decoder.decode(DecisionReviewEvent.self, from: Data(data.utf8)),
+            guard let event = try? decoder.decode(DecisionReviewEvent.self, from: bytes),
                   !event.sessionId.isEmpty, !event.reviewId.isEmpty else { return .ignored }
             return .decisionReview(event)
         }
         if eventType == "proposal" {
-            guard let event = try? DecisionReview.decoder.decode(ProposalEvent.self, from: Data(data.utf8)),
+            guard let event = try? decoder.decode(ProposalEvent.self, from: bytes),
                   !event.sessionId.isEmpty, !event.proposalId.isEmpty else { return .ignored }
             return .proposal(event)
         }
         if ["session-updated", "server_turn_started", "bg_task_complete", "process_complete"].contains(eventType) {
-            guard let sessionID = payload.session_id, !sessionID.isEmpty else { return .ignored }
+            guard let sessionID = payload.sessionId, !sessionID.isEmpty else { return .ignored }
             let source: String? = if case .string(let hint)? = payload.source { hint } else { nil }
-            if eventType == "server_turn_started", payload.voice_turn == .bool(true),
-               case .string(let turnID)? = payload.turn_id, !turnID.isEmpty {
-                let streamID: String = if case .string(let id)? = payload.stream_id, !id.isEmpty { id } else { turnID }
+            if eventType == "server_turn_started", payload.voiceTurn == .bool(true),
+               case .string(let turnID)? = payload.turnId, !turnID.isEmpty {
+                let streamID: String = if case .string(let id)? = payload.streamId, !id.isEmpty { id } else { turnID }
                 return .spokenTurnStarted(sessionID: sessionID, streamID: streamID, turnID: turnID, source: source)
             }
             return .changed(.changed(reason: eventType, sessionID: sessionID, source: source))
         }
         guard eventType == "sessions_changed" else { return .ignored }
-        return .changed(.changed(reason: payload.reason, sessionID: payload.session_id))
+        return .changed(.changed(reason: payload.reason, sessionID: payload.sessionId))
     }
 
     private struct Payload: Decodable {
         let reason: String?
-        let session_id: String?
+        let sessionId: String?
         let source: JSONValue?
-        let voice_turn: JSONValue?
-        let turn_id: JSONValue?
-        let stream_id: JSONValue?
+        let voiceTurn: JSONValue?
+        let turnId: JSONValue?
+        let streamId: JSONValue?
     }
 
     private struct Checkin: Decodable {
-        let session_id: String
+        let sessionId: String
         let text: String
-        let work_id: String
+        let workId: String
     }
 }
 

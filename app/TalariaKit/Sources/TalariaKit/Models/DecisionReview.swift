@@ -2,8 +2,8 @@ import Foundation
 
 /// TAL-1965: a decision review an agent hands the user (`DecisionReviewSchema`). The server owns the order, progress,
 /// freshness, `needs_review`, `submit`, the filters, `next_item_id` and every outcome; the App renders these fields.
-/// Every decision model decodes with a snake-case-converting decoder (`DecisionReview.decoder`), so a payload read from
-/// the API, a session detail, a tool result or a stream event lands in the same camel-case keys.
+/// Every decision model decodes with `APIClient.responseDecoder()`, so a payload read from the API, a session detail, a
+/// tool result or a stream event lands in the same camel-case keys.
 public struct DecisionReview: Decodable, Equatable, Sendable {
     public enum Status: String, Decodable, Equatable, Sendable {
         case open, submitted, applied, cancelled
@@ -61,17 +61,10 @@ public struct DecisionReview: Decodable, Equatable, Sendable {
         nextItemId = container.decodeLossyStringIfPresent(forKey: .nextItemId)
     }
 
-    /// The decoder every decision payload goes through.
-    public static var decoder: JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return decoder
-    }
-
     /// A decision model held in an already-decoded JSON field; nil when it is absent or unreadable.
     static func decode<Model: Decodable>(_ type: Model.Type, from value: JSONValue?) -> Model? {
-        guard let value, case .object = value, let data = try? JSONEncoder().encode(value) else { return nil }
-        return try? decoder.decode(type, from: data)
+        guard let value, case .object = value else { return nil }
+        return value.decoded(as: type)
     }
 
     public func item(id: String) -> DecisionItem? {

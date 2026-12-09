@@ -1,0 +1,21 @@
+## list
+ProjectsResponse
+  projects: Array<ProjectSummary> (3)
+    [0]: ProjectSummary
+      fallbackIdentity: <decoded identity>
+      projectId: "a1b2c3d4e5f6"
+      name: "Synthetic bound"
+      color: "#7cb9ff"
+      createdAt: 1760000000.0
+    [1]: ProjectSummary
+      fallbackIdentity: <decoded identity>
+      projectId: "b2c3d4e5f6a1"
+      name: "Synthetic unavailable model"
+      color: nil
+      createdAt: nil
+    [2]: ProjectSummary
+      fallbackIdentity: <decoded identity>
+      projectId: "c3d4e5f6a1b2"
+      name: "Synthetic unbound"
+      color: nil
+      createdAt: nil

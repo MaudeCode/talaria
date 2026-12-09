@@ -1,0 +1,28 @@
+## recovery.0.event.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.error
+    (String, terminalState: Optional<String>, withdrawn: Optional<PromptWithdrawal>)
+      .0: "Check the Agent update outcome"
+      terminalState: nil
+      withdrawn: nil
+## recovery.1.event.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.error
+    (String, terminalState: Optional<String>, withdrawn: Optional<PromptWithdrawal>)
+      .0: "Check the Agent update outcome"
+      terminalState: nil
+      withdrawn: nil
+## recovery.2.event.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.error
+    (String, terminalState: Optional<String>, withdrawn: Optional<PromptWithdrawal>)
+      .0: "Check the Agent update outcome"
+      terminalState: nil
+      withdrawn: nil
+## recovery.3.event.data
+Array<SSEEvent> (1)
+  [0]: SSEEvent.error
+    (String, terminalState: Optional<String>, withdrawn: Optional<PromptWithdrawal>)
+      .0: "Check the Agent update outcome"
+      terminalState: nil
+      withdrawn: nil

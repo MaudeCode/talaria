@@ -1,0 +1,111 @@
+## models
+ModelsResponse
+  availability: nil
+  favorites: Array<ModelPreference> (3)
+    [0]: ModelPreference
+      providerID: "openrouter"
+      model: "shared-model"
+    [1]: ModelPreference
+      providerID: "anthropic"
+      model: "claude-sonnet-4.5"
+    [2]: ModelPreference
+      providerID: "openai-codex"
+      model: "gpt-5.5"
+  favoriteModels: nil
+  visibleFavoriteModels: nil
+  profile: nil
+  preferencesSupported: nil
+  providers: nil
+  totalCount: nil
+  groups: Array<JSONValue> (2)
+    [0]: JSONValue.object
+      Dictionary<String, JSONValue> (3)
+        "models": JSONValue.array
+          Array<JSONValue> (2)
+            [0]: JSONValue.object
+              Dictionary<String, JSONValue> (6)
+                "bare_id": JSONValue.string
+                  "claude-sonnet-4.5"
+                "configured_role": JSONValue.object
+                  Dictionary<String, JSONValue> (1)
+                    "kind": JSONValue.string
+                      "main"
+                "favorite": JSONValue.bool
+                  true
+                "id": JSONValue.string
+                  "claude-sonnet-4.5"
+                "label": JSONValue.string
+                  "Claude Sonnet 4.5"
+                "provider_id": JSONValue.string
+                  "anthropic"
+            [1]: JSONValue.object
+              Dictionary<String, JSONValue> (5)
+                "bare_id": JSONValue.string
+                  "shared-model"
+                "favorite": JSONValue.bool
+                  false
+                "id": JSONValue.string
+                  "shared-model"
+                "label": JSONValue.string
+                  "Shared Model"
+                "provider_id": JSONValue.string
+                  "anthropic"
+        "provider": JSONValue.string
+          "Anthropic"
+        "provider_id": JSONValue.string
+          "anthropic"
+    [1]: JSONValue.object
+      Dictionary<String, JSONValue> (3)
+        "models": JSONValue.array
+          Array<JSONValue> (1)
+            [0]: JSONValue.object
+              Dictionary<String, JSONValue> (6)
+                "bare_id": JSONValue.string
+                  "shared-model"
+                "configured_role": JSONValue.object
+                  Dictionary<String, JSONValue> (2)
+                    "kind": JSONValue.string
+                      "fallback"
+                    "position": JSONValue.number
+                      1.0
+                "favorite": JSONValue.bool
+                  true
+                "id": JSONValue.string
+                  "@openrouter:shared-model"
+                "label": JSONValue.string
+                  "Shared Model"
+                "provider_id": JSONValue.string
+                  "openrouter"
+        "provider": JSONValue.string
+          "OpenRouter"
+        "provider_id": JSONValue.string
+          "openrouter"
+  models: nil
+  defaultModel: "claude-sonnet-4.5"
+  activeProvider: "anthropic"
+  defaultProviderID: nil
+  defaultBareID: nil
+  defaultOptionID: nil
+## never_saved
+ModelsResponse
+  availability: nil
+  favorites: nil
+  favoriteModels: nil
+  visibleFavoriteModels: nil
+  profile: nil
+  preferencesSupported: nil
+  providers: nil
+  totalCount: nil
+  groups: Array<JSONValue> (0)
+  models: nil
+  defaultModel: nil
+  activeProvider: nil
+  defaultProviderID: nil
+  defaultBareID: nil
+  defaultOptionID: nil
+## favorite
+ModelPreferenceWriteResponse
+  ok: true
+## import
+ModelPreferenceWriteResponse
+  ok: true

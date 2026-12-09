@@ -78,7 +78,7 @@ extension TranscriptHostedTests {
 @MainActor
 final class TranscriptHostedTests: XCTestCase {
     func testBrandedQueueControlsAndBackgroundDisclosureRetainTheirActions() async throws {
-        let decoder = DecisionReview.decoder
+        let decoder = APIClient.responseDecoder()
         let peer = try decoder.decode(ChatMessage.self, from: Data(#"{"role":"user","_talaria_activity":{"version":1,"origin":"peer_agent","id":"peer","kind":"peer_message","summary":"Message from Reviewer","details":"Check the result."}}"#.utf8))
         let background = try decoder.decode(ChatMessage.self, from: Data(#"{"role":"user","content":"Full result details.","message_id":"background","_talaria_activity":{"version":1,"origin":"talaria","id":"background","kind":"process_wakeup","summary":"Background update received"},"_background_update":{"kind":"process","attention":false,"count":1,"summary":"Command done","lines":[{"kind":"command","status":"completed","label":"make check","review_state":"reviewed"}]}}"#.utf8))
         let peerActivity = try XCTUnwrap(peer.talariaActivity)
@@ -105,7 +105,7 @@ final class TranscriptHostedTests: XCTestCase {
     }
 
     func testBrandedActivitiesUseFlatAccessibleRowsAndDisclosePeerContent() async throws {
-        let decoder = DecisionReview.decoder
+        let decoder = APIClient.responseDecoder()
         let peer = try decoder.decode(ChatMessage.self, from: Data(#"{"role":"user","content":"Agent-only prompt","_talaria_activity":{"version":1,"origin":"peer_agent","id":"peer","kind":"future_kind","summary":"Message from Reviewer","details":"The result is ready.","sender":{"session_id":"reviewer","name":"Reviewer"}}}"#.utf8))
         let activity = try XCTUnwrap(peer.talariaActivity)
         for variant in HostedVariant.gallery {
@@ -687,7 +687,7 @@ final class TranscriptHostedTests: XCTestCase {
 
     /// TAL-1003: a long delivery shows the server's excerpt of its body, not the whole body, until Show more opens it.
     func testALongDeliveryShowsTheServersExcerptUntilShowMore() async throws {
-        let message = try DecisionReview.decoder.decode(ChatMessage.self, from: Data(#"""
+        let message = try APIClient.responseDecoder().decode(ChatMessage.self, from: Data(#"""
         {"role":"user","content":"[Cron delivery: Digest]\nThe whole digest.","message_id":"delivery-long",
          "_display_truncated":true,"_display_excerpt":"The digest's excerpt…",
          "_delivery":{"kind":"cron","name":"Digest","body":"The whole digest."}}
@@ -709,7 +709,7 @@ final class TranscriptHostedTests: XCTestCase {
     /// on the title's edge when it opens.
     func testBackgroundResultLinesShareTheMarkerRowsChrome() async throws {
         let long = String(repeating: "Apply approved default-profile plugin decisions ", count: 4)
-        let message = try DecisionReview.decoder.decode(ChatMessage.self, from: Data(#"""
+        let message = try APIClient.responseDecoder().decode(ChatMessage.self, from: Data(#"""
         {"role":"user","content":"Full result details.","message_id":"bg-1962","_display_truncated":true,"_display_excerpt":"Full result…",
          "_background_update":{"lines":[{"kind":"agent","status":"failed","label":"\#(long)","review_state":"failed"},
           {"kind":"command","status":"completed","label":"make test","review_state":"reviewing"}]}}

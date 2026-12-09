@@ -1,0 +1,120 @@
+## connect_card
+ConnectorOperationView
+  opId: "op-chat"
+  settled: false
+  outcome: nil
+  canContinue: true
+  toolCallId: "call-1"
+  owner: nil
+  canWake: false
+  targets: Array<Target> (2)
+    [0]: Target
+      name: "gmail"
+      title: "Gmail"
+      kind: "connector"
+      state: "initiated"
+      detail: ""
+      connectUrl: URL(https://vendor.example.test/authorize/conn-2)
+      launch: nil
+      actions: Array<Action> (1)
+        [0]: TalariaKit.ConnectorOperationView.Action.skip
+      envFields: Array<EnvField> (0)
+    [1]: Target
+      name: "linear"
+      title: "Linear"
+      kind: "mcp"
+      state: "pending"
+      detail: ""
+      connectUrl: nil
+      launch: Launch
+        kind: "stdio"
+        target: "npx -y mcp-linear --api-key=*** \'two  spaces\' sk-pro...6789"
+        env: Array<String> (1)
+          [0]: "LINEAR_API_KEY"
+        cwd: "/workspace/linear"
+      actions: Array<Action> (2)
+        [0]: TalariaKit.ConnectorOperationView.Action.approve
+        [1]: TalariaKit.ConnectorOperationView.Action.skip
+      envFields: Array<EnvField> (1)
+        [0]: EnvField
+          name: "LINEAR_API_KEY"
+          label: "API key"
+          required: true
+          secret: true
+## native_connection.view
+ConnectorOperationView
+  opId: "op-native"
+  settled: false
+  outcome: nil
+  canContinue: true
+  toolCallId: "call-native"
+  owner: Owner
+    sessionId: "local-24fa9f4bfead2fe04a0da5932e866e42cbba68160044a1cbbb9285cfcccc3cea"
+    authorityEpoch: 1
+  canWake: true
+  targets: Array<Target> (5)
+    [0]: Target
+      name: "gmail"
+      title: "Gmail"
+      kind: "connector"
+      state: "initiated"
+      detail: ""
+      connectUrl: URL(https://vendor.example.test/authorize/conn-native?state=opaque-state)
+      launch: nil
+      actions: Array<Action> (1)
+        [0]: TalariaKit.ConnectorOperationView.Action.skip
+      envFields: Array<EnvField> (0)
+    [1]: Target
+      name: "linear"
+      title: "Linear"
+      kind: "mcp"
+      state: "pending"
+      detail: ""
+      connectUrl: nil
+      launch: Launch
+        kind: "stdio"
+        target: "npx -y mcp-linear --api-key=*** \'two  spaces\' sk-pro...6789"
+        env: Array<String> (1)
+          [0]: "LINEAR_API_KEY"
+        cwd: "/workspace/linear"
+      actions: Array<Action> (2)
+        [0]: TalariaKit.ConnectorOperationView.Action.approve
+        [1]: TalariaKit.ConnectorOperationView.Action.skip
+      envFields: Array<EnvField> (1)
+        [0]: EnvField
+          name: "LINEAR_API_KEY"
+          label: "API key"
+          required: true
+          secret: true
+    [2]: Target
+      name: "notion"
+      title: "Notion"
+      kind: "connector"
+      state: "failed"
+      detail: "The link expired"
+      connectUrl: nil
+      launch: nil
+      actions: Array<Action> (2)
+        [0]: TalariaKit.ConnectorOperationView.Action.retry
+        [1]: TalariaKit.ConnectorOperationView.Action.skip
+      envFields: Array<EnvField> (0)
+    [3]: Target
+      name: "slack"
+      title: "Slack"
+      kind: "connector"
+      state: "connected"
+      detail: ""
+      connectUrl: nil
+      launch: nil
+      actions: Array<Action> (0)
+      envFields: Array<EnvField> (0)
+    [4]: Target
+      name: "jira"
+      title: "Jira"
+      kind: "connector"
+      state: "skipped"
+      detail: ""
+      connectUrl: nil
+      launch: nil
+      actions: Array<Action> (0)
+      envFields: Array<EnvField> (0)

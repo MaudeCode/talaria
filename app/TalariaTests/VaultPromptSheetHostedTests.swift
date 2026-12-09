@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import XCTest
 @testable import Talaria
-import TalariaKit
+@testable import TalariaKit
 
 /// TAL-887: the Agent's password-manager prompts render from the shared contract examples alone: masked secrets,
 /// visible identifier and code, and Submit or Skip.
@@ -129,7 +129,7 @@ final class VaultPromptSheetHostedTests: XCTestCase {
         if let canAnswer { raw["can_answer"] = canAnswer }
         pending["vault"] = raw
         entry["pending"] = pending
-        let envelope = try JSONDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: entry))
+        let envelope = try APIClient.responseDecoder().decode(ClarificationPendingResponse.self, from: JSONSerialization.data(withJSONObject: entry))
         return try XCTUnwrap(envelope.pending?.vault)
     }
 

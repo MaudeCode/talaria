@@ -183,11 +183,11 @@ def path_suites(path):
         return {"web_server", "contracts"}
     if path == "contracts/fixtures/notification-alerts.json":
         return {"web_server", "relay"}  # The two server alert-policy suites share these vectors.
-    if path in {"contracts/fixtures/relay-pairing.json", "contracts/fixtures/relay-waiting-badge-push.json"}:
+    if path == "contracts/fixtures/relay-waiting-badge-push.json":
         return {"relay"}
     if path == "contracts/fixtures/relay-approval-alert.json":
         return {"relay", "web_server", "contracts"}  # Web produces the snapshot and TalariaKit reads the resulting push.
-    if path == "contracts/fixtures/relay-waiting-badge-snapshot.json":
+    if path in {"contracts/fixtures/relay-pairing.json", "contracts/fixtures/relay-waiting-badge-snapshot.json"}:
         return {"relay", "contracts"}  # Relay produces this response and TalariaKit decodes it.
     if path.startswith("contracts/fixtures/"):
         name = path.removeprefix("contracts/fixtures/")

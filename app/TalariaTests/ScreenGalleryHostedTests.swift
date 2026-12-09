@@ -1001,7 +1001,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
     }
 
     func testContextCost() async throws {
-        let snapshot = try JSONDecoder().decode(ContextWindowSnapshot.self, from: Data(#"{"estimated_cost":0.455}"#.utf8))
+        let snapshot = try APIClient.responseDecoder().decode(ContextWindowSnapshot.self, from: Data(#"{"estimated_cost":0.455}"#.utf8))
         try await renderHostedPage("context-cost") {
             ContextWindowPopover(snapshot: snapshot)
         } inspect: { window, _ in

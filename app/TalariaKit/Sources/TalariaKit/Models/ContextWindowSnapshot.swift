@@ -16,17 +16,17 @@ public struct ContextWindowSnapshot: Decodable, Equatable, Sendable {
     public private(set) var promptCache: PromptCacheStatus?
 
     enum CodingKeys: String, CodingKey {
-        case contextUsedTokens = "context_used_tokens"
-        case contextWindowTokens = "context_window_tokens"
-        case contextUsagePercent = "context_usage_percent"
-        case contextThresholdPercent = "context_threshold_percent"
-        case thresholdTokens = "threshold_tokens"
-        case inputTokens = "input_tokens"
-        case outputTokens = "output_tokens"
-        case estimatedCost = "estimated_cost"
+        case contextUsedTokens
+        case contextWindowTokens
+        case contextUsagePercent
+        case contextThresholdPercent
+        case thresholdTokens
+        case inputTokens
+        case outputTokens
+        case estimatedCost
         case tokensPerSecond = "tps"
-        case durationSeconds = "duration_seconds"
-        case promptCache = "prompt_cache"
+        case durationSeconds
+        case promptCache
     }
 
     public init(
@@ -98,7 +98,6 @@ public enum PromptCacheStatus: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case state, remainingSeconds
-        case wireRemainingSeconds = "remaining_seconds"
     }
 
     public init(from decoder: Decoder) throws {
@@ -107,11 +106,9 @@ public enum PromptCacheStatus: Decodable, Equatable, Sendable {
         case "cold":
             self = .cold
         case "live":
-            // SessionDetail uses convertFromSnakeCase, while stream usage uses literal wire keys.
-            let key: CodingKeys = container.contains(.remainingSeconds) ? .remainingSeconds : .wireRemainingSeconds
-            let remaining = try container.decode(Double.self, forKey: key)
+            let remaining = try container.decode(Double.self, forKey: .remainingSeconds)
             guard remaining > 0, remaining <= 253_402_300_799 else {
-                throw DecodingError.dataCorruptedError(forKey: key, in: container, debugDescription: "Invalid prompt cache duration")
+                throw DecodingError.dataCorruptedError(forKey: .remainingSeconds, in: container, debugDescription: "Invalid prompt cache duration")
             }
             // The Agent host and the phone may disagree on wall time.
             self = .live(until: .now.advanced(by: .seconds(remaining)))

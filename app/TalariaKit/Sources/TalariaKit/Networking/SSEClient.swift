@@ -144,8 +144,8 @@ public struct ReasoningStreamEvent: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case text
         case titles
-        case groupID = "group_id"
-        case disclosureKey = "disclosure_key"
+        case groupID = "groupId"
+        case disclosureKey
     }
 
     init(text: String, titles: [String] = [], groupID: String? = nil, disclosureKey: String? = nil) {
@@ -176,13 +176,13 @@ public struct SteeringStreamEvent: Decodable, Equatable, Sendable {
     let consumedAt: Double?
 
     enum CodingKeys: String, CodingKey {
-        case sessionId = "session_id"
-        case talariaActivity = "talaria_activity"
-        case streamId = "stream_id"
-        case steerId = "steer_id"
+        case sessionId
+        case talariaActivity
+        case streamId
+        case steerId
         case text
-        case createdAt = "created_at"
-        case consumedAt = "consumed_at"
+        case createdAt
+        case consumedAt
     }
 
     init(
@@ -220,7 +220,7 @@ public struct TitleStreamEvent: Decodable, Equatable, Sendable {
     public let title: String?
 
     enum CodingKeys: String, CodingKey {
-        case sessionId = "session_id"
+        case sessionId
         case title
     }
 }
@@ -268,32 +268,32 @@ public struct ToolStreamEvent: Decodable, Equatable, Sendable {
     public private(set) var screenAction = false
 
     enum CodingKeys: String, CodingKey {
-        case opensRaw = "opens_raw"
-        case mediaInDetails = "media_in_details"
-        case showsCard = "shows_card"
-        case activityUnnamed = "activity_unnamed"
-        case screenAction = "screen_action"
-        case groupID = "group_id"
+        case opensRaw
+        case mediaInDetails
+        case showsCard
+        case activityUnnamed
+        case screenAction
+        case groupID = "groupId"
         case group
-        case startedAt = "started_at"
-        case processID = "process_id"
-        case eventType = "event_type"
+        case startedAt
+        case processID = "processId"
+        case eventType
         case name
         case preview
         case args
-        case argsFields = "args_fields"
-        case rawArgs = "raw_args"
-        case rawResult = "raw_result"
+        case argsFields
+        case rawArgs
+        case rawResult
         case kind
         case verb
         case app
         case target
         case progress
-        case resultView = "result_view"
-        case editDiff = "edit_diff"
-        case focusPath = "focus_path"
+        case resultView
+        case editDiff
+        case focusPath
         case duration
-        case isError = "is_error"
+        case isError
         case stableID = "id"
         case isHidden = "hidden"
     }
@@ -379,7 +379,7 @@ public struct InterimAssistantStreamEvent: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case text
-        case alreadyStreamed = "already_streamed"
+        case alreadyStreamed
     }
 
     init(text: String? = nil, alreadyStreamed: Bool? = nil) {
@@ -433,9 +433,9 @@ public struct MeteringStreamEvent: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case tokensPerSecond = "tps"
-        case isTokensPerSecondAvailable = "tps_available"
+        case isTokensPerSecondAvailable = "tpsAvailable"
         case isEstimated = "estimated"
-        case sessionId = "session_id"
+        case sessionId
         case usage
     }
 
@@ -484,16 +484,14 @@ struct SSEEventDecoder {
     static func decodeFrame(eventType: String, data: String) -> [SSEEvent] {
         let event = decode(eventType: eventType, data: data)
         guard ["cancel", "error", "apperror"].contains(eventType),
-              let session = (try? JSONDecoder().decode(DonePayload.self, from: Data(data.utf8)))?.event.session
+              let session = (try? APIClient.responseDecoder().decode(DonePayload.self, from: Data(data.utf8)))?.event.session
         else { return [event] }
         return [.settledSession(session), event]
     }
 
     static func decode(eventType: String, data: String) -> SSEEvent {
         let eventData = Data(data.utf8)
-        let decoder = JSONDecoder()
-        let snakeCaseDecoder = JSONDecoder()
-        snakeCaseDecoder.keyDecodingStrategy = .convertFromSnakeCase
+        let decoder = APIClient.responseDecoder()
 
         switch eventType {
         case "token":
@@ -539,20 +537,20 @@ struct SSEEventDecoder {
         case "initial":
             logInvalidJSONIfNeeded(eventType: eventType, payloadName: "pending stream payload", data: eventData)
             if ClarificationPendingResponse.containsClarificationMarkers(in: eventData) {
-                return .clarificationPending(ClarificationPendingResponse.streamPayload(from: eventData, decoder: decoder))
+                return .clarificationPending(ClarificationPendingResponse.streamPayload(from: eventData))
             }
-            return .approvalPending(ApprovalPendingResponse.streamPayload(from: eventData, decoder: decoder))
+            return .approvalPending(ApprovalPendingResponse.streamPayload(from: eventData))
         case "approval":
             logInvalidJSONIfNeeded(eventType: eventType, payloadName: "approval stream payload", data: eventData)
-            return .approvalPending(ApprovalPendingResponse.streamPayload(from: eventData, decoder: decoder))
+            return .approvalPending(ApprovalPendingResponse.streamPayload(from: eventData))
         case "approval_cleared":
             // The last approval settled, here or in another client.
-            return .approvalPending(ApprovalPendingResponse.streamPayload(from: eventData, decoder: decoder))
+            return .approvalPending(ApprovalPendingResponse.streamPayload(from: eventData))
         case "clarify":
             logInvalidJSONIfNeeded(eventType: eventType, payloadName: "clarification stream payload", data: eventData)
-            return .clarificationPending(ClarificationPendingResponse.streamPayload(from: eventData, decoder: decoder))
+            return .clarificationPending(ClarificationPendingResponse.streamPayload(from: eventData))
         case "connect_card":
-            guard let payload = decodePayload(ConnectorOperationView.self, eventType: eventType, from: eventData, decoder: snakeCaseDecoder) else { return .ignored }
+            guard let payload = decodePayload(ConnectorOperationView.self, eventType: eventType, from: eventData, decoder: decoder) else { return .ignored }
             return .connectionOperation(payload)
         case "steer_consumed":
             let payload = decodePayload(
@@ -563,29 +561,29 @@ struct SSEEventDecoder {
             )
             return .steerConsumed(payload ?? SteeringStreamEvent(text: ""))
         case "steer_pending":
-            guard let payload = decodePayload(PendingSteer.self, eventType: eventType, from: eventData, decoder: snakeCaseDecoder) else { return .ignored }
+            guard let payload = decodePayload(PendingSteer.self, eventType: eventType, from: eventData, decoder: decoder) else { return .ignored }
             return .steerPending(payload)
         case "steer_withdrawn":
-            guard let payload = decodePayload(SteerWithdrawnEvent.self, eventType: eventType, from: eventData, decoder: snakeCaseDecoder) else { return .ignored }
+            guard let payload = decodePayload(SteerWithdrawnEvent.self, eventType: eventType, from: eventData, decoder: decoder) else { return .ignored }
             return .steerWithdrawn(payload)
         case "notices":
-            guard let payload = decodePayload(SessionNoticesEvent.self, eventType: eventType, from: eventData, decoder: snakeCaseDecoder) else { return .ignored }
+            guard let payload = decodePayload(SessionNoticesEvent.self, eventType: eventType, from: eventData, decoder: decoder) else { return .ignored }
             return .notices(payload)
         case "todo_state":
             // An older server sends no `plan_progress`; the frame then changes nothing here.
-            guard let payload = decodePayload(PlanProgressStreamEvent.self, eventType: eventType, from: eventData, decoder: snakeCaseDecoder),
+            guard let payload = decodePayload(PlanProgressStreamEvent.self, eventType: eventType, from: eventData, decoder: decoder),
                   payload.isValid else { return .ignored }
             return .planProgress(payload)
         case "run_status":
-            guard let payload = decodePayload(RunStatusPayload.self, eventType: eventType, from: eventData, decoder: snakeCaseDecoder) else { return .ignored }
+            guard let payload = decodePayload(RunStatusPayload.self, eventType: eventType, from: eventData, decoder: decoder) else { return .ignored }
             return .runStatus(sessionID: payload.sessionId, status: payload.status)
         case "compressing":
-            guard let payload = decodePayload(CompressingPayload.self, eventType: eventType, from: eventData, decoder: snakeCaseDecoder) else { return .ignored }
+            guard let payload = decodePayload(CompressingPayload.self, eventType: eventType, from: eventData, decoder: decoder) else { return .ignored }
             return .compressing(startedAt: Date(timeIntervalSince1970: payload.startedAt))
         case "compressed":
             return .compressed
         case "session_snapshot":
-            guard let payload = decodePayload(SessionSnapshotPayload.self, eventType: eventType, from: eventData, decoder: snakeCaseDecoder) else { return .ignored }
+            guard let payload = decodePayload(SessionSnapshotPayload.self, eventType: eventType, from: eventData, decoder: decoder) else { return .ignored }
             return .sessionSnapshot(payload.session, replayGap: payload.replayGap == true)
         case "stream_end":
             return .streamEnd
@@ -748,7 +746,7 @@ private struct ErrorPayload: Decodable {
     enum CodingKeys: String, CodingKey {
         case error
         case message
-        case terminalState = "terminal_state"
+        case terminalState
         case withdrawn
     }
 
@@ -808,7 +806,7 @@ private struct DonePayload: Decodable {
     enum CodingKeys: String, CodingKey {
         case usage
         case session
-        case terminalState = "terminal_state"
+        case terminalState
     }
 
     init(from decoder: Decoder) throws {
@@ -837,9 +835,6 @@ private struct DonePayload: Decodable {
             return nil
         }
 
-        let data = try JSONEncoder().encode(value)
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(SessionDetail.self, from: data)
+        return try APIClient.responseDecoder().decode(SessionDetail.self, from: JSONEncoder().encode(value))
     }
 }

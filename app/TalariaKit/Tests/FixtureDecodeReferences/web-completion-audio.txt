@@ -1,0 +1,7 @@
+## data
+SessionEventFrame.changed
+  SessionsChange.changed
+    (reason: Optional<String>, sessionID: Optional<String>, source: Optional<String>)
+      reason: "web_completion"
+      sessionID: nil
+      source: nil

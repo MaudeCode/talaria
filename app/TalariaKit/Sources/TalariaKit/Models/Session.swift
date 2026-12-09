@@ -661,12 +661,7 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
             return nil
         }
 
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return values.compactMap { value in
-            guard let data = try? JSONEncoder().encode(value) else { return nil }
-            return try? decoder.decode(SessionSummary.self, from: data)
-        }
+        return values.compactMap { $0.decoded(as: SessionSummary.self) }
     }
 
     public init(from detail: SessionDetail) {
@@ -1077,12 +1072,8 @@ public struct SessionDetail: Decodable, Equatable, Identifiable, Sendable {
         case showReasoning
         case messages
         case toolCalls
-        case messagesTruncated
-        case messagesOffset
-        case underscoredMessagesTruncated = "_messages_truncated"
-        case underscoredMessagesOffset = "_messages_offset"
-        case transformedMessagesTruncated = "_messagesTruncated"
-        case transformedMessagesOffset = "_messagesOffset"
+        case messagesTruncated = "_messagesTruncated"
+        case messagesOffset = "_messagesOffset"
         case unreadFromMessageId
         case branchedFrom
         case focusPath
@@ -1162,12 +1153,8 @@ public struct SessionDetail: Decodable, Equatable, Identifiable, Sendable {
         decisionReview = DecisionReview.decode(DecisionReviewRef.self, from: try? container.decodeIfPresent(JSONValue.self, forKey: .decisionReview))
         messages = Self.decodeMessagesTolerantly(from: container)
         toolCalls = Self.decodeToolCallsTolerantly(from: container)
-        messagesTruncated = container.decodeLossyBoolIfPresent(forKey: .underscoredMessagesTruncated)
-            ?? container.decodeLossyBoolIfPresent(forKey: .transformedMessagesTruncated)
-            ?? container.decodeLossyBoolIfPresent(forKey: .messagesTruncated)
-        messagesOffset = container.decodeLossyIntIfPresent(forKey: .underscoredMessagesOffset)
-            ?? container.decodeLossyIntIfPresent(forKey: .transformedMessagesOffset)
-            ?? container.decodeLossyIntIfPresent(forKey: .messagesOffset)
+        messagesTruncated = container.decodeLossyBoolIfPresent(forKey: .messagesTruncated)
+        messagesOffset = container.decodeLossyIntIfPresent(forKey: .messagesOffset)
         unreadFromMessageId = container.decodeLossyStringIfPresent(forKey: .unreadFromMessageId)
         branchedFrom = try? container.decodeIfPresent(SessionBranchLink.self, forKey: .branchedFrom)
         focusPath = container.decodeLossyStringIfPresent(forKey: .focusPath)
@@ -1187,13 +1174,7 @@ public struct SessionDetail: Decodable, Equatable, Identifiable, Sendable {
             return nil
         }
 
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-
-        return values.compactMap { value in
-            guard let data = try? JSONEncoder().encode(value) else { return nil }
-            return try? decoder.decode(ChatMessage.self, from: data)
-        }
+        return values.compactMap { $0.decoded(as: ChatMessage.self) }
     }
 
     private static func decodeToolCallsTolerantly(
@@ -1207,13 +1188,7 @@ public struct SessionDetail: Decodable, Equatable, Identifiable, Sendable {
             return nil
         }
 
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-
-        return values.compactMap { value in
-            guard let data = try? JSONEncoder().encode(value) else { return nil }
-            return try? decoder.decode(PersistedToolCall.self, from: data)
-        }
+        return values.compactMap { $0.decoded(as: PersistedToolCall.self) }
     }
 }
 

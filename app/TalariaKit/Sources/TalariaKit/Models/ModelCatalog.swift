@@ -270,9 +270,7 @@ private enum ModelCatalogParser {
 
 private extension ModelsResponse {
     func availabilityForGroup(_ group: [String: JSONValue]) -> CatalogAvailability? {
-        guard let value = group["availability"], let data = try? JSONEncoder().encode(value) else { return availability }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return (try? decoder.decode(CatalogAvailability.self, from: data)) ?? availability
+        guard let value = group["availability"] else { return availability }
+        return value.decoded(as: CatalogAvailability.self) ?? availability
     }
 }

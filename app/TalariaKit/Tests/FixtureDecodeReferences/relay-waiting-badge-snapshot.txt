@@ -1,0 +1,4 @@
+## (whole file)
+SnapshotResponse
+  aggregate: nil
+  waitingCount: 0

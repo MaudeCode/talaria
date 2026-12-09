@@ -1,0 +1,14 @@
+## response
+ProfileMutationResponse
+  ok: nil
+  profile: nil
+  error: nil
+  warnings: Array<String> (5)
+    [0]: "model inherit: OPENROUTER_API_KEY=*** refused"
+    [1]: "alias wrapper: disk full"
+    [2]: "voice sections: unreadable"
+    [3]: "skill selection: yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…"
+    [4]: "MCP servers: none"
+  inherited: Array<String> (2)
+    [0]: "keys"
+    [1]: "logins"
