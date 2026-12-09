@@ -1439,7 +1439,7 @@ final class SettingsRootHostedTests: XCTestCase {
         var expected: [String: String] = ["system": overview["update_pending"] as? Bool == true ? "Update" : ""]
         if let label = overview["default_model_label"] as? String { expected["models"] = label }
         if let count = overview["providers_configured"] as? Int { expected["providers"] = "\(count)" }
-        if let count = overview["tools_enabled"] as? Int { expected["tools"] = "\(count) on" }
+        if overview["shows_tools"] as? Bool != false, let count = overview["tools_enabled"] as? Int { expected["tools"] = "\(count) on" }
         return expected
     }
 
@@ -1492,6 +1492,35 @@ final class SettingsRootHostedTests: XCTestCase {
             $0.accessibilityLabel?.contains(pageError) == true
         }
         XCTAssertFalse(showsPageError, "A child page's ServerSettingsStore error must not show on the Settings root")
+    }
+
+    func testRootHidesToolsRowWhenOverviewReportsShowsToolsFalse() async throws {
+        var overview = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.overviewFixture) as? [String: Any])
+        overview["shows_tools"] = false
+        overview["tools_enabled"] = NSNull()
+        let data = try JSONSerialization.data(withJSONObject: overview)
+        let paths = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+        let (window, _) = try root(overview: OSAllocatedUnfairLock(initialState: data), paths: paths)
+        try await assertRows(show: data, in: window)
+        let hidden = await awaitCondition { self.element("settings-category-tools", in: window) == nil }
+        XCTAssertTrue(hidden, "shows_tools: false must hide the Tools row on the Settings root")
+        XCTAssertEqual(paths.withLock { $0 }, ["/api/settings/overview"],
+                       "Hiding Tools from overview must not load /api/settings or /api/toolsets/defaults")
+        attachHostedScreenshot(window, name: "settings-root-shows-tools-false")
+    }
+
+    func testRootShowsToolsRowWhenOverviewReportsShowsToolsTrue() async throws {
+        var overview = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.overviewFixture) as? [String: Any])
+        overview["shows_tools"] = true
+        let data = try JSONSerialization.data(withJSONObject: overview)
+        let paths = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+        let (window, _) = try root(overview: OSAllocatedUnfairLock(initialState: data), paths: paths)
+        try await assertRows(show: data, in: window)
+        XCTAssertNotNil(element("settings-category-tools", in: window),
+                        "shows_tools: true must show the Tools row on the Settings root")
+        XCTAssertEqual(paths.withLock { $0 }, ["/api/settings/overview"],
+                       "Showing Tools from overview must not load /api/settings or /api/toolsets/defaults")
+        attachHostedScreenshot(window, name: "settings-root-shows-tools-true")
     }
 
     func testRowsRereadTheOverviewAfterAWriteFromThePageBesideThem() async throws {

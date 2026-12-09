@@ -77,6 +77,7 @@ export const SettingsOverviewSchema = z.object({
   default_model_label: z.string().nullable().describe("The active profile's default model as the model picker names it; null when none is set."),
   providers_configured: z.number().int().nonnegative().nullable().describe('How many providers the active profile has configured, as `/api/providers` groups them; null when the provider list cannot be read.'),
   tools_enabled: z.number().int().nonnegative().nullable().describe("How many available toolsets the active profile's new chats start with, as `/api/toolsets/defaults` selects them; null when the Agent cannot list them."),
+  shows_tools: z.boolean().describe('TAL-3050: whether the Settings root shows the Tools row (true when the active profile exposes `agent_approvals` or at least one `available`/`not_available` toolset from `/api/toolsets/defaults`).'),
   update_pending: z.boolean().describe("Whether the last update check found a Web or Agent update this server can install. Reads the cached check and never starts one; false while update checks are off."),
 })
 

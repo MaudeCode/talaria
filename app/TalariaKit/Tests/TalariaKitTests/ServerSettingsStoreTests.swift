@@ -144,6 +144,51 @@ final class ServerSettingsStoreTests: XCTestCase {
         await checksOff.value
     }
 
+    func testShowsToolsUsesServerOverviewWhenPresentAndFallsBackForOlderServers() async {
+        // Server reports shows_tools: false -> hides Tools without loading settings or toolsets,
+        // and still hides Tools even if settings are later loaded.
+        let hidePaths = LockedTestValue(Set<String>())
+        let hiddenStore = store(acceptsToolsets: true) { request in
+            let path = request.request.url?.path ?? ""
+            hidePaths.value.insert(path)
+            switch path {
+            case "/api/settings/overview": request.complete(withJSON: #"{"shows_tools":false}"#)
+            case "/api/settings": request.complete(withJSON: #"{"agent_approvals":true}"#)
+            default: request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }
+        await hiddenStore.loadOverview()
+        XCTAssertFalse(hiddenStore.showsTools, "shows_tools: false must hide Tools without loading /api/settings or /api/toolsets/defaults")
+        XCTAssertEqual(hidePaths.value, ["/api/settings/overview"])
+        await hiddenStore.loadIfNeeded()
+        XCTAssertFalse(hiddenStore.showsTools, "Server-owned shows_tools: false takes precedence over loaded settings")
+
+        // Server reports shows_tools: true -> shows Tools even when /api/settings omits agent_approvals and toolsets 404.
+        let shownStore = store { request in
+            switch request.request.url?.path {
+            case "/api/settings/overview": request.complete(withJSON: #"{"shows_tools":true}"#)
+            case "/api/settings": request.complete(withJSON: "{}")
+            default: request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }
+        await shownStore.loadIfNeeded()
+        await shownStore.loadOverview()
+        XCTAssertTrue(shownStore.showsTools, "Server-owned shows_tools: true takes precedence when present")
+
+        // Older server omits shows_tools -> falls back to unloaded default (true), then loaded settings/toolsets.
+        let legacyStore = store { request in
+            switch request.request.url?.path {
+            case "/api/settings/overview": request.complete(withJSON: #"{"update_pending":false}"#)
+            case "/api/settings": request.complete(withJSON: "{}")
+            default: request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }
+        await legacyStore.loadOverview()
+        XCTAssertTrue(legacyStore.showsTools, "An older server without shows_tools keeps Tools visible before settings load")
+        await legacyStore.loadIfNeeded()
+        XCTAssertFalse(legacyStore.showsTools, "An older server without shows_tools falls back to loaded settings/toolsets")
+    }
+
     private enum Choice: CaseIterable {
         case approval, channel, maximum, noLimit, botName, continueChats, toolLookups, callDetails, currentCall, thinkingSound
         var key: String {
