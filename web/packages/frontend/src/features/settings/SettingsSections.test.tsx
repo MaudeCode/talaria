@@ -285,6 +285,13 @@ it('renders and saves only the server-provided speed tiers (TAL-788)', async () 
   expect(setDefaultModel).toHaveBeenCalledWith('gpt-6-astra', 'openai-codex', { service_tier: 'ultrafast' })
 })
 
+it('shows no Speed control for a model the server offers no tiers for', async () => {
+  vi.mocked(fetchAuxiliaryModels).mockResolvedValue({ main: { model: 'gpt-6-astra', provider: 'openai-codex', service_tier: 'priority', supported_speed_tiers: [] }, tasks: [] })
+  await renderSection(<ModelsSection />)
+  expect(await screen.findByRole('button', { name: 'Change model' })).toBeVisible()
+  expect(screen.queryByRole('combobox', { name: 'Speed' })).toBeNull()
+})
+
 it('shows a chosen speed and default model at once, sending the shown model with the speed (TAL-1179)', async () => {
   vi.mocked(fetchAuxiliaryModels).mockResolvedValue({ main: { model: 'gpt-6-astra', provider: 'openai-codex', service_tier: 'priority', supported_speed_tiers: [
     { id: 'standard', service_tier: 'default' }, { id: 'priority', service_tier: 'priority' },

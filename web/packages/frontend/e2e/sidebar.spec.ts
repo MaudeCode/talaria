@@ -689,16 +689,6 @@ test('at short and phone sizes only the Settings section list scrolls; the share
   }
 })
 
-test('moving between Settings sections does not change where Back goes', async ({ page }, info) => {
-  desktopOnly(info.project.name)
-  await settingsFromSkills(page)
-  await page.locator('[data-settings-section="system"]').click()
-  await expect(page).toHaveURL(/\/settings\/system$/)
-  await button(page, 'Back').click()
-  await expect(page).toHaveURL(/\/skills$/)
-  await expect(sidebar(page).locator('#sessionList')).toBeVisible()
-})
-
 test('turning off Show Feedback saves it and removes Send feedback from the Settings footer', async ({ page }, info) => {
   desktopOnly(info.project.name)
   await feedbackSettings(page, true)

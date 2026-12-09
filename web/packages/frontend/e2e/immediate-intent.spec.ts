@@ -154,6 +154,7 @@ test('Edit restores a sent image and resends it with the draft', async ({ page }
   await evidence(page, 'edit-image-before', info.project.name)
   await edit.click()
   await expect(page.locator('#msg')).toHaveValue('Earlier question')
+  await expect(page.locator('#msg')).toBeFocused()
   const preview = page.getByRole('button', { name: 'Enlarge edit.png' })
   await expect(preview).toBeVisible()
   await expect(preview.locator('img')).toHaveJSProperty('naturalWidth', 32)

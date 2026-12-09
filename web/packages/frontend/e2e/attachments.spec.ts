@@ -157,17 +157,6 @@ test('a new chat hands its draft and picked image to the session it creates', as
   expect(uploads).toEqual(['handoff'])
 })
 
-test('a new chat hands a pasted image to the session it creates', async ({ page }) => {
-  const uploads = await mockSession(page, 'pasted-new')
-  await page.route('**/api/session/new', (route) => route.fulfill({ json: { session: { session_id: 'pasted-new', title: '', messages: [] } } }))
-  await page.goto('/')
-  await expect(page.locator('#msg')).toBeVisible()
-  expect(await paste(page, ['clip.png'], '')).toBe(false)
-  await expect(page).toHaveURL(/\/session\/pasted-new$/)
-  await expect(chips(page).and(page.locator('[data-status="done"]'))).toHaveCount(1)
-  expect(uploads).toEqual(['pasted-new'])
-})
-
 test('a long paste handed to a new chat opens back into its composer through a 44 px action at 390 px (TAL-1915)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await mockSession(page, 'paste-edit')

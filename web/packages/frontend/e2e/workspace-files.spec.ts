@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
@@ -69,20 +69,28 @@ test.describe('the Files page', () => {
   const dropRefusals = (errors: string[]) => { errors.splice(0, errors.length, ...errors.filter((e) => !/400 POST .*\/api\/file\/(create|delete)$|status of 400/.test(e))) }
 
   test('creates a folder and a file and saves the file', async ({ page }, testInfo) => {
-    const { item, finish } = await start(page, testInfo.project.name)
-    await page.getByRole('button', { name: 'New Folder' }).click()
-    await page.getByRole('textbox', { name: 'New folder name:' }).fill('drafts')
-    await page.getByRole('button', { name: 'Create' }).click()
-    await expect(item('drafts')).toBeVisible()
-    await page.getByRole('button', { name: 'New File' }).click()
-    await page.getByRole('textbox', { name: 'New file name (e.g. notes.md):' }).fill('notes.txt')
-    await page.getByRole('button', { name: 'Create' }).click()
-    await expect(item('notes.txt')).toBeVisible()
-    await item('notes.txt').click()
-    await page.getByRole('textbox', { name: 'Preview' }).fill('old text')
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
-    await finish()
+    const { workspace, item, finish } = await start(page, testInfo.project.name)
+    try {
+      await page.getByRole('button', { name: 'New Folder' }).click()
+      await page.getByRole('textbox', { name: 'New folder name:' }).fill('drafts')
+      await page.getByRole('button', { name: 'Create' }).click()
+      await expect(item('drafts')).toBeVisible()
+      await page.getByRole('button', { name: 'New File' }).click()
+      await page.getByRole('textbox', { name: 'New file name (e.g. notes.md):' }).fill('notes.txt')
+      await page.getByRole('button', { name: 'Create' }).click()
+      await expect(item('notes.txt')).toBeVisible()
+      await item('notes.txt').click()
+      await page.getByRole('textbox', { name: 'Preview' }).fill('saved text')
+      const saved = page.waitForResponse('**/api/file/save')
+      await page.getByRole('button', { name: 'Save' }).click()
+      expect((await saved).ok()).toBe(true)
+      await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+      // The workspace on disk holds what the page saved.
+      expect(statSync(join(workspace, 'drafts')).isDirectory()).toBe(true)
+      expect(readFileSync(join(workspace, 'notes.txt'), 'utf8')).toBe('saved text')
+    } finally {
+      await finish()
+    }
   })
 
   // The dialog closes on Create, then the server's refusal shows above the tree and the entry the page showed goes away (TAL-1384).
@@ -308,5 +316,3 @@ test('the Files page waits for the session record instead of showing the default
   await page.request.post('/api/workspaces/remove', { data: { path: workspace } })
   rmSync(workspace, { recursive: true, force: true })
 })
-
-/** TAL-1606: the tree is one tab stop; arrow keys, Home and End move among rows; names carry kind and size. */

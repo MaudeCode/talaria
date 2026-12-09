@@ -1,0 +1,1 @@
+{"skip": "Test-only: removes and merges Web browser tests that a unit or server test already proves, runs per-viewport browser checks once, and makes three tests check what their titles claim; nothing user-visible changes."}

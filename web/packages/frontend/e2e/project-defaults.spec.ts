@@ -69,17 +69,6 @@ async function draftDefaults(page: Page, { suffix, menuItem }: Awaited<ReturnTyp
   return { dialog, modelCount }
 }
 
-test('a refused Chat defaults save closes at once, then reopens on the draft with the server error', async ({ page, errors }, testInfo) => {
-  const project = await boundProject(page, testInfo, 589985371805)
-  const { dialog } = await draftDefaults(page, project)
-  await page.route('**/api/projects/bind', (route) => route.fulfill({ status: 400, json: { error: 'Synthetic refusal' } }), { times: 1 })
-  await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Synthetic refusal')).toBeVisible()
-  await expect(dialog.getByRole('combobox', { name: 'Default workspace' })).toContainText(`Deep ${project.suffix}`)
-  await expect(dialog.getByRole('button', { name: `Remove Alpha ${project.suffix}` })).toBeVisible()
-  errors.splice(0, errors.length, ...errors.filter((line) => !/400 POST .*\/api\/projects\/bind$|status of 400/.test(line)))
-})
-
 test('Chat defaults saves the project defaults and reopens on them', async ({ page }, testInfo) => {
   const project = await boundProject(page, testInfo, 589985371815)
   const { dialog, modelCount } = await draftDefaults(page, project)

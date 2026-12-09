@@ -53,8 +53,9 @@ test("right-click on a card offers the server's actions and moves it to another 
   await expect.poll(() => writes).toEqual([{ path: '/api/kanban/tasks/T1/patch', body: { status: 'ready', confirm_running_exit: false, board: 'default' } }])
   await expect(page.getByRole('region', { name: 'Ready' }).locator('[data-task-id="T1"]')).toBeVisible()
 
-  // Select toggles the card's bulk checkbox.
+  // Select toggles the card's bulk checkbox. A Running card offers the server's Block and Complete as well.
   await page.locator('[data-task-id="R1"]').click({ button: 'right' })
+  await expect(menu(page).getByRole('menuitem')).toHaveText(['Open', 'Dispatch to agent', 'Block', 'Complete', 'Archive', 'Select'])
   await menu(page).getByRole('menuitem', { name: 'Select' }).click()
   await expect(page.getByRole('checkbox', { name: 'Select Task R1' })).toBeChecked()
   await page.locator('[data-task-id="R1"]').click({ button: 'right' })
@@ -65,23 +66,6 @@ test("right-click on a card offers the server's actions and moves it to another 
   await page.locator('[data-task-id="R1"]').click({ button: 'right' })
   await menu(page).getByRole('menuitem', { name: 'Open' }).click()
   await expect(page.getByRole('dialog', { name: 'Task R1' })).toBeVisible()
-})
-
-test('Complete from a Running card asks for the server-required confirmation', async ({ page }, testInfo) => {
-  const writes = await routeKanban(page)
-  await page.goto('/kanban')
-  await settle(page)
-
-  await page.locator('[data-task-id="R1"]').click({ button: 'right' })
-  await expect(menu(page).getByRole('menuitem')).toHaveText(['Open', 'Dispatch to agent', 'Block', 'Complete', 'Archive', 'Select'])
-  await menu(page).getByRole('menuitem', { name: 'Complete' }).click()
-  const confirm = page.getByRole('alertdialog', { name: 'Leave Running?' })
-  await expect(confirm).toBeVisible()
-  expect(writes).toEqual([])
-  await page.screenshot({ path: testInfo.outputPath(`kanban-card-menu-leave-running-${testInfo.project.name}.png`) })
-  await confirm.getByRole('button', { name: 'Continue' }).click()
-  await expect.poll(() => writes).toEqual([{ path: '/api/kanban/tasks/R1/patch', body: { status: 'done', confirm_running_exit: true, board: 'default' } }])
-  await expect(page.getByRole('region', { name: 'Done' }).locator('[data-task-id="R1"]')).toBeVisible()
 })
 
 test('a read-only board offers only Open', async ({ page }) => {

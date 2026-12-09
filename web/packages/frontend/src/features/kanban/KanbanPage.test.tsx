@@ -347,6 +347,12 @@ describe('Kanban writes show their result while the server is held (TAL-1179)', 
     vi.mocked(api.kanbanTaskAction).mockReturnValue(new Promise(() => undefined))
     vi.mocked(api.fetchKanbanBoard).mockResolvedValue(snapshot([task('A', 'running')]))
     renderPage()
+    // The card menu's Complete asks the same question as the dialog's (TAL-1157).
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /^Task A\b/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Complete' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Leave Running?' })).getByRole('button', { name: 'Cancel' }))
+    expect(api.kanbanTaskAction).not.toHaveBeenCalled()
+    expect(columnIds('running')).toEqual(['A'])
     const dialog = await openTask()
     await userEvent.click(dialog.getByRole('button', { name: 'Complete' }))
     await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))

@@ -114,15 +114,6 @@ async function openUpdates(page: Page) {
   return { state, section: page.locator('[data-section="plugins"]') }
 }
 
-test('TAL-1914: the Update automatically switch saves and shows the check interval', async ({ page }) => {
-  const { state, section } = await openUpdates(page)
-  const toggle = section.getByRole('switch', { name: 'Update automatically' })
-  await toggle.click()
-  await expect(toggle).toBeChecked()
-  await expect(section.getByText('Every 24 h', { exact: true })).toBeVisible()
-  await expect.poll(() => state.autoApply).toBe(true)
-})
-
 test('TAL-1914: Update all lists each plugin result without widening the page', async ({ page }) => {
   const { section } = await openUpdates(page)
   await section.getByRole('button', { name: 'Update all', exact: true }).click()

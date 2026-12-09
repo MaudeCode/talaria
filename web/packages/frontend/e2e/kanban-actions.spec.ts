@@ -24,7 +24,8 @@ async function expectMoves(page: import('@playwright/test').Page, dialog: import
   await expect(page.getByRole('option')).toHaveCount(0)
 }
 
-test("kanban card dialog shows only the server's actions and confirms leaving Running", async ({ page }, testInfo) => {
+// Leaving Running through Complete asks first: KanbanPage.test.tsx proves it for the dialog and the card menu.
+test("kanban card dialog shows only the server's actions", async ({ page }, testInfo) => {
   const writes: { path: string; body: unknown }[] = []
   await page.route('**/api/kanban/boards?**', (route) => route.fulfill({ json: { boards: [{ slug: 'default', name: 'Default', is_current: true, total: 3 }], current: 'default', read_only: false } }))
   await page.route('**/api/kanban/boards', (route) => route.fulfill({ json: { boards: [{ slug: 'default', name: 'Default', is_current: true, total: 3 }], current: 'default', read_only: false } }))
@@ -50,15 +51,6 @@ test("kanban card dialog shows only the server's actions and confirms leaving Ru
   await expect(dialog.getByRole('button', { name: 'Unblock', exact: true })).toHaveCount(0)
   await expectMoves(page, dialog, ['running', 'triage', 'todo', 'ready'])
   await page.screenshot({ path: testInfo.outputPath(`kanban-running-${testInfo.project.name}.png`) })
-  await dialog.getByRole('button', { name: 'Complete', exact: true }).click()
-  const confirm = page.getByRole('alertdialog', { name: 'Leave Running?' })
-  await expect(confirm).toBeVisible()
-  expect(writes).toEqual([])
-  await page.screenshot({ path: testInfo.outputPath(`kanban-leave-running-${testInfo.project.name}.png`) })
-  await confirm.getByRole('button', { name: 'Continue' }).click()
-  await expect.poll(() => writes).toEqual([{ path: '/api/kanban/tasks/R1/patch', body: { status: 'done', confirm_running_exit: true, board: 'default' } }])
-  await expect(confirm).toHaveCount(0)
-  await expect(dialog.getByRole('status')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
 

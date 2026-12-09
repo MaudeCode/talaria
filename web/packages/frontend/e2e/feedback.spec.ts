@@ -18,13 +18,20 @@ test('Send feedback closes at once and a rate limit reopens the draft', async ({
   await dialog.getByText('Show diagnostics').click()
   await expect(dialog.locator('[data-feedback-diagnostics]')).toHaveText(diagnostics.text)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  /** The title field and Send each scroll fully into view. */
+  const reachable = async () => {
+    for (const control of [dialog.getByRole('textbox', { name: 'Title' }), dialog.getByRole('button', { name: 'Send', exact: true })]) {
+      await control.scrollIntoViewIfNeeded()
+      await expect(control).toBeInViewport({ ratio: 1 })
+    }
+  }
+  await reachable()
   await page.screenshot({ path: testInfo.outputPath('feedback.png') })
   if (testInfo.project.name === 'desktop') {
     await expectNoOverflow(page, 'feedback', async (name) => {
-      await dialog.getByRole('button', { name: 'Send', exact: true }).scrollIntoViewIfNeeded()
-      await expect(dialog.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 1 })
+      await reachable()
       await page.screenshot({ path: testInfo.outputPath(`${name}.png`) })
-    })
+    }, dialog)
   }
 
   const details = dialog.getByRole('textbox', { name: 'Details' })

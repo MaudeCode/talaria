@@ -2,24 +2,17 @@ import type { Locator } from '@playwright/test'
 import { expect, settle, test } from './fixtures'
 
 test.describe('shell', () => {
-  test('home renders the chat shell without console errors', async ({ page, errors }) => {
-    await page.goto('/')
-    await settle(page)
-    await expect(page.getByRole('textbox').first()).toBeVisible()
-    expect(errors).toEqual([])
-  })
-
   const HUBS = ['/tasks', '/kanban', '/skills', '/memory', '/groups', '/todos', '/insights']
 
   test('every hub renders', async ({ page }, testInfo) => {
     await page.goto('/')
     await settle(page)
     if (testInfo.project.name === 'mobile') {
-      // The tiled column is desktop-only; mobile reaches hubs by URL.
-      for (const path of HUBS) {
+      // The tiled column is desktop-only; mobile reaches hubs by URL. Bare Settings opens its first section.
+      for (const path of [...HUBS, '/settings']) {
         await page.goto(path)
         await settle(page)
-        await expect(page, path).toHaveURL(new RegExp(`${path}$`))
+        await expect(page, path).toHaveURL(new RegExp(`${path === '/settings' ? '/settings/appearance' : path}$`))
       }
       return
     }
@@ -95,15 +88,6 @@ test.describe('shell', () => {
     expect(await shown('#main .main-view-title'), 'detail title').toBe(true)
     await expect(page.getByRole('button', { name: 'Back' })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('hub-title-skill-detail.png') })
-  })
-
-  test('the settings hub and a settings section deep link each render at their own path', async ({ page }) => {
-    await page.goto('/settings')
-    await settle(page)
-    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
-    await page.goto('/settings/appearance')
-    await settle(page)
-    await expect(page).toHaveURL(/\/settings\/appearance$/)
   })
 
   test('deep links load assets through the relative base href', async ({ page, errors }) => {

@@ -2,12 +2,10 @@ import { mkdirSync } from 'node:fs'
 import { bootTestServer } from '../../server/dist/test/harness.js'
 import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
 import { Session } from '../../server/dist/sessions/session.js'
-import { expect, settle, test } from './fixtures'
+import { expect, expectNoOverflow, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
-/** Phone, the Duo outer display and split view, and the Duo inner display (foldable-web viewports). */
-const WIDTHS = [[382, 580], [385, 571], [669, 867], [951, 585]] as const
 
 // TAL-1974: the agent opens the session's terminal with the harness toolset's `terminal_open` and reads it with
 // `terminal_read`; the transcript card's Open shows the same live terminal in the pane beside the chat, focused.
@@ -60,14 +58,13 @@ test('a terminal the agent opened shows its card, and Open focuses the live pane
     expect('result' in read && (read.result as { running: boolean }).running, 'the same terminal is still live').toBe(true)
     await shot('pane')
 
-    const original = page.viewportSize()
-    for (const [width, height] of WIDTHS) {
-      await page.setViewportSize({ width, height })
-      await card.scrollIntoViewIfNeeded()
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
-      await shot(`pane-${String(width)}`)
+    // The Duo sizes are set here, so one project runs them.
+    if (testInfo.project.name === 'desktop') {
+      await expectNoOverflow(page, 'pane', async (name) => {
+        await card.scrollIntoViewIfNeeded()
+        await shot(name)
+      })
     }
-    if (original) await page.setViewportSize(original)
   } finally {
     await page.goto('about:blank')
     server.deps.terminals.closeAll()

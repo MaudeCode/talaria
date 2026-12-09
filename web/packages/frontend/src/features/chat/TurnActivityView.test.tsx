@@ -41,6 +41,9 @@ function settled(scene: Record<string, unknown>): TurnActivity {
 const proseRow = (id: string, text: string) => ({ row_id: id, role: 'prose', text })
 const toolRow = (id: string, group = 'group:0') => ({ row_id: `tool:${id}`, role: 'tool', group_id: group, tool: { id, name: 'read_file', kind: 'read', target: `${id}.txt`, preview: null, result: `Contents of ${id}`, done: true, is_error: false, duration: null, cost_usd: null } })
 type SceneRows = NonNullable<Message['_anchor_activity_scene']>['activity_rows']
+/** The turn's parts in document order: prose bodies, tool rows and steers (a steer's own body is part of the steer). */
+const partKinds = (root: HTMLElement) => [...root.querySelectorAll('.msg-body:not([data-activity-steering] *), [data-tool-id], [data-activity-steering]')]
+  .map((node) => node.hasAttribute('data-activity-steering') ? 'steering' : node.hasAttribute('data-tool-id') ? 'tool' : 'prose')
 const rows = (...list: Record<string, unknown>[]): SceneRows => list.map((row, order_index) => ({ ...row, order_index })) as SceneRows
 function completed(id: string, group = 'group:0') { return { event: 'tool_complete', data: { id, name: 'read_file', kind: 'read', target: `${id}.txt`, result: `Contents of ${id}`, group_id: group } } as const }
 
@@ -493,10 +496,37 @@ describe('turn worklog presentation', () => {
     if (mode === 'compact_worklog') fireEvent.click(view.container.querySelector('.tool-worklog-summary')!)
     expect(view.container.querySelector('[data-activity-steering]')).toHaveTextContent('Stop after the next sleep')
     expect(view.container.querySelectorAll('[data-activity-sequence-group]')).toHaveLength(0)
+    if (mode === 'compact_worklog') expect(partKinds(view.container)).toEqual(['prose', 'tool', 'steering', 'tool', 'prose'])
     if (mode === 'hide_all_activity') {
       expect(view.container.querySelectorAll('[data-tool-id]')).toHaveLength(0)
       expect(screen.getByText('Done.')).toBeVisible()
     }
+  })
+
+  /** Opens a collapsed worklog and returns its summary. */
+  const openWorklog = (view: ReturnType<typeof render>) => {
+    const summary = view.container.querySelector('.tool-worklog-summary')!
+    if (summary.getAttribute('aria-expanded') === 'false') fireEvent.click(summary)
+    return summary
+  }
+
+  it('restores an explicit final answer outside the worklog', () => {
+    const view = render(<View activity={persistedActivity(projectMessages([sceneCases.explicitFinal as Message])[0]!)} />)
+    openWorklog(view)
+    expect(view.container.querySelector('[data-tool-id="call-1"]')).not.toBeNull()
+    expect(screen.getAllByText('Done.')).toHaveLength(1)
+    expect(view.container.querySelector('.activity-body')).not.toHaveTextContent('Done.')
+  })
+
+  it('restores a steer still running with no answer yet after the prose before it', () => {
+    const view = render(<View activity={persistedActivity(projectMessages([sceneCases.activeSteering as Message])[0]!)} />)
+    const summary = openWorklog(view)
+    expect(view.container.querySelector('[data-activity-steering]')).toHaveTextContent('Stop now')
+    expect(view.container.querySelectorAll('[data-activity-sequence-group]')).toHaveLength(0)
+    expect(partKinds(view.container)).toEqual(['prose', 'steering'])
+    expect(view.container.querySelector('[data-final-answer]')).toBeNull()
+    expect(summary).not.toHaveTextContent('Worked')
+    expect(screen.getByText('First phase.')).toBeVisible()
   })
 
   it('keeps a consumed steer visible as a user message between Worked phases after the turn settles', () => {
