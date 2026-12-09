@@ -281,8 +281,8 @@ public struct ProviderQuotaWindow: Codable, Equatable, Sendable {
         projectionEligible = container.decodeLossyBoolIfPresent(forKey: .projectionEligible)
         urgency = try? container.decodeIfPresent(ProviderQuotaUrgencyLevels.self, forKey: .urgency)
         paceNeedsRefresh = container.decodeLossyBoolIfPresent(forKey: .paceNeedsRefresh)
-        shortLabel = container.decodeLossyStringIfPresent(forKey: .shortLabel)
-        compact = container.decodeLossyBoolIfPresent(forKey: .compact)
+        shortLabel = try container.decodeIfPresent(String.self, forKey: .shortLabel)
+        compact = try container.decodeIfPresent(Bool.self, forKey: .compact)
     }
 }
 
