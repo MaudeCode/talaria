@@ -10,7 +10,7 @@ test('completion sound settings stay local and preview uses browser audio', asyn
     Object.assign(window, { audioAttempts: attempts })
     HTMLMediaElement.prototype.play = function () { attempts.push(this.src); return Promise.resolve() }
   })
-  // The server's Notification sound switch starts on, so every change below is a completion-audio choice: none may reach the server.
+  // Force the server's Notification sound switch on, so every change below is a completion-audio choice: none may reach the server.
   await page.route('**/api/settings', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
     const response = await route.fetch()

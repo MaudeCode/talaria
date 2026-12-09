@@ -3,12 +3,10 @@ import { join } from 'node:path'
 import { bootTestServer } from '../../server/dist/test/harness.js'
 import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
 import { Session } from '../../server/dist/sessions/session.js'
-import { expect, settle, test } from './fixtures'
+import { expect, expectNoOverflow, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
-/** Phone, the Duo outer display and split view, and the Duo inner display (foldable-web viewports). */
-const WIDTHS = [[382, 580], [385, 571], [669, 867], [951, 585]] as const
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000010000000100802000000909168360000001649444154789c63d0a83841126218d530aa61f86a0000c34a681005a20e7b0000000049454e44ae426082', 'hex')
 /** The page reports what its sandbox lets it reach: its cookie, and the API the app it sits in serves. */
 const PAGE = `<!doctype html><html><body style="font-family:sans-serif;margin:12px"><h1 style="font-size:18px">Release checklist</h1><ul><li>Build passes</li><li>Notes written</li></ul>
@@ -90,18 +88,14 @@ test('renders every show block kind, and the HTML frame reaches neither the sess
       await shot(`kind-${String(index)}`)
     }
 
-    // The widths are set here, so one project runs them.
+    // The Duo sizes are set here, so one project runs them.
     if (testInfo.project.name === 'desktop') {
-      const original = page.viewportSize()
-      for (const [width, height] of WIDTHS) {
-        await page.setViewportSize({ width, height })
+      await expectNoOverflow(page, 'shown blocks', async (name) => {
         for (const index of [2, 3, 5]) {
           await block(index).scrollIntoViewIfNeeded()
-          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
-          await shot(`block-${String(index)}-${String(width)}`)
+          await shot(`${name}-block-${String(index)}`)
         }
-      }
-      if (original) await page.setViewportSize(original)
+      })
     }
 
     // Open on the text file shows it on the side panel's Files page.
@@ -171,16 +165,12 @@ test('renders delivered files with Download, and notes one that changed after de
     expect(await Promise.all([1, 2].map((index) => block(index).innerText()))).toEqual(rows.slice(1))
     await shot('changed')
 
-    // The widths are set here, so one project runs them.
+    // The Duo sizes are set here, so one project runs them.
     if (testInfo.project.name === 'desktop') {
-      const original = page.viewportSize()
-      for (const [width, height] of WIDTHS) {
-        await page.setViewportSize({ width, height })
+      await expectNoOverflow(page, 'delivered report', async (name) => {
         await block(0).scrollIntoViewIfNeeded()
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
-        await shot(`width-${String(width)}`)
-      }
-      if (original) await page.setViewportSize(original)
+        await shot(name)
+      })
     }
 
     // Open on the text report shows it on the side panel's Files page.

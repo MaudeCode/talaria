@@ -58,7 +58,7 @@ describe('UpdatingDialog step details (TAL-2843)', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it('keeps the output tail in a disclosure under the restarting step', () => {
+  it('keeps the output tail in a disclosure under the restarting step, after the finished step\'s time', () => {
     const { dialog } = show(FIXTURES.restarting)
     const restarting = step(dialog, 'Restarting Talaria Web')
     expect(times(dialog)[0]).toBe('20s')

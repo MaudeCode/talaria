@@ -4,7 +4,7 @@ import { serverSummary } from '../../server/dist/tools/mcp.js'
 // Service-worker requests bypass page routing; these fixtures own every response.
 test.use({ serviceWorkers: 'block' })
 
-/** The phone row is where these pages can overflow; McpSection.test.tsx and the server's mcp.test.ts own the behaviour. */
+/** These pages can overflow at phone width, so the flows run once there; McpSection.test.tsx and the server's mcp.test.ts also own the behaviour. */
 const PHONE_ONLY = 'one phone-width run guards the layout'
 
 const TOOLS = [
