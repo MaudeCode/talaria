@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import sceneCases from './__fixtures__/activity-scene-boundaries.json'
+import canonicalScene from './__fixtures__/activity-scene.json'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +16,10 @@ import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import { MessageSchema } from '@maudecode/talaria-web-contracts'
 import { stubAnimate } from '../../test/animate'
 import { toolText } from '../../i18n/toolText'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fetchAnchorScene } from '../../api/endpoints'
+
+vi.mock('../../api/endpoints', async (importOriginal) => ({ ...await importOriginal<typeof import('../../api/endpoints')>(), fetchAnchorScene: vi.fn() }))
 
 afterEach(() => { cleanup(); localStorage.clear() })
 
@@ -811,5 +816,26 @@ describe('live turn motion (TAL-1753)', () => {
     fireEvent.click(summary)
     expect([summary.getAttribute('aria-expanded'), body.hidden]).toEqual(['false', true])
     expect(motion.calls).toHaveLength(0)
+  })
+})
+
+describe('recovered worklog history', () => {
+  const message = canonicalScene.session.messages[0]! as unknown as Message
+  const scene = message._anchor_activity_scene!
+  it.each([false, true])('keeps the canonical scene\'s order and nested reasoning when earlier steps load: paginated %s', async (paginated) => {
+    vi.mocked(fetchAnchorScene).mockResolvedValue({ scene_ref: 'canonical-scene', start: 0, end: 2, total: 3, complete: true, rows: scene.activity_rows.slice(0, 2) })
+    const shipped = { ...message, _anchor_activity_scene: { ...scene, activity_rows_offset: paginated ? 2 : 0, activity_scene_ref: 'canonical-scene', activity_rows: paginated ? scene.activity_rows.slice(2) : scene.activity_rows } } as Message
+    const activity = persistedActivity(groupAssistantTurns(projectMessages([shipped]))[0]!)
+    const view = render(<QueryClientProvider client={new QueryClient()}><WorklogDisclosureProvider scope="profile/s"><TurnActivityView activity={activity} mode="compact_worklog" sessionId="abc123" /></WorklogDisclosureProvider></QueryClientProvider>)
+    fireEvent.click(view.container.querySelector('.tool-worklog-summary')!)
+    if (paginated) fireEvent.click(screen.getByRole('button', { name: 'Show 2 earlier steps' }))
+    expect(await screen.findByText('Before tool.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /earlier steps/ })).toBeNull()
+    expect(fetchAnchorScene).toHaveBeenCalledTimes(paginated ? 1 : 0)
+    fireEvent.click(view.container.querySelector('[data-activity-sequence-group] > button')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Planning implementation' }))
+    expect(screen.getByText('I should inspect now.')).toBeInTheDocument()
+    const order = [...view.container.querySelectorAll('.msg-body, .thinking-card, [data-tool-id]')].map((node) => node.getAttribute('data-tool-id') ?? (node.classList.contains('thinking-card') ? 'thinking' : node.textContent))
+    expect(order).toEqual(['Before tool.', 'thinking', 'call-1', 'After tool.'])
   })
 })

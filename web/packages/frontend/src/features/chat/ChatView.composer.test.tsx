@@ -191,32 +191,35 @@ it.each(['high', 'default'])('routes native /reasoning %s with the current conve
 })
 
 it.each([
-  ['shown', 200, null],
-  ['refused', 400, 'Reasoning display is locked'],
-] as const)('finishes /reasoning hide at once and reports only a refusal: %s (TAL-1384)', async (_, status, error) => {
+  ['hide', 200, null],
+  ['hide', 400, 'Reasoning display is locked'],
+  ['show', 200, null],
+] as const)('finishes /reasoning %s at once and reports only a refusal: %i (TAL-1384)', async (display, status, error) => {
+  const shown = display === 'show'
   let answer!: () => void
   const held = new Promise<void>((resolve) => { answer = resolve })
-  const adapter = createMemoryAdapter({ routes: { 'POST /api/reasoning': async () => { await held; return status === 200 ? [200, { show_reasoning: false }] : [status, { error }] } } })
+  const adapter = createMemoryAdapter({ routes: { 'POST /api/reasoning': async () => { await held; return status === 200 ? [200, { show_reasoning: shown }] : [status, { error }] } } })
   configureClient({ transport: adapter })
   const showToast = vi.spyOn(toast, 'showToast').mockImplementation(() => undefined)
-  const session = sessionFixture({ session_id: 'display-chat', model: 'shared-model' })
+  const session = sessionFixture({ session_id: 'display-chat', model: 'shared-model', show_reasoning: !shown })
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
   const view = render(<QueryClientProvider client={qc}><ChatView sessionId={session.session_id} /></QueryClientProvider>)
   await waitFor(() => expect(qc.isFetching()).toBe(0))
-  vi.mocked(api.classifyCommand).mockResolvedValue({ kind: 'client', name: 'reasoning', args: 'hide' })
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: '/reasoning hide' } })
+  expect(view.container.querySelector('#mainChat')).toHaveAttribute('data-show-reasoning', String(!shown))
+  vi.mocked(api.classifyCommand).mockResolvedValue({ kind: 'client', name: 'reasoning', args: display })
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: `/reasoning ${display}` } })
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', code: 'Enter' })
   await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''))
   await waitFor(() => expect(adapter.calls.filter((call) => call.url.pathname.endsWith('/api/reasoning'))).toHaveLength(1))
-  expect(JSON.parse(adapter.calls.find((call) => call.url.pathname.endsWith('/api/reasoning'))!.body as string)).toEqual({ display: 'hide' })
-  expect(view.container.querySelector('#mainChat')).toHaveAttribute('data-show-reasoning', 'false')
-  if (!error) vi.mocked(api.fetchSession).mockResolvedValue({ session: { ...session, show_reasoning: false } })
+  expect(JSON.parse(adapter.calls.find((call) => call.url.pathname.endsWith('/api/reasoning'))!.body as string)).toEqual({ display })
+  expect(view.container.querySelector('#mainChat')).toHaveAttribute('data-show-reasoning', String(shown))
+  if (!error) vi.mocked(api.fetchSession).mockResolvedValue({ session: { ...session, show_reasoning: shown } })
   answer()
   if (error) {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(error, 4000, 'error'))
-    await waitFor(() => expect(view.container.querySelector('#mainChat')).toHaveAttribute('data-show-reasoning', 'true'))
+    await waitFor(() => expect(view.container.querySelector('#mainChat')).toHaveAttribute('data-show-reasoning', String(!shown)))
   }
   else { await waitFor(() => expect(qc.isMutating()).toBe(0)); expect(showToast).not.toHaveBeenCalledWith(expect.anything(), 4000, 'error') }
   view.unmount()

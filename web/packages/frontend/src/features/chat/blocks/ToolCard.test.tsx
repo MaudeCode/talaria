@@ -11,11 +11,12 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { switchProfile } from '../../../api/endpoints'
+import { queryWrapper } from '../../../test/fixtures'
 
 vi.mock('../../workspace/openFileRequest', () => ({ requestOpenFile: vi.fn() }))
 vi.mock('../../background/openAgentRequest', () => ({ requestOpenAgent: vi.fn() }))
 vi.mock('../../screen/openScreenRequest', () => ({ requestOpenScreen: vi.fn() }))
-vi.mock('../../../api/endpoints', async (actual) => ({ ...(await actual<typeof import('../../../api/endpoints')>()), switchProfile: vi.fn(() => Promise.resolve({ profiles: [] })), fetchBootstrap: vi.fn(async () => (await import('../../../schemas/adapters/memory')).DEFAULT_BOOTSTRAP) }))
+vi.mock('../../../api/endpoints', async (actual) => ({ ...(await actual<typeof import('../../../api/endpoints')>()), switchProfile: vi.fn(() => Promise.resolve({ profiles: [] })), fetchOutboundDraft: vi.fn(() => new Promise(() => undefined)), fetchBootstrap: vi.fn(async () => (await import('../../../schemas/adapters/memory')).DEFAULT_BOOTSTRAP) }))
 import { requestOpenAgent } from '../../background/openAgentRequest'
 import { requestOpenScreen } from '../../screen/openScreenRequest'
 
@@ -467,4 +468,9 @@ it('offers Open screen only on a live computer row the server marks, which asks 
   render(<ToolCard call={{ ...computer, screenAction: true }} sessionId="s1" />)
   fireEvent.click(screen.getByRole('button', { name: 'Open screen' }))
   expect(requestOpenScreen).toHaveBeenCalledWith({ sessionId: 's1' })
+})
+
+it('mounts the outbound draft review for a result that references a draft', () => {
+  render(<ToolCard call={{ ...call, name: 'draft_card', kind: 'write', resultView: { text: 'Draft prepared', outbound_draft: { draft_id: 'd_1234abcd', card: 1 } } }} sessionId="s1" />, { wrapper: queryWrapper() })
+  expect(screen.getByRole('region', { name: 'Outbound draft' })).toBeInTheDocument()
 })

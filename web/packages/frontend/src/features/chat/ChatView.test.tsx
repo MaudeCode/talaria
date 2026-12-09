@@ -43,7 +43,7 @@ vi.mock('../../api/endpoints', async (original) => ({
   fetchClarifyPending: () => Promise.resolve({ pending: null }),
   fetchAgentHealth: () => Promise.resolve({ available: true }),
   branchSession: vi.fn(() => Promise.resolve({ session_id: 'branched' })),
-  clearSession: vi.fn(), undoSession: vi.fn(), setSessionToolsets: vi.fn(), setSessionYolo: vi.fn(), setReasoningEffort: vi.fn(), setPersonality: vi.fn(), ownerAction: vi.fn(), updateSession: vi.fn(), modelCommand: vi.fn(),
+  clearSession: vi.fn(), undoSession: vi.fn(), setSessionToolsets: vi.fn(), setSessionYolo: vi.fn(), setReasoningEffort: vi.fn(), setPersonality: vi.fn(), fetchPersonalities: vi.fn(), ownerAction: vi.fn(), updateSession: vi.fn(), modelCommand: vi.fn(),
 }))
 // Probe the real row bodies inside their existing React.memo boundary, without a production test prop.
 vi.mock('./MessageRow', async (original) => {
@@ -382,6 +382,21 @@ it.each([
   await act(async () => { refuse(refusal()); await Promise.resolve() })
   await waitFor(() => expect(shown(lastComposer())).toEqual(confirmed))
   expect(showToast).toHaveBeenCalledWith('Refused by the server', 4000, 'error')
+})
+
+it.each([
+  ['listed', [{ name: 'pirate', description: 'Talk like a pirate' }, { name: 'calm', description: 'Calm helper' }], 'pirate · calm'],
+  ['none configured', [], null],
+] as const)('/personality alone lists the personalities and changes nothing: %s (TAL-612)', async (_, personalities, listed) => {
+  vi.mocked(api.fetchPersonalities).mockResolvedValue({ personalities: [...personalities], autocomplete_names: personalities.map((p) => p.name) })
+  const toasts = within(render(<Toaster />).container)
+  chat(false)
+  await screen.findByText('Persisted answer')
+  await waitFor(() => expect(lastComposer().session).not.toBeNull())
+  await expect(lastComposer().onLocalCommand('personality', '')).resolves.toBe(true)
+  if (listed) expect(await toasts.findByText(listed)).toBeInTheDocument()
+  else expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/^No personalities found/), 4000)
+  expect(api.setPersonality).not.toHaveBeenCalled()
 })
 
 it('/model shows the server\'s parsed result at once and rolls a refused write back, never pinning its raw arguments (TAL-1814)', async () => {

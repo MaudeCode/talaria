@@ -94,7 +94,6 @@ async function runningSession(page: Page, sid: string) {
 /** TAL-743: a steer empties the composer when it is sent, like any send; a refused or failed one comes back after newer text. */
 for (const [name, typed, answer] of [
   ['accepted', 'Check the backup logs too', { accepted: true, fallback: null, stream_id: 'x', steer_id: 'x' }],
-  ['accepted via /steer', '/steer Check the backup logs too', { accepted: true, fallback: null, stream_id: 'x', steer_id: 'x' }],
   ['refused', 'Check the backup logs too', { accepted: false, fallback: 'not_running', stream_id: null }],
   ['failed', 'Check the backup logs too', null],
 ] as const) {

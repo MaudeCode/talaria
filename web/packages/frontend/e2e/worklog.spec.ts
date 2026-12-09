@@ -1,4 +1,3 @@
-import canonicalScene from '../src/features/chat/__fixtures__/activity-scene.json' with { type: 'json' }
 import { createServer, type ServerResponse } from 'node:http'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
@@ -7,7 +6,6 @@ import { REVEAL_MS } from '../src/lib/motion'
 import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
 import { publicToolFrame, redactSessionData } from '../../server/dist/redact.js'
 import { LiveActivityGroups } from '../../server/dist/sessions/activity-groups.js'
-import { reasoningProjection } from '../../server/dist/sessions/reasoning-display.js'
 
 /** Mocked transcripts pass through the server's own turn and public projection, so the page sees exactly what the server sends. */
 const asServer = (messages: unknown[]): unknown[] => redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages as unknown[]
@@ -394,25 +392,6 @@ test('recovered worklog can fetch its omitted history', async ({ page, errors },
   if (testInfo.project.name === 'mobile') expect(transparent.height).toBeGreaterThanOrEqual(44)
 })
 
-for (const paginated of [false, true]) {
-test(`canonical recovered scene preserves ordering and nested reasoning: ${paginated ? 'paginated' : 'complete'}`, async ({ page }) => {
-  const message = canonicalScene.session.messages[0]!
-  const scene = message._anchor_activity_scene
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { ...canonicalScene.session, messages: [{ ...message, _anchor_activity_scene: { ...scene, activity_rows_offset: paginated ? 2 : 0, activity_scene_ref: 'canonical-scene', activity_rows: paginated ? scene.activity_rows.slice(2) : scene.activity_rows } }] } } }))
-  await page.route('**/api/session/anchor-scene?**', (route) => route.fulfill({ json: { scene_ref: 'canonical-scene', start: 0, end: 2, total: 4, complete: true, rows: scene.activity_rows.slice(0, 2) } }))
-  await page.goto('/session/abc123')
-  await page.locator('.tool-worklog-summary').first().click()
-  if (paginated) await page.getByRole('button', { name: 'Show 2 earlier steps' }).click()
-  await page.locator('[data-activity-sequence-group] > button').click()
-  await page.getByRole('button', { name: 'Planning implementation' }).click()
-  await expect(page.getByText('I should inspect now.', { exact: true })).toBeVisible()
-  await expect(page.locator('[data-tool-id="call-1"] > button')).toBeVisible()
-  const order = await page.locator('.assistant-turn .msg-body, .assistant-turn .thinking-card, .assistant-turn [data-tool-id]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tool-id') ?? (node.classList.contains('thinking-card') ? 'thinking' : node.textContent)))
-  expect(order).toEqual(['Before tool.', 'thinking', 'call-1', 'After tool.'])
-  await expect(page.getByText('After tool.', { exact: true })).toHaveCount(1)
-})
-}
-
 test('transcript loading sheen uses stepped timing in the built cascade', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const gate = Promise.withResolvers<undefined>()
@@ -708,47 +687,4 @@ test('a draft typed mid-turn gets a steer arrow beside Stop (TAL-428)', async ({
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
-})
-
-test('reasoning display follows the server and hides optimistically (TAL-996)', async ({ page }, testInfo) => {
-  let show = true
-  let release!: () => void
-  const gate = new Promise<void>((resolve) => { release = resolve })
-  const messages = [
-    { role: 'user', content: 'Check this calculation', _turn_id: 'reasoning-turn' },
-    { role: 'assistant', content: 'The calculation is correct.', reasoning: 'I checked each step against the original values.', _turn_id: 'reasoning-turn' },
-  ]
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-    session_id: 'reasoning-display', title: 'Check the calculation', show_reasoning: show,
-    messages: reasoningProjection(hydrateAnchorActivityScenes(withTurnIds(messages), {}, { showReasoning: show }), show),
-  } } }))
-  await page.route('**/api/reasoning', async (route) => {
-    if (route.request().method() === 'POST') {
-      const display = route.request().postDataJSON().display
-      if (display === 'hide') await gate
-      show = display === 'show'
-    }
-    await route.fulfill({ json: { show_reasoning: show, reasoning_effort: 'high' } })
-  })
-  await page.goto('/session/reasoning-display')
-  const summary = page.locator('.tool-worklog-summary').first()
-  await expect(summary).toBeVisible()
-  await summary.click()
-  await expect(page.locator('.thinking-card')).toBeVisible()
-  await page.locator('.thinking-card-header').click()
-  await expect(page.getByText('I checked each step against the original values.', { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath(`reasoning-before-${testInfo.project.name}.png`), fullPage: true })
-  const composer = page.locator('textarea').first()
-  await composer.fill('/reasoning hide')
-  await page.getByRole('button', { name: 'Send message', exact: true }).click()
-  await expect(page.locator('.thinking-card')).not.toBeVisible()
-  release()
-  await expect(page.locator('.thinking-card')).toHaveCount(0)
-  await expect(page.getByText('The calculation is correct.', { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath(`reasoning-after-${testInfo.project.name}.png`), fullPage: true })
-  await composer.fill('/reasoning show')
-  await page.getByRole('button', { name: 'Send message', exact: true }).click()
-  await expect(summary).toBeVisible()
-  if (await summary.getAttribute('aria-expanded') === 'false') await summary.click()
-  await expect(page.locator('.thinking-card')).toBeVisible()
 })

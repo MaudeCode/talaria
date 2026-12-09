@@ -168,22 +168,17 @@ test('ignoring Agent updates shows the server status and removes the Agent actio
   await page.screenshot({ path: testInfo.outputPath('agent-ignored.png'), fullPage: true })
 })
 
-for (const scenario of [
-  { name: 'private-access', update: { behind: null, manual_update: true, error: 'Synthetic release access unavailable' }, status: 'Talaria Web update check failed' },
-  { name: 'local-changes', update: { behind: 1, manual_update: true, dirty: true }, status: 'Local changes block Talaria Web updates' },
-]) {
-  test(`Web updates: ${scenario.name}`, async ({ page }, testInfo) => {
-    await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({ cached: false, webui: scenario.update, agent: { behind: 0 } }) }))
-    await page.goto('/settings/system')
-    await settle(page)
-    await expect(page.getByText(scenario.status, { exact: true })).toBeVisible()
-    await expect(page.getByText('Talaria Web is up to date', { exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /^update web$/i })).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'Install updates manually' })).toHaveAttribute('href', 'https://github.com/MaudeCode/talaria/releases')
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: testInfo.outputPath(`${scenario.name}.png`), fullPage: true })
-  })
-}
+test('Web updates: a failed check offers the manual install link', async ({ page }, testInfo) => {
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({ cached: false, webui: { behind: null, manual_update: true, error: 'Synthetic release access unavailable' }, agent: { behind: 0 } }) }))
+  await page.goto('/settings/system')
+  await settle(page)
+  await expect(page.getByText('Talaria Web update check failed', { exact: true })).toBeVisible()
+  await expect(page.getByText('Talaria Web is up to date', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^update web$/i })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Install updates manually' })).toHaveAttribute('href', 'https://github.com/MaudeCode/talaria/releases')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('private-access.png'), fullPage: true })
+})
 
 test('Summarize with AI opens a dialog with the server summary of one pending update (TAL-759)', async ({ page }, testInfo) => {
   const summaries: unknown[] = []
@@ -221,31 +216,6 @@ test('Summarize with AI opens a dialog with the server summary of one pending up
   await agent.getByRole('button', { name: 'Summarize with AI', exact: true }).click()
   await expect(page.getByRole('dialog', { name: "What's new in Hermes Agent" }).getByText("What you'll notice", { exact: true })).toBeVisible()
   expect(summaries).toHaveLength(1)
-})
-
-test('a failed Web summary offers Retry, and Retry asks the server again (TAL-759)', async ({ page, errors }) => {
-  const summaries: unknown[] = []
-  await page.route('**/api/updates/check', (route) => route.fulfill({ json: updatesCheckView({
-    cached: true, webui: { behind: 2, release_based: true, current_version: 'web-v1.17.0', latest_version: 'web-v1.18.0', install_kind: 'npm', no_git: true, manual_update: false }, agent: { behind: 0 },
-  }) }))
-  await page.route('**/api/updates/summary', (route) => {
-    summaries.push(route.request().postDataJSON())
-    if (summaries.length === 1) return route.fulfill({ status: 500, json: { error: 'model unavailable' } })
-    return route.fulfill({ json: { ok: true, target: 'webui', current_version: 'web-v1.17.0', target_version: 'web-v1.18.0', summary: '', generated_by: 'llm', source: 'release_notes', cached: false, summary_sections: [
-      { title: "What you'll notice", items: ['Settings shows a summary of each pending update.'] },
-    ] } })
-  })
-  await page.goto('/settings/system')
-  await settle(page)
-  await page.getByRole('region', { name: 'Talaria Web', exact: true }).getByRole('button', { name: 'Summarize with AI', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: "What's new in Talaria Web" })
-  await expect(dialog.getByText("Couldn't summarize what's new.", { exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Retry', exact: true }).click()
-  await expect(dialog.getByText('Settings shows a summary of each pending update.', { exact: true })).toBeVisible()
-  await expect(dialog.getByText('web-v1.17.0 → web-v1.18.0', { exact: true })).toBeVisible()
-  expect(summaries).toEqual([{ target: 'webui' }, { target: 'webui' }])
-  // The first summary fails on purpose.
-  errors.splice(0, errors.length, ...errors.filter((e) => !/api\/updates\/summary|status of 500/.test(e)))
 })
 
 test('older Stable releases fold behind one node and install by version (TAL-946)', async ({ page }, testInfo) => {

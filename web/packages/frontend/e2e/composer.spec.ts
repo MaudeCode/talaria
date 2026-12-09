@@ -173,17 +173,6 @@ test('a status chip reports a Talaria server it cannot reach, the stopped overla
   errors.splice(0, errors.length, ...errors.filter((e) => !/health\/agent|ERR_CONNECTION_REFUSED|Failed to load resource/.test(e)))
 })
 
-test('a manual compression shows as a status chip while it runs', async ({ page }) => {
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'squeeze', title: 'Squeeze', messages: transcript('squeeze', 2) } } }))
-  await page.route('**/api/session/compress/start', (route) => route.fulfill({ json: { status: 'running' } }))
-  await page.route('**/api/session/compress/status?**', (route) => route.fulfill({ json: { status: 'running' } }))
-  await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
-  await page.goto('/session/squeeze')
-  await page.locator('#msg').fill('/compress')
-  await page.locator('#btnSend').click()
-  await expect(page.locator('.composer-notices [data-notice="runtime:compressing"]')).toContainText('Compressing context')
-})
-
 /** TAL-1006: coming back to a session whose manual compression still runs shows it from the server's start and follows it. */
 test('a manual compression still running when the session opens shows and clears with the job', async ({ page }) => {
   let done = false

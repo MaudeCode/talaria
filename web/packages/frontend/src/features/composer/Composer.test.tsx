@@ -899,6 +899,18 @@ describe('Composer', () => {
     expect(dictateLive).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['streaming dictation', true, false, true],
+    ['the composer setting hiding it', true, true, false],
+    ['no way to hear', false, false, false],
+  ] as const)('offers Talk mode in Send\'s place only when the browser can hear and the setting allows it: %s (TAL-2855)', async (_, streaming, hidden, offered) => {
+    vi.mocked(api.fetchTranscribeCapability).mockResolvedValue({ ok: true, available: true, provider: 'openai', streaming, warm_supported: false })
+    const { qc } = renderComposer({ ...writable, is_streaming: false }, null, noop, { hide_composer_voice_mode: hidden })
+    await waitFor(() => { expect(api.fetchTranscribeCapability).toHaveBeenCalled() })
+    await waitFor(() => { expect(qc.isFetching()).toBe(0) })
+    expect(screen.queryByRole('button', { name: 'Talk mode' }) !== null).toBe(offered)
+  })
+
   it('offers no send, command or session controls for a session the server marks read-only (TAL-312)', () => {
     renderComposer({ session_id: 'child', title: 'Delegated child', is_streaming: false, read_only: true, can_branch: false, can_pin: false, can_archive: false, can_delete: false, can_duplicate: false, can_share: true, source_tag: 'subagent', source_kind: 'subagent', is_messaging_session: false, sort_ts: 0 })
     expect(screen.getByRole('note')).toHaveTextContent('read-only')
@@ -1439,14 +1451,14 @@ describe('Composer', () => {
     expect(api.startChat).not.toHaveBeenCalled()
   })
 
-  it('sends a steer with its id and shows it as sending until the server has it (TAL-425)', async () => {
+  it.each(['Check the backup logs too', '/steer Check the backup logs too'])('sends a steer with its id and shows it as sending until the server has it: %s (TAL-425)', async (typed) => {
     vi.mocked(api.steerChat).mockResolvedValue({ accepted: true, steer_id: 'ignored' })
     renderComposer(writable, running())
-    await userEvent.type(screen.getByRole('textbox'), 'Check b too{Enter}')
+    await userEvent.type(screen.getByRole('textbox'), `${typed}{Enter}`)
     await waitFor(() => expect(api.steerChat).toHaveBeenCalled())
-    expect(getStreamState().turns.s1!.pendingSteers).toMatchObject([{ text: 'Check b too', state: 'sending' }])
+    expect(getStreamState().turns.s1!.pendingSteers).toMatchObject([{ text: 'Check the backup logs too', state: 'sending' }])
     const steerId = getStreamState().turns.s1!.pendingSteers[0]!.steerId
-    expect(api.steerChat).toHaveBeenCalledWith({ session_id: 's1', text: 'Check b too', steer_id: steerId })
+    expect(api.steerChat).toHaveBeenCalledWith({ session_id: 's1', text: 'Check the backup logs too', steer_id: steerId })
     expect(screen.getByRole('textbox')).toHaveValue('')
   })
 

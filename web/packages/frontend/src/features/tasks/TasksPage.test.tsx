@@ -195,6 +195,27 @@ describe('TasksPage', () => {
     expect(showToast).toHaveBeenCalledWith('This Hermes Agent can\'t stop a running task', 4000, 'error')
   })
 
+  it('polls an accepted Stop every few seconds until the server settles the run as stopped (TAL-1819)', async () => {
+    const live: CronJob = { ...full, running: true, shown_state: 'running', can_stop: true }
+    const detail = await openJob('Digest', [live])
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(api.fetchCrons).mockResolvedValue(cronList([{ ...live, can_stop: false, stopping: true, shown_state: 'stopping' }]))
+      vi.mocked(api.cronAction).mockResolvedValue({ ok: true, job_id: full.id!, status: 'stopping' })
+      const reads = vi.mocked(api.fetchCrons).mock.calls.length
+      fireEvent.click(detail.getByRole('button', { name: /^stop$/i }))
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith('Stopping job'))
+      await waitFor(() => expect(api.fetchCrons).toHaveBeenCalledTimes(reads + 1))
+      expect(screen.getByTestId('cron-detail')).toHaveAttribute('data-state', 'stopping')
+      vi.mocked(api.fetchCrons).mockResolvedValue(cronList([{ ...live, running: false, shown_state: 'active', can_stop: false, stopping: false, last_status: 'cancelled', last_outcome: 'cancelled' }]))
+      await act(() => vi.advanceTimersByTimeAsync(3_000))
+      await waitFor(() => expect(screen.getByTestId('cron-detail')).toHaveAttribute('data-state', 'active'))
+      expect(detail.getByText('· stopped')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('says so when the job had already stopped by the time Stop reached the server', async () => {
     const detail = await openJob('Digest', [{ ...full, running: true, shown_state: 'running', can_stop: true }])
     vi.mocked(api.cronAction).mockResolvedValue({ ok: true, job_id: full.id!, status: 'not_running' })

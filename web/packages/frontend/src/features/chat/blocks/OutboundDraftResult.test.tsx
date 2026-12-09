@@ -50,6 +50,29 @@ it('closes an edit form and shows the edited body before acknowledgment, then ro
   expect(api.actOnOutboundDraft).toHaveBeenCalledTimes(1)
 })
 
+it('approves the edited version, then shows the refetched supersession and no Approve after a refusal', async () => {
+  let draft = fixture()
+  vi.mocked(api.fetchOutboundDraft).mockImplementation(() => Promise.resolve({ draft }))
+  vi.mocked(api.actOnOutboundDraft).mockImplementation((action) => {
+    if (action.action === 'edit') {
+      draft = { ...draft, version: 3, revision: 'edited-v3', fields: action.fields! }
+      return Promise.resolve({ draft })
+    }
+    draft = { ...draft, state: 'superseded', can_edit: false, can_approve: false }
+    return Promise.reject(new ApiError({ kind: 'http', status: 409, path: 'draft', message: 'The producer revised this draft.' }))
+  })
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  await userEvent.clear(screen.getByRole('textbox', { name: 'Body' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Body' }), 'Edited body')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Draft · Version 3')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Approve this version' }))
+  expect(await screen.findByText('Superseded · Version 3')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Approve this version' })).not.toBeInTheDocument()
+  expect(vi.mocked(api.actOnOutboundDraft).mock.calls.map(([action]) => [action.action, action.version, action.revision, action.fields?.body])).toEqual([['edit', 2, 'raw-v2', 'Edited body'], ['approve', 3, 'edited-v3', undefined]])
+})
+
 it('renders masked and unavailable states without an action the server refused', async () => {
   vi.mocked(api.fetchOutboundDraft).mockResolvedValue({ draft: { ...fixture(), masked: true, can_edit: false, can_approve: false } })
   mount()
