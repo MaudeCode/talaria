@@ -63,6 +63,7 @@ final class ProviderQuotaWidgetTests: XCTestCase {
         XCTAssertEqual(expanded[1], CGRect(x: 0, y: 188, width: 300, height: 112))
     }
 
+    /// The old-server fallback for windows without `compact` (TAL-2967); TAL-3041 deletes it.
     func testThreePeriodPresentationOrdersCompleteDurationsAndPreservesIncompleteOrder() {
         let now = Date(timeIntervalSince1970: 1_900_000_000)
         let settings = ProviderQuotaEvaluationSettings(
@@ -300,14 +301,6 @@ final class ProviderQuotaWidgetTests: XCTestCase {
             windows[1]["short_label"] = NSNull()
             windows[2]["compact"] = false
         }, ["Month", "Weekly"])
-        // A server without the fields gets the old derivation (TAL-3041 deletes it).
-        XCTAssertEqual(try shortLabels { windows in
-            windows.reverse()
-            for index in windows.indices {
-                windows[index]["short_label"] = nil
-                windows[index]["compact"] = nil
-            }
-        }, ["Month", "Week", "5h"])
     }
 
     /// TAL-1533: the App renders the server's `is_stale`, `stale_since` and `pace_needs_refresh`.
