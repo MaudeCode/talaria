@@ -8,7 +8,7 @@ struct CronJobEditorSheet: View {
     let isSaving: Bool
     let errorMessage: String?
     let allowsBlueprints: Bool
-    let onSaveResponseWrapping: ((CronResponseWrapping) async -> Void)?
+    let onSavePolicies: ((TaskPolicyPatch) async -> Void)?
     let onSave: (CronJobEditorDraft) async -> Bool
 
     @State private var draft: CronJobEditorDraft
@@ -62,7 +62,7 @@ struct CronJobEditorSheet: View {
         errorMessage: String?,
         deliveryOptions: [CronDeliveryOption]? = nil,
         allowsBlueprints: Bool = false,
-        onSaveResponseWrapping: ((CronResponseWrapping) async -> Void)? = nil,
+        onSavePolicies: ((TaskPolicyPatch) async -> Void)? = nil,
         onSave: @escaping (CronJobEditorDraft) async -> Bool
     ) {
         self.client = client
@@ -71,7 +71,7 @@ struct CronJobEditorSheet: View {
         self.saveTitle = saveTitle
         self.isSaving = isSaving
         self.errorMessage = errorMessage
-        self.onSaveResponseWrapping = onSaveResponseWrapping
+        self.onSavePolicies = onSavePolicies
         self.onSave = onSave
         self.serverDeliveryOptions = deliveryOptions
         self.initialDeliver = draft.deliver
@@ -79,6 +79,9 @@ struct CronJobEditorSheet: View {
         _draft = State(initialValue: draft)
         var baseline = baselineDraft ?? draft
         baseline.responseWrapping = draft.responseWrapping
+        baseline.toastNotifications = draft.toastNotifications
+        baseline.notifyOnSuccess = draft.notifyOnSuccess
+        baseline.notifyOnFailure = draft.notifyOnFailure
         _initialDraft = State(initialValue: baseline)
         _catalogs = State(initialValue: CronJobEditorCatalogs(client: client, includesBlueprints: allowsBlueprints))
     }
@@ -231,7 +234,7 @@ struct CronJobEditorSheet: View {
                 )
             }
             .sheetActions(
-                isEnabled: !isSaving && (wrappingOnly != nil || draft.validationMessage == nil),
+                isEnabled: !isSaving && (policiesOnly != nil || draft.validationMessage == nil),
                 isCancelEnabled: !isSaving,
                 onCancel: { dismiss() },
                 onConfirm: submit
@@ -247,16 +250,16 @@ struct CronJobEditorSheet: View {
     }
 
     private func submit() {
-        if let wrappingOnly, let onSaveResponseWrapping {
+        if let policiesOnly, let onSavePolicies {
             dismiss()
-            Task { await onSaveResponseWrapping(wrappingOnly) }
+            Task { await onSavePolicies(policiesOnly) }
             return
         }
         var submitted = draft
         if submitted.responseWrapping == initialDraft.responseWrapping {
             submitted.responseWrapping = nil
         }
-        let dismissOnSubmit = submitted.responseWrapping != nil
+        let dismissOnSubmit = onSavePolicies != nil && !changedPolicies.isEmpty
         if dismissOnSubmit { dismiss() }
         Task {
             if await onSave(submitted), !dismissOnSubmit {
@@ -426,15 +429,28 @@ struct CronJobEditorSheet: View {
     }
 
     private var formMessage: String? {
-        errorMessage ?? (wrappingOnly == nil ? draft.validationMessage : nil)
+        errorMessage ?? (policiesOnly == nil ? draft.validationMessage : nil)
     }
 
-    private var wrappingOnly: CronResponseWrapping? {
-        guard onSaveResponseWrapping != nil, let wrapping = draft.responseWrapping,
-              wrapping != initialDraft.responseWrapping else { return nil }
+    private var changedPolicies: TaskPolicyPatch {
+        TaskPolicyPatch(
+            responseWrapping: draft.responseWrapping != initialDraft.responseWrapping ? draft.responseWrapping : nil,
+            toastNotifications: draft.toastNotifications != initialDraft.toastNotifications ? draft.toastNotifications : nil,
+            notifyOnSuccess: draft.notifyOnSuccess != initialDraft.notifyOnSuccess ? draft.notifyOnSuccess : nil,
+            notifyOnFailure: draft.notifyOnFailure != initialDraft.notifyOnFailure ? draft.notifyOnFailure : nil
+        )
+    }
+
+    private var policiesOnly: TaskPolicyPatch? {
+        guard onSavePolicies != nil else { return nil }
+        let patch = changedPolicies
+        guard !patch.isEmpty else { return nil }
         var baseline = initialDraft
-        baseline.responseWrapping = wrapping
-        return draft == baseline ? wrapping : nil
+        if let wrapping = patch.responseWrapping { baseline.responseWrapping = wrapping }
+        if let toast = patch.toastNotifications { baseline.toastNotifications = toast }
+        if let onSuccess = patch.notifyOnSuccess { baseline.notifyOnSuccess = onSuccess }
+        if let onFailure = patch.notifyOnFailure { baseline.notifyOnFailure = onFailure }
+        return draft == baseline ? patch : nil
     }
 
     private var messageColor: Color {

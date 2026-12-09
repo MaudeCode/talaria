@@ -140,8 +140,8 @@ struct TaskDetailView: View {
                 isSaving: viewModel.isMutating,
                 errorMessage: viewModel.actionErrorMessage,
                 deliveryOptions: viewModel.deliveryOptions,
-                onSaveResponseWrapping: { wrapping in
-                    _ = await viewModel.updateResponseWrapping(wrapping)
+                onSavePolicies: { policies in
+                    _ = await viewModel.updatePolicies(policies)
                     handleActionResult()
                 }
             ) { draft in
@@ -311,15 +311,15 @@ struct TaskDetailView: View {
                 CronJobMetadataRow(title: String(localized: "Profile"), value: profile)
             }
 
-            if let notifyOnSuccess = viewModel.job.notifyOnSuccess {
+            if let notifyOnSuccess = viewModel.notifyOnSuccess {
                 CronJobMetadataRow(title: String(localized: "Notify on Success"), value: notifyOnSuccess ? String(localized: "On") : String(localized: "Off"))
             }
 
-            if let notifyOnFailure = viewModel.job.notifyOnFailure {
+            if let notifyOnFailure = viewModel.notifyOnFailure {
                 CronJobMetadataRow(title: String(localized: "Notify on Failure"), value: notifyOnFailure ? String(localized: "On") : String(localized: "Off"))
             }
 
-            if let toastNotifications = viewModel.job.toastNotifications {
+            if let toastNotifications = viewModel.toastNotifications {
                 CronJobMetadataRow(title: String(localized: "Toasts"), value: toastNotifications ? String(localized: "On") : String(localized: "Off"))
             }
 

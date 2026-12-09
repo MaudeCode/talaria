@@ -1,6 +1,37 @@
 import Foundation
 import Observation
 
+/// Per-task delivery and notification policy overrides that apply optimistically with rollback (TAL-2634, TAL-3064).
+public struct TaskPolicyPatch: Equatable, Sendable {
+    public var responseWrapping: CronResponseWrapping?
+    public var toastNotifications: Bool?
+    public var notifyOnSuccess: Bool?
+    public var notifyOnFailure: Bool?
+
+    public init(
+        responseWrapping: CronResponseWrapping? = nil,
+        toastNotifications: Bool? = nil,
+        notifyOnSuccess: Bool? = nil,
+        notifyOnFailure: Bool? = nil
+    ) {
+        self.responseWrapping = responseWrapping
+        self.toastNotifications = toastNotifications
+        self.notifyOnSuccess = notifyOnSuccess
+        self.notifyOnFailure = notifyOnFailure
+    }
+
+    public var isEmpty: Bool {
+        responseWrapping == nil && toastNotifications == nil && notifyOnSuccess == nil && notifyOnFailure == nil
+    }
+
+    func matches(_ job: CronJob) -> Bool {
+        (responseWrapping == nil || job.responseWrapping == responseWrapping)
+            && (toastNotifications == nil || job.toastNotifications == toastNotifications)
+            && (notifyOnSuccess == nil || job.notifyOnSuccess == notifyOnSuccess)
+            && (notifyOnFailure == nil || job.notifyOnFailure == notifyOnFailure)
+    }
+}
+
 @MainActor
 @Observable
 public final class TaskDetailViewModel {
@@ -19,22 +50,39 @@ public final class TaskDetailViewModel {
     public private(set) var actionErrorMessage: String?
     public private(set) var lastError: Error?
     public private(set) var lastMutation: CronJobListMutation?
-    private var optimisticResponseWrapping: CronResponseWrapping?
-    private var isUpdatingResponseWrapping = false
-    private var wrappingWriteGeneration = 0
+    private var optimisticPolicies = TaskPolicyPatch()
+    private var isUpdatingPolicies = false
+    private var policyWriteGeneration = 0
     private var rejectedEditorDraft: CronJobEditorDraft?
 
     public var responseWrapping: CronResponseWrapping? {
-        optimisticResponseWrapping ?? job.responseWrapping
+        optimisticPolicies.responseWrapping ?? job.responseWrapping
+    }
+
+    public var toastNotifications: Bool? {
+        optimisticPolicies.toastNotifications ?? job.toastNotifications
+    }
+
+    public var notifyOnSuccess: Bool? {
+        optimisticPolicies.notifyOnSuccess ?? job.notifyOnSuccess
+    }
+
+    public var notifyOnFailure: Bool? {
+        optimisticPolicies.notifyOnFailure ?? job.notifyOnFailure
     }
 
     public var showsMutationProgress: Bool {
-        isMutating && !isUpdatingResponseWrapping
+        isMutating && !isUpdatingPolicies
     }
 
     public var editorDraft: CronJobEditorDraft {
         var draft = rejectedEditorDraft ?? CronJobEditorDraft(job: job)
         draft.responseWrapping = responseWrapping
+        if let toastNotifications {
+            draft.toastNotifications = toastNotifications
+        }
+        draft.notifyOnSuccess = notifyOnSuccess
+        draft.notifyOnFailure = notifyOnFailure
         return draft
     }
 
@@ -129,13 +177,13 @@ public final class TaskDetailViewModel {
     public func refreshJob() async {
         guard let jobID = job.jobId else { return }
         let store = job.ownerProfile
-        let wrappingGeneration = wrappingWriteGeneration
+        let policyGeneration = policyWriteGeneration
         jobRefreshGeneration += 1
         let generation = jobRefreshGeneration
         guard let response = try? await client.crons(),
               let latest = response.jobs?.first(where: { $0.jobId == jobID && (store == nil || $0.ownerProfile == store) }),
-              generation == jobRefreshGeneration, wrappingGeneration == wrappingWriteGeneration,
-              !isUpdatingResponseWrapping, !Task.isCancelled else { return }
+              generation == jobRefreshGeneration, policyGeneration == policyWriteGeneration,
+              !isUpdatingPolicies, !Task.isCancelled else { return }
         adopt(latest)
     }
 
@@ -255,7 +303,15 @@ public final class TaskDetailViewModel {
         }
 
         let wrapping = job.responseWrapping == nil ? nil : draft.responseWrapping
-        let saved = await mutateJob(responseWrapping: wrapping) { jobID in
+        let onSuccess = job.notifyOnSuccess == nil ? nil : draft.notifyOnSuccess
+        let onFailure = job.notifyOnFailure == nil ? nil : draft.notifyOnFailure
+        let policies = TaskPolicyPatch(
+            responseWrapping: wrapping,
+            toastNotifications: draft.toastNotifications != (job.toastNotifications ?? true) ? draft.toastNotifications : nil,
+            notifyOnSuccess: onSuccess != job.notifyOnSuccess ? onSuccess : nil,
+            notifyOnFailure: onFailure != job.notifyOnFailure ? onFailure : nil
+        )
+        let saved = await mutateJob(policies: policies) { jobID in
             try await client.updateCron(
                 jobID: jobID,
                 prompt: draft.trimmedPrompt,
@@ -267,24 +323,38 @@ public final class TaskDetailViewModel {
                 provider: draft.provider.trimmingCharacters(in: .whitespacesAndNewlines),
                 profile: draft.profile.trimmingCharacters(in: .whitespacesAndNewlines),
                 toastNotifications: draft.toastNotifications,
-                notifyOnSuccess: job.notifyOnSuccess == nil ? nil : draft.notifyOnSuccess,
-                notifyOnFailure: job.notifyOnFailure == nil ? nil : draft.notifyOnFailure,
+                notifyOnSuccess: onSuccess,
+                notifyOnFailure: onFailure,
                 wrapResponse: wrapping
             )
         }
-        // The editor closes optimistically when a wrapping edit is submitted.
-        if draft.responseWrapping != nil {
+        // The editor closes optimistically when a policy edit is submitted.
+        if !policies.isEmpty {
             rejectedEditorDraft = saved ? nil : draft
         }
         return saved
     }
 
     /// A policy-only edit can save tasks whose script or skills replace a prompt.
-    public func updateResponseWrapping(_ wrapping: CronResponseWrapping) async -> Bool {
-        guard job.responseWrapping != nil else { return false }
-        return await mutateJob(responseWrapping: wrapping) { jobID in
-            try await client.updateCron(jobID: jobID, wrapResponse: wrapping)
+    public func updatePolicies(_ policies: TaskPolicyPatch) async -> Bool {
+        guard !policies.isEmpty else { return false }
+        if policies.responseWrapping != nil, job.responseWrapping == nil { return false }
+        if policies.notifyOnSuccess != nil, job.notifyOnSuccess == nil { return false }
+        if policies.notifyOnFailure != nil, job.notifyOnFailure == nil { return false }
+        return await mutateJob(policies: policies) { jobID in
+            try await client.updateCron(
+                jobID: jobID,
+                toastNotifications: policies.toastNotifications,
+                notifyOnSuccess: policies.notifyOnSuccess,
+                notifyOnFailure: policies.notifyOnFailure,
+                wrapResponse: policies.responseWrapping
+            )
         }
+    }
+
+    /// A policy-only edit can save tasks whose script or skills replace a prompt.
+    public func updateResponseWrapping(_ wrapping: CronResponseWrapping) async -> Bool {
+        await updatePolicies(TaskPolicyPatch(responseWrapping: wrapping))
     }
 
     public func delete() async -> Bool {
@@ -318,12 +388,12 @@ public final class TaskDetailViewModel {
     /// Takes a live job record, with the server's running state (TAL-835).
     private func adopt(_ latest: CronJob) {
         job = latest
-        optimisticResponseWrapping = nil
+        optimisticPolicies = TaskPolicyPatch()
         isListedRunning = latest.running == true
     }
 
     private func mutateJob(
-        responseWrapping: CronResponseWrapping? = nil,
+        policies: TaskPolicyPatch = TaskPolicyPatch(),
         action: (String) async throws -> CronMutationResponse
     ) async -> Bool {
         guard !isMutating else { return false }
@@ -336,15 +406,15 @@ public final class TaskDetailViewModel {
         actionErrorMessage = nil
         lastError = nil
         lastMutation = nil
-        if let responseWrapping {
-            isUpdatingResponseWrapping = true
-            wrappingWriteGeneration += 1
-            optimisticResponseWrapping = responseWrapping
+        if !policies.isEmpty {
+            isUpdatingPolicies = true
+            policyWriteGeneration += 1
+            optimisticPolicies = policies
         }
         defer {
-            if isUpdatingResponseWrapping {
-                wrappingWriteGeneration += 1
-                isUpdatingResponseWrapping = false
+            if isUpdatingPolicies {
+                policyWriteGeneration += 1
+                isUpdatingPolicies = false
             }
             isMutating = false
         }
@@ -352,24 +422,25 @@ public final class TaskDetailViewModel {
         do {
             let response = try await action(jobID)
             guard response.ok != false else {
-                if responseWrapping != nil { optimisticResponseWrapping = nil }
+                if !policies.isEmpty { optimisticPolicies = TaskPolicyPatch() }
                 actionErrorMessage = response.error ?? String(localized: "Could not update task.")
                 return false
             }
 
             if let updatedJob = response.job {
                 acceptMutation(updatedJob)
-            } else if responseWrapping != nil {
-                await reconcileWrappingWrite(jobID: jobID)
+            } else if !policies.isEmpty {
+                await reconcilePolicyWrite(jobID: jobID)
             }
             return true
         } catch {
-            if let responseWrapping {
+            if !policies.isEmpty {
                 if APIError.isDefinitiveWriteFailure(error) {
-                    optimisticResponseWrapping = nil
+                    optimisticPolicies = TaskPolicyPatch()
                 } else {
-                    let latest = await reconcileWrappingWrite(jobID: jobID)
-                    if latest?.responseWrapping == responseWrapping { return true }
+                    let latest = await reconcilePolicyWrite(jobID: jobID)
+                    if let latest, policies.matches(latest) { return true }
+                    if latest == nil { optimisticPolicies = TaskPolicyPatch() }
                 }
             }
             lastError = error
@@ -379,10 +450,11 @@ public final class TaskDetailViewModel {
     }
 
     @discardableResult
-    private func reconcileWrappingWrite(jobID: String) async -> CronJob? {
+    private func reconcilePolicyWrite(jobID: String) async -> CronJob? {
+        let store = job.ownerProfile
         guard let jobs = try? await client.crons().jobs else { return nil }
-        guard let latest = jobs.first(where: { $0.jobId == jobID }) else {
-            optimisticResponseWrapping = nil
+        guard let latest = jobs.first(where: { $0.jobId == jobID && (store == nil || $0.ownerProfile == store) }) else {
+            optimisticPolicies = TaskPolicyPatch()
             return nil
         }
         acceptMutation(latest)

@@ -1045,6 +1045,68 @@ final class CronManagementViewModelTests: APIClientTestCase {
     }
 
     @MainActor
+    func testTaskDetailAppliesNotificationPreferencesOptimisticallyAndRollsBackOnRefusal() async throws {
+        let requests = DeferredRequests()
+        let client = deferredClient { _ = requests.append($0) }
+        let job = try decodeCronJob(
+            #"{"id":"digest","no_agent":true,"script":"digest.py","schedule_input":"0 7 * * *","toast_notifications":true,"notify_on_success":true,"notify_on_failure":true}"#
+        )
+        let viewModel = TaskDetailViewModel(job: job, runningElapsed: nil, server: Self.defaultServerURL, client: client)
+        let update = Task {
+            await viewModel.updatePolicies(TaskPolicyPatch(toastNotifications: false, notifyOnSuccess: false))
+        }
+        defer { update.cancel() }
+
+        try await waitUntil { requests.count > 0 }
+        let request = requests.request(at: 0)
+        let body = try XCTUnwrap(apiTestBodyData(from: request.request))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["job_id", "toast_notifications", "notify_on_success"])
+        XCTAssertEqual(json["toast_notifications"] as? Bool, false)
+        XCTAssertEqual(json["notify_on_success"] as? Bool, false)
+        XCTAssertEqual(viewModel.notifyOnSuccess, false, "Show updated notification preference before the write returns")
+        XCTAssertEqual(viewModel.toastNotifications, false)
+        XCTAssertFalse(viewModel.showsMutationProgress)
+        request.complete(withJSON: #"{"ok":false,"error":"Notification preferences were refused."}"#)
+
+        let saved = await update.value
+        XCTAssertFalse(saved)
+        XCTAssertEqual(viewModel.notifyOnSuccess, true)
+        XCTAssertEqual(viewModel.toastNotifications, true)
+        XCTAssertEqual(viewModel.actionErrorMessage, "Notification preferences were refused.")
+    }
+
+    @MainActor
+    func testTaskDetailReconcilesNotificationPreferencesAfterAnUnknownWriteOutcome() async throws {
+        let routes: TestRoutes = [
+            "POST /api/crons/update": .reply { request in
+                let body = try XCTUnwrap(apiTestBodyData(from: request))
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                XCTAssertEqual(json["notify_on_success"] as? Bool, false)
+                XCTAssertEqual(json["notify_on_failure"] as? Bool, false)
+                throw URLError(.networkConnectionLost)
+            },
+            "GET /api/crons": .reply { request in
+                return apiTestJSONResponse(
+                    #"{"jobs":[{"id":"digest","toast_notifications":true,"notify_on_success":false,"notify_on_failure":false}]}"#,
+                    for: request
+                )
+            },
+        ]
+        let client = makeClient(handler: routes.handle)
+        let job = try decodeCronJob(
+            #"{"id":"digest","prompt":"Summarize releases.","schedule_input":"0 7 * * *","toast_notifications":true,"notify_on_success":true,"notify_on_failure":true}"#
+        )
+        let viewModel = TaskDetailViewModel(job: job, runningElapsed: nil, server: Self.defaultServerURL, client: client)
+        let saved = await viewModel.updatePolicies(TaskPolicyPatch(notifyOnSuccess: false, notifyOnFailure: false))
+        XCTAssertTrue(saved)
+        XCTAssertEqual(viewModel.notifyOnSuccess, false)
+        XCTAssertEqual(viewModel.notifyOnFailure, false)
+        XCTAssertEqual(viewModel.lastMutation, .upsert(viewModel.job))
+        XCTAssertNil(viewModel.actionErrorMessage)
+    }
+
+    @MainActor
     func testTaskDetailViewModelPagesHistoryByRequestedLimit() async throws {
         let requestedOffsets = LockedValues<String>()
         let routes: TestRoutes = [
