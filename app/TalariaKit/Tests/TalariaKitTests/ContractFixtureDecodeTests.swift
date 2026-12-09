@@ -81,6 +81,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         row("cron-blueprints", "catalog", as: CronBlueprintsResponse.self),
         row("cron-blueprints", "fill", as: CronBlueprintFillResponse.self),
         row("cron-completion-notifications", "destination", as: UpdateNotificationDestination.self),
+        row("cron-jobs", "view", as: CronJobsResponse.self),
         row("decision-review", "review", as: DecisionReview.self),
         row("decision-review", "answer_conflict", as: DecisionStoredAnswer.self),
         row("decision-review", "event", as: DecisionReviewEvent.self),
@@ -335,6 +336,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         row("workspace-file-save", "text", as: FileResponse.self),
         row("workspace-file-save", "office", as: FileResponse.self),
         errorBody("workspace-file-save", "previewTooLarge"),
+        row("workspace-list", "view", as: DirectoryListResponse.self),
     ]
 
     /// Fixtures no App model reads, with the reason.

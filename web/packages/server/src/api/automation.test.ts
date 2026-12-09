@@ -108,6 +108,12 @@ describe('crons, kanban, extensions, terminal', () => {
   })
   afterAll(() => s.close())
 
+  it('lists the shared cron-jobs fixture as its view, the job list the App decodes (TAL-3025)', async () => {
+    const fixture = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/cron-jobs.json', import.meta.url), 'utf8')) as { agent: SidecarResultInput<'cron.list'>; view: Json }
+    sidecar.respond('cron.list', () => fixture.agent)
+    expect(await json(await s.get('/api/crons'))).toEqual(fixture.view)
+  })
+
   it('cron create/update split a picked `@provider:model` id exactly as a chat request does (TAL-301)', async () => {
     const jobs = new Map<string, Json>()
     sidecar.respond('cron.list', () => ({ jobs: [...jobs.values()] as never[] }))

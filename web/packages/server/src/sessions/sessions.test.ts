@@ -1,5 +1,5 @@
 import { sessionDirectory, sessionIndexPath, sessionPath, useJsonStorage, useSelectedStorage } from '../test/storage.js'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { readMetadataJsonPrefixWithSignature, statSignature } from './storage/json-files.js'
 import { Session } from './session.js'
 import { compactionRow } from './merge.js'
@@ -1065,6 +1065,21 @@ describe('projects, workspaces, and files over HTTP', () => {
     expect(((await json(res)).workspaces as Json[]).some((w) => w.path === dir)).toBe(false)
     const suggest = await json(await s.get(`/api/workspaces/suggest?prefix=${encodeURIComponent(join(realpathSync(s.workspace), 'ma'))}`))
     expect(suggest.suggestions).toContain(join(realpathSync(s.workspace), 'made'))
+  })
+
+  it('lists the shared workspace-list fixture, the directory listing the App decodes (TAL-3025)', async () => {
+    const ws = join(realpathSync(s.workspace), 'listing-fixture')
+    mkdirSync(join(ws, 'docs'), { recursive: true })
+    onTestFinished(() => { rmSync(ws, { recursive: true, force: true }) })
+    writeFileSync(join(ws, 'README.md'), '# Notes\n')
+    writeFileSync(join(ws, 'docs', 'plan.txt'), 'one\ntwo\n')
+    for (const path of ['docs/plan.txt', 'docs', 'README.md']) utimesSync(join(ws, path), 1_770_000_000, 1_770_000_000)
+    const sid = String((await newSession(s, { workspace: ws })).session_id)
+    // A directory's own timestamps and the listing signature depend on the host file system; the App reads neither.
+    const { signature: _signature, workspace: _workspace, ...listing } = await json(await s.get(`/api/list?session_id=${sid}`))
+    const entries = (listing.entries as Json[]).map(({ birthtime_ns: _birth, mtime_ns: _ns, ...entry }) => entry)
+    const shared = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/workspace-list.json', import.meta.url), 'utf8')) as { view: Json }
+    expect({ ...listing, entries }).toEqual(shared.view)
   })
 
   it('file operations stay inside the workspace and reject symlink escapes', async () => {
