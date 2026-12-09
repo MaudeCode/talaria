@@ -7,11 +7,6 @@ import XCTest
 /// `contracts/fixtures/decision-review.json` on the phone and both Duo displays.
 @MainActor
 final class DecisionReviewHostedTests: XCTestCase {
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
-
     private func reviewFixture(_ key: String) throws -> Data {
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("decision-review")) as? [String: Any])
         return try JSONSerialization.data(withJSONObject: XCTUnwrap(root[key]))
@@ -20,11 +15,9 @@ final class DecisionReviewHostedTests: XCTestCase {
     /// A model holding the fixture review, whose reads answer with it again.
     private func model() throws -> DecisionReviewModel {
         let body = try reviewFixture("review")
-        MockURLProtocol.requestHandler = { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, body)
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://decisions.test")!, session: URLSession(configuration: configuration))
         let review = try APIClient.responseDecoder().decode(DecisionReview.self, from: body)
         return DecisionReviewModel(reviewID: review.reviewId, client: client, review: review)
@@ -92,11 +85,9 @@ final class DecisionReviewHostedTests: XCTestCase {
     /// and a row opens its review.
     func testTheDecisionsListRendersTheFixtureRowsAndARowOpensItsReview() throws {
         let body = try reviewFixture("list")
-        MockURLProtocol.requestHandler = { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, body)
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://decisions.test")!, session: URLSession(configuration: configuration))
         for (name, size) in [("phone", HostedSize.phone), ("duo-outer", HostedSize.duoOuter), ("duo-inner", HostedSize.duoInner)] {
             var selection: SectionItem?

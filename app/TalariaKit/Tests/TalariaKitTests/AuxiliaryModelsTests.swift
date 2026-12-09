@@ -116,13 +116,13 @@ final class AuxiliaryModelsTests: APIClientTestCase {
         let requests = DeferredRequests()
         let started = expectation(description: "one auxiliary read")
         started.assertForOverFulfill = false
-        DeferredMockURLProtocol.onRequest = { request in
+        let onRequest = LockedTestValue<(DeferredMockURLProtocol) -> Void>({ request in
             let count = requests.append(request)
             started.fulfill()
             if count > 1 { request.complete(withJSON: Self.auxiliaryJSON(["vision": Self.offCatalogVision])) }
-        }
-        defer { DeferredMockURLProtocol.onRequest = nil }
-        let model = deferredModel(server: URL(string: "https://aux-cache.test")!)
+        })
+        let client = deferredClient { onRequest.value($0) }
+        let model = AuxiliaryModelsViewModel(server: client.baseURL, client: client)
         let first = Task { await model.load() }
         await fulfillment(of: [started])
         let second = Task { await model.load() }
@@ -134,7 +134,7 @@ final class AuxiliaryModelsTests: APIClientTestCase {
         XCTAssertEqual(model.task(id: "vision")?.model, "legacy/gone-model")
         let refreshIndex = requests.count
         let refreshing = expectation(description: "refresh read")
-        DeferredMockURLProtocol.onRequest = { request in
+        onRequest.value = { request in
             _ = requests.append(request)
             refreshing.fulfill()
         }

@@ -110,11 +110,7 @@ extension XCTestCase {
         server: URL = URL(string: "https://example.test")!,
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) throws -> ChatViewModel {
-        MockURLProtocol.requestHandler = handler
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
-        let urlSession = URLSession(configuration: configuration)
+        let urlSession = URLSession(configuration: .mocked(handler))
         let client = APIClient(baseURL: server, session: urlSession)
 
         let decoder = JSONDecoder()

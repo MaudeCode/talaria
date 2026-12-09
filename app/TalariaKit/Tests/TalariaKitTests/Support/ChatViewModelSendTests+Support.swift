@@ -92,9 +92,9 @@ extension ChatViewModelSendTests {
             let body = try JSONSerialization.data(withJSONObject: ["spoken_text": spokenText(text)])
             return apiTestJSONResponse(String(decoding: body, as: UTF8.self), for: request)
         }
-        // Scope the handler to this view model's session: `MockURLProtocol.requestHandler`
-        // is process-global, and a view model's untracked follow-up request (the
-        // post-stream title refresh) would otherwise land on the next test's handler.
+        // Scope the handler to this view model's session so an untracked
+        // follow-up request (such as the post-stream title refresh) never reaches
+        // another test's handler.
         configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: MockURLProtocol.register(routed)]
         let urlSession = URLSession(configuration: configuration)
         let client = APIClient(baseURL: server, session: urlSession)

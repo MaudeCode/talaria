@@ -4,11 +4,6 @@ import SwiftData
 
 
 final class SessionListMutationTests: XCTestCase {
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
-
     /// TAL-312: the server's per-action gates win; a read-only import can still be
     /// organised, a subagent child cannot, and an older server keeps the earlier rules.
     func testRowActionsFollowTheServerCapabilityFields() {
@@ -203,7 +198,7 @@ final class SessionListMutationTests: XCTestCase {
         let secondListArrived = expectation(description: "second sessions load arrived")
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.onRequest = { pending in
+        let client = deferredClient { pending in
             let index = requests.append(pending)
             let path: String = pending.request.url?.path ?? ""
             if path == "/api/sessions", index == 1 {
@@ -216,13 +211,7 @@ final class SessionListMutationTests: XCTestCase {
                 XCTFail("unexpected request \(path) at \(index)")
             }
         }
-        defer { DeferredMockURLProtocol.onRequest = nil }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://example.test"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
-        let viewModel = SessionListViewModel(server: server, client: client)
+        let viewModel = SessionListViewModel(server: client.baseURL, client: client)
 
         let firstLoad = Task { await viewModel.load() }
         await fulfillment(of: [firstListArrived], timeout: 5)
@@ -263,7 +252,7 @@ final class SessionListMutationTests: XCTestCase {
         let detailArrived = expectation(description: "detail arrived")
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.onRequest = { pending in
+        let client = deferredClient { pending in
             let index = requests.append(pending)
             let path: String = pending.request.url?.path ?? ""
             if path == "/api/sessions", index == 1 {
@@ -276,13 +265,7 @@ final class SessionListMutationTests: XCTestCase {
                 XCTFail("unexpected request \(path) at \(index)")
             }
         }
-        defer { DeferredMockURLProtocol.onRequest = nil }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://example.test"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
-        let viewModel = SessionListViewModel(server: server, client: client)
+        let viewModel = SessionListViewModel(server: client.baseURL, client: client)
 
         let context = try makeContext()
 
@@ -321,7 +304,7 @@ final class SessionListMutationTests: XCTestCase {
         // The offline cache has to hold the applied row too, or the next cached
         // browse restores the stale writability.
         let cachedRow = try XCTUnwrap(
-            CacheStore.cachedSessions(serverURL: server, in: context).first
+            CacheStore.cachedSessions(serverURL: client.baseURL, in: context).first
         )
         XCTAssertTrue(cachedRow.isSessionReadOnly)
     }
@@ -427,20 +410,14 @@ final class SessionListMutationTests: XCTestCase {
         let secondRequestArrived = expectation(description: "second load arrived")
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.onRequest = { request in
+        let client = deferredClient { request in
             switch requests.append(request) {
             case 1: firstRequestArrived.fulfill()
             case 2: secondRequestArrived.fulfill()
             default: XCTFail("unexpected extra detail request")
             }
         }
-        defer { DeferredMockURLProtocol.onRequest = nil }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let server = try XCTUnwrap(URL(string: "https://example.test"))
-        let client = APIClient(baseURL: server, session: URLSession(configuration: configuration))
-        let viewModel = SessionListViewModel(server: server, client: client)
+        let viewModel = SessionListViewModel(server: client.baseURL, client: client)
 
         let firstTap = Task { await viewModel.sessionToOpen(for: SessionSummary(sessionId: "older", isCliSession: true, accessProvisional: true)) }
         await fulfillment(of: [firstRequestArrived], timeout: 5)

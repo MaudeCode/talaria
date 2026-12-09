@@ -1363,14 +1363,17 @@ final class SessionListHostedTests: XCTestCase {
 
     func testPendingPinIsVisibleBeforeTheServerAnswers() async throws {
         let arrived = expectation(description: "pin request held")
-        let state = HeldRowMutationProtocol.State()
-        HeldRowMutationProtocol.state = state
-        state.onPin = { arrived.fulfill() }
-        defer { HeldRowMutationProtocol.state = nil }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [HeldRowMutationProtocol.self]
-        let server = URL(string: "https://pending-row.test")!
-        let viewModel = SessionListViewModel(server: server, client: APIClient(baseURL: server, session: URLSession(configuration: configuration)))
+        let pinned = LockedTestValue(false)
+        let heldPin = LockedTestValue<DeferredMockURLProtocol?>(nil)
+        let client = deferredClient { request in
+            if request.path == "/api/session/pin" {
+                heldPin.value = request
+                arrived.fulfill()
+            } else {
+                request.complete(withJSON: "{\"sessions\":[{\"session_id\":\"pending-row\",\"title\":\"Pending fixture\",\"pinned\":\(pinned.value),\"can_pin\":true,\"source_kind\":\"webui\"}]}")
+            }
+        }
+        let viewModel = SessionListViewModel(server: client.baseURL, client: client)
         _ = await viewModel.load()
         let session = try XCTUnwrap(viewModel.sessions.first)
         let actions = fixtureRowActions
@@ -1383,7 +1386,10 @@ final class SessionListHostedTests: XCTestCase {
         XCTAssertFalse(HostedAccessibility.labels(in: window).contains { $0.contains("Pending:") })
         attachHostedScreenshot(window, name: "pending-pin-after")
         XCTAssertNotEqual(viewModel.sessions.first?.pinned, true, "The pending pin must not change canonical grouping")
-        state.answerPin()
+        pinned.value = true
+        let pinRequest = heldPin.value
+        heldPin.value = nil
+        pinRequest?.complete(withJSON: #"{"ok": true}"#)
         _ = await pin.value
         let cleared = await awaitNoElement(in: window) { $0.accessibilityLabel?.contains("Pending: Pin") == true }
         XCTAssertTrue(cleared)
@@ -1403,11 +1409,10 @@ final class SessionListHostedTests: XCTestCase {
             ("server lists no pinned group", #"{"sessions":[\#(pinnedRow),"sidebar_group":"recent"},\#(recentRow),"sidebar_group":"recent"}],"sidebar_groups":[{"kind":"recent","title":"Recents"}]}"#, ["Recents"], nil),
             ("older server", #"{"sessions":[\#(pinnedRow)},\#(recentRow)}]}"#, ["Pinned", "Recents"], nil),
         ]
-        defer { SidebarGroupsProtocol.json = nil }
         for (name, json, captions, inserted) in cases {
-            SidebarGroupsProtocol.json = json
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.protocolClasses = [SidebarGroupsProtocol.self]
+            let configuration = URLSessionConfiguration.mocked { request in
+                apiTestJSONResponse(request.url?.path == "/api/sessions" ? json : "{}", for: request)
+            }
             let server = URL(string: "https://sidebar-groups.test")!
             let viewModel = SessionListViewModel(server: server, client: APIClient(baseURL: server, session: URLSession(configuration: configuration)))
             _ = await viewModel.load()
@@ -3544,53 +3549,6 @@ private struct ObservedSessionRow: View {
     }
 }
 
-private final class SidebarGroupsProtocol: URLProtocol {
-    nonisolated(unsafe) static var json: String?
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "sidebar-groups.test" }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        let body = request.url?.path == "/api/sessions" ? Self.json ?? #"{"sessions":[]}"# : "{}"
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-    override func stopLoading() {}
-}
-
-private final class HeldRowMutationProtocol: URLProtocol {
-    final class State: @unchecked Sendable {
-        var onPin: (() -> Void)?
-        private let lock = NSLock()
-        private var pin: HeldRowMutationProtocol?
-        private var pinned = false
-        var sessionsJSON: String {
-            lock.lock(); defer { lock.unlock() }
-            return "{\"sessions\":[{\"session_id\":\"pending-row\",\"title\":\"Pending fixture\",\"pinned\":\(pinned),\"can_pin\":true,\"source_kind\":\"webui\"}]}"
-        }
-        func hold(_ request: HeldRowMutationProtocol) {
-            lock.lock(); pin = request; lock.unlock()
-            onPin?()
-        }
-        func answerPin() {
-            lock.lock(); let request = pin; pin = nil; pinned = true; lock.unlock()
-            request?.answer(#"{"ok": true}"#)
-        }
-    }
-    nonisolated(unsafe) static var state: State?
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "pending-row.test" }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        if request.url?.path == "/api/session/pin" { Self.state?.hold(self) }
-        else { answer(Self.state?.sessionsJSON ?? #"{"sessions":[]}"#) }
-    }
-    override func stopLoading() {}
-    func answer(_ json: String) {
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type":"application/json"])!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(json.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-}
-
 /// TAL-1195: what the Chats list says about its saved rows when a reload fails. Only a failure that shows the device has
 /// no network says Offline; one cut off by backgrounding, or a server that is down, says so instead, and the next answer
 /// clears it.
@@ -4911,13 +4869,12 @@ extension SessionListHostedTests {
     func testAListUpdateChangesOnlyTheChangedRow() async throws {
         for list in ["Recents", "Scheduled"] {
             let scheduled = list == "Scheduled"
-            let state = RowSkipProtocol.State(sourceKind: scheduled ? "cron" : "webui")
-            RowSkipProtocol.state = state
-            defer { RowSkipProtocol.state = nil }
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.protocolClasses = [RowSkipProtocol.self]
-            let server = URL(string: "https://row-skip.test")!
-            let viewModel = SessionListViewModel(server: server, client: APIClient(baseURL: server, session: URLSession(configuration: configuration)))
+            let state = RowSkipState(sourceKind: scheduled ? "cron" : "webui")
+            let client = deferredClient { request in
+                if request.path == "/api/sessions" { request.complete(withJSON: state.sessionsJSON) }
+                else { state.hold(request) }
+            }
+            let viewModel = SessionListViewModel(server: client.baseURL, client: client)
             _ = await viewModel.load()
             XCTAssertEqual(viewModel.sessions.count, 3, list)
             let actions = fixtureRowActions
@@ -5003,46 +4960,31 @@ private struct RecentsRows: View {
     }
 }
 
-private final class RowSkipProtocol: URLProtocol {
-    /// The server's rows. A pin or archive is held until `release()`, so the list shows it pending first.
-    final class State: @unchecked Sendable {
-        private let lock = NSLock()
-        private let sourceKind: String
-        private var titles = ["row-a": "Row a", "row-b": "Row b", "row-c": "Row c"]
-        private var pinned: Set<String> = []
-        private var archived: Set<String> = []
-        private var held: RowSkipProtocol?
-        init(sourceKind: String) { self.sourceKind = sourceKind }
-        func rename(_ id: String, to title: String) { lock.withLock { titles[id] = title } }
-        func pin(_ id: String) { lock.withLock { _ = pinned.insert(id) } }
-        func archive(_ id: String) { lock.withLock { _ = archived.insert(id) } }
-        var isHolding: Bool { lock.withLock { held != nil } }
-        func hold(_ request: RowSkipProtocol) { lock.withLock { held = request } }
-        func release() {
-            let request = lock.withLock { () -> RowSkipProtocol? in defer { held = nil }; return held }
-            request?.answer(#"{"ok": true}"#)
-        }
-        var sessionsJSON: String {
-            lock.withLock {
-                let rows = titles.keys.sorted().filter { !archived.contains($0) }.map { id in
-                    #"{"session_id":"\#(id)","title":"\#(titles[id]!)","pinned":\#(pinned.contains(id)),"can_pin":true,"can_archive":true,"source_kind":"\#(sourceKind)"}"#
-                }
-                return #"{"sessions":[\#(rows.joined(separator: ","))]}"#
+/// The server's rows. A pin or archive is held until `release()`, so the list shows it pending first.
+private final class RowSkipState: @unchecked Sendable {
+    private let lock = NSLock()
+    private let sourceKind: String
+    private var titles = ["row-a": "Row a", "row-b": "Row b", "row-c": "Row c"]
+    private var pinned: Set<String> = []
+    private var archived: Set<String> = []
+    private var held: DeferredMockURLProtocol?
+    init(sourceKind: String) { self.sourceKind = sourceKind }
+    func rename(_ id: String, to title: String) { lock.withLock { titles[id] = title } }
+    func pin(_ id: String) { lock.withLock { _ = pinned.insert(id) } }
+    func archive(_ id: String) { lock.withLock { _ = archived.insert(id) } }
+    var isHolding: Bool { lock.withLock { held != nil } }
+    func hold(_ request: DeferredMockURLProtocol) { lock.withLock { held = request } }
+    func release() {
+        let request = lock.withLock { () -> DeferredMockURLProtocol? in defer { held = nil }; return held }
+        request?.complete(withJSON: #"{"ok": true}"#)
+    }
+    var sessionsJSON: String {
+        lock.withLock {
+            let rows = titles.keys.sorted().filter { !archived.contains($0) }.map { id in
+                #"{"session_id":"\#(id)","title":"\#(titles[id]!)","pinned":\#(pinned.contains(id)),"can_pin":true,"can_archive":true,"source_kind":"\#(sourceKind)"}"#
             }
+            return #"{"sessions":[\#(rows.joined(separator: ","))]}"#
         }
-    }
-    nonisolated(unsafe) static var state: State?
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "row-skip.test" }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        if request.url?.path == "/api/sessions" { answer(Self.state?.sessionsJSON ?? #"{"sessions":[]}"#) }
-        else { Self.state?.hold(self) }
-    }
-    override func stopLoading() {}
-    func answer(_ body: String) {
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
     }
 }
 

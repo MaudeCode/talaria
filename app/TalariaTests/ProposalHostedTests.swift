@@ -7,11 +7,6 @@ import XCTest
 /// both Duo displays.
 @MainActor
 final class ProposalHostedTests: XCTestCase {
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        super.tearDown()
-    }
-
     private func proposalFixture(_ key: String) throws -> Data {
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("proposal")) as? [String: Any])
         return try JSONSerialization.data(withJSONObject: XCTUnwrap(root[key]))
@@ -20,11 +15,9 @@ final class ProposalHostedTests: XCTestCase {
     /// A tool card for the fixture's `propose` call whose proposal reads answer with `key`.
     private func card(_ key: String) throws -> some View {
         let body = try proposalFixture(key)
-        MockURLProtocol.requestHandler = { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, body)
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
         let client = APIClient(baseURL: URL(string: "https://proposals.test")!, session: URLSession(configuration: configuration))
         let reference = try APIClient.responseDecoder().decode(ProposalRef.self, from: proposalFixture("ref"))
         let call = ToolCall(id: "call-propose", name: "propose", preview: nil, args: nil, resultView: ToolResultView(proposal: reference), isCompleted: true)

@@ -42,7 +42,6 @@ final class ChatStreamTickPerformanceTests: XCTestCase {
     override func tearDown() {
         StreamingTextFadeLab.shared.reset()
         MainActor.assumeIsolated { ChatBodyEvaluationRecorder.installed = nil }
-        MockURLProtocol.requestHandler = nil
         ChatViewModel.resetActiveStreamSnapshotsForTesting()
         super.tearDown()
     }

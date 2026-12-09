@@ -746,15 +746,21 @@ final class ChatAttachmentCoordinatorTests: APIClientTestCase {
         baseURL: String = "https://example.test",
         handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)
     ) -> APIClient {
-        MockURLProtocol.requestHandler = handler
+        let scope = MockURLProtocol.register(handler)
 
         let authenticatedConfiguration = URLSessionConfiguration.ephemeral
         authenticatedConfiguration.protocolClasses = [MockURLProtocol.self]
-        authenticatedConfiguration.httpAdditionalHeaders = ["X-Talaria-Test-Session": "authenticated"]
+        authenticatedConfiguration.httpAdditionalHeaders = [
+            "X-Talaria-Test-Session": "authenticated",
+            MockURLProtocol.scopeHeader: scope,
+        ]
 
         let publicConfiguration = URLSessionConfiguration.ephemeral
         publicConfiguration.protocolClasses = [MockURLProtocol.self]
-        publicConfiguration.httpAdditionalHeaders = ["X-Talaria-Test-Session": "public"]
+        publicConfiguration.httpAdditionalHeaders = [
+            "X-Talaria-Test-Session": "public",
+            MockURLProtocol.scopeHeader: scope,
+        ]
 
         return APIClient(
             baseURL: URL(string: baseURL)!,

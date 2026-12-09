@@ -617,16 +617,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
     }
 
     func testNativeOIDCExchangePersistsHttpOnlyCookieInClientSessionJar() async throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        let cookieStorage = try XCTUnwrap(configuration.httpCookieStorage)
-        configuration.protocolClasses = [MockURLProtocol.self]
-        configuration.httpCookieAcceptPolicy = .always
-        configuration.httpShouldSetCookies = true
-        let session = URLSession(configuration: configuration)
-        let baseURL = try XCTUnwrap(URL(string: "https://example.test"))
-        let client = APIClient(baseURL: baseURL, session: session, cookieStorage: cookieStorage)
-
-        MockURLProtocol.requestHandler = { request in
+        let configuration = URLSessionConfiguration.mocked { request in
             XCTAssertNil(request.value(forHTTPHeaderField: "Origin"))
             XCTAssertNil(request.value(forHTTPHeaderField: "Referer"))
             let body = try apiTestJSONBody(from: request)
@@ -660,6 +651,12 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
                 throw URLError(.badURL)
             }
         }
+        let cookieStorage = try XCTUnwrap(configuration.httpCookieStorage)
+        configuration.httpCookieAcceptPolicy = .always
+        configuration.httpShouldSetCookies = true
+        let session = URLSession(configuration: configuration)
+        let baseURL = try XCTUnwrap(URL(string: "https://example.test"))
+        let client = APIClient(baseURL: baseURL, session: session, cookieStorage: cookieStorage)
 
         _ = try await client.beginNativeOIDC(
             callbackURL: try XCTUnwrap(URL(string: "talaria://oidc-callback")),

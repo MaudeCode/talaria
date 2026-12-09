@@ -50,12 +50,6 @@
     "leak-bare-root": {
       "app/TalariaTests/WhatsNewHostedTests.swift": 1
     },
-    "leak-static-url-handler": {
-      "app/TalariaKit/Tests/TalariaKitTests/ChatViewModelSendTests+PendingSteers.swift": 2,
-      "app/TalariaKit/Tests/TalariaKitTests/Support/APITestSupport.swift": 6,
-      "app/TalariaTests/SessionListHostedTests.swift": 3,
-      "app/TalariaTests/TranscriptMediaRenderingTests.swift": 2
-    },
     "ready-visibility-branch": {
       "web/packages/frontend/e2e/auxiliary-models.spec.ts": 2,
       "web/packages/frontend/e2e/background-owner-work.spec.ts": 1,

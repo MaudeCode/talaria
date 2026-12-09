@@ -57,13 +57,10 @@ final class SessionListArchiveUndoTests: XCTestCase {
         _ stub: StubServer,
         archiveUndoClock: any Clock<Duration> = ManualTestClock()
     ) throws -> SessionListViewModel {
-        MockURLProtocol.requestHandler = stub.handle
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockURLProtocol.self]
         let server = try XCTUnwrap(URL(string: "https://example.test"))
         return SessionListViewModel(
             server: server,
-            client: APIClient(baseURL: server, session: URLSession(configuration: configuration)),
+            client: APIClient(baseURL: server, session: URLSession(configuration: .mocked(stub.handle))),
             archiveUndoClock: archiveUndoClock
         )
     }

@@ -567,28 +567,30 @@ private struct ReportTranscript: View {
 /// server's display text shows it once the reply settles. Server media and an inline `data:` image still load.
 @MainActor
 final class RemoteMarkdownImageTests: XCTestCase {
-    override func setUp() {
-        super.setUp()
-        RemoteImageRequests.start()
-        addTeardownBlock { RemoteImageRequests.stop() }
+    private func registerRemoteHost() -> String {
+        let host = "remote-\(UUID().uuidString.lowercased()).example.com"
+        RemoteImageRequests.start(host: host)
+        addTeardownBlock { RemoteImageRequests.stop(host: host) }
+        return host
     }
 
     func testStreamedRemoteImageShowsAsALinkAndIsNeverRequested() async throws {
+        let host = registerRemoteHost()
         let window = try hostInOwnWindow(
             MarkdownRenderer(content: """
             The page asked for its chart:
 
-            ![x](https://example.com/a.png?d=SECRET)
+            ![x](https://\(host)/a.png?d=SECRET)
 
-            And a badge ![y](https://example.com/b.png) inside a sentence, and a dot:
+            And a badge ![y](https://\(host)/b.png) inside a sentence, and a dot:
 
             ![dot](\(TestPNG.dataURL))
 
-            # Heading ![h](https://example.com/h.png)
+            # Heading ![h](https://\(host)/h.png)
 
             | Cell |
             | --- |
-            | ![t](https://example.com/t.png) |
+            | ![t](https://\(host)/t.png) |
             """, isStreaming: true),
             size: CGSize(width: 360, height: 800)
         )
@@ -600,12 +602,13 @@ final class RemoteMarkdownImageTests: XCTestCase {
         }
         let dot = await awaitElement(in: window, label: "dot")
         XCTAssertTrue(dot?.accessibilityTraits.contains(.image) == true, "The data image still renders")
-        XCTAssertEqual(RemoteImageRequests.urls, [], "Nothing is requested from example.com")
+        XCTAssertEqual(RemoteImageRequests.urls(forHost: host), [], "Nothing is requested from example.com")
         attachHostedScreenshot(window, name: "streamed-remote-images")
     }
 
     /// A body the server rewrote keeps loading its own media through the authenticated loader beside a remote image.
     func testServerMediaStillLoadsBesideARemoteImage() async throws {
+        let host = registerRemoteHost()
         let server = TranscriptMediaReference(url: "./api/media?path=%2Ftmp%2Fchart.png&session_id=s1", name: "chart.png", mime: "image/png", mediaKind: .image)
         let relayed = TranscriptMediaReference(url: "./api/remote-image?id=3445fe4e07acfe4b73f54106bd5f9507", name: "cat.png", mime: "image/png", mediaKind: .image)
         let display = TranscriptDisplayBody(text: """
@@ -613,7 +616,7 @@ final class RemoteMarkdownImageTests: XCTestCase {
 
         ![Cat](\(relayed.url))
 
-        ![z](https://example.com/c.png)
+        ![z](https://\(host)/c.png)
         """, media: [server, relayed])
         let loads = LoadRecorder()
         let window = try hostInOwnWindow(
@@ -636,31 +639,41 @@ final class RemoteMarkdownImageTests: XCTestCase {
         XCTAssertEqual(Set(loads.urls), [server.url, relayed.url], "Server media loads as the server's items")
         let link = await awaitElement(in: window) { $0.accessibilityLabel == "z" && $0.accessibilityTraits.contains(.link) }
         XCTAssertNotNil(link, "The remote image shows as a link")
-        XCTAssertEqual(RemoteImageRequests.urls, [], "Nothing is requested from example.com")
+        XCTAssertEqual(RemoteImageRequests.urls(forHost: host), [], "Nothing is requested from example.com")
         attachHostedScreenshot(window, name: "server-media-beside-remote-image")
     }
 }
 
-/// A stub for `example.com`, the only host these tests' remote images name: it records each request and answers it
+/// A per-test host stub for remote image links: it records each request to its registered host and answers it
 /// with the test PNG, so a remote image that loads is seen rather than reaching the network.
 private final class RemoteImageRequests: URLProtocol {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var recorded: [URL] = []
-    static var urls: [URL] { lock.withLock { recorded } }
+    private static let recordedByHost = LockedTestValue<[String: [URL]]>([:])
 
-    static func start() {
-        lock.withLock { recorded = [] }
+    static func start(host: String) {
+        recordedByHost.value[host] = []
         URLProtocol.registerClass(RemoteImageRequests.self)
     }
 
-    static func stop() { URLProtocol.unregisterClass(RemoteImageRequests.self) }
+    static func stop(host: String) {
+        recordedByHost.value.removeValue(forKey: host)
+        if recordedByHost.value.isEmpty {
+            URLProtocol.unregisterClass(RemoteImageRequests.self)
+        }
+    }
 
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "example.com" }
+    static func urls(forHost host: String) -> [URL] {
+        recordedByHost.value[host] ?? []
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host.map { recordedByHost.value[$0] != nil } == true
+    }
+
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        guard let url = request.url else { return }
-        Self.lock.withLock { Self.recorded.append(url) }
+        guard let url = request.url, let host = url.host else { return }
+        Self.recordedByHost.value[host]?.append(url)
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: TestPNG.data)

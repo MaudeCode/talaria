@@ -347,7 +347,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
         let reloadRequestArrived = expectation(description: "quota reload request arrived")
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.onRequest = { pendingRequest in
+        let client = deferredClient { pendingRequest in
             switch requests.append(pendingRequest) {
             case 1: initialRequestArrived.fulfill()
             case 2: targetedRequestArrived.fulfill()
@@ -355,12 +355,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
             default: XCTFail("unexpected extra quota request")
             }
         }
-        defer { DeferredMockURLProtocol.onRequest = nil }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let client = APIClient(baseURL: Self.serverURL, session: URLSession(configuration: configuration))
-        let model = ProvidersViewModel(server: Self.serverURL, client: client)
+        let model = ProvidersViewModel(server: client.baseURL, client: client)
 
         let initialLoad = Task { await model.loadQuotas() }
         await fulfillment(of: [initialRequestArrived], timeout: 5)
@@ -622,18 +617,13 @@ final class ProvidersViewModelTests: APIClientTestCase {
     func testCancelledQuotaLoadCannotRestoreClearedWidgetSnapshot() async throws {
         let requestArrived = expectation(description: "quota request arrived")
         let requests = DeferredRequests()
-        DeferredMockURLProtocol.onRequest = { request in
+        let defaults = UserDefaults.ephemeral("ProvidersViewModelCancelledWidgetSnapshot")
+        let store = ProviderQuotaWidgetSnapshotStore(defaults: defaults)
+        let client = deferredClient { request in
             _ = requests.append(request)
             requestArrived.fulfill()
         }
-        defer { DeferredMockURLProtocol.onRequest = nil }
-
-        let defaults = UserDefaults.ephemeral("ProvidersViewModelCancelledWidgetSnapshot")
-        let store = ProviderQuotaWidgetSnapshotStore(defaults: defaults)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let client = APIClient(baseURL: Self.serverURL, session: URLSession(configuration: configuration))
-        let model = ProvidersViewModel(server: Self.serverURL, client: client, quotaSnapshotStore: store)
+        let model = ProvidersViewModel(server: client.baseURL, client: client, quotaSnapshotStore: store)
 
         let staleLoad = Task { await model.loadQuotas() }
         await fulfillment(of: [requestArrived], timeout: 5)
@@ -747,7 +737,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
         let requestsArrived = (1...5).map { expectation(description: "quota request \($0) arrived") }
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.onRequest = { pendingRequest in
+        let client = deferredClient { pendingRequest in
             let count = requests.append(pendingRequest)
             guard count <= requestsArrived.count else {
                 XCTFail("unexpected extra quota request")
@@ -755,12 +745,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
             }
             requestsArrived[count - 1].fulfill()
         }
-        defer { DeferredMockURLProtocol.onRequest = nil }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let client = APIClient(baseURL: Self.serverURL, session: URLSession(configuration: configuration))
-        let model = ProvidersViewModel(server: Self.serverURL, client: client)
+        let model = ProvidersViewModel(server: client.baseURL, client: client)
 
         func response(_ sourceIDs: [String], usedPercent: Int, requestedSourceID: String? = nil) -> String {
             let sources = sourceIDs.map {
@@ -862,7 +847,7 @@ final class ProvidersViewModelTests: APIClientTestCase {
     /// error — the view shows a refresh-failure banner above the stale rows.
     @MainActor
     func testRefreshFailureKeepsCachedProvidersAndSetsErrorMessage() async {
-        let client = makeClient { request in
+        let replies = LockedTestValue<MockURLProtocol.Handler?>({ request in
             apiTestJSONResponse("""
             {
               "active_provider": "anthropic",
@@ -871,14 +856,15 @@ final class ProvidersViewModelTests: APIClientTestCase {
               ]
             }
             """, for: request)
-        }
+        })
+        let client = APIClient(baseURL: Self.serverURL, session: URLSession(configuration: .mocked(replies)))
         let model = ProvidersViewModel(server: Self.serverURL, client: client)
 
         await model.load()
         XCTAssertEqual(model.providers.map(\.id), ["anthropic"])
         XCTAssertNil(model.errorMessage)
 
-        MockURLProtocol.requestHandler = { request in
+        replies.value = { request in
             (HTTPURLResponse(
                 url: request.url!,
                 statusCode: 500,
@@ -904,19 +890,14 @@ final class ProvidersViewModelTests: APIClientTestCase {
         let secondRequestArrived = expectation(description: "fresh request arrived")
         let requests = DeferredRequests()
 
-        DeferredMockURLProtocol.onRequest = { pendingRequest in
+        let client = deferredClient { pendingRequest in
             switch requests.append(pendingRequest) {
             case 1: firstRequestArrived.fulfill()
             case 2: secondRequestArrived.fulfill()
             default: XCTFail("unexpected extra providers request")
             }
         }
-        defer { DeferredMockURLProtocol.onRequest = nil }
-
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [DeferredMockURLProtocol.self]
-        let client = APIClient(baseURL: Self.serverURL, session: URLSession(configuration: configuration))
-        let model = ProvidersViewModel(server: Self.serverURL, client: client)
+        let model = ProvidersViewModel(server: client.baseURL, client: client)
 
         let staleLoad = Task { await model.load() }
         await fulfillment(of: [firstRequestArrived], timeout: 5)
