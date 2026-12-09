@@ -19,7 +19,10 @@ struct TasksView: View {
                 CronJobEditorSheet(
                     title: String(localized: "New Task"),
                     client: viewModel.client,
-                    draft: CronJobEditorDraft(),
+                    draft: CronJobEditorDraft(
+                        notifyOnSuccess: viewModel.supportsNotificationControls ? true : nil,
+                        notifyOnFailure: viewModel.supportsNotificationControls ? true : nil
+                    ),
                     saveTitle: String(localized: "Create"),
                     isSaving: viewModel.isMutating,
                     errorMessage: viewModel.actionErrorMessage,

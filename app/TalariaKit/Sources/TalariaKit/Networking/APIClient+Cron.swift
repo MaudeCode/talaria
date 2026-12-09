@@ -18,7 +18,9 @@ extension APIClient {
         model: String?,
         provider: String?,
         profile: String?,
-        toastNotifications: Bool
+        toastNotifications: Bool,
+        notifyOnSuccess: Bool? = nil,
+        notifyOnFailure: Bool? = nil
     ) async throws -> CronMutationResponse {
         try await send(
             endpoint: .cronCreate,
@@ -32,7 +34,9 @@ extension APIClient {
                 model: model,
                 provider: provider,
                 profile: profile,
-                toastNotifications: toastNotifications
+                toastNotifications: toastNotifications,
+                notifyOnSuccess: notifyOnSuccess,
+                notifyOnFailure: notifyOnFailure
             )
         )
     }
@@ -48,6 +52,8 @@ extension APIClient {
         provider: String? = nil,
         profile: String? = nil,
         toastNotifications: Bool? = nil,
+        notifyOnSuccess: Bool? = nil,
+        notifyOnFailure: Bool? = nil,
         wrapResponse: CronResponseWrapping? = nil
     ) async throws -> CronMutationResponse {
         try await send(
@@ -64,6 +70,8 @@ extension APIClient {
                 provider: provider,
                 profile: profile,
                 toastNotifications: toastNotifications,
+                notifyOnSuccess: notifyOnSuccess,
+                notifyOnFailure: notifyOnFailure,
                 wrapResponse: wrapResponse
             )
         )
@@ -145,6 +153,8 @@ private struct CronCreateRequest: Encodable {
     let provider: String?
     let profile: String?
     let toastNotifications: Bool
+    let notifyOnSuccess: Bool?
+    let notifyOnFailure: Bool?
 }
 
 private struct CronUpdateRequest: Encodable {
@@ -158,6 +168,8 @@ private struct CronUpdateRequest: Encodable {
     let provider: String?
     let profile: String?
     let toastNotifications: Bool?
+    let notifyOnSuccess: Bool?
+    let notifyOnFailure: Bool?
     let wrapResponse: CronResponseWrapping?
 }
 

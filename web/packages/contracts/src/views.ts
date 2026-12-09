@@ -2363,7 +2363,7 @@ export const CronJobViewSchema = z.looseObject({
   /** Server-resolved Group Chat name, otherwise the raw delivery target. Absent on older servers. */
   deliver_label: z.string().optional(),
   skills: z.array(z.string()).optional(), no_agent: z.boolean().optional(), script: NullableString.optional(), monitor: NullableString.optional(), continuity: z.boolean().optional(),
-  context_from: z.union([z.array(z.string()), z.string(), z.null()]).optional(), reasoning_effort: NullableString.optional(), toast_notifications: z.boolean().optional(), running: z.boolean().optional(),
+  context_from: z.union([z.array(z.string()), z.string(), z.null()]).optional(), reasoning_effort: NullableString.optional(), toast_notifications: z.boolean().optional(), notify_on_success: z.boolean().optional(), notify_on_failure: z.boolean().optional(), running: z.boolean().optional(),
   /** Server-derived (TAL-296): the job's status, whether it needs attention, and whether its primary action is Resume. `shown_state` overlays live runs on it. */
   derived_state: CronDerivedStateSchema.optional(), needs_attention: z.boolean().optional(), resumable: z.boolean().optional(),
   shown_state: CronShownStateSchema,
@@ -2400,6 +2400,8 @@ export const CronsSchema = z.looseObject({
   unwritable_stores: z.array(CronStoreHealthSchema),
   /** TAL-2634: whether the installed Agent reads a task's own `wrap_response`, so a new task's editor offers it. */
   wrap_response_supported: z.boolean(),
+  /** TAL-3064: server accepts per-task `notify_on_success` and `notify_on_failure` fields. Absent from older servers. */
+  notification_controls_supported: z.boolean().optional(),
 })
 export type Crons = z.infer<typeof CronsSchema>
 export const CronContextSourcesSchema = z.object({ profile: z.string(), sources: z.array(z.object({ job_id: z.string(), label: z.string(), selectable: z.boolean() })) })

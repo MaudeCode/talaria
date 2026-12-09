@@ -26,6 +26,8 @@ CronJobsResponse
       hasUnreadCompletion: false
       completionNotifications: Array<CronCompletionNotice> (0)
       toastNotifications: true
+      notifyOnSuccess: true
+      notifyOnFailure: true
       responseWrapping: nil
       derivedState: "active"
       needsAttention: false
@@ -54,6 +56,8 @@ CronJobsResponse
       hasUnreadCompletion: false
       completionNotifications: Array<CronCompletionNotice> (0)
       toastNotifications: false
+      notifyOnSuccess: false
+      notifyOnFailure: true
       responseWrapping: nil
       derivedState: "paused"
       needsAttention: false
@@ -62,3 +66,4 @@ CronJobsResponse
       lastFailure: nil
   ordered: true
   unwritableStores: Array<CronStoreHealth> (0)
+  notificationControlsSupported: true

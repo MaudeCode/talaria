@@ -20,7 +20,9 @@ a job created here is editable from any of them.
 | **Deliver output to** | Where the output is posted. `Local` saves it without delivering. `Hermes Inbox` files each run into the profile's Hermes Inbox, listed when the profile's Agent supports it. |
 | **Profile** | Which agent profile stores and runs the new job. To change it later, duplicate the task in the new profile and delete the old task. |
 | **Model** | Pin a provider/model, or leave on Default to follow the profile at run time. |
-| **Completion toasts** | Whether finishing this job raises a toast in the WebUI. |
+| **Notify on success** | Whether a successful run adds a completion notification and unread marker (default on). |
+| **Notify on failure** | Whether a failed or stopped run adds a completion notification and unread marker (default on). |
+| **Completion toasts** | Whether this task's notifications raise a toast in the WebUI. |
 | **Skills** | Skills loaded before the prompt. Fixed at creation. |
 
 Choosing another profile stores the job there so scheduled and manual runs use
@@ -165,6 +167,8 @@ Runs lists the notification's execution separately from saved output files.
 Hermes can reuse an output filename for two executions in the same second,
 so a notice opens the execution in Runs without selecting an output file.
 Turning off a task's **Completion toasts** keeps its inbox and unread marker.
+Turning off **Notify on success** or **Notify on failure** suppresses inbox
+notifications, unread markers, and toasts for those outcomes.
 
 ## Clearing a value
 

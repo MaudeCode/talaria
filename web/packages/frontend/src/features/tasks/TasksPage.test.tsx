@@ -30,7 +30,7 @@ const full: CronJob = {
   script: 'collect.sh', no_agent: false, monitor: 'https://example.com/status', continuity: true, context_from: ['self', 'feed0000feed'],
   schedule: { kind: 'cron', expr: '0 9 * * *', display: '0 9 * * *' }, schedule_display: '0 9 * * *', schedule_input: '0 9 * * *', attention_hint: null, repeat: { times: null, completed: 4 },
   enabled: true, state: 'scheduled', next_run_at: '2026-09-18T09:00:00+02:00', last_run_at: '2026-09-17T09:00:00+02:00', last_status: 'ok',
-  last_error: null, last_delivery_error: null, deliver: 'telegram', workdir: '/srv/digest', reasoning_effort: 'high', profile: 'work', toast_notifications: false,
+  last_error: null, last_delivery_error: null, deliver: 'telegram', workdir: '/srv/digest', reasoning_effort: 'high', profile: 'work', notify_on_success: false, notify_on_failure: true, toast_notifications: false,
   derived_state: 'active', shown_state: 'active', diagnostics: '{"id": "ab12cd34ef56"}', needs_attention: false, resumable: false, last_failure: null, delivery_unconfirmed_platforms: [], timezone: null, catch_up: null, grace_minutes: null, can_stop: false, stopping: false, last_outcome: 'succeeded',
   wrap_response_supported: false, wrap_response: null, can_run_now: true, run_now_refusal: null,
 }
@@ -388,7 +388,7 @@ describe('TasksPage', () => {
     await waitFor(() => expect(api.cronAction).toHaveBeenCalledTimes(1))
     expect(api.cronAction).toHaveBeenCalledWith('update', {
       job_id: 'ab12cd34ef56', name: 'Digest v2', schedule: '0 9 * * *', prompt: 'Summarise the inbox', script: 'collect.sh', no_agent: false,
-      deliver: 'telegram', profile: 'work', toast_notifications: false, monitor: 'https://example.com/status', continuity: true,
+      deliver: 'telegram', profile: 'work', notify_on_success: false, notify_on_failure: true, toast_notifications: false, monitor: 'https://example.com/status', continuity: true,
       context_from: ['feed0000feed'], reasoning_effort: 'high', model: 'gpt-5.6-sol', provider: 'openai-codex', timezone: null, catch_up: null, grace_minutes: null,
     })
   })
@@ -617,9 +617,39 @@ describe('TasksPage', () => {
     await waitFor(() => expect(api.cronAction).toHaveBeenCalledTimes(1))
     const [action, body] = vi.mocked(api.cronAction).mock.calls[0]!
     expect(action).toBe('create')
-    expect(body).toMatchObject({ name: 'Digest (copy)', schedule: '0 9 * * *', prompt: 'Summarise the inbox', skills: ['inbox', 'summary'], script: 'collect.sh', monitor: 'https://example.com/status', continuity: true, context_from: ['feed0000feed'], reasoning_effort: 'high', model: 'gpt-5.6-sol', provider: 'openai-codex', deliver: 'telegram', profile: 'work', toast_notifications: false })
+    expect(body).toMatchObject({ name: 'Digest (copy)', schedule: '0 9 * * *', prompt: 'Summarise the inbox', skills: ['inbox', 'summary'], script: 'collect.sh', monitor: 'https://example.com/status', continuity: true, context_from: ['feed0000feed'], reasoning_effort: 'high', model: 'gpt-5.6-sol', provider: 'openai-codex', deliver: 'telegram', profile: 'work', notify_on_success: false, notify_on_failure: true, toast_notifications: false })
     expect(body).not.toHaveProperty('job_id')
     expect(JSON.stringify(body)).not.toContain('ab12cd34ef56')
+  })
+
+  it('toggles notify on success and failure, disabling completion toasts when both are off without losing its value', async () => {
+    const enabledJob: CronJob = { ...feed, notify_on_success: true, notify_on_failure: true, toast_notifications: true }
+    const detail = await openJob('Feed', [enabledJob])
+    await userEvent.click(detail.getByRole('button', { name: /^edit/i }))
+    const dialog = await screen.findByRole('form', { name: /edit job/i })
+    const onSuccess = within(dialog).getByRole('switch', { name: /^notify on success$/i })
+    const onFailure = within(dialog).getByRole('switch', { name: /^notify on failure$/i })
+    const toasts = within(dialog).getByRole('switch', { name: /^completion toasts$/i })
+    expect(onSuccess).toBeChecked()
+    expect(onFailure).toBeChecked()
+    expect(toasts).not.toHaveAttribute('aria-disabled', 'true')
+    expect(toasts).toBeChecked()
+
+    await userEvent.click(onSuccess)
+    expect(onSuccess).not.toBeChecked()
+    expect(toasts).not.toHaveAttribute('aria-disabled', 'true')
+
+    await userEvent.click(onFailure)
+    expect(onFailure).not.toBeChecked()
+    expect(toasts).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(toasts)
+    expect(toasts).toBeChecked()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: /^save$/i }))
+    await waitFor(() => expect(api.cronAction).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.cronAction).mock.calls[0]![1]).toMatchObject({
+      job_id: 'feed0000feed', notify_on_success: false, notify_on_failure: false, toast_notifications: true,
+    })
   })
 
   it('lists the newest 50 runs with the latest preloaded into a collapsed right panel', async () => {

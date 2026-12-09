@@ -6,6 +6,8 @@
         "name": "Daily brief",
         "profile": null,
         "toast_notifications": true,
+        "notify_on_success": true,
+        "notify_on_failure": true,
         "monitor": "",
         "continuity": false,
         "prompt": "Summarize the overnight notes",
@@ -37,6 +39,8 @@
         "name": "Weekly report",
         "profile": null,
         "toast_notifications": false,
+        "notify_on_success": false,
+        "notify_on_failure": true,
         "monitor": "",
         "continuity": false,
         "prompt": "Write the weekly report",
@@ -93,6 +97,8 @@
         "monitor": "",
         "continuity": false,
         "toast_notifications": true,
+        "notify_on_success": true,
+        "notify_on_failure": true,
         "running": false,
         "derived_state": "active",
         "needs_attention": false,
@@ -143,6 +149,8 @@
         "monitor": "",
         "continuity": false,
         "toast_notifications": false,
+        "notify_on_success": false,
+        "notify_on_failure": true,
         "running": false,
         "derived_state": "paused",
         "needs_attention": false,
@@ -172,6 +180,7 @@
     "all_profiles": false,
     "other_profile_count": 0,
     "unwritable_stores": [],
-    "wrap_response_supported": false
+    "wrap_response_supported": false,
+    "notification_controls_supported": true
   }
 }
