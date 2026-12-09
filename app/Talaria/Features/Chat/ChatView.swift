@@ -1223,8 +1223,8 @@ struct ChatView: View {
 
     /// The room a page sliding back in keeps at the chat's trailing edge.
     private var returningCompanionPageWidth: CGFloat {
-        guard let slidingCompanionPage, slidingCompanionPage.returns else { return 0 }
-        return slidingCompanionPage.width
+        guard slidingCompanionPage?.returns == true else { return 0 }
+        return slidingCompanionPageWidth
     }
 
     /// One of two chats side by side: the leading chat with a secondary beside it, or that secondary.
@@ -1246,17 +1246,28 @@ struct ChatView: View {
     /// TAL-1540: on the turn before the sidebar column moves, a page the column suspends leaves the arrangement for one
     /// drawn in place over the chat's trailing edge, and a page it brings back waits past that edge.
     private func prepareSlidingCompanionPage(suspended: Bool) {
-        // The page's share of the arrangement, measured or, before the column closes, the split's target.
-        let arrangementWidth = max(arrangementSize.width, splitTargetChatLayoutWidth ?? 0)
-        let width = arrangementWidth * RegularSplitLayout.clampedSplitShare(storedCompanionPageShare, width: arrangementWidth)
         if suspended {
             guard companionPageFits, !viewModel.companionFocus.isHidden, !secondaryChatIsBeside else { return }
-            slidingCompanionPage = SlidingCompanionPage(width: width, returns: false)
+            slidingCompanionPage = SlidingCompanionPage(width: arrangedCompanionPageWidth, returns: false)
         } else if showsCompanionPage, !viewModel.companionFocus.isHidden, splitFilesInspector?.sidebarColumnIsShown == true {
-            slidingCompanionPage = SlidingCompanionPage(width: width, returns: true)
+            slidingCompanionPage = SlidingCompanionPage(width: nil, returns: true)
         } else {
             slidingCompanionPage = nil
         }
+    }
+
+    /// The page's share of the arrangement, measured or, before the column closes, the split's target.
+    private var arrangedCompanionPageWidth: CGFloat {
+        let arrangementWidth = max(arrangementSize.width, splitTargetChatLayoutWidth ?? 0)
+        return arrangementWidth * RegularSplitLayout.clampedSplitShare(storedCompanionPageShare, width: arrangementWidth)
+    }
+
+    /// A leaving page keeps the width it left with. One coming back follows the split's target, which can reach the chat
+    /// after the suspension that starts the slide: a width fixed from the pane beside the column left the chat a third
+    /// width until the column closed.
+    private var slidingCompanionPageWidth: CGFloat {
+        guard let slidingCompanionPage else { return 0 }
+        return slidingCompanionPage.width ?? arrangedCompanionPageWidth
     }
 
     /// Where the sliding page sits from the pane's edge. One leaving sits just past the chat's new width from the leading
@@ -1265,8 +1276,8 @@ struct ChatView: View {
     /// jump with it.
     private var slidingCompanionPageOffset: CGFloat {
         guard let slidingCompanionPage else { return 0 }
-        if !slidingCompanionPage.returns { return splitTargetChatLayoutWidth ?? (arrangementSize.width - slidingCompanionPage.width) }
-        return splitFilesInspector?.sidebarColumnIsShown == true ? slidingCompanionPage.width : 0
+        if !slidingCompanionPage.returns { return splitTargetChatLayoutWidth ?? (arrangementSize.width - slidingCompanionPageWidth) }
+        return splitFilesInspector?.sidebarColumnIsShown == true ? slidingCompanionPageWidth : 0
     }
 
     /// While a page leaves, the chat keeps to the pane's leading edge, which carries it beside the opening column. While the
@@ -1381,12 +1392,12 @@ struct ChatView: View {
                 }
             }
             .overlay(alignment: chatFollowsLeadingEdge ? .leading : .trailing) {
-                if let slidingCompanionPage {
+                if slidingCompanionPage != nil {
                     // Its controls leave the bar with the suspension and return with the arrangement's page.
                     ChatCompanionPage(viewModel: viewModel, session: session, server: server, onAPIError: onAPIError,
                                       preview: companionPagePreview, showsControls: false)
                         .toolResultActions(of: self)
-                        .frame(width: slidingCompanionPage.width)
+                        .frame(width: slidingCompanionPageWidth)
                         .background(Color(uiColor: .systemBackground))
                         .offset(x: slidingCompanionPageOffset)
                 }
@@ -4862,7 +4873,8 @@ private struct CompanionPageDrag {
 /// TAL-1540: a companion page sliding with the sidebar column.
 private struct SlidingCompanionPage: Equatable {
     let id = UUID()
-    let width: CGFloat
+    /// A leaving page's width; nil for one coming back, which follows the split's target.
+    let width: CGFloat?
     /// The page comes back as the column closes, rather than leaving as it opens.
     let returns: Bool
 }
