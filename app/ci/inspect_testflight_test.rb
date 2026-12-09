@@ -37,4 +37,20 @@ class TestFlightInspectionTest < Minitest::Test
     assert_raises(AppStoreConnectClient::Error) { client.inspect_upload("invalid", "1") }
     assert_equal 2, calls.length
   end
+
+  # A finished upload's files come back with uploadOperations null; an absent key means the same.
+  def test_finished_upload_files_report_no_operations
+    client = TestFlightInspection.new
+    client.define_singleton_method(:app_id_for_bundle_id) { |_bundle| "synthetic-app" }
+    client.define_singleton_method(:fetch_paginated_json) do |path, _params|
+      if path == "/v1/apps/synthetic-app/buildUploads"
+        [{"id" => "synthetic-upload", "attributes" => {"state" => {"state" => "COMPLETE"}}}]
+      else
+        [{"id" => "null-file", "attributes" => {"fileSize" => 12, "uploadOperations" => nil}},
+         {"id" => "absent-file", "attributes" => {"fileSize" => 12}}]
+      end
+    end
+    files = client.inspect_upload("1.27.1", "8").first.fetch("files")
+    assert_equal({"null-file" => [], "absent-file" => []}, files.to_h { |file| [file.fetch("id"), file.fetch("operations")] })
+  end
 end
