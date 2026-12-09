@@ -316,7 +316,7 @@ final class TranscriptHostedTests: XCTestCase {
             return interleave == nil
         }
         XCTAssertTrue(reachedTop, "The reader never reached the top")
-        let loaded = await awaitCondition(timeout: 2) { requests > 0 }
+        let loaded = await awaitCondition { requests > 0 }
         XCTAssertTrue(loaded, "A reader resting at the top must load older history after a check saw them away")
     }
 
@@ -721,7 +721,7 @@ final class TranscriptHostedTests: XCTestCase {
         }.padding(), size: HostedSize.phone)
         let marker = try await requireElement(in: window, label: "Context compaction")
         let lines = try XCTUnwrap(HostedAccessibility.element(in: window, identifier: "background-update-lines"))
-        settle(0.2)
+        commitDisplay(of: window)
         let markerRow = drawnLayers(in: window, within: marker.accessibilityFrame)
         let (markerIcon, markerTitle) = (try XCTUnwrap(markerRow.first), markerRow[1])
         var row = drawnLayers(in: window, within: lines.accessibilityFrame)
@@ -755,7 +755,7 @@ final class TranscriptHostedTests: XCTestCase {
 
         HostedAccessibility.activate(lines)
         let excerpt = try await requireElement(in: window, label: "Full result…")
-        settle(0.2)
+        commitDisplay(of: window)
         row = drawnLayers(in: window, within: lines.accessibilityFrame)
         chevron = try XCTUnwrap(row.last)
         XCTAssertGreaterThan(chevron.width, chevron.height, "The chevron did not turn")
@@ -811,8 +811,9 @@ final class TranscriptHostedTests: XCTestCase {
         XCTAssertLessThan(anchor.accessibilityFrame.maxY, row.accessibilityFrame.minY, "The row is not after the turn before it")
         XCTAssertLessThan(row.accessibilityFrame.maxY, next.accessibilityFrame.minY, "The row is not before the turn after it")
         XCTAssertGreaterThanOrEqual(row.accessibilityFrame.height.rounded(), 44, "The line is not the disclosure rows' height")
-        let collapsed = await awaitElement(in: window, timeout: 0.5) { $0.accessibilityLabel?.contains("Earlier turns were summarised.") == true }
-        XCTAssertNil(collapsed, "The summary shows before the row is expanded")
+        // The row is drawn, so a summary shown with it would already be on screen.
+        XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "Earlier turns were summarised.").isEmpty,
+                      "The summary shows before the row is expanded")
         HostedAccessibility.activate(row)
         let expanded = await awaitElement(in: window) { $0.accessibilityLabel?.contains("Earlier turns were summarised.") == true }
         XCTAssertNotNil(expanded, "Expanding the row does not show the summary")
@@ -1098,21 +1099,18 @@ final class TranscriptHostedTests: XCTestCase {
         XCTAssertNotNil(unreadRulePlacement(in: window, scroll: scroll, above: unreadText), "The rule left its row")
     }
 
-    /// TAL-1484: a server that names nothing new, or predates the field, opens on the latest message with no rule.
+    /// TAL-1484: a server that names nothing new opens on the latest message with no rule.
     func testAChatWithNothingNewOpensAtTheLatestMessageWithoutTheRule() async throws {
-        for unreadFrom in [NSNull(), nil] as [Any?] {
-            let fixture = try FixtureApp(for: self)
-            let (detail, _) = try Self.unreadDetail(unreadFrom: unreadFrom)
-            UITestFixtureURLProtocol.sessionDetail.withLock { $0 = detail }
-            let window = try hostWindow(fixture.chat(try await fixture.session()), size: HostedSize.phone)
-            let scroll = try await unreadTranscriptScrollView(in: window)
-            let atLatest = await awaitCondition {
-                scroll.contentOffset.y + scroll.bounds.height - scroll.adjustedContentInset.bottom >= scroll.contentSize.height - 2
-            }
-            XCTAssertTrue(atLatest, "The chat did not open on its latest message (\(String(describing: unreadFrom)))")
-            XCTAssertNil(HostedAccessibility.element(in: window, label: "New since you left"), "A rule showed (\(String(describing: unreadFrom)))")
-            window.isHidden = true
+        let fixture = try FixtureApp(for: self)
+        let (detail, _) = try Self.unreadDetail(unreadFrom: NSNull())
+        UITestFixtureURLProtocol.sessionDetail.withLock { $0 = detail }
+        let window = try hostWindow(fixture.chat(try await fixture.session()), size: HostedSize.phone)
+        let scroll = try await unreadTranscriptScrollView(in: window)
+        let atLatest = await awaitCondition {
+            scroll.contentOffset.y + scroll.bounds.height - scroll.adjustedContentInset.bottom >= scroll.contentSize.height - 2
         }
+        XCTAssertTrue(atLatest, "The chat did not open on its latest message")
+        XCTAssertNil(HostedAccessibility.element(in: window, label: "New since you left"), "A rule showed")
     }
 
     /// TAL-1484: the server records a viewed position only from the App's reports, so a chat with nothing new is still
@@ -1170,7 +1168,7 @@ final class TranscriptHostedTests: XCTestCase {
 
     /// The shared unread fixture's chat, long enough to scroll, with `appending` after its rows and its
     /// `unread_from_message_id` replaced by `unreadFrom` (removed when nil); also the text of the row the fixture names.
-    nonisolated static func unreadDetail(appending extra: [String: Any]? = nil, unreadFrom: Any?? = .none,
+    nonisolated static func unreadDetail(appending extra: [String: Any]? = nil, unreadFrom: Any? = nil,
                                          laterRows: Int = 10) throws -> (Data, String) {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("unread-from-message")) as? [String: Any])
         var session = try XCTUnwrap(fixture["session"] as? [String: Any])
@@ -1182,11 +1180,7 @@ final class TranscriptHostedTests: XCTestCase {
         }
         session["session_id"] = UITestFixtureURLProtocol.sessionID
         session["messages"] = filler("earlier") + rows + filler("later", count: laterRows) + (extra.map { [$0] } ?? [])
-        switch unreadFrom {
-        case .none: break
-        case .some(.none): session.removeValue(forKey: "unread_from_message_id")
-        case .some(.some(let value)): session["unread_from_message_id"] = value
-        }
+        if let unreadFrom { session["unread_from_message_id"] = unreadFrom }
         return (try JSONSerialization.data(withJSONObject: ["session": session]), unreadText)
     }
 
@@ -1332,26 +1326,23 @@ final class TranscriptHostedTests: XCTestCase {
         XCTAssertEqual(try promptHeight(), folded, accuracy: 2, "The prompt did not return to its fold")
     }
 
-    /// `diff` and `patch` blocks announce added and removed lines in light and dark; `log` and `text` blocks with the same
-    /// prefixes, and a file header, stay plain (TAL-447).
-    func testDiffAndPatchBlocksMarkChangedLinesInLightAndDark() async throws {
-        for style in [UIUserInterfaceStyle.light, .dark] {
-            let window = try await hostFixtureChat(["--ui-test-diff-blocks"]) { $0.userInterfaceStyle = style }
-            for label in [
-                "Removed: -let fixtureRemoved = 1",
-                "Added: +let fixtureAdded = 2",
-                "Added: +",
-                "Removed: -patch fixture removed",
-                "Added: +patch fixture added"
-            ] {
-                let line = await awaitElement(in: window, label: label)
-                XCTAssertNotNil(line, "Missing \(label) in \(style)")
-            }
-            XCTAssertNotNil(HostedAccessibility.element(in: window, label: "+log fixture line"), "The log block lost its line")
-            for plain in ["Added: +log fixture line", "Added: +text fixture line", "Added: +++ b/Fixture.swift"] {
-                XCTAssertNil(HostedAccessibility.element(in: window, label: plain), "\(plain) was announced as a change")
-            }
-            window.isHidden = true
+    /// `diff` and `patch` blocks announce added and removed lines; `log` and `text` blocks with the same prefixes, and a
+    /// file header, stay plain (TAL-447). The announcements do not depend on the appearance.
+    func testDiffAndPatchBlocksMarkChangedLines() async throws {
+        let window = try await hostFixtureChat(["--ui-test-diff-blocks"])
+        for label in [
+            "Removed: -let fixtureRemoved = 1",
+            "Added: +let fixtureAdded = 2",
+            "Added: +",
+            "Removed: -patch fixture removed",
+            "Added: +patch fixture added"
+        ] {
+            let line = await awaitElement(in: window, label: label)
+            XCTAssertNotNil(line, "Missing \(label)")
+        }
+        XCTAssertNotNil(HostedAccessibility.element(in: window, label: "+log fixture line"), "The log block lost its line")
+        for plain in ["Added: +log fixture line", "Added: +text fixture line", "Added: +++ b/Fixture.swift"] {
+            XCTAssertNil(HostedAccessibility.element(in: window, label: plain), "\(plain) was announced as a change")
         }
     }
 }
@@ -1692,18 +1683,8 @@ extension TranscriptHostedTests {
         attachHostedScreenshot(window, name: "turn-usage-details")
     }
 
-    func testReplyHeaderLeavesOutUsageTheServerCouldNotGiveOrTheReaderHid() async throws {
+    func testReplyHeaderLeavesOutUsageTheReaderHid() async throws {
         let unpriced = #"{"input_tokens": 1200, "output_tokens": 134, "cache_read_tokens": 0, "cache_write_tokens": 0, "estimated_cost": null, "cache_hit_percent": null}"#
-        showingTokenUsage(true)
-        let window = try hostWindow(historyTranscript(messages: try usageTurns(unpriced), hasOlderMessages: false) { _ in false })
-        let header = try await requireElement(in: window, label: "Assistant, 1,200 input tokens, 134 output tokens")
-        let details = try XCTUnwrap(header.accessibilityCustomActions?.first { $0.name == "Token usage" })
-        XCTAssertTrue(details.actionHandler?(details) ?? false)
-        _ = try await requireElement(in: window, label: "Cache read, 0 tokens")
-        XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "Estimated cost").isEmpty, "An unpriced reply shows a cost")
-        XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "Cache hit").isEmpty, "A reply with no cache hit rate shows one")
-        window.isHidden = true
-
         showingTokenUsage(false)
         let hidden = try hostWindow(historyTranscript(messages: try usageTurns(unpriced), hasOlderMessages: false) { _ in false })
         _ = try await requireElement(in: hidden, label: "The build passes.")

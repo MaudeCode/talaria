@@ -65,7 +65,7 @@ final class NotificationAnswerTests: XCTestCase {
         let userInfo = ["sessionId": "s1", "publisherId": ApprovalAnswerFixture.publisher, "approvalHeadId": "head-s1"]
 
         async let deny: Void = XCTUnwrap(NotificationAnswer(actionIdentifier: "deny", userText: nil, userInfo: userInfo)).respond()
-        let shown = await awaitCondition(timeout: 5) { !posted.value.isEmpty }
+        let shown = await awaitCondition { !posted.value.isEmpty }
         XCTAssertTrue(shown)
         let banner = try XCTUnwrap(posted.value.first)
         XCTAssertEqual(banner.content.title, "Denied · Undo")
@@ -95,7 +95,7 @@ final class NotificationAnswerTests: XCTestCase {
         let userInfo = ["sessionId": "s3", "publisherId": ApprovalAnswerFixture.publisher, "approvalHeadId": "head-s3"]
 
         async let deny: Void = XCTUnwrap(NotificationAnswer(actionIdentifier: "deny", userText: nil, userInfo: userInfo)).respond()
-        let shown = await awaitCondition(timeout: 5) { !posted.value.isEmpty }
+        let shown = await awaitCondition { !posted.value.isEmpty }
         XCTAssertTrue(shown, "Without a visible Undo on the activity, the banner offers it")
         XCTAssertEqual(posted.value.first?.content.title, "Denied · Undo")
         await fixture.advancePastTheDenyWindow(in: self)

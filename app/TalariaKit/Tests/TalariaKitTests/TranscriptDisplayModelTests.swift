@@ -769,6 +769,24 @@ final class ResponseSpeedFormatterTests: XCTestCase {
     }
 }
 
+/// A figure the server could not give, such as the cost of an unpriced model, is left out of the usage details (TAL-1077).
+final class TurnUsageFormatterTests: XCTestCase {
+    func testDetailsLeaveOutTheCacheHitRateAndCostTheServerCouldNotGive() {
+        let counts = ["Input", "Output", "Cache read", "Cache write"]
+        let rows: [(name: String, cost: Double?, hitPercent: Int?, expected: [String])] = [
+            ("priced with a hit rate", 0.0123, 42, counts + ["Cache hit", "Estimated cost"]),
+            ("unpriced with a hit rate", nil, 42, counts + ["Cache hit"]),
+            ("priced without a hit rate", 0.0123, nil, counts + ["Estimated cost"]),
+            ("unpriced without a hit rate", nil, nil, counts),
+        ]
+        for row in rows {
+            let usage = TurnUsage(inputTokens: 1200, outputTokens: 134, cacheReadTokens: 0, cacheWriteTokens: 0,
+                                  estimatedCost: row.cost, cacheHitPercent: row.hitPercent)
+            XCTAssertEqual(TurnUsageFormatter.detailRows(usage).map(\.label), row.expected, row.name)
+        }
+    }
+}
+
 final class ReasoningBlockViewTests: XCTestCase {
 
     func testStartsAtFirstTitleAndStopsForReduceMotion() {

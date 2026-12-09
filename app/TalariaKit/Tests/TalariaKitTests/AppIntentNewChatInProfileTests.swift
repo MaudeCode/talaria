@@ -113,6 +113,25 @@ final class AppIntentNewChatInProfileTests: XCTestCase {
         XCTAssertFalse(cache.save([]), "clearing an already-empty cache is not a change")
     }
 
+    func testCacheRoundTripsProfilesWithTheirDisplayNameAndSubtitle() throws {
+        let cache = ProfileEntityCache(defaults: .ephemeral("shortcut-profile-labels"))
+
+        let profiles = try APIClient.responseDecoder().decode(ProfilesResponse.self, from: Data(#"""
+            {"profiles":[
+              {"name":"default","model":"gpt","provider":"openai","model_label":"GPT","provider_label":"OpenAI"},
+              {"name":"dev","model":"gpt","provider":"openai"}
+            ]}
+            """#.utf8))
+        cache.save(try XCTUnwrap(profiles.profiles))
+
+        let loaded = cache.loadProfiles()
+        XCTAssertEqual(loaded.map(\.id), ["default", "dev"])
+        XCTAssertEqual(loaded.first?.name, String(localized: "Default"))
+        XCTAssertEqual(loaded.first?.subtitle, "GPT · OpenAI")
+        XCTAssertEqual(loaded.last?.name, "dev")
+        XCTAssertNil(loaded.last?.subtitle)
+    }
+
     func testLegacyShortcutCacheKeepsProfileIdentityWithoutShowingRawIDs() throws {
         let defaults = UserDefaults.ephemeral("test.legacy-profileentitycache")
         defaults.set(Data(#"[{"id":"work","name":"Research Bot","subtitle":"model-id · provider-id"}]"#.utf8),

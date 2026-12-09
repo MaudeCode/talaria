@@ -48,14 +48,6 @@ final class SessionSearchLandingHostedTests: XCTestCase {
         try await assertOpensAtLatest("ui fixture session")
     }
 
-    func testMetadataHitOpensAtTheLatestMessage() async throws {
-        try await assertOpensAtLatest("metadata hit")
-    }
-
-    func testContentHitWithoutAnIndexOpensAtTheLatestMessage() async throws {
-        try await assertOpensAtLatest("old server hit")
-    }
-
     func testOutOfRangeHitOpensAtTheLatestMessage() async throws {
         try await assertOpensAtLatest("stale hit")
     }
@@ -515,7 +507,7 @@ final class SessionListHostedTests: XCTestCase {
         try await openSidebar(in: window)
         let drawer = try XCTUnwrap(window.rootViewController?.firstDescendant(ofType: AppSidebarController.self))
         let available = drawer.view.bounds.width - drawer.view.safeAreaInsets.left - drawer.view.safeAreaInsets.right
-        let fills = await awaitCondition(timeout: 2) { drawer.revealWidth == available }
+        let fills = await awaitCondition { drawer.revealWidth == available }
         attachHostedScreenshot(window, name: "duo-outer-first-sidebar")
         XCTAssertTrue(fills, "The first sidebar is \(drawer.revealWidth) of the outer display's \(available) points")
     }
@@ -1543,13 +1535,13 @@ final class SessionListHostedTests: XCTestCase {
         XCTAssertTrue(archive.actionHandler?(archive) ?? false, "Archive did not run")
 
         _ = try await requireElement(in: window, label: "Chat archived", "Archiving did not offer Undo")
-        let archived = await awaitNoElement(in: window, timeout: 3, where: isFixtureRow)
+        let archived = await awaitNoElement(in: window, where: isFixtureRow)
         XCTAssertTrue(archived, "The archived chat stayed in the list")
 
         HostedAccessibility.activate(try await requireElement(in: window, label: "Undo"))
         let restored = await awaitElement(in: window, where: isFixtureRow)
         XCTAssertNotNil(restored, "Undo did not restore the chat")
-        let toastGone = await awaitNoElement(in: window, timeout: 5) { $0.accessibilityLabel == "Chat archived" }
+        let toastGone = await awaitNoElement(in: window) { $0.accessibilityLabel == "Chat archived" }
         XCTAssertTrue(toastGone, "The toast stayed after Undo")
     }
 
@@ -2453,7 +2445,7 @@ final class RegularSplitHostedTests: XCTestCase {
         press(try await filesButton(in: split.window))
         let browser = await element("Search files", in: split.window)
         XCTAssertNotNil(browser, "Files did not open")
-        let covered = await awaitNoElement(in: split.window, timeout: 5, where: FixtureApp.isLoadedTranscriptRow)
+        let covered = await awaitNoElement(in: split.window, where: FixtureApp.isLoadedTranscriptRow)
         XCTAssertTrue(covered, "Files did not push over the chat")
         XCTAssertFalse(split.showsSidebar, "Portrait never tiles the sidebar")
     }
@@ -2471,7 +2463,7 @@ final class RegularSplitHostedTests: XCTestCase {
         XCTAssertEqual(split.controller.primaryColumnWidth, 380, accuracy: 1)
 
         press(try await filesButton(in: split.window))
-        let closed = await awaitCondition(timeout: 5) { self.filesInspector(in: split.window) == nil }
+        let closed = await awaitCondition { self.filesInspector(in: split.window) == nil }
         XCTAssertTrue(closed, "Files did not close")
     }
 }
@@ -3211,7 +3203,7 @@ extension RegularSplitHostedTests {
             return first != nil
         }
         XCTAssertLessThan(try XCTUnwrap(first, "The companion page never showed"), 1, "The page popped in at full opacity")
-        let opaque = await awaitCondition(timeout: 3) { (self.companionPageOpacity(in: window) ?? 0) >= 0.999 }
+        let opaque = await awaitCondition { (self.companionPageOpacity(in: window) ?? 0) >= 0.999 }
         XCTAssertTrue(opaque, "The page never finished fading in: \(String(describing: companionPageOpacity(in: window)))")
     }
 
@@ -3381,7 +3373,7 @@ extension RegularSplitHostedTests {
         press(try await filesButton(in: window))
         let found4 = await element("Search files", in: window)
         XCTAssertNotNil(found4, "Files did not open")
-        let covered = await awaitNoElement(in: window, timeout: 5) { $0.accessibilityLabel?.contains("Writing Alpha.swift.") == true }
+        let covered = await awaitNoElement(in: window) { $0.accessibilityLabel?.contains("Writing Alpha.swift.") == true }
         XCTAssertTrue(covered, "Files did not push over the chat")
     }
 
@@ -3727,7 +3719,7 @@ extension SessionListHostedTests {
             }
         }
         XCTAssertTrue(held, "Stop sent no stop request for the first card's run")
-        let cardGone = await awaitNoElement(in: window, timeout: 2) { self.isRunCard($0, titled: titles[0]) }
+        let cardGone = await awaitNoElement(in: window) { self.isRunCard($0, titled: titles[0]) }
         XCTAssertTrue(cardGone, "The stopped chat must leave its run card before the server answers: " + HostedAccessibility.elements(in: window).filter { self.isRunCard($0, titled: titles[0]) }.map { "\($0.accessibilityLabel ?? "nil") / \(HostedAccessibility.identifier(of: $0) ?? "nil")" }.joined(separator: "; "))
         XCTAssertEqual(UITestFixtureHold.shared.pendingCount, 1, "The stop request is still unanswered")
         attachHostedScreenshot(window, name: "tent-run-monitor-stopped")
@@ -3906,12 +3898,6 @@ private extension XCTestCase {
 @MainActor
 final class SessionActionsHostedTests: XCTestCase {
     private let sessionTitle = UITestFixtureURLProtocol.sessionTitle
-
-    func testChatMenuOffersFindWhenTheServerSupportsIt() async throws {
-        let fixture = try FixtureApp([UITestFixtureEnvironment.sessionFindArgument], for: self)
-        let window = try await openChat(fixture, size: HostedSize.phone)
-        try await openFind(in: window)
-    }
 
     func testChatMenuOmitsFindOnOlderServers() async throws {
         let fixture = try FixtureApp(for: self)

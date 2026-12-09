@@ -42,6 +42,12 @@ struct HostedVariant {
         .init(name: "duo-outer", size: HostedSize.duoOuter, style: .dark, textSize: .large),
         .init(name: "duo-inner", size: HostedSize.duoInner, style: .light, textSize: .large),
     ]
+
+    /// Every one of `variants` in a screenshot run; otherwise only the named ones, for a test whose assertions do not
+    /// depend on the rest.
+    static func rendered(_ variants: [Self] = gallery, otherwise names: Set<String>) -> [Self] {
+        keepsHostedScreenshots ? variants : variants.filter { names.contains($0.name) }
+    }
 }
 
 /// The test host's scene, which hosted windows share. The host shows whichever display the device is on: an iPhone

@@ -2655,7 +2655,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertEqual(HostedAccessibility.elements(in: window).filter(isNotice).count, 1, "Repeated Send now stacked notices")
         XCTAssertEqual(notice?.accessibilityValue, "Information", "The notice does not say its kind")
         attachHostedScreenshot(window, name: "send-now-phone")
-        let dismissed = await awaitNoElement(in: window, timeout: 5, where: isNotice)
+        let dismissed = await awaitNoElement(in: window, where: isNotice)
         XCTAssertTrue(dismissed, "The notice never went away on its own")
 
         // Edit appends the steer after the draft, a blank line between.
@@ -3044,7 +3044,7 @@ final class ChatHostedTests: XCTestCase {
         let header = try await requireElement(in: window) { $0.accessibilityHint == "Double tap to expand details." }
         XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "cat.png").isEmpty)
         HostedAccessibility.activate(header)
-        let shown = await awaitCondition(timeout: 5) { !HostedAccessibility.elements(in: window, labelContaining: "cat.png").isEmpty }
+        let shown = await awaitCondition { !HostedAccessibility.elements(in: window, labelContaining: "cat.png").isEmpty }
         XCTAssertTrue(shown)
     }
 
@@ -3088,7 +3088,7 @@ final class ChatHostedTests: XCTestCase {
         )
         let labels = { HostedAccessibility.elements(in: window).compactMap { $0.accessibilityLabel } }
         let expected = ["Open src/app.ts at line 12", "Line 12", "Line 13", "Stopped at line 13 of 40", "Open src/a.ts at line 9", "Matches: 4", "More results not shown", "Long lines wrapped at 120 characters"]
-        let drawn = await awaitCondition(timeout: 5) { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
+        let drawn = await awaitCondition { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
         XCTAssertTrue(drawn, "\(labels())")
         XCTAssertFalse(labels().contains { $0.contains("12|") }, "\(labels())")
         XCTAssertFalse(labels().contains { $0.contains("Open /elsewhere/b.ts") }, "\(labels())")
@@ -3131,7 +3131,7 @@ final class ChatHostedTests: XCTestCase {
         )
         let labels = { HostedAccessibility.elements(in: window).compactMap { $0.accessibilityLabel } }
         let expected = ["Open Hermes Agent", "example.com", "An open agent.", "Open Docs", "People", "Open Post by b", "Open Hermes", "An open agent for your server.", "Blocked by website policy"]
-        let drawn = await awaitCondition(timeout: 5) { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
+        let drawn = await awaitCondition { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
         XCTAssertTrue(drawn, "\(labels())")
         XCTAssertFalse(labels().contains { $0.contains("**") || $0.contains("\"web\"") }, "\(labels())")
         let link = try XCTUnwrap(HostedAccessibility.elements(in: window, labelContaining: "Open Hermes Agent").first)
@@ -3190,7 +3190,7 @@ final class ChatHostedTests: XCTestCase {
             "Searched past chats for deploy", "Deploy fix", "Managed a scheduled job", "Morning digest", "Managed connections", "github",
             "Asked a question", "Which branch?", "dev", "Setup needed", "here",
         ]
-        let drawn = await awaitCondition(timeout: 5) { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
+        let drawn = await awaitCondition { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
         XCTAssertTrue(drawn, "\(labels())")
         XCTAssertFalse(labels().contains { $0.contains("**") || $0.contains("\"results\"") }, "\(labels())")
         for (label, destination) in [("Deploy fix", TalariaDeepLink.sessionURL(sessionID: "past-1")), ("Morning digest", TalariaDeepLink.sectionURL(.tasks)), ("github", TalariaDeepLink.sectionURL(.tools))] {
@@ -3254,7 +3254,7 @@ final class ChatHostedTests: XCTestCase {
         )
         let labels = { HostedAccessibility.elements(in: window).compactMap { $0.accessibilityLabel } }
         let expected = ["Completed t_1", "Fix login", "Listed tasks", "Write release notes"]
-        let drawn = await awaitCondition(timeout: 5) { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
+        let drawn = await awaitCondition { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
         XCTAssertTrue(drawn, "\(labels())")
         XCTAssertFalse(labels().contains { $0.contains("\"ok\"") || $0.contains("\"tasks\"") }, "\(labels())")
         for (label, destination) in [("Fix login", TalariaDeepLink.kanbanCardURL(cardID: "t_1", board: "ops")), ("Write release notes", TalariaDeepLink.kanbanCardURL(cardID: "t_2"))] {
@@ -3283,7 +3283,7 @@ final class ChatHostedTests: XCTestCase {
         )
         let labels = { HostedAccessibility.elements(in: window).compactMap { $0.accessibilityLabel } }
         let expected = ["1 of 3 done · 1 failed", "Done, Write docs, Docs written., 1 minute, 15 seconds", "Failed, Write tests, 4 seconds", "Running, Run tests"]
-        let drawn = await awaitCondition(timeout: 5) { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
+        let drawn = await awaitCondition { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
         XCTAssertTrue(drawn, "\(labels())")
         attachHostedScreenshot(window, name: "tool-delegate-agents")
         let row = try XCTUnwrap(HostedAccessibility.elements(in: window, labelContaining: "Write tests").first)
@@ -3312,7 +3312,7 @@ final class ChatHostedTests: XCTestCase {
         )
         let labels = { HostedAccessibility.elements(in: window).compactMap { $0.accessibilityLabel } }
         let expected = ["GitHub · Create issue", "Gmail · Send email (work)", "Notion · Create page"]
-        let drawn = await awaitCondition(timeout: 5) { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
+        let drawn = await awaitCondition { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
         XCTAssertTrue(drawn, "\(labels())")
         // The logo loads off the main thread; give it a moment to draw before the screenshot.
         _ = await awaitCondition(timeout: 2) { false }
@@ -3344,7 +3344,7 @@ final class ChatHostedTests: XCTestCase {
         )
         let labels = { HostedAccessibility.elements(in: window).compactMap { $0.accessibilityLabel } }
         let expected = ["Ran Open the pricing page", "goto(\"https://example.com/pricing\")", "Pricing: $10/month", "Captured the screen", "Pricing · 2 elements"]
-        let drawn = await awaitCondition(timeout: 5) { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
+        let drawn = await awaitCondition { expected.allSatisfy { label in labels().contains { $0.contains(label) } } }
         XCTAssertTrue(drawn, "\(labels())")
         XCTAssertFalse(labels().contains { $0.contains("\"mode\"") }, "\(labels())")
         XCTAssertEqual(AssistantActivitySummary.icon(for: exec), "macwindow")
@@ -3384,7 +3384,7 @@ final class ChatHostedTests: XCTestCase {
             size: CGSize(width: 390, height: 500)
         )
         let labels = { HostedAccessibility.elements(in: window).compactMap { $0.accessibilityLabel } }
-        let shown = await awaitCondition(timeout: 5) { labels().contains { $0.contains("Open media image cat.png") } && !loaded.isEmpty }
+        let shown = await awaitCondition { labels().contains { $0.contains("Open media image cat.png") } && !loaded.isEmpty }
         XCTAssertTrue(shown, "\(labels())")
         XCTAssertEqual(loaded, ["./api/media?path=%2Fsrv%2Fcat.png&session_id=s1"])
         XCTAssertTrue(labels().contains { $0.contains("Generated an image") }, "\(labels())")
@@ -3405,7 +3405,7 @@ final class ChatHostedTests: XCTestCase {
             size: CGSize(width: 390, height: 900)
         )
         let expandedLabels = { HostedAccessibility.elements(in: expanded).compactMap { $0.accessibilityLabel } }
-        let opened = await awaitCondition(timeout: 5) { expandedLabels().contains { $0.contains("on a sofa") } }
+        let opened = await awaitCondition { expandedLabels().contains { $0.contains("on a sofa") } }
         XCTAssertTrue(opened, "\(expandedLabels())")
         XCTAssertFalse(expandedLabels().contains { $0.contains("**") || $0.contains("\"analysis\"") }, "\(expandedLabels())")
         attachHostedScreenshot(expanded, name: "tool-media-and-analysis-expanded")
@@ -3427,7 +3427,7 @@ final class ChatHostedTests: XCTestCase {
         defaults.set(true, forKey: ChatTranscriptDisplaySettings.toolCardsStartExpandedKey)
         let window = try hostWindow(ScrollView { ToolCallCardView(toolCall: call).padding() }.defaultAppStorage(defaults))
         let labels = { HostedAccessibility.elements(in: window).compactMap { $0.accessibilityLabel } }
-        let drawn = await awaitCondition(timeout: 5) { ["limit", "sources", "total", "has_more"].allSatisfy(labels().contains) }
+        let drawn = await awaitCondition { ["limit", "sources", "total", "has_more"].allSatisfy(labels().contains) }
         XCTAssertTrue(drawn, "\(labels())")
         XCTAssertFalse(labels().contains { $0.contains("{") }, "\(labels())")
         attachHostedScreenshot(window, name: "tool-rows-session-list")

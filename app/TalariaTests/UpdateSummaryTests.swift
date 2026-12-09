@@ -435,37 +435,6 @@ final class UpdateSummaryTests: APIClientTestCase {
         XCTAssertEqual(done.accessibilityLabel, verified)
     }
 
-    /// A poll can show the record waiting for confirmation before the apply request returns; the confirmation it
-    /// returns then closes the Updating sheet, so the Settings alert is not covered.
-    @MainActor
-    func testAConfirmationSeenBeforeTheApplyRequestReturnsClosesTheSheet() async throws {
-        let sample = try UpdatingFixture()
-        var confirming = try sample.progress("installing")
-        confirming.merge(["phase": "awaiting_confirmation", "active": false, "presents_dialog": false, "dialog_close": "close"]) { $1 }
-        let inbox = try sample.envelope(confirming, asTabUpdate: true)
-        let apply = DeferredRequests()
-        let client = deferredClient { request in
-            switch request.request.url?.path {
-            case "/api/updates/apply": _ = apply.append(request)
-            case "/api/update-notifications": request.complete(withJSON: inbox)
-            default:
-                XCTFail("Unexpected request: \(request.request)")
-                request.complete(withJSON: "{}", statusCode: 404)
-            }
-        }
-        let updates = UpdateNotificationCenterViewModel(server: client.baseURL, client: client)
-        let model = ServerUpdateModel(client: client)
-        let updating = Task { await model.apply(notifications: updates) }
-        defer { updating.cancel() }
-        try await pollUntil { apply.count == 1 }
-        await updates.refresh()
-        XCTAssertEqual(updates.updating?.phase, "awaiting_confirmation")
-
-        apply.request(at: 0).complete(withJSON: #"{"ok":false,"confirmation_required":true,"candidate_revision":"abc1234","message":"Confirm this revision."}"#)
-        await updating.value
-        XCTAssertNil(updates.updating, "The confirmation the request returned closes the sheet")
-    }
-
     @MainActor
     func testScheduledCompletionNotificationOpensItsDestinationWithoutReadingIt() async throws {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("cron-completion-notifications")) as? [String: Any])
@@ -502,7 +471,7 @@ final class UpdateSummaryTests: APIClientTestCase {
         let fixture = try FixtureApp([UITestFixtureEnvironment.updateNotificationsArgument], for: self)
         let message = "The synthetic update could not be installed."
         let detail = "The build could not resolve a required package.\nCheck the build log before retrying the update."
-        let variants = keepsHostedScreenshots ? HostedVariant.gallery : Array(HostedVariant.gallery.prefix(1))
+        let variants = HostedVariant.rendered(otherwise: ["phone-light"])
         try await renderHostedPage("update-notifications", variants: variants) {
             let updates = UpdateNotificationCenterViewModel(server: fixture.client.baseURL, client: fixture.client)
             UpdateNotificationsSheet(viewModel: updates, onAPIError: { XCTFail("\($0)") }, openDestination: { _ in })

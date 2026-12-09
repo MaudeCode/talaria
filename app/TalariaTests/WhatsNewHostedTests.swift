@@ -114,10 +114,10 @@ final class WhatsNewHostedTests: XCTestCase {
 
     func testMoreThanFourRowsPageFourAtATimeWithDotsAndArrows() async throws {
         let outerScreen = HostedSize.duoOuterSheetInsets
-        let layouts = Array(HostedVariant.gallery.prefix(2)) + [
+        let layouts = HostedVariant.rendered(Array(HostedVariant.gallery.prefix(2)) + [
             .init(name: "duo-outer-light", size: HostedSize.duoOuter, style: .light, textSize: .large, safeAreaInsets: outerScreen),
             .init(name: "duo-outer-dark", size: HostedSize.duoOuter, style: .dark, textSize: .large, safeAreaInsets: outerScreen),
-        ]
+        ], otherwise: ["phone-light", "duo-outer-light"])
         let nine = announcement(rows: 9)
         let titles = nine.rows.map(\.title)
         // Paging leaves the heading where a one-page sheet has it.
@@ -291,7 +291,7 @@ final class WhatsNewHostedTests: XCTestCase {
         // Settings is open over the launch, and its About replay closes with every packaged row acknowledged.
         queued.acknowledge(defaults: defaults)
         host.state.showsOther = false
-        let offered = await awaitCondition(timeout: 2) { presenter.presented != nil }
+        let offered = await awaitCondition { presenter.presented != nil }
         XCTAssertFalse(offered, "Rows acknowledged by a replay are not offered again")
         XCTAssertNil(HostedAccessibility.element(in: window, label: WhatsNewSheet.title))
     }

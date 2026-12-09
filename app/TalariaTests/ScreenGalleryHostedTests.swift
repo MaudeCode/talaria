@@ -488,7 +488,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         let view = try fallbackView("mixed")
         let entries = try XCTUnwrap(view["entries"] as? [[String: Any]])
         let states = ["ready": "Ready", "config": "Check configuration", "auth": "Needs credentials"]
-        try await renderHostedPage("settings-fallback-models") {
+        try await renderHostedPage("settings-fallback-models", variants: HostedVariant.rendered(otherwise: ["phone-light"])) {
             NavigationStack { ModelsSettingsView(server: server) }
         } prepare: { window in
             _ = try await self.requireElement(in: window) { $0.accessibilityLabel?.contains("fixture-model") == true }
@@ -539,7 +539,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
     }
 
     func testProfilesOpenDetailAndEditFromTheList() async throws {
-        try await renderHostedPage("profiles-edit") {
+        try await renderHostedPage("profiles-edit", variants: HostedVariant.rendered(otherwise: ["phone-light", "phone-ax5"])) {
             NavigationStack {
                 DefaultProfilePickerView(server: server, currentDefaultProfileName: nil, onSave: { _ in })
             }
@@ -736,7 +736,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         }
     }
 
-    func testSettingsRootAndAccounts() async throws {
+    func testSettingsRoot() async throws {
         // The modal's own navigation: the list alone at compact width, beside its first page on the unfolded Duo.
         try await page("settings", title: "Settings", wrapsNavigation: false) {
             SettingsNavigation(path: .constant([]), close: {}) { selection, search in
@@ -745,9 +745,15 @@ final class ScreenGalleryHostedTests: XCTestCase {
                 SettingsPaneView(authManager: self.fixture.environment.authManager, server: self.server, pane: pane)
             }
         }
+    }
+
+    func testSettingsUserProfile() async throws {
         try await page("settings-user-profile", title: "User profile") {
             SettingsPaneView(authManager: fixture.environment.authManager, server: server, pane: .userProfile)
         }
+    }
+
+    func testSettingsAppleAccount() async throws {
         try await page("settings-apple-account", title: "Apple account") {
             SettingsPaneView(authManager: fixture.environment.authManager, server: server, pane: .appleAccount)
         }

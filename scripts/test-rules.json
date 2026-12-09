@@ -30,6 +30,16 @@
       ],
       "message": "test-audit clock: wait on the event or drive a controlled clock, never a fixed sleep (docs/testing.md)"
     },
+    "clock-short-wait": {
+      "paths": [
+        "app/TalariaTests/",
+        "app/TalariaKit/Tests/"
+      ],
+      "patterns": [
+        "\\b(?:awaitCondition|awaitElement|awaitNoElement|requireElement\\w*|pollUntil|waitUntil)\\([^\\n]*?\\btimeout:\\s*(?:\\.seconds\\(\\s*)?(?:0*\\.\\d+|[0-9](?:\\.\\d+)?)\\s*[,)]"
+      ],
+      "message": "test-audit clock: call the wait helper without timeout:; its default is the shared 10 s ceiling, and a shorter deadline fails a loaded runner on work that is correct when slow (docs/testing.md)"
+    },
     "clock-shell-sleep": {
       "paths": [
         "app/ci/"
