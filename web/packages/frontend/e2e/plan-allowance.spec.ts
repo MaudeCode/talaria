@@ -91,12 +91,11 @@ test('native model allowance and quota views', async ({ page }, info) => {
   })
   await page.goto(`/session/${session.session_id}`); await settle(page)
   await page.locator('#msg').fill('Synthetic draft for model inspection')
-  await expect.poll(async () => await page.locator('#composerModelChip').isVisible() || await page.locator('#composerMobileConfigBtn').isVisible()).toBe(true)
-  if (await page.locator('#composerModelChip').isVisible()) await page.locator('#composerModelChip').click()
-  else {
+  // The phone composer folds the model chip into its config panel after it refits, so pick the control by layout.
+  if (info.project.name === 'mobile') {
     await page.locator('#composerMobileConfigBtn').click()
     await page.locator('#composerMobileConfigPanel').getByRole('button', { name: /model:/i }).click()
-  }
+  } else await page.locator('#composerModelChip').click()
   const list = page.getByRole('dialog', { name: 'Conversation model' }).getByRole('listbox')
   await expect(list.getByRole('option')).toHaveCount(4)
   await page.screenshot({ animations: 'disabled', path: info.outputPath('composer-models.png') })

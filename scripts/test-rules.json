@@ -353,6 +353,15 @@
       },
       "message": "test-audit ready: activate Send through activateSend(in:) or sendFromComposer, which wait until it reports enabled (docs/testing.md)"
     },
+    "ready-visibility-branch": {
+      "paths": [
+        "web/packages/frontend/e2e/"
+      ],
+      "patterns": [
+        "\\bif \\(await [^;]*\\.isVisible\\(\\)\\)"
+      ],
+      "message": "test-audit ready: choose how to reach a control from the layout the page settles on (the test project, or a wait for the presentation it chose), never from a visibility check a refit can change before the click (docs/testing.md)"
+    },
     "heavy-offgraph-body": {
       "paths": [
         "app/TalariaTests/",
