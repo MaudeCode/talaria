@@ -28,7 +28,12 @@ struct SettingsPage<Content: View>: View {
     var largeTitle = false
     @ViewBuilder let content: Content
     @Environment(\.settingsScrollAnchor) private var scrollAnchor
+    @Environment(ServerSettingsStore.self) private var settingsStore: ServerSettingsStore?
     @State private var revealedTarget: String?
+    @State private var indexedRows: Set<String> = []
+    /// Set once the page's server settings have been read: a row that read adds above the target (Chats' Tool calls)
+    /// would otherwise push a target revealed before it off screen (TAL-3056).
+    @State private var canReveal = false
 
     init(title: String, indexPage: SettingsPane? = nil, largeTitle: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
@@ -46,18 +51,27 @@ struct SettingsPage<Content: View>: View {
             .environment(\.settingsIndexSection, nil)
             .task(id: scrollAnchor) {
                 guard let identifier = scrollAnchor?.identifier else { return }
+                if indexPage?.loadsServerSettings == true { await settingsStore?.loadIfNeeded() }
                 await Task.yield()
+                canReveal = true
                 proxy.scrollTo(identifier, anchor: .center)
+                reveal(with: proxy)
             }
             .onPreferenceChange(SettingsIndexedRowsKey.self) { identifiers in
-                guard let entry = scrollAnchor?.entry, revealedTarget != entry.id,
-                      let target = identifiers.contains(entry.id) ? entry.id : identifiers.first(where: entry.owns(identifier:)) else { return }
-                proxy.scrollTo(target, anchor: .center)
-                revealedTarget = entry.id
+                indexedRows = identifiers
+                reveal(with: proxy)
             }
         }
         .navigationTitle(title)
         .modifier(SettingsPageTitle(title: title, isLarge: largeTitle))
+    }
+
+    /// Centers the anchored row once it is realized, after the page's read, then leaves the scroll to the user.
+    private func reveal(with proxy: ScrollViewProxy) {
+        guard canReveal, let entry = scrollAnchor?.entry, revealedTarget != entry.id,
+              let target = indexedRows.contains(entry.id) ? entry.id : indexedRows.first(where: entry.owns(identifier:)) else { return }
+        proxy.scrollTo(target, anchor: .center)
+        revealedTarget = entry.id
     }
 }
 
