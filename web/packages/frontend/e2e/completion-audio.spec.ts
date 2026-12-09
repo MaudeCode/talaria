@@ -1,10 +1,8 @@
-import { mkdir } from 'node:fs/promises'
 import { test, expect } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
-const baseline = process.env.TALARIA_AUDIO_BASELINE === '1'
 
-test('completion sound settings stay local and preview uses browser audio', async ({ page }, info) => {
+test('completion sound settings stay local and preview uses browser audio', async ({ page }) => {
   await page.addInitScript(() => {
     const attempts: string[] = []
     Object.assign(window, { audioAttempts: attempts })
@@ -22,36 +20,29 @@ test('completion sound settings stay local and preview uses browser audio', asyn
   const sound = page.getByRole('switch', { name: 'Notification sound', exact: true })
   await sound.scrollIntoViewIfNeeded()
   await expect(sound).toBeChecked()
-  if (!baseline) {
-    const choice = page.getByRole('combobox', { name: 'Sound', exact: true })
-    await choice.click()
-    await page.getByRole('option', { name: 'Bell', exact: true }).click()
-    await page.getByRole('button', { name: 'Preview sound', exact: true }).click()
-    await expect.poll(() => page.evaluate(() => (window as unknown as { audioAttempts: string[] }).audioAttempts.length)).toBe(1)
-    await expect(choice).toContainText('Bell')
-    await page.getByRole('switch', { name: 'Quiet period', exact: true }).click()
-    await page.getByLabel('Quiet period starts').fill('22:00')
-    await page.getByLabel('Quiet period ends').fill('07:00')
-    // Exercise the real browser decoder with a generated WAV, without an audio output device.
-    const wav = await page.evaluate(() => (window as unknown as { audioAttempts: string[] }).audioAttempts[0]!)
-    await choice.click()
-    await page.getByRole('option', { name: 'Local audio', exact: true }).click()
-    await page.getByLabel('Local audio file', { exact: true }).setInputFiles({ name: 'local.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav.split(',')[1]!, 'base64') })
-    await expect(page.getByRole('button', { name: 'Remove audio', exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Preview sound', exact: true }).click()
-    await expect.poll(() => page.evaluate(() => (window as unknown as { audioAttempts: string[] }).audioAttempts.length)).toBe(2)
-    await page.getByLabel('Local audio file', { exact: true }).setInputFiles({ name: 'corrupt.wav', mimeType: 'audio/wav', buffer: Buffer.from('invalid audio bytes') })
-    await expect(page.getByRole('alert').filter({ hasText: 'Choose a supported audio file' })).toBeVisible()
-    await page.getByRole('button', { name: 'Remove audio', exact: true }).click()
-    await choice.click()
-    await page.getByRole('option', { name: 'Bell', exact: true }).click()
-  }
+  const choice = page.getByRole('combobox', { name: 'Sound', exact: true })
+  await choice.click()
+  await page.getByRole('option', { name: 'Bell', exact: true }).click()
+  await page.getByRole('button', { name: 'Preview sound', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { audioAttempts: string[] }).audioAttempts.length)).toBe(1)
+  await expect(choice).toContainText('Bell')
+  await page.getByRole('switch', { name: 'Quiet period', exact: true }).click()
+  await page.getByLabel('Quiet period starts').fill('22:00')
+  await page.getByLabel('Quiet period ends').fill('07:00')
+  // Exercise the real browser decoder with a generated WAV, without an audio output device.
+  const wav = await page.evaluate(() => (window as unknown as { audioAttempts: string[] }).audioAttempts[0]!)
+  await choice.click()
+  await page.getByRole('option', { name: 'Local audio', exact: true }).click()
+  await page.getByLabel('Local audio file', { exact: true }).setInputFiles({ name: 'local.wav', mimeType: 'audio/wav', buffer: Buffer.from(wav.split(',')[1]!, 'base64') })
+  await expect(page.getByRole('button', { name: 'Remove audio', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Preview sound', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { audioAttempts: string[] }).audioAttempts.length)).toBe(2)
+  await page.getByLabel('Local audio file', { exact: true }).setInputFiles({ name: 'corrupt.wav', mimeType: 'audio/wav', buffer: Buffer.from('invalid audio bytes') })
+  await expect(page.getByRole('alert').filter({ hasText: 'Choose a supported audio file' })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove audio', exact: true }).click()
+  await choice.click()
+  await page.getByRole('option', { name: 'Bell', exact: true }).click()
   expect(writes).toEqual([])
-  await sound.evaluate((el) => el.scrollIntoView({ block: 'start' }))
-  if (process.env.TALARIA_AUDIO_EVIDENCE) {
-    await mkdir(process.env.TALARIA_AUDIO_EVIDENCE, { recursive: true })
-    await page.screenshot({ path: `${process.env.TALARIA_AUDIO_EVIDENCE}/${baseline ? 'before' : 'after'}-${info.project.name}.png` })
-  }
 })
 
 test('live completions play once across tabs, while history and replay stay quiet', async ({ context, page, request }) => {

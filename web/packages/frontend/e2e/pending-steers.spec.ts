@@ -7,7 +7,7 @@ const open = { edit: true, cancel: true, send_now: true }
 const steer = (steer_id: string, text: string, actions = open) => ({ steer_id, text, submitted_at: 1770000300, state: 'pending', actions })
 
 /** Server pending steers render as dashed user bubbles with the actions the server allows (TAL-425). */
-test('a pending steer shows its actions; Edit returns it to the composer, Cancel drops it, Send now says when it cannot', async ({ page, liveStream }, testInfo) => {
+test('a pending steer shows its actions; Edit returns it to the composer, Cancel drops it, Send now says when it cannot', async ({ page, liveStream }) => {
   const sid = 'pending-steers'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Back up the cluster', active_stream_id: 'steer-run', is_streaming: true, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
@@ -35,11 +35,9 @@ test('a pending steer shows its actions; Edit returns it to the composer, Cancel
   await expect(bubble('Then summarize')).toBeVisible()
   await expect(bubble('Then summarize').getByRole('button', { name: 'Send now' })).toHaveCount(0)
   await expect(bubble('Check the backup logs too').getByRole('button', { name: 'Send now' })).toBeVisible()
-  if (process.env.TAL425_SHOTS) await page.screenshot({ path: `${process.env.TAL425_SHOTS}/pending-${testInfo.project.name}.png` })
 
   await bubble('Check the backup logs too').getByRole('button', { name: 'Send now' }).click()
   await expect(page.getByText('The agent takes it at its next step.')).toBeVisible()
-  if (process.env.TAL1000_SHOTS) await page.screenshot({ path: `${process.env.TAL1000_SHOTS}/send-now-${testInfo.project.name}.png` })
 
   await page.locator('#msg').fill('My draft')
   await bubble('Check the backup logs too').getByRole('button', { name: 'Edit steering message' }).click()

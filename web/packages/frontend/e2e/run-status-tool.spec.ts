@@ -15,9 +15,6 @@ test('the status above the composer names the running call and a held one, withi
   }
   // The desktop project covers the desktop and Duo inner widths, the mobile one the phone and Duo outer and split widths.
   const widths = testInfo.project.name === 'mobile' ? [390, 382, 385] : [1280, 951, 669]
-  const shot = async (name: string, width: number) => {
-    if (process.env.TAL2337_SHOTS) await page.screenshot({ path: `${process.env.TAL2337_SHOTS}/${name}-${String(width)}.png`, animations: 'disabled' })
-  }
   await page.goto(`/session/${sid}`)
   const pill = page.locator('.composer-notices .live-run-status')
   const label = pill.locator('.live-run-label')
@@ -41,7 +38,6 @@ test('the status above the composer names the running call and a held one, withi
         probe.remove()
         return getComputedStyle(el).color === warning
       }), { timeout: 2000 }).toBe(name === 'held')
-      await shot(name, width)
       // The chip stays within the composer, its label cut short with an ellipsis rather than growing past it.
       const box = (await pill.boundingBox())!
       const composer = await page.locator('#composerBox').boundingBox()

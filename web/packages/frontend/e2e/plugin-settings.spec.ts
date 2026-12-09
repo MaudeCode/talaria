@@ -5,8 +5,20 @@ test.use({ serviceWorkers: 'block' })
 
 test('plugin filter narrows the installed list and each description keeps to one line (TAL-2082)', async ({ page }, testInfo) => {
   const long = 'Connects the agent to a synthetic calendar service so it can read, create and move events, answer availability questions and send invitations on your behalf'
-  const plugins = Array.from({ length: 12 }, (_, i) => ({ key: `plugin-${i}`, name: `Plugin ${i}`, version: '1.0.0', kind: 'standalone', enabled: true, description: i === 3 ? `${long} with MAILBOX access` : long }))
-  await routePlugins(page, () => ({ read_only: false, plugins }))
+  const plugins = Array.from({ length: 12 }, (_, i) => ({ key: `plugin-${i}`, name: `Plugin ${i}`, version: '1.0.0', kind: 'standalone', enabled: true, source: 'installed' as const, description: i === 3 ? `${long} with MAILBOX access` : long }))
+  // The server's answer to each filter: the matching rows, listed in the Installed group by name.
+  const matched: Record<string, string[]> = {
+    '': ['plugin-0', 'plugin-1', 'plugin-10', 'plugin-11', 'plugin-2', 'plugin-3', 'plugin-4', 'plugin-5', 'plugin-6', 'plugin-7', 'plugin-8', 'plugin-9'],
+    mailbox: ['plugin-3'], 'PLUGIN 1': ['plugin-1', 'plugin-10', 'plugin-11'], 'nothing like this': [],
+  }
+  await routePlugins(page, (q) => {
+    const keys = matched[q] ?? []
+    return {
+      read_only: false, plugins: plugins.filter((row) => keys.includes(row.key)), total: 12, empty: false,
+      groups: q && !keys.length ? [] : [{ id: 'installed', plugin_keys: keys, enabled_count: 12, total_count: 12, enabled_percent: 100 }],
+      summary: { installed: 12, bundled: 0, enabled: 12, total: 12, updates: 0, updates_tone: null },
+    }
+  })
   await page.route('**/api/settings', async (route) => route.request().method() === 'GET' ? route.fulfill({ json: { ...await (await route.fetch()).json(), agent_approvals: true } }) : route.continue())
   await page.goto('/settings/tools?tab=plugins')
   await settle(page)

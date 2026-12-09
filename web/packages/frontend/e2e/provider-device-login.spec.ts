@@ -7,9 +7,11 @@ test('provider device sign-in is usable across phone layouts and reconciles appr
   let approved = false
   const starts: unknown[] = []
   await routeProviders(page, () => ({ active_provider: 'copilot', providers: [
-    { id: 'copilot', display_name: 'GitHub Copilot', is_plugin_provider: true, configurable: false, device_login: true, has_key: approved, configured: approved, models: [] },
-    { id: 'no-hooks', display_name: 'No Hooks', is_plugin_provider: true, configurable: false, has_key: false, models: [] },
-  ] }))
+    { id: 'copilot', display_name: 'GitHub Copilot', is_plugin_provider: true, configurable: false, device_login: true, has_key: approved, configured: approved, setup: 'oauth', models: [] },
+    { id: 'no-hooks', display_name: 'No Hooks', is_plugin_provider: true, configurable: false, has_key: false, setup: 'cli', models: [] },
+  ], groups: approved
+    ? [{ id: 'configured', provider_ids: ['copilot'] }, { id: 'available', provider_ids: ['no-hooks'] }]
+    : [{ id: 'available', provider_ids: ['copilot', 'no-hooks'] }] }))
   await page.route('**/api/onboarding/oauth/start', (route) => {
     starts.push(route.request().postDataJSON())
     return route.fulfill({ json: { ok: true, status: 'pending', provider: 'copilot', flow_id: 'device-flow', user_code: 'TEST-1827', verification_url: 'https://device.example.test/login', expires_in: 90, interval: 1 } })

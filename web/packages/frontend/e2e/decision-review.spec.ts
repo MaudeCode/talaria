@@ -2,19 +2,14 @@ import { mkdirSync } from 'node:fs'
 import { bootTestServer } from '../../server/dist/test/harness.js'
 import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
 import { Session } from '../../server/dist/sessions/session.js'
-import type { Page, TestInfo } from '@playwright/test'
 import { expect, expectNoOverflow, settle, test } from './fixtures'
 import { decisionItem as item } from './demo-server'
 
 test.use({ serviceWorkers: 'block' })
 
-/** `shot` saves a full-page screenshot when DECISION_SHOTS names a folder. */
-function shooter(page: Page, testInfo: TestInfo) {
-  return async (name: string) => { if (process.env.DECISION_SHOTS) await page.screenshot({ path: `${process.env.DECISION_SHOTS}/${name}-${testInfo.project.name}.png`, fullPage: true }) }
-}
 
 // TAL-1964: the agent opens a review through the harness toolset; the user answers it on its page and hands it back.
-test('answers, defers, reviews and submits a decision review the agent opened', async ({ page }, testInfo) => {
+test('answers, defers, reviews and submits a decision review the agent opened', async ({ page }) => {
   const sidecar = new FakeSidecar()
   const handed: string[] = []
   sidecar.respond('chat.start', (params) => {
@@ -27,7 +22,6 @@ test('answers, defers, reviews and submits a decision review the agent opened', 
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1' } })
   const sid = '20261108_120000_decide'
   const now = Math.floor(Date.now() / 1000)
-  const shot = shooter(page, testInfo)
   try {
     const workspace = server.workspace
     mkdirSync(workspace, { recursive: true })
@@ -41,15 +35,13 @@ test('answers, defers, reviews and submits a decision review the agent opened', 
     await settle(page)
     const chip = page.locator('#composerWrap [data-notice="decision-review"]')
     await expect(chip).toContainText('Decision review: 0 of 3 answered')
-    await shot('chat-chip')
     await chip.getByRole('button', { name: 'Open' }).click()
     await expect(page).toHaveURL(new RegExp(`/decisions/${reviewId}$`))
 
     const decide = page.locator('[data-section="decisions"]')
     await expect(page.getByRole('heading', { name: 'Retention policy' })).toBeVisible()
     await expect(decide.locator('[data-recommended]')).toHaveAttribute('data-choice', 'keep')
-    await shot('decide')
-    await expectNoOverflow(page, 'decide', shot)
+    await expectNoOverflow(page, 'decide')
     await page.getByRole('radio', { name: /Change Retention/ }).check()
     await page.getByRole('textbox', { name: 'Notes' }).fill('Thirty days is enough')
     await page.getByRole('button', { name: 'Save & next' }).click()
@@ -69,13 +61,11 @@ test('answers, defers, reviews and submits a decision review the agent opened', 
     await expect(row('telemetry')).toContainText('Keep Telemetry')
     await expect(row('autosave')).toHaveAttribute('data-answer', 'deferred')
     await expect(page.locator('[data-review-status]')).toContainText('Open · 2 of 3 answered')
-    await shot('answers')
-    await expectNoOverflow(page, 'answers', shot)
+    await expectNoOverflow(page, 'answers')
 
     await page.getByRole('button', { name: 'Submit' }).click()
     await expect(page.locator('[data-review-status]')).toHaveAttribute('data-review-status', 'submitted')
     await expect(page.getByRole('button', { name: 'Submit' })).toBeDisabled()
-    await shot('submitted')
     await expect.poll(() => handed.length).toBe(1)
     expect(handed[0]).toContain(`(${reviewId}) was submitted`)
 
@@ -86,38 +76,9 @@ test('answers, defers, reviews and submits a decision review the agent opened', 
     await expect(activity).toBeVisible()
     await expect(page.getByText('Call decision_review_read', { exact: false })).toHaveCount(0)
     await expect(chip).toHaveCount(0)
-    await shot('handoff')
-    await expectNoOverflow(page, 'handoff', shot)
-    if (process.env.DECISION_SHOTS) {
-      // The same synthetic transcript without provenance reproduces the older server's ordinary bubble.
-      const stream = server.deps.registry.activeRunStreamForSession(sid)
-      if (stream) await server.deps.turns.finished(stream)
-      const session = await server.deps.sessionStore.get(sid)
-      const receipts = session.extra.talaria_activities
-      const messages = structuredClone(session.messages)
-      try {
-        session.extra.talaria_activities = {}
-        await server.deps.sessionStore.save(session)
-        server.deps.channels.emit(sid, 'session-updated', { session_id: sid, source: 'activity-fixture-before' }, 'default')
-        await expect(page.getByText(handed[0]!, { exact: true })).toBeVisible()
-        await shot('handoff-before')
-      } finally {
-        session.extra.talaria_activities = receipts
-        session.messages = messages
-        await server.deps.sessionStore.save(session)
-        server.deps.channels.emit(sid, 'session-updated', { session_id: sid, source: 'activity-fixture-after' }, 'default')
-        await expect(activity).toBeVisible()
-      }
-    }
+    await expectNoOverflow(page, 'handoff')
     await activity.getByRole('link').click()
     await expect(page).toHaveURL(new RegExp(`/decisions/${reviewId}$`))
-    if (process.env.DECISION_SHOTS) {
-      await page.goto(`${server.base}/settings/appearance`)
-      await page.locator('#main [data-theme-val="light"]').click()
-      await page.goto(`${server.base}/session/${sid}`)
-      await expect(activity).toBeVisible()
-      await shot('handoff-light')
-    }
   } finally {
     await page.goto('about:blank')
     await server.close()
@@ -125,10 +86,9 @@ test('answers, defers, reviews and submits a decision review the agent opened', 
 })
 
 // TAL-1966: the profile's reviews outlive their chat on the Decisions page, reached from the sidebar's More.
-test('lists the profile\'s reviews on Decisions and opens a review and its chat', async ({ page }, testInfo) => {
+test('lists the profile\'s reviews on Decisions and opens a review and its chat', async ({ page }) => {
   const sidecar = new FakeSidecar()
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1' } })
-  const shot = shooter(page, testInfo)
   const now = Math.floor(Date.now() / 1000)
   try {
     const workspace = server.workspace
@@ -150,8 +110,7 @@ test('lists the profile\'s reviews on Decisions and opens a review and its chat'
     await expect(rows.first()).toContainText('Release choices')
     await expect(rows.first()).toContainText('Plan the release')
     await expect(rows.first()).toContainText('0 of 2 answered')
-    await shot('decisions')
-    await expectNoOverflow(page, 'decisions', shot)
+    await expectNoOverflow(page, 'decisions')
 
     await rows.first().getByRole('link', { name: 'Release choices' }).click()
     await expect(page).toHaveURL(new RegExp(`/decisions/${ids[1]!}$`))

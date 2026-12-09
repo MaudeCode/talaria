@@ -1,12 +1,11 @@
-import { mkdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { expect, test } from './fixtures'
 import type { Message, MessageReactionView } from '@maudecode/talaria-web-contracts'
 
 const fixture = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/web-reactions.json', import.meta.url), 'utf8')) as { message: Message }
 
 for (const grouped of [false, true]) {
-test(`${grouped ? 'grouped ' : ''}canonical reactions render and update optimistically with rollback`, async ({ page, errors }, testInfo) => {
-  const before = process.env.TALARIA_EVIDENCE_BEFORE === '1'
+test(`${grouped ? 'grouped ' : ''}canonical reactions render and update optimistically with rollback`, async ({ page, errors }) => {
   const sid = 'canonical-reactions'
   const view = fixture.message.reaction_view!
   let state = view.state
@@ -33,18 +32,11 @@ test(`${grouped ? 'grouped ' : ''}canonical reactions render and update optimist
   })
   await page.goto(`/session/${sid}`)
   await expect(page.getByText('The tests passed. The change is ready for review.')).toBeVisible()
-  const evidence = process.env.TALARIA_EVIDENCE_DIR
-  const capture = async (suffix = '') => {
-    if (evidence) { mkdirSync(evidence, { recursive: true }); await page.screenshot({ path: `${evidence}/${grouped ? 'grouped-' : ''}${before ? 'before' : 'after'}${suffix}-${testInfo.project.name}.png`, fullPage: true }) }
-  }
-  if (before) { await capture(); return }
   const controls = grouped ? page.getByRole('group', { name: 'Reactions for message 2' }) : page.locator('.assistant-turn')
   if (grouped) await expect(page.getByRole('button', { name: 'Remove 👍 reaction, 1' })).toHaveCount(2)
   await expect(controls.getByRole('button', { name: 'Remove 👍 reaction, 1' })).toBeVisible()
-  await capture()
   await controls.getByRole('button', { name: 'React to message' }).click()
   await expect(page.getByRole('menuitem', { name: 'React with ❤️' })).toBeVisible()
-  await capture('-menu')
   await page.getByRole('menuitem', { name: 'React with ❤️' }).click()
   await expect(controls.getByRole('button', { name: 'Remove ❤️ reaction, 1' })).toBeVisible()
   await expect(page.getByRole('menu')).toHaveCount(0)

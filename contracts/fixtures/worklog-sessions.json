@@ -1,0 +1,2688 @@
+{
+  "expanded": {
+    "stored": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Inspect the project"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "Reading the project.",
+        "tool_calls": [
+          {
+            "id": "read-a",
+            "function": {
+              "name": "read_file",
+              "arguments": "{\"path\":\"README.md\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "id": 3,
+        "tool_call_id": "read-a",
+        "content": "Synthetic project documentation"
+      },
+      {
+        "role": "assistant",
+        "id": 4,
+        "content": "The project is ready."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Inspect the project",
+        "_turn_id": "legacy:0",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "Reading the project.",
+        "tool_calls": [
+          {
+            "id": "read-a",
+            "function": {
+              "name": "read_file",
+              "arguments": "{\"path\":\"README.md\"}"
+            },
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "README.md",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "README.md",
+            "focus_path": "README.md"
+          }
+        ],
+        "_turn_id": "legacy:0",
+        "_display": "row"
+      },
+      {
+        "role": "tool",
+        "id": 3,
+        "tool_call_id": "read-a",
+        "content": "Synthetic project documentation",
+        "_turn_id": "legacy:0",
+        "_display": "in_scene"
+      },
+      {
+        "role": "assistant",
+        "id": 4,
+        "content": "The project is ready.",
+        "_turn_id": "legacy:0",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "The project is ready.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [
+            {
+              "row_id": "2:prose",
+              "role": "prose",
+              "text": "Reading the project.",
+              "order_index": 0
+            },
+            {
+              "row_id": "tool:read-a",
+              "role": "tool",
+              "tool": {
+                "id": "read-a",
+                "name": "read_file",
+                "args": {
+                  "path": "README.md"
+                },
+                "preview": null,
+                "result": "Synthetic project documentation",
+                "result_view": {
+                  "text": "Synthetic project documentation"
+                },
+                "done": true,
+                "is_error": false,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "README.md",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "README.md",
+                "focus_path": "README.md",
+                "raw_args": "{\n  \"path\": \"README.md\"\n}",
+                "raw_result": "Synthetic project documentation"
+              },
+              "order_index": 1,
+              "group_id": "group:0"
+            }
+          ],
+          "activity_groups": [
+            {
+              "group_id": "group:0",
+              "parts": [
+                {
+                  "kind": "read",
+                  "count": 1,
+                  "failed": 0
+                }
+              ],
+              "failed": 0,
+              "running": false
+            }
+          ],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [
+              {
+                "kind": "read",
+                "count": 1,
+                "failed": 0
+              }
+            ],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 2,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "a8e7b8422d73bb771e221c10a3f4b591061839d7631f1ac3d3d4ee772f6b091e"
+        },
+        "_display": "row"
+      }
+    ]
+  },
+  "live_completed": {
+    "stored": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Inspect the files",
+        "_turn_id": "worklog-run"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "First pass",
+        "tool_calls": [
+          {
+            "id": "a",
+            "name": "read_file",
+            "args": {
+              "path": "a.txt"
+            },
+            "result": "A failed",
+            "is_error": true
+          }
+        ],
+        "_turn_id": "worklog-run"
+      },
+      {
+        "role": "assistant",
+        "id": 3,
+        "content": "Second pass",
+        "tool_calls": [
+          {
+            "id": "b",
+            "name": "read_file",
+            "args": {
+              "path": "b.txt"
+            },
+            "result": "B contents"
+          },
+          {
+            "id": "c",
+            "name": "read_file",
+            "args": {
+              "path": "c.txt"
+            },
+            "result": "C contents"
+          }
+        ],
+        "_turn_id": "worklog-run"
+      },
+      {
+        "role": "assistant",
+        "id": 4,
+        "content": "",
+        "reasoning": "Verifying the second batch.",
+        "_turn_id": "worklog-run"
+      },
+      {
+        "role": "assistant",
+        "id": 5,
+        "content": "All files checked.",
+        "_turn_id": "worklog-run"
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Inspect the files",
+        "_turn_id": "worklog-run",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "First pass",
+        "tool_calls": [
+          {
+            "id": "a",
+            "name": "read_file",
+            "args": {
+              "path": "a.txt"
+            },
+            "result": "A failed",
+            "is_error": true,
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "a.txt",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "a.txt",
+            "focus_path": "a.txt"
+          }
+        ],
+        "_turn_id": "worklog-run",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 3,
+        "content": "Second pass",
+        "tool_calls": [
+          {
+            "id": "b",
+            "name": "read_file",
+            "args": {
+              "path": "b.txt"
+            },
+            "result": "B contents",
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "b.txt",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "b.txt",
+            "focus_path": "b.txt"
+          },
+          {
+            "id": "c",
+            "name": "read_file",
+            "args": {
+              "path": "c.txt"
+            },
+            "result": "C contents",
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "c.txt",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "c.txt",
+            "focus_path": "c.txt"
+          }
+        ],
+        "_turn_id": "worklog-run",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 4,
+        "content": "",
+        "_turn_id": "worklog-run",
+        "reasoning": "Verifying the second batch.",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 5,
+        "content": "All files checked.",
+        "_turn_id": "worklog-run",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "All files checked.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [
+            {
+              "row_id": "2:prose",
+              "role": "prose",
+              "text": "First pass",
+              "order_index": 0
+            },
+            {
+              "row_id": "tool:a",
+              "role": "tool",
+              "tool": {
+                "id": "a",
+                "name": "read_file",
+                "args": {
+                  "path": "a.txt"
+                },
+                "preview": null,
+                "result": "A failed",
+                "result_view": {
+                  "text": "A failed"
+                },
+                "done": true,
+                "is_error": true,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "a.txt",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "a.txt",
+                "focus_path": "a.txt",
+                "raw_args": "{\n  \"path\": \"a.txt\"\n}",
+                "raw_result": "A failed"
+              },
+              "order_index": 1,
+              "group_id": "group:0"
+            },
+            {
+              "row_id": "3:prose",
+              "role": "prose",
+              "text": "Second pass",
+              "order_index": 2
+            },
+            {
+              "row_id": "tool:b",
+              "role": "tool",
+              "tool": {
+                "id": "b",
+                "name": "read_file",
+                "args": {
+                  "path": "b.txt"
+                },
+                "preview": null,
+                "result": "B contents",
+                "result_view": {
+                  "text": "B contents"
+                },
+                "done": true,
+                "is_error": false,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "b.txt",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "b.txt",
+                "focus_path": "b.txt",
+                "raw_args": "{\n  \"path\": \"b.txt\"\n}",
+                "raw_result": "B contents"
+              },
+              "order_index": 3,
+              "group_id": "group:1",
+              "merged_count": 2
+            },
+            {
+              "row_id": "tool:c",
+              "role": "tool",
+              "tool": {
+                "id": "c",
+                "name": "read_file",
+                "args": {
+                  "path": "c.txt"
+                },
+                "preview": null,
+                "result": "C contents",
+                "result_view": {
+                  "text": "C contents"
+                },
+                "done": true,
+                "is_error": false,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "c.txt",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "c.txt",
+                "focus_path": "c.txt",
+                "raw_args": "{\n  \"path\": \"c.txt\"\n}",
+                "raw_result": "C contents"
+              },
+              "order_index": 4,
+              "group_id": "group:1",
+              "merged_into": "tool:b"
+            },
+            {
+              "row_id": "4:reasoning",
+              "role": "reasoning",
+              "text": "Verifying the second batch.",
+              "titles": [],
+              "order_index": 5,
+              "disclosure_key": "worklog-run:reasoning:0",
+              "group_id": "group:1"
+            }
+          ],
+          "activity_groups": [
+            {
+              "group_id": "group:0",
+              "parts": [
+                {
+                  "kind": "read",
+                  "count": 1,
+                  "failed": 1
+                }
+              ],
+              "failed": 1,
+              "running": false
+            },
+            {
+              "group_id": "group:1",
+              "parts": [
+                {
+                  "kind": "read",
+                  "count": 2,
+                  "failed": 0
+                }
+              ],
+              "failed": 0,
+              "running": false
+            }
+          ],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [
+              {
+                "kind": "read",
+                "count": 3,
+                "failed": 1
+              }
+            ],
+            "failed": 1,
+            "running": false
+          },
+          "activity_rows_total": 6,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "98f8c15d4800fa699010cc3b1a5813f7878c37148cc6b5a7080d64df126b9119"
+        },
+        "_display": "row"
+      }
+    ]
+  },
+  "live_tool_limit": {
+    "stored": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Inspect the files",
+        "_turn_id": "worklog-run"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "First pass",
+        "tool_calls": [
+          {
+            "id": "a",
+            "name": "read_file",
+            "args": {
+              "path": "a.txt"
+            },
+            "result": "A failed",
+            "is_error": true
+          }
+        ],
+        "_turn_id": "worklog-run"
+      },
+      {
+        "role": "assistant",
+        "id": 3,
+        "content": "Second pass",
+        "tool_calls": [
+          {
+            "id": "b",
+            "name": "read_file",
+            "args": {
+              "path": "b.txt"
+            },
+            "result": "B contents"
+          },
+          {
+            "id": "c",
+            "name": "read_file",
+            "args": {
+              "path": "c.txt"
+            },
+            "result": "C contents"
+          }
+        ],
+        "_turn_id": "worklog-run"
+      },
+      {
+        "role": "assistant",
+        "id": 4,
+        "content": "",
+        "reasoning": "Verifying the second batch.",
+        "_turn_id": "worklog-run"
+      },
+      {
+        "role": "assistant",
+        "id": 5,
+        "content": "Tool budget exhausted; saved closing explanation.",
+        "_terminal_state": "tool_limit_reached",
+        "_turn_id": "worklog-run"
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Inspect the files",
+        "_turn_id": "worklog-run",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "First pass",
+        "tool_calls": [
+          {
+            "id": "a",
+            "name": "read_file",
+            "args": {
+              "path": "a.txt"
+            },
+            "result": "A failed",
+            "is_error": true,
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "a.txt",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "a.txt",
+            "focus_path": "a.txt"
+          }
+        ],
+        "_turn_id": "worklog-run",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 3,
+        "content": "Second pass",
+        "tool_calls": [
+          {
+            "id": "b",
+            "name": "read_file",
+            "args": {
+              "path": "b.txt"
+            },
+            "result": "B contents",
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "b.txt",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "b.txt",
+            "focus_path": "b.txt"
+          },
+          {
+            "id": "c",
+            "name": "read_file",
+            "args": {
+              "path": "c.txt"
+            },
+            "result": "C contents",
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "c.txt",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "c.txt",
+            "focus_path": "c.txt"
+          }
+        ],
+        "_turn_id": "worklog-run",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 4,
+        "content": "",
+        "_turn_id": "worklog-run",
+        "reasoning": "Verifying the second batch.",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 5,
+        "content": "Tool budget exhausted; saved closing explanation.",
+        "_terminal_state": "tool_limit_reached",
+        "_turn_id": "worklog-run",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Tool budget exhausted; saved closing explanation.",
+          "terminal_state": "tool_limit_reached",
+          "expanded_by_default": true,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [
+            {
+              "row_id": "2:prose",
+              "role": "prose",
+              "text": "First pass",
+              "order_index": 0
+            },
+            {
+              "row_id": "tool:a",
+              "role": "tool",
+              "tool": {
+                "id": "a",
+                "name": "read_file",
+                "args": {
+                  "path": "a.txt"
+                },
+                "preview": null,
+                "result": "A failed",
+                "result_view": {
+                  "text": "A failed"
+                },
+                "done": true,
+                "is_error": true,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "a.txt",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "a.txt",
+                "focus_path": "a.txt",
+                "raw_args": "{\n  \"path\": \"a.txt\"\n}",
+                "raw_result": "A failed"
+              },
+              "order_index": 1,
+              "group_id": "group:0"
+            },
+            {
+              "row_id": "3:prose",
+              "role": "prose",
+              "text": "Second pass",
+              "order_index": 2
+            },
+            {
+              "row_id": "tool:b",
+              "role": "tool",
+              "tool": {
+                "id": "b",
+                "name": "read_file",
+                "args": {
+                  "path": "b.txt"
+                },
+                "preview": null,
+                "result": "B contents",
+                "result_view": {
+                  "text": "B contents"
+                },
+                "done": true,
+                "is_error": false,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "b.txt",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "b.txt",
+                "focus_path": "b.txt",
+                "raw_args": "{\n  \"path\": \"b.txt\"\n}",
+                "raw_result": "B contents"
+              },
+              "order_index": 3,
+              "group_id": "group:1",
+              "merged_count": 2
+            },
+            {
+              "row_id": "tool:c",
+              "role": "tool",
+              "tool": {
+                "id": "c",
+                "name": "read_file",
+                "args": {
+                  "path": "c.txt"
+                },
+                "preview": null,
+                "result": "C contents",
+                "result_view": {
+                  "text": "C contents"
+                },
+                "done": true,
+                "is_error": false,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "c.txt",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "c.txt",
+                "focus_path": "c.txt",
+                "raw_args": "{\n  \"path\": \"c.txt\"\n}",
+                "raw_result": "C contents"
+              },
+              "order_index": 4,
+              "group_id": "group:1",
+              "merged_into": "tool:b"
+            },
+            {
+              "row_id": "4:reasoning",
+              "role": "reasoning",
+              "text": "Verifying the second batch.",
+              "titles": [],
+              "order_index": 5,
+              "disclosure_key": "worklog-run:reasoning:0",
+              "group_id": "group:1"
+            }
+          ],
+          "activity_groups": [
+            {
+              "group_id": "group:0",
+              "parts": [
+                {
+                  "kind": "read",
+                  "count": 1,
+                  "failed": 1
+                }
+              ],
+              "failed": 1,
+              "running": false
+            },
+            {
+              "group_id": "group:1",
+              "parts": [
+                {
+                  "kind": "read",
+                  "count": 2,
+                  "failed": 0
+                }
+              ],
+              "failed": 0,
+              "running": false
+            }
+          ],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [
+              {
+                "kind": "read",
+                "count": 3,
+                "failed": 1
+              }
+            ],
+            "failed": 1,
+            "running": false
+          },
+          "activity_rows_total": 6,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "1255112b2b964d6cedd1cd8a39a9c7fcd0a4a7a3cf0294d99c8a7eafea476a68"
+        },
+        "_display": "row"
+      }
+    ]
+  },
+  "thinking": {
+    "stored": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Read a.txt",
+        "_turn_id": "thinking-run"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "Reading a.txt.",
+        "reasoning": "Planning the read of a.txt.",
+        "tool_calls": [
+          {
+            "id": "a",
+            "name": "read_file",
+            "args": {
+              "path": "a.txt"
+            },
+            "result": "A contents"
+          }
+        ],
+        "_turn_id": "thinking-run"
+      },
+      {
+        "role": "assistant",
+        "id": 3,
+        "content": "a.txt holds A.",
+        "reasoning": "Checking what came back.",
+        "_turn_id": "thinking-run"
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Read a.txt",
+        "_turn_id": "thinking-run",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "Reading a.txt.",
+        "tool_calls": [
+          {
+            "id": "a",
+            "name": "read_file",
+            "args": {
+              "path": "a.txt"
+            },
+            "result": "A contents",
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "a.txt",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "a.txt",
+            "focus_path": "a.txt"
+          }
+        ],
+        "_turn_id": "thinking-run",
+        "reasoning": "Planning the read of a.txt.",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 3,
+        "content": "a.txt holds A.",
+        "_turn_id": "thinking-run",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "a.txt holds A.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [
+            {
+              "row_id": "2:reasoning",
+              "role": "reasoning",
+              "text": "Planning the read of a.txt.",
+              "titles": [],
+              "order_index": 0,
+              "disclosure_key": "thinking-run:reasoning:0",
+              "group_id": "group:0"
+            },
+            {
+              "row_id": "2:prose",
+              "role": "prose",
+              "text": "Reading a.txt.",
+              "order_index": 1
+            },
+            {
+              "row_id": "tool:a",
+              "role": "tool",
+              "tool": {
+                "id": "a",
+                "name": "read_file",
+                "args": {
+                  "path": "a.txt"
+                },
+                "preview": null,
+                "result": "A contents",
+                "result_view": {
+                  "text": "A contents"
+                },
+                "done": true,
+                "is_error": false,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "a.txt",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "a.txt",
+                "focus_path": "a.txt",
+                "raw_args": "{\n  \"path\": \"a.txt\"\n}",
+                "raw_result": "A contents"
+              },
+              "order_index": 2,
+              "group_id": "group:1"
+            },
+            {
+              "row_id": "3:reasoning",
+              "role": "reasoning",
+              "text": "Checking what came back.",
+              "titles": [],
+              "order_index": 3,
+              "disclosure_key": "thinking-run:reasoning:1",
+              "group_id": "group:1"
+            }
+          ],
+          "activity_groups": [
+            {
+              "group_id": "group:0",
+              "parts": [],
+              "failed": 0,
+              "running": false
+            },
+            {
+              "group_id": "group:1",
+              "parts": [
+                {
+                  "kind": "read",
+                  "count": 1,
+                  "failed": 0
+                }
+              ],
+              "failed": 0,
+              "running": false
+            }
+          ],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [
+              {
+                "kind": "read",
+                "count": 1,
+                "failed": 0
+              }
+            ],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 4,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "15cb7253b7e359ddb11b721ea79f628d43c7e74f02bd2a34ad4bba5c217f22b3"
+        },
+        "reasoning": "Checking what came back.",
+        "_display": "row"
+      }
+    ]
+  },
+  "secret": {
+    "stored": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Call the API",
+        "_turn_id": "secret-run"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "curl",
+            "type": "function",
+            "function": {
+              "name": "terminal",
+              "arguments": "{\"command\":\"curl -H \\\"Authorization: Bearer synthetic-bearer-0123456789abcdef\\\" https://example.test\"}"
+            }
+          }
+        ],
+        "_turn_id": "secret-run"
+      },
+      {
+        "role": "tool",
+        "id": 3,
+        "tool_call_id": "curl",
+        "content": "ok",
+        "_turn_id": "secret-run"
+      },
+      {
+        "role": "assistant",
+        "id": 4,
+        "content": "Called it.",
+        "_turn_id": "secret-run"
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Call the API",
+        "_turn_id": "secret-run",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "curl",
+            "type": "function",
+            "function": {
+              "name": "terminal",
+              "arguments": "{\"command\":\"curl -H \\\"Authorization: Bearer synthe...cdef\\\" https://example.test\"}"
+            },
+            "args_fields": [
+              {
+                "key": "command",
+                "value": "curl -H \"Authorization: Bearer synthe...cdef\" https://example.test",
+                "multiline": false
+              }
+            ],
+            "kind": "shell",
+            "target": "curl -H \"Authorization: Bearer synthe...cdef\" https://example.test"
+          }
+        ],
+        "_turn_id": "secret-run",
+        "_display": "row"
+      },
+      {
+        "role": "tool",
+        "id": 3,
+        "tool_call_id": "curl",
+        "content": "ok",
+        "_turn_id": "secret-run",
+        "_display": "in_scene"
+      },
+      {
+        "role": "assistant",
+        "id": 4,
+        "content": "Called it.",
+        "_turn_id": "secret-run",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Called it.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [
+            {
+              "row_id": "tool:curl",
+              "role": "tool",
+              "tool": {
+                "id": "curl",
+                "name": "terminal",
+                "args": {
+                  "command": "curl -H \"Authorization: Bearer synthe...cdef\" https://example.test"
+                },
+                "preview": null,
+                "result": "ok",
+                "result_view": {
+                  "text": "ok"
+                },
+                "done": true,
+                "is_error": false,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "command",
+                    "value": "curl -H \"Authorization: Bearer synthe...cdef\" https://example.test",
+                    "multiline": false
+                  }
+                ],
+                "kind": "shell",
+                "target": "curl -H \"Authorization: Bearer synthe...cdef\" https://example.test",
+                "raw_args": "{\n  \"command\": \"curl -H \\\"Authorization: Bearer synthe...cdef\\\" https://example.test\"\n}",
+                "raw_result": "ok"
+              },
+              "order_index": 0,
+              "group_id": "group:0"
+            }
+          ],
+          "activity_groups": [
+            {
+              "group_id": "group:0",
+              "parts": [
+                {
+                  "kind": "shell",
+                  "count": 1,
+                  "failed": 0
+                }
+              ],
+              "failed": 0,
+              "running": false
+            }
+          ],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [
+              {
+                "kind": "shell",
+                "count": 1,
+                "failed": 0
+              }
+            ],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 1,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "f451dbea398bed875babdd479191fd32bd5df09fc8f596f3ecd6acc651223d43"
+        },
+        "_display": "row"
+      }
+    ]
+  },
+  "steady_live": {
+    "stored": [
+      {
+        "role": "user",
+        "id": 100,
+        "content": "Earlier question 1"
+      },
+      {
+        "role": "assistant",
+        "id": 101,
+        "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. "
+      },
+      {
+        "role": "user",
+        "id": 102,
+        "content": "Earlier question 2"
+      },
+      {
+        "role": "assistant",
+        "id": 103,
+        "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. "
+      },
+      {
+        "role": "user",
+        "id": 104,
+        "content": "Earlier question 3"
+      },
+      {
+        "role": "assistant",
+        "id": 105,
+        "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. "
+      },
+      {
+        "role": "user",
+        "id": 106,
+        "content": "Earlier question 4"
+      },
+      {
+        "role": "assistant",
+        "id": 107,
+        "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. "
+      },
+      {
+        "role": "user",
+        "id": 108,
+        "content": "Earlier question 5"
+      },
+      {
+        "role": "assistant",
+        "id": 109,
+        "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. "
+      },
+      {
+        "role": "user",
+        "id": 110,
+        "content": "Earlier question 6"
+      },
+      {
+        "role": "assistant",
+        "id": 111,
+        "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. "
+      },
+      {
+        "role": "user",
+        "id": 112,
+        "content": "Earlier question 7"
+      },
+      {
+        "role": "assistant",
+        "id": 113,
+        "content": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. "
+      },
+      {
+        "role": "user",
+        "id": 114,
+        "content": "Earlier question 8"
+      },
+      {
+        "role": "assistant",
+        "id": 115,
+        "content": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. "
+      },
+      {
+        "role": "user",
+        "id": 116,
+        "content": "Earlier question 9"
+      },
+      {
+        "role": "assistant",
+        "id": 117,
+        "content": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. "
+      },
+      {
+        "role": "user",
+        "id": 118,
+        "content": "Earlier question 10"
+      },
+      {
+        "role": "assistant",
+        "id": 119,
+        "content": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. "
+      },
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Check the config files",
+        "_turn_id": "steady-run"
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "id": 100,
+        "content": "Earlier question 1",
+        "_turn_id": "legacy:0",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 101,
+        "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. ",
+        "_turn_id": "legacy:0",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "576e343c122eaeefeb7ea16a3f8ea11f20a98bd410368a6361c2bc0cfcbd1b31"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 102,
+        "content": "Earlier question 2",
+        "_turn_id": "legacy:2",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 103,
+        "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. ",
+        "_turn_id": "legacy:2",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "6cf2b83e87d4b580b8d9f1f60ee4ec3c60b1d9ec6f9a5f184bfee568517400bc"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 104,
+        "content": "Earlier question 3",
+        "_turn_id": "legacy:4",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 105,
+        "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. ",
+        "_turn_id": "legacy:4",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "58ab850a7741e7b727d33613ab6ac72535df2c35d451d39c54def59a6596b0c6"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 106,
+        "content": "Earlier question 4",
+        "_turn_id": "legacy:6",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 107,
+        "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. ",
+        "_turn_id": "legacy:6",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "f039210b09f79e34fcf876726dc133b534697f1be6772313ce2f57d4da1be81a"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 108,
+        "content": "Earlier question 5",
+        "_turn_id": "legacy:8",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 109,
+        "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. ",
+        "_turn_id": "legacy:8",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "a87d23a06c0a2930bc082891a75cb5ae8481057c18c95aef81404a26cd787006"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 110,
+        "content": "Earlier question 6",
+        "_turn_id": "legacy:10",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 111,
+        "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. ",
+        "_turn_id": "legacy:10",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "b459477f06fa5392c1d793783d8a1523432da4e3f9473e80b3262358d792ed54"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 112,
+        "content": "Earlier question 7",
+        "_turn_id": "legacy:12",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 113,
+        "content": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. ",
+        "_turn_id": "legacy:12",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "f0e2ece337c57a93b45ab769a780a75aac89f47443f9e1fc1b7257c508ce59d7"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 114,
+        "content": "Earlier question 8",
+        "_turn_id": "legacy:14",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 115,
+        "content": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. ",
+        "_turn_id": "legacy:14",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "68b706a362d0019ca3a7a3851f8bfdf6e71dc193c9442b83ee420d782d8a3adf"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 116,
+        "content": "Earlier question 9",
+        "_turn_id": "legacy:16",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 117,
+        "content": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. ",
+        "_turn_id": "legacy:16",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "dca0f53ee564da2e80925cc325904f15dd9af0d3ca7aa095f5d146f250ed274f"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 118,
+        "content": "Earlier question 10",
+        "_turn_id": "legacy:18",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 119,
+        "content": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. ",
+        "_turn_id": "legacy:18",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "39ab7e650d1f71737ad42ba5ebd0f98bba9848efde4f2fe31b4cf9ab93479f9a"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Check the config files",
+        "_turn_id": "steady-run",
+        "_display": "row"
+      }
+    ]
+  },
+  "steady": {
+    "stored": [
+      {
+        "role": "user",
+        "id": 100,
+        "content": "Earlier question 1"
+      },
+      {
+        "role": "assistant",
+        "id": 101,
+        "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. "
+      },
+      {
+        "role": "user",
+        "id": 102,
+        "content": "Earlier question 2"
+      },
+      {
+        "role": "assistant",
+        "id": 103,
+        "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. "
+      },
+      {
+        "role": "user",
+        "id": 104,
+        "content": "Earlier question 3"
+      },
+      {
+        "role": "assistant",
+        "id": 105,
+        "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. "
+      },
+      {
+        "role": "user",
+        "id": 106,
+        "content": "Earlier question 4"
+      },
+      {
+        "role": "assistant",
+        "id": 107,
+        "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. "
+      },
+      {
+        "role": "user",
+        "id": 108,
+        "content": "Earlier question 5"
+      },
+      {
+        "role": "assistant",
+        "id": 109,
+        "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. "
+      },
+      {
+        "role": "user",
+        "id": 110,
+        "content": "Earlier question 6"
+      },
+      {
+        "role": "assistant",
+        "id": 111,
+        "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. "
+      },
+      {
+        "role": "user",
+        "id": 112,
+        "content": "Earlier question 7"
+      },
+      {
+        "role": "assistant",
+        "id": 113,
+        "content": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. "
+      },
+      {
+        "role": "user",
+        "id": 114,
+        "content": "Earlier question 8"
+      },
+      {
+        "role": "assistant",
+        "id": 115,
+        "content": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. "
+      },
+      {
+        "role": "user",
+        "id": 116,
+        "content": "Earlier question 9"
+      },
+      {
+        "role": "assistant",
+        "id": 117,
+        "content": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. "
+      },
+      {
+        "role": "user",
+        "id": 118,
+        "content": "Earlier question 10"
+      },
+      {
+        "role": "assistant",
+        "id": 119,
+        "content": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. "
+      },
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Check the config files",
+        "_turn_id": "steady-run"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "Reading both files.",
+        "reasoning": "Compare the ports.",
+        "tool_calls": [
+          {
+            "id": "a",
+            "name": "read_file",
+            "args": {
+              "path": "a.toml"
+            },
+            "result": "port = 8080"
+          },
+          {
+            "id": "b",
+            "name": "read_file",
+            "args": {
+              "path": "b.toml"
+            },
+            "result": "port = 8080"
+          }
+        ],
+        "_turn_id": "steady-run"
+      },
+      {
+        "role": "assistant",
+        "id": 3,
+        "content": "Both files agree: the service binds to port 8080 on host 0.0.0.0. No changes are needed, and the defaults in the second file only apply when the first is missing. You can start the service as it is.",
+        "_turn_id": "steady-run"
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "id": 100,
+        "content": "Earlier question 1",
+        "_turn_id": "legacy:0",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 101,
+        "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. ",
+        "_turn_id": "legacy:0",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "576e343c122eaeefeb7ea16a3f8ea11f20a98bd410368a6361c2bc0cfcbd1b31"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 102,
+        "content": "Earlier question 2",
+        "_turn_id": "legacy:2",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 103,
+        "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. ",
+        "_turn_id": "legacy:2",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "6cf2b83e87d4b580b8d9f1f60ee4ec3c60b1d9ec6f9a5f184bfee568517400bc"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 104,
+        "content": "Earlier question 3",
+        "_turn_id": "legacy:4",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 105,
+        "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. ",
+        "_turn_id": "legacy:4",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "58ab850a7741e7b727d33613ab6ac72535df2c35d451d39c54def59a6596b0c6"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 106,
+        "content": "Earlier question 4",
+        "_turn_id": "legacy:6",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 107,
+        "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. ",
+        "_turn_id": "legacy:6",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "f039210b09f79e34fcf876726dc133b534697f1be6772313ce2f57d4da1be81a"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 108,
+        "content": "Earlier question 5",
+        "_turn_id": "legacy:8",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 109,
+        "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. ",
+        "_turn_id": "legacy:8",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "a87d23a06c0a2930bc082891a75cb5ae8481057c18c95aef81404a26cd787006"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 110,
+        "content": "Earlier question 6",
+        "_turn_id": "legacy:10",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 111,
+        "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. ",
+        "_turn_id": "legacy:10",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "b459477f06fa5392c1d793783d8a1523432da4e3f9473e80b3262358d792ed54"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 112,
+        "content": "Earlier question 7",
+        "_turn_id": "legacy:12",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 113,
+        "content": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. ",
+        "_turn_id": "legacy:12",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "f0e2ece337c57a93b45ab769a780a75aac89f47443f9e1fc1b7257c508ce59d7"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 114,
+        "content": "Earlier question 8",
+        "_turn_id": "legacy:14",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 115,
+        "content": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. ",
+        "_turn_id": "legacy:14",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "68b706a362d0019ca3a7a3851f8bfdf6e71dc193c9442b83ee420d782d8a3adf"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 116,
+        "content": "Earlier question 9",
+        "_turn_id": "legacy:16",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 117,
+        "content": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. ",
+        "_turn_id": "legacy:16",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "dca0f53ee564da2e80925cc325904f15dd9af0d3ca7aa095f5d146f250ed274f"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 118,
+        "content": "Earlier question 10",
+        "_turn_id": "legacy:18",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 119,
+        "content": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. ",
+        "_turn_id": "legacy:18",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "39ab7e650d1f71737ad42ba5ebd0f98bba9848efde4f2fe31b4cf9ab93479f9a"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 1,
+        "content": "Check the config files",
+        "_turn_id": "steady-run",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 2,
+        "content": "Reading both files.",
+        "tool_calls": [
+          {
+            "id": "a",
+            "name": "read_file",
+            "args": {
+              "path": "a.toml"
+            },
+            "result": "port = 8080",
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "a.toml",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "a.toml",
+            "focus_path": "a.toml"
+          },
+          {
+            "id": "b",
+            "name": "read_file",
+            "args": {
+              "path": "b.toml"
+            },
+            "result": "port = 8080",
+            "args_fields": [
+              {
+                "key": "path",
+                "value": "b.toml",
+                "multiline": false
+              }
+            ],
+            "kind": "read",
+            "target": "b.toml",
+            "focus_path": "b.toml"
+          }
+        ],
+        "_turn_id": "steady-run",
+        "reasoning": "Compare the ports.",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 3,
+        "content": "Both files agree: the service binds to port 8080 on host 0.0.0.0. No changes are needed, and the defaults in the second file only apply when the first is missing. You can start the service as it is.",
+        "_turn_id": "steady-run",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Both files agree: the service binds to port 8080 on host 0.0.0.0. No changes are needed, and the defaults in the second file only apply when the first is missing. You can start the service as it is.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [
+            {
+              "row_id": "2:reasoning",
+              "role": "reasoning",
+              "text": "Compare the ports.",
+              "titles": [],
+              "order_index": 0,
+              "disclosure_key": "steady-run:reasoning:0",
+              "group_id": "group:0"
+            },
+            {
+              "row_id": "2:prose",
+              "role": "prose",
+              "text": "Reading both files.",
+              "order_index": 1
+            },
+            {
+              "row_id": "tool:a",
+              "role": "tool",
+              "tool": {
+                "id": "a",
+                "name": "read_file",
+                "args": {
+                  "path": "a.toml"
+                },
+                "preview": null,
+                "result": "port = 8080",
+                "result_view": {
+                  "text": "port = 8080"
+                },
+                "done": true,
+                "is_error": false,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "a.toml",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "a.toml",
+                "focus_path": "a.toml",
+                "raw_args": "{\n  \"path\": \"a.toml\"\n}",
+                "raw_result": "port = 8080"
+              },
+              "order_index": 2,
+              "group_id": "group:1",
+              "merged_count": 2
+            },
+            {
+              "row_id": "tool:b",
+              "role": "tool",
+              "tool": {
+                "id": "b",
+                "name": "read_file",
+                "args": {
+                  "path": "b.toml"
+                },
+                "preview": null,
+                "result": "port = 8080",
+                "result_view": {
+                  "text": "port = 8080"
+                },
+                "done": true,
+                "is_error": false,
+                "duration": null,
+                "cost_usd": null,
+                "args_fields": [
+                  {
+                    "key": "path",
+                    "value": "b.toml",
+                    "multiline": false
+                  }
+                ],
+                "kind": "read",
+                "target": "b.toml",
+                "focus_path": "b.toml",
+                "raw_args": "{\n  \"path\": \"b.toml\"\n}",
+                "raw_result": "port = 8080"
+              },
+              "order_index": 3,
+              "group_id": "group:1",
+              "merged_into": "tool:a"
+            }
+          ],
+          "activity_groups": [
+            {
+              "group_id": "group:0",
+              "parts": [],
+              "failed": 0,
+              "running": false
+            },
+            {
+              "group_id": "group:1",
+              "parts": [
+                {
+                  "kind": "read",
+                  "count": 2,
+                  "failed": 0
+                }
+              ],
+              "failed": 0,
+              "running": false
+            }
+          ],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [
+              {
+                "kind": "read",
+                "count": 2,
+                "failed": 0
+              }
+            ],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 4,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "f099f01e4dd9b4acf05a676a143eb9ad81d168fcebf48faf130f57b2d3b96b15"
+        },
+        "_display": "row"
+      }
+    ]
+  },
+  "landing": {
+    "stored": [
+      {
+        "role": "user",
+        "id": 100,
+        "content": "Earlier question 1"
+      },
+      {
+        "role": "assistant",
+        "id": 101,
+        "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. "
+      },
+      {
+        "role": "user",
+        "id": 102,
+        "content": "Earlier question 2"
+      },
+      {
+        "role": "assistant",
+        "id": 103,
+        "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. "
+      },
+      {
+        "role": "user",
+        "id": 104,
+        "content": "Earlier question 3"
+      },
+      {
+        "role": "assistant",
+        "id": 105,
+        "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. "
+      },
+      {
+        "role": "user",
+        "id": 106,
+        "content": "Earlier question 4"
+      },
+      {
+        "role": "assistant",
+        "id": 107,
+        "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. "
+      },
+      {
+        "role": "user",
+        "id": 108,
+        "content": "Earlier question 5"
+      },
+      {
+        "role": "assistant",
+        "id": 109,
+        "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. "
+      },
+      {
+        "role": "user",
+        "id": 110,
+        "content": "Earlier question 6"
+      },
+      {
+        "role": "assistant",
+        "id": 111,
+        "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. "
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "id": 100,
+        "content": "Earlier question 1",
+        "_turn_id": "legacy:0",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 101,
+        "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. ",
+        "_turn_id": "legacy:0",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "32a755281331a59db44239d99fb8e2bb5bfaaebd88983855346a151fe54e18ff"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 102,
+        "content": "Earlier question 2",
+        "_turn_id": "legacy:2",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 103,
+        "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. ",
+        "_turn_id": "legacy:2",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "dda236e3d2b38b63a7f385af9d159c52429016bd11ba578e013102d56f08562a"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 104,
+        "content": "Earlier question 3",
+        "_turn_id": "legacy:4",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 105,
+        "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. ",
+        "_turn_id": "legacy:4",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "dba46e401b89f19cb4d1d0b8a2c0e8a82cf8c99434b523c843e4b1d9304704bf"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 106,
+        "content": "Earlier question 4",
+        "_turn_id": "legacy:6",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 107,
+        "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. ",
+        "_turn_id": "legacy:6",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "ea054ed421f3a0978acc9dd43f46425065fdce0892f7e69e445c60565792ba84"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 108,
+        "content": "Earlier question 5",
+        "_turn_id": "legacy:8",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 109,
+        "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. ",
+        "_turn_id": "legacy:8",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "3886ea610fd63fb84554a4c59d62ae5333e6d21c9d7a2ef4a24cd9888770902e"
+        },
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "id": 110,
+        "content": "Earlier question 6",
+        "_turn_id": "legacy:10",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "id": 111,
+        "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. ",
+        "_turn_id": "legacy:10",
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "final_answer": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6.",
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "turn_duration": null,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_rows": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "has_consumed_steering": false,
+          "activity_scene_ref": "6e1fd2518b61ffb419e1bae3b1c5e4627588bf2598fd146b47c09ef633354466"
+        },
+        "_display": "row"
+      }
+    ]
+  }
+}

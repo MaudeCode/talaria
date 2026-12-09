@@ -13,7 +13,7 @@ const pending = { key: 'mcp_discovery_pending', level: 'info', text: 'Some tools
 const credits = { key: 'credits.usage_band', level: 'info', text: "You've used 90% of your Nous credits.", expires_at: null }
 
 /** TAL-803: the session's Agent notices sit in the composer's status tab; the server's `notices` event replaces them live. */
-test('shows the session\'s Agent notices and follows the server\'s live list', async ({ page, liveStream }, testInfo) => {
+test('shows the session\'s Agent notices and follows the server\'s live list', async ({ page, liveStream }) => {
   const sid = 'agent-notices'
   let notices = [memory]
   let releaseInitial!: () => void
@@ -40,7 +40,6 @@ test('shows the session\'s Agent notices and follows the server\'s live list', a
     await page.goto(`/session/${sid}`)
     const tab = (text: string) => page.locator('#composerWrap').getByText(text)
     await expect(tab(memory.text)).toBeVisible()
-    if (process.env.TAL803_SHOTS) await page.screenshot({ path: `${process.env.TAL803_SHOTS}/notice-${testInfo.project.name}.png` })
     await expect(page.locator('.live-turn .msg-body')).toContainText('Looking at your calendar.')
     send('notices', { session_id: sid, notices: [] })
     await expect(tab(memory.text)).toHaveCount(0)
@@ -52,10 +51,8 @@ test('shows the session\'s Agent notices and follows the server\'s live list', a
     await expect(page.locator('#messages').getByText('Plan the week', { exact: true })).toBeVisible()
     await expect(tab(memory.text)).toHaveCount(0)
     await expect(page.locator('.live-turn .msg-body')).toContainText('Looking at your calendar.')
-    if (process.env.TAL1227_SHOTS) await page.screenshot({ path: `${process.env.TAL1227_SHOTS}/before-${testInfo.project.name}.png` })
     send('notices', { session_id: sid, notices: [pending] })
     await expect(tab(pending.text)).toBeVisible()
-    if (process.env.TAL1227_SHOTS) await page.screenshot({ path: `${process.env.TAL1227_SHOTS}/pending-${testInfo.project.name}.png` })
     send('notices', { session_id: sid, notices: [credits] })
     await expect(tab(pending.text)).toHaveCount(0)
     await expect(tab(credits.text)).toBeVisible()
@@ -68,7 +65,7 @@ test('shows the session\'s Agent notices and follows the server\'s live list', a
 })
 
 
-test('idle native plugin notices refresh both viewers through one observation', async ({ page, context }, testInfo) => {
+test('idle native plugin notices refresh both viewers through one observation', async ({ page, context }) => {
   const fixture = JSON.parse(readFileSync(new URL('../../server/src/test/fixtures/canonical-ownership.json', import.meta.url), 'utf8')) as { sessions: { cli: string }; schema: string[]; inserts: string[] }
   const notices = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/web-native-notices.json', import.meta.url), 'utf8')) as { events: Record<string, unknown>[]; info: Record<string, unknown> }
   const sid = fixture.sessions.cli
@@ -107,9 +104,6 @@ test('idle native plugin notices refresh both viewers through one observation', 
     await heldDetail
     await route.fulfill({ response })
   })
-  const shot = async (name: string) => {
-    await page.screenshot({ path: process.env.TAL1329_SHOTS ? `${process.env.TAL1329_SHOTS}/${name}-${testInfo.project.name}.png` : testInfo.outputPath(`${name}-${testInfo.project.name}.png`) })
-  }
   try {
     db.exec(fixture.schema.join('\n'))
     for (const sql of fixture.inserts) db.exec(sql)
@@ -117,7 +111,6 @@ test('idle native plugin notices refresh both viewers through one observation', 
     await page.goto(`${server.base}/session/${sid}`)
     await expect(page.locator('#composerWrap').getByText('Project plugins were skipped')).toBeVisible()
     await expect.poll(() => Boolean(emit)).toBe(true)
-    await shot('idle-before')
     await second.goto(`${server.base}/session/${sid}`)
     await expect.poll(() => server.deps.channels.subscriberCount(sid)).toBe(2)
     await capturedDetail
@@ -129,10 +122,8 @@ test('idle native plugin notices refresh both viewers through one observation', 
     }
     expect(server.deps.registry.activeRunStreamForSession(sid)).toBeNull()
     expect(sidecar.calls.filter((call) => call.method === 'gateway.session' && (call.params as { action: string }).action === 'watch')).toHaveLength(1)
-    await shot('idle-after')
     await page.reload()
     await expect(page.locator('#composerWrap').getByText('Plugin finished', { exact: true })).toHaveCount(1)
-    await shot('idle-reconnected')
     await page.goto('about:blank')
     expect(aborted).toBe(false)
     await second.close()

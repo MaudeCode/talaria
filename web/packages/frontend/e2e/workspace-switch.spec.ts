@@ -1,11 +1,9 @@
-import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
 /** TAL-2155: "Start a new chat when switching workspace" leaves a chat with messages where it is and opens a new one. */
 
-const shot = async (page: Page, name: string, project: string) => { if (process.env.TAL2155_SHOTS) await page.screenshot({ path: `${process.env.TAL2155_SHOTS}/${name}-${project}.png` }) }
 
 test('with the setting on, a workspace switch starts a new chat there and carries the draft', async ({ page }, info) => {
   const suffix = info.project.name
@@ -28,7 +26,6 @@ test('with the setting on, a workspace switch starts a new chat there and carrie
     await msg.fill('carry this draft')
     await page.locator('#fileInput').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') })
     await expect(page.locator('.attach-tray [data-status=done]')).toHaveCount(1)
-    await shot(page, 'before', suffix)
     await chip.click()
     await page.getByRole('menuitemradio', { name: new RegExp(other.name) }).click()
     await expect(page).not.toHaveURL(new RegExp(sid))
@@ -41,7 +38,6 @@ test('with the setting on, a workspace switch starts a new chat there and carrie
     await msg.click()
     await expect(chip).toContainText(other.name)
     await expect(page.locator('#messages').getByText('Earlier answer')).toHaveCount(0)
-    await shot(page, 'after', suffix)
     expect(await workspaceOf(created)).toMatchObject({ workspace: expect.stringContaining(`switch-${suffix}`), message_count: 0 })
     expect((await workspaceOf(sid)).workspace).toBe(home.path)
 
@@ -53,7 +49,6 @@ test('with the setting on, a workspace switch starts a new chat there and carrie
     await expect(chip).toContainText(home.name)
     await expect(msg).toHaveValue('')
     await expect(tray).toHaveCount(0)
-    await shot(page, 'original', suffix)
 
     // `/workspace` goes through the same change as the chip, and text typed while it is decided moves too.
     let release!: () => void

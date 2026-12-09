@@ -1,5 +1,3 @@
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
 import { expect, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block', video: 'on' })
@@ -32,13 +30,6 @@ test('quotes displayed selection into the existing draft without submitting', as
   await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 4, 'backward'))
   const body = page.locator('[data-role="user"] .msg-body')
   await expect(body).toHaveText(text)
-  const evidence = process.env.TALARIA_QUOTE_EVIDENCE
-  const screenshot = async (state: string) => {
-    if (!evidence) return
-    mkdirSync(evidence, { recursive: true })
-    await page.screenshot({ path: join(evidence, `${state}-${info.project.name}.png`) })
-  }
-  await screenshot('before')
   if (info.project.name === 'desktop') {
     // A real mouse selection and keyboard activation use the browser's ordinary interaction path.
     await body.dblclick({ position: { x: 30, y: 10 } })
@@ -57,13 +48,11 @@ test('quotes displayed selection into the existing draft without submitting', as
   await expect(action).toBeVisible()
   // Browser menus and links retain their native default behavior.
   expect(await body.evaluate((el) => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))).toBe(true)
-  await screenshot('selected')
   if (info.project.name === 'mobile') await action.tap()
   else { await action.focus(); await page.keyboard.press('Enter') }
   await expect(box).toHaveValue(`My question  \n\n${selected.replace(/\r\n?/g, '\n').split('\n').map((line) => `> ${line}`).join('\n')}\n\n`)
   expect(await box.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd, el.selectionDirection])).toEqual([2, 4, 'backward'])
   expect(submissions).toBe(0)
-  await screenshot('after')
   const draft = await box.inputValue()
   const code = page.locator('[data-role="assistant"] code').first()
   await box.blur()
@@ -90,7 +79,6 @@ test('quotes displayed selection into the existing draft without submitting', as
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.locator('#btnMic')).toBeHidden()
   }
-  await screenshot('dictating')
   const spokenDraft = await box.inputValue()
   await box.blur()
   await code.evaluate((el) => {
@@ -104,5 +92,4 @@ test('quotes displayed selection into the existing draft without submitting', as
   await expect(box).toHaveValue(`${spokenDraft}\n\n> const café = "🦜"\n\n`)
   await expect(page.locator('#btnMic')).toHaveAttribute('aria-pressed', 'false')
   expect(submissions).toBe(0)
-  await screenshot('dictation-quoted')
 })

@@ -44,7 +44,6 @@ test('background results keep one leading review icon and only their goal at des
   expect(chevron.x + chevron.width).toBeLessThanOrEqual(page.viewportSize()!.width)
   expect((await longSpan.boundingBox())!.height).toBeLessThan(24)
 
-  if (process.env.TAL1022_SHOTS) await page.screenshot({ path: `${process.env.TAL1022_SHOTS}/review-collapsed-${testInfo.project.name}.png` })
   // Opening it turns the chevron and shows the flat body under the titles, with its time and Copy.
   await summary.click()
   await expect(summary.locator(':scope > svg')).toHaveCSS('rotate', '90deg')
@@ -54,7 +53,6 @@ test('background results keep one leading review icon and only their goal at des
   await expect(body).toHaveCSS('border-top-width', '0px')
   await expect(body).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(body).toHaveCSS('padding-left', '22px')
-  if (process.env.TAL1022_SHOTS) await page.screenshot({ path: `${process.env.TAL1022_SHOTS}/review-${testInfo.project.name}.png` })
   await page.reload()
   await expect(lines).toHaveCount(6)
   await expect(lines.nth(2).locator('svg')).toHaveClass(/lucide-check/)

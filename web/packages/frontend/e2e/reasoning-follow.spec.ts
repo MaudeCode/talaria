@@ -41,10 +41,8 @@ test('a live reasoning disclosure follows real layout and holds the reader indep
   await header.click()
   await expect(body).toBeVisible()
   await expect.poll(() => body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(500)
-  const shots = process.env.TAL1123_SHOTS
   await pinTranscript()
   await frameBody()
-  if (shots) await page.screenshot({ path: `${shots}/${info.project.name}.png` })
   const gap = () => body.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
   await expect.poll(gap).toBeLessThanOrEqual(2)
   const grow = async (id: number) => {
@@ -69,7 +67,7 @@ test('a live reasoning disclosure follows real layout and holds the reader indep
   await expect.poll(gap).toBeLessThanOrEqual(2)
   expect(await transcript.evaluate((el) => el.scrollTop)).toBe(0)
   if (info.project.name === 'desktop') {
-    await expectNoOverflow(page, 'reasoning-follow', async (name) => {
+    await expectNoOverflow(page, 'reasoning-follow', async () => {
       await expect.poll(gap).toBeLessThanOrEqual(2)
       await header.evaluate((el) => el.scrollIntoView({ block: 'start' }))
       await expect.poll(() => header.evaluate((el) => {
@@ -77,7 +75,6 @@ test('a live reasoning disclosure follows real layout and holds the reader indep
         return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
       })).toBe(true)
       await frameBody()
-      if (shots) await page.screenshot({ path: `${shots}/${name}.png` })
     }, body)
   }
 })

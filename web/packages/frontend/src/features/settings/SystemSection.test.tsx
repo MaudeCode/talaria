@@ -50,16 +50,11 @@ import * as api from '../../api/endpoints'
 import { showToast } from '../toast/toast'
 import { SystemSection } from './SystemSection'
 import { AccessSection } from './AccessSection'
-import { UpdatesCheckSchema, type UpdateTargetSchema } from '@maudecode/talaria-web-contracts'
-import type { z } from 'zod'
-import { testQueryClient } from '../../test/fixtures'
+import { UpdatesCheckSchema } from '@maudecode/talaria-web-contracts'
+import { behindTarget as behind, testQueryClient, updateTarget as target, upToDateTarget } from '../../test/fixtures'
 import { passkeysList } from '../../test/responses'
 
-/** A server-decided update target (TAL-559): the raw check fields plus the server's state and apply availability. */
-type Target = z.infer<typeof UpdateTargetSchema>
-const target = (state: Target['state'], availability: Target['availability'], fields: Record<string, unknown> = {}): Target => ({ availability, can_apply: false, installed_unverified: false, manual_link: false, target_version: null, summary_available: false, versions: [], folded_count: 0, ...fields, state })
-const current = target('up_to_date', 'up_to_date', { behind: 0 })
-const behind = (n: number) => target('commits_behind', 'available', { behind: n, can_apply: true, summary_available: true })
+const current = upToDateTarget()
 
 function renderSystem() {
   const qc = testQueryClient()

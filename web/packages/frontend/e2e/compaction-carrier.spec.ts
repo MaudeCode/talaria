@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from './fixtures'
 import { openServerState, openServerWorkspace, openStateDb } from './server'
@@ -20,11 +20,6 @@ test('a kept-message summary renders once as a compaction card and survives refr
       messages: carrier.before, context_messages: carrier.before, created_at: 1000, updated_at: 1003 }))
     await page.goto(`/session/${sid}`)
     await expect(page.locator('#messages')).toContainText('The parser interface is preserved.')
-    const shots = process.env.TAL1259_SHOTS
-    if (shots) {
-      mkdirSync(shots, { recursive: true })
-      await page.screenshot({ path: `${shots}/collapsed-${testInfo.project.name}.png` })
-    }
     const card = page.locator('#messages .marker-row')
     await expect(card).toHaveCount(1)
     await expect(card).toContainText('Context compaction')
@@ -32,7 +27,6 @@ test('a kept-message summary renders once as a compaction card and survives refr
     await expect(page.locator('#messages')).not.toContainText('[PRIOR CONTEXT')
     await card.locator('summary').click()
     await expect(card.locator('.msg-body')).toHaveText(carrier.summary)
-    if (shots) await page.screenshot({ path: `${shots}/expanded-${testInfo.project.name}.png` })
     await page.reload()
     await expect(page.locator('#messages .marker-row')).toHaveCount(1)
     await expect(page.locator('#messages [data-role="assistant"]')).toHaveCount(2)

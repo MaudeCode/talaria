@@ -396,7 +396,7 @@ const quotas = {
 const pin = (page: Page, sources: string[]) => page.request.post('/api/settings', { data: { sidebar_quota_sources: sources } })
 /** TAL-2135: each provider's page pins its own sources; here every source is one provider's account, so one page holds all four pins. */
 const accounts = { ...quotas, sources: quotas.sources.map((s) => ({ ...s, provider_id: 'anthropic' })) }
-const routeAccounts = (page: Page) => routeProviders(page, () => ({ active_provider: 'anthropic', providers: [{ id: 'anthropic', display_name: 'Claude', has_key: true, configured: true }] }))
+const routeAccounts = (page: Page) => routeProviders(page, () => ({ active_provider: 'anthropic', providers: [{ id: 'anthropic', display_name: 'Claude', has_key: true, configured: true, setup: 'key' }], groups: [{ id: 'configured', provider_ids: ['anthropic'] }] }))
 const pinSwitch = (page: Page, name: string) => page.locator('[data-provider-detail] [data-group="quota"]').getByRole('switch', { name: `Show ${name} in sidebar` })
 const quotaGroup = (page: Page) => sidebar(page).locator('[data-section="sidebar-quotas"]')
 const quotaRow = (page: Page, source: string) => quotaGroup(page).locator(`[data-quota-source="${source}"]`)

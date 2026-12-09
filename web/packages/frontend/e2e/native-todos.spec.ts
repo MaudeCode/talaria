@@ -8,7 +8,7 @@ import { openStateDb } from './server'
 
 test.use({ serviceWorkers: 'block' })
 
-test('native plan restores, follows another viewer, reconnects and clears through the existing Todos page', async ({ page, context }, testInfo) => {
+test('native plan restores, follows another viewer, reconnects and clears through the existing Todos page', async ({ page, context }) => {
   const ownership = JSON.parse(readFileSync(new URL('../../server/src/test/fixtures/canonical-ownership.json', import.meta.url), 'utf8')) as { sessions: { cli: string }; schema: string[]; inserts: string[] }
   const fixture = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/web-native-todos.json', import.meta.url), 'utf8')) as { owner: NonNullable<GatewaySnapshot['todo_state']> }
   const sid = ownership.sessions.cli
@@ -29,19 +29,14 @@ test('native plan restores, follows another viewer, reconnects and clears throug
   })
   await context.addInitScript((id) => { if (location.protocol === 'http:') localStorage.setItem('hermes-webui-session', id) }, sid)
   const second = await context.newPage()
-  const shot = async (name: string) => {
-    if (process.env.TAL1314_SHOTS) await page.screenshot({ path: `${process.env.TAL1314_SHOTS}/${name}-${testInfo.project.name}.png` })
-  }
   try {
     db.exec(ownership.schema.join('\n'))
     for (const sql of ownership.inserts) db.exec(sql)
     await server.deps.settings.save({ show_cli_sessions: true })
     await page.goto(`${server.base}/todos`)
     await expect(page.getByRole('heading', { name: 'Todos' })).toBeVisible()
-    if (process.env.TAL1314_BASELINE) await shot('before')
     await expect(page.getByText('Owner task', { exact: true })).toBeVisible()
     await expect(page.getByText('Finished task', { exact: true })).toHaveClass(/line-through/)
-    await shot('attached')
     await second.goto(`${server.base}/todos`)
     await expect(second.getByText('Owner task', { exact: true })).toBeVisible()
     await expect.poll(() => Boolean(emit)).toBe(true)
@@ -51,13 +46,10 @@ test('native plan restores, follows another viewer, reconnects and clears throug
       await expect(viewer.getByText('Changed by another viewer', { exact: true })).toBeVisible()
       await expect(viewer.getByText('Owner task', { exact: true })).toHaveCount(0)
     }
-    await shot('updated')
     await page.reload()
     await expect(page.getByText('Changed by another viewer', { exact: true })).toBeVisible()
-    await shot('reconnected')
     update(2, [])
     for (const viewer of [page, second]) await expect(viewer.locator('#todoPanel')).toHaveCount(0)
-    await shot('cleared')
     expect(server.deps.registry.activeRunStreamForSession(sid)).toBeNull()
     expect(sidecar.calls.filter((call) => call.method === 'gateway.session' && (call.params as { action: string }).action === 'watch')).toHaveLength(1)
     expect(sidecar.calls.some((call) => call.method === 'chat.start')).toBe(false)

@@ -389,6 +389,12 @@
       "file": "app/TalariaTests/FixtureApp.swift",
       "count": 1,
       "reason": "FixtureApp.root(...) is the one root builder the rule sends tests to."
+    },
+    {
+      "rule": "e2e-env-branch",
+      "file": "web/packages/frontend/e2e/demo-tour.spec.ts",
+      "count": 8,
+      "reason": "TOUR_SHOTS is the demo tour's documented screenshot mode (web/AGENTS.md, web/TESTING.md): it saves every page and runs the light pass, and contributors take PR evidence from it."
     }
   ]
 }

@@ -5,11 +5,11 @@ test.use({ serviceWorkers: 'block' })
 
 // TAL-2135: a configured provider's block opens its own page, and Back returns to the list where it was scrolled.
 test('a provider block opens its page and Back returns to the same scroll position', async ({ page }) => {
-  const available = Array.from({ length: 30 }, (_, i) => ({ id: `extra-${String(i)}`, display_name: `Extra ${String(i)}`, has_key: false, configured: false, configurable: true }))
+  const available = Array.from({ length: 30 }, (_, i) => ({ id: `extra-${String(i)}`, display_name: `Extra ${String(i)}`, has_key: false, configured: false, configurable: true, setup: 'key' as const }))
   await routeProviders(page, () => ({ active_provider: 'anthropic', providers: [
-    { id: 'anthropic', display_name: 'Anthropic', has_key: true, configured: true, is_active: true, key_source: 'env_file', key_source_kind: 'env', configurable: true, models: [], models_total: 0 },
+    { id: 'anthropic', display_name: 'Anthropic', has_key: true, configured: true, is_active: true, key_source: 'env_file', key_source_kind: 'env', configurable: true, setup: 'key', models: [], models_total: 0 },
     ...available,
-  ] }))
+  ], groups: [{ id: 'configured', provider_ids: ['anthropic'] }, { id: 'available', provider_ids: available.map((p) => p.id) }] }))
   // TAL-2136: Add a provider shows eight rows before its disclosure, so a short window is what makes the list scroll.
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 })
   await page.goto('/settings/providers')

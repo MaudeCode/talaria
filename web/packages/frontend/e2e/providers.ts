@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test'
-import { providerListing } from '../../server/dist/providers/catalog.js'
+import type { ProvidersSchema } from '@maudecode/talaria-web-contracts'
+import type { z } from 'zod'
 
-/** Stubs `/api/providers` with the server's own shaping of `answer()`: the `q` filter and its groups (TAL-2127). */
-export async function routeProviders(page: Page, answer: () => { providers: Record<string, unknown>[] } & Record<string, unknown>): Promise<void> {
-  await page.route((url) => url.pathname === '/api/providers', (route) => route.fulfill({ json: providerListing(answer(), new URL(route.request().url()).searchParams.get('q') ?? '') }))
+/** Stubs `/api/providers` with `answer()`, a literal carrying the server's `setup` per row and its `groups` (TAL-2127, TAL-2136). */
+export async function routeProviders(page: Page, answer: () => z.input<typeof ProvidersSchema>): Promise<void> {
+  await page.route((url) => url.pathname === '/api/providers', (route) => route.fulfill({ json: answer() }))
 }

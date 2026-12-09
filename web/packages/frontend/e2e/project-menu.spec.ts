@@ -3,7 +3,6 @@ import { expect, openChatFilters, openProjectActions, settle, test } from './fix
 
 /** The Chats filter menu selects a project and reaches its rename, recolor and delete, and creates one (TAL-565, TAL-1869). */
 
-const shot = async (page: Page, name: string) => { if (process.env.TAL565_SHOTS) await page.screenshot({ path: `${process.env.TAL565_SHOTS}/${name}.png` }) }
 const serverProjects = async (page: Page) => ((await (await page.request.get('/api/projects')).json()) as { projects: { project_id: string; name: string; color?: string | null }[] }).projects
 const serverProject = async (page: Page, id: string) => (await serverProjects(page)).find((p) => p.project_id === id)
 
@@ -38,11 +37,9 @@ async function openWithProject(page: Page, testInfo: TestInfo, label: string, { 
 test('Rename saves the new name and the heading follows', async ({ page }, testInfo) => {
   const { name, id, detail } = await openWithProject(page, testInfo, 'Rename')
   const menu = await openProjectActions(page)
-  await shot(page, `menu-${testInfo.project.name}`)
   await menu.getByRole('menuitem', { name: 'Rename' }).click()
   const dialog = page.getByRole('dialog', { name: 'Rename project' })
   await dialog.getByRole('textbox').fill(`${name} renamed`)
-  await shot(page, `rename-${testInfo.project.name}`)
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(detail).toHaveText(`${name} renamed`)
   await expectServerProject(page, id).toMatchObject({ name: `${name} renamed` })
@@ -59,7 +56,6 @@ test('a color swatch stores the color, closes both menus and marks the project r
   await expect(green).toHaveAttribute('aria-checked', 'true')
   // Swatches are touch targets, not just their 16px dots.
   expect((await green.boundingBox())?.width).toBeGreaterThanOrEqual(32)
-  await shot(page, `recolored-${testInfo.project.name}`)
   await green.click()
   await expect(page.getByRole('menu')).toHaveCount(0)
 })
@@ -114,7 +110,6 @@ test('Delete asks first, and a deleted filter falls back to All', async ({ page 
   await (await openProjectActions(page)).getByRole('menuitem', { name: 'Delete' }).click()
   const confirm = page.getByRole('alertdialog')
   await expect(confirm).toContainText(`Delete project "${name}"?`)
-  await shot(page, `delete-confirm-${testInfo.project.name}`)
   await confirm.getByRole('button', { name: 'Delete project' }).click()
   await expect(detail).toHaveCount(0)
   await expect(trigger).toHaveAccessibleName('Chat filters')

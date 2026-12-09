@@ -15,7 +15,6 @@ test('a terminal the agent opened shows its card, and Open focuses the live pane
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1', SHELL: '/bin/sh' } })
   const sid = '20261109_090000_terminal'
   const now = Math.floor(Date.now() / 1000)
-  const shot = async (name: string) => { if (process.env.TAL1974_SHOTS) await page.screenshot({ path: `${process.env.TAL1974_SHOTS}/${name}-${testInfo.project.name}.png` }) }
   try {
     const workspace = server.workspace
     mkdirSync(workspace, { recursive: true })
@@ -47,7 +46,6 @@ test('a terminal the agent opened shows its card, and Open focuses the live pane
     const panel = page.locator('#composerTerminalPanel')
     await expect(panel).toHaveCount(0)
     await card.scrollIntoViewIfNeeded()
-    await shot('card')
 
     await card.getByRole('button', { name: 'Open terminal' }).click()
     await expect(panel).toHaveAttribute('data-status', 'running')
@@ -56,14 +54,10 @@ test('a terminal the agent opened shows its card, and Open focuses the live pane
     await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.xterm') !== null)).toBe(true)
     const read = await sidecar.serverRequest('server.terminal_read', { caller_session_id: sid, terminal_id: opened.terminal_id })
     expect('result' in read && (read.result as { running: boolean }).running, 'the same terminal is still live').toBe(true)
-    await shot('pane')
 
     // The Duo sizes are set here, so one project runs them.
     if (testInfo.project.name === 'desktop') {
-      await expectNoOverflow(page, 'pane', async (name) => {
-        await card.scrollIntoViewIfNeeded()
-        await shot(name)
-      })
+      await expectNoOverflow(page, 'pane')
     }
   } finally {
     await page.goto('about:blank')

@@ -12,7 +12,7 @@ async function noTurns(page: import('@playwright/test').Page): Promise<string[]>
   return sent
 }
 
-test('/refine in an open chat runs on the server and shows the review notice above the composer; no turn starts (TAL-902)', async ({ page }, testInfo) => {
+test('/refine in an open chat runs on the server and shows the review notice above the composer; no turn starts (TAL-902)', async ({ page }) => {
   const sid = 'refine-chat'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Deploy', active_stream_id: null, is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
@@ -33,10 +33,9 @@ test('/refine in an open chat runs on the server and shows the review notice abo
   await page.locator('[data-notice="command"]').getByRole('button', { name: 'Command output: /refine deploy steps' }).click()
   await expect(page.getByRole('dialog', { name: 'Command output' }).getByRole('region', { name: 'Command output' })).toContainText('Reviewing this conversation in the background (focus: deploy steps)')
   await expect(page.locator('#messages')).not.toContainText('/refine')
-  if (process.env.TAL902_SHOTS) await page.screenshot({ path: `${process.env.TAL902_SHOTS}/refine-started-${testInfo.project.name}.png` })
 })
 
-test('/refine before anything was said answers from the server without starting a chat (TAL-902)', async ({ page }, testInfo) => {
+test('/refine before anything was said answers from the server without starting a chat (TAL-902)', async ({ page }) => {
   const sent = await noTurns(page)
   await page.goto('/')
   await page.locator('#msg').fill('/refine')
@@ -45,5 +44,4 @@ test('/refine before anything was said answers from the server without starting 
   const panel = page.getByRole('dialog', { name: 'Command output' }).getByRole('region', { name: 'Command output' })
   await expect(panel).toContainText('Nothing to refine yet — send a message first.')
   expect(sent).toEqual([])
-  if (process.env.TAL902_SHOTS) await page.screenshot({ path: `${process.env.TAL902_SHOTS}/refine-empty-${testInfo.project.name}.png` })
 })

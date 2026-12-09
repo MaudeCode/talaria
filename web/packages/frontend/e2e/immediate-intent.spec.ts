@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
 import { expect, sseFrame, test } from './fixtures'
 import { deferred, sessionFixture } from '../src/test/fixtures'
 import type { Attachment, Message } from '@maudecode/talaria-web-contracts'
@@ -9,15 +8,8 @@ const sid = 'immediate-intent'
 const initial: Message[] = [{ role: 'user', id: 1, content: 'Earlier question' }, { role: 'assistant', id: 2, content: 'Earlier answer' }]
 const snapshot = (messages = initial) => sessionFixture({ session_id: sid, title: 'Immediate feedback', messages, model: 'fixture-model' })
 const hold = () => { const pending = deferred<undefined>(); return { promise: pending.promise, resolve: () => pending.resolve(undefined) } }
-const before = process.env.TALARIA_INTENT_BASELINE === '1'
 
-async function evidence(page: import('@playwright/test').Page, name: string, project: string) {
-  if (!process.env.TALARIA_INTENT_EVIDENCE) return
-  await mkdir(process.env.TALARIA_INTENT_EVIDENCE, { recursive: true })
-  await page.screenshot({ path: `${process.env.TALARIA_INTENT_EVIDENCE}/${before ? 'before' : 'after'}-${name}-${project}.png` })
-}
-
-test('existing and identical sends show one pending occurrence before admission', async ({ page }, info) => {
+test('existing and identical sends show one pending occurrence before admission', async ({ page }) => {
   let messages = initial
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: snapshot(messages) } }))
   const start = hold()
@@ -33,26 +25,19 @@ test('existing and identical sends show one pending occurrence before admission'
   await page.locator('#msg').fill('Earlier question')
   await page.locator('#btnSend').click()
   await expect.poll(() => requests).toBe(1)
-  if (before) {
-    await expect(page.locator('#msg')).toHaveValue('Earlier question')
-    await evidence(page, 'send', info.project.name)
-    start.resolve()
-    return
-  }
   await expect(page.locator('#msg')).toHaveValue('')
   await expect(page.locator('[data-live-user]')).toHaveCount(1)
   await expect(page.locator('#messages').getByText('Earlier question', { exact: true })).toHaveCount(2)
   await page.locator('#msg').fill('New draft survives')
   await page.locator('#msg').press('Control+Enter')
   expect(requests).toBe(1)
-  await evidence(page, 'send', info.project.name)
   start.resolve()
   await expect(page.locator('[data-live-user]')).toHaveCount(0)
   await expect(page.locator('#messages').getByText('Earlier question', { exact: true })).toHaveCount(2)
   await expect(page.locator('#msg')).toHaveValue('New draft survives')
 })
 
-test('interrupt queues immediately and waits for confirmed worker release', async ({ page, liveStream }, info) => {
+test('interrupt queues immediately and waits for confirmed worker release', async ({ page, liveStream }) => {
   let running = true
   let blocked = true
   let polls = 0
@@ -68,17 +53,10 @@ test('interrupt queues immediately and waits for confirmed worker release', asyn
     await expect(page.locator('#btnStop')).toBeVisible()
     await page.locator('#msg').fill('/interrupt Replace the running request')
     await page.locator('#btnSend').click()
-    if (before) {
-      await expect(page.locator('#msg')).toHaveValue('/interrupt Replace the running request')
-      await evidence(page, 'stop', info.project.name)
-      cancel.resolve()
-      return
-    }
     await expect(page.locator('[data-notice="queue"]')).toHaveText('1 queued')
     await expect(page.locator('#msg')).toHaveValue('')
     await expect(page.locator('#btnStop')).toHaveAccessibleName('Stopping')
     await expect(page.locator('#btnStop')).toBeDisabled()
-    await evidence(page, 'stop', info.project.name)
     running = false
     live.send(sseFrame('cancel', { session: snapshot(), terminal_state: 'interrupted' }))
     const previous = polls
@@ -94,7 +72,7 @@ test('interrupt queues immediately and waits for confirmed worker release', asyn
   }
 })
 
-test('Edit cuts the transcript at once, before the server accepts the cut', async ({ page }, info) => {
+test('Edit cuts the transcript at once, before the server accepts the cut', async ({ page }) => {
   let messages = initial
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: snapshot(messages) } }))
   const edit = hold()
@@ -105,21 +83,14 @@ test('Edit cuts the transcript at once, before the server accepts the cut', asyn
   })
   await page.goto(`/session/${sid}`)
   await page.getByRole('button', { name: 'Edit message', exact: true }).click()
-  if (before) {
-    await expect(page.locator('#msg')).toHaveValue('')
-    await evidence(page, 'edit', info.project.name)
-    edit.resolve()
-    return
-  }
   await expect(page.getByText('Earlier answer', { exact: true })).toHaveCount(0)
   await expect(page.locator('[data-notice="history"]')).toHaveCount(0)
-  await evidence(page, 'edit', info.project.name)
   edit.resolve()
   await expect(page.locator('#msg')).toHaveValue('Earlier question')
   await expect(page.getByText('Earlier answer', { exact: true })).toHaveCount(0)
 })
 
-test('Edit restores a sent image and resends it with the draft', async ({ page }, info) => {
+test('Edit restores a sent image and resends it with the draft', async ({ page }) => {
   const truncateFixture = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/session-truncate.json', import.meta.url), 'utf8')) as {
     ok: true; last_user_attachments: Attachment[]; dropped_attachment_count: number
   }
@@ -138,7 +109,6 @@ test('Edit restores a sent image and resends it with the draft', async ({ page }
   await page.goto(`/session/${sid}`)
   const edit = page.getByRole('button', { name: 'Edit message', exact: true })
   await expect(edit).toBeVisible()
-  await evidence(page, 'edit-image-before', info.project.name)
   await edit.click()
   await expect(page.locator('#msg')).toHaveValue('Earlier question')
   await expect(page.locator('#msg')).toBeFocused()
@@ -146,14 +116,12 @@ test('Edit restores a sent image and resends it with the draft', async ({ page }
   await expect(preview).toBeVisible()
   await expect(preview.locator('img')).toHaveJSProperty('naturalWidth', 32)
   await expect(page.getByText('Attachments no longer available: 1')).toBeVisible()
-  await evidence(page, 'edit-image-after', info.project.name)
   const sent = page.waitForRequest('**/api/chat/start')
   await page.locator('#btnSend').click()
   expect((await sent).postDataJSON()).toMatchObject({ message: 'Earlier question', attachments: [image] })
 })
 
 test('Retry exposes intent through mutation, detail refresh and admission', async ({ page }) => {
-  test.skip(before, 'Before evidence is covered by the existing Edit scenario')
   let messages = initial
   let holdRefresh = false
   const refresh = hold()
@@ -186,7 +154,6 @@ test('Retry exposes intent through mutation, detail refresh and admission', asyn
 
 for (const action of ['undo', 'clear'] as const) {
   test(`${action} cuts the transcript at once and keeps it through the write and authoritative refresh`, async ({ page }) => {
-    test.skip(before, 'Before evidence is covered by Edit')
     let messages = initial
     let holdRefresh = false
     const refresh = hold()
@@ -216,7 +183,6 @@ for (const action of ['undo', 'clear'] as const) {
 }
 
 test('a refused queued send waits for an explicit retry instead of draining repeatedly', async ({ page }) => {
-  test.skip(before, 'Regression validation only')
   await page.addInitScript(({ id }) => localStorage.setItem(`hermes-queue:${id}`, JSON.stringify([{ id: 'queued-once', text: 'Queued prompt', attachments: [], request: { profile: 'default' } }])), { id: sid })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: snapshot() } }))
   let requests = 0
@@ -234,7 +200,6 @@ test('a refused queued send waits for an explicit retry instead of draining repe
 })
 
 test('queue admission completing after navigation is acknowledged before the session is reopened', async ({ page }) => {
-  test.skip(before, 'Regression validation only')
   await page.addInitScript(({ id }) => localStorage.setItem(`hermes-queue:${id}`, JSON.stringify([{ id: 'leave-during-start', text: 'Send once while leaving', attachments: [], request: { profile: 'default' } }])), { id: sid })
   let admitted = false
   await page.route('**/api/session?**', (route) => {
@@ -258,7 +223,6 @@ test('queue admission completing after navigation is acknowledged before the ses
 
 for (const action of ['retry', 'undo', 'clear'] as const) {
   test(`a refused /${action} returns after newer composer text`, async ({ page, errors }) => {
-    test.skip(before, 'Regression validation only')
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: snapshot() } }))
     const refusal = hold()
     await page.route(`**/api/session/${action}`, async (route) => { await refusal.promise; await route.fulfill({ status: action === 'clear' ? 503 : 200, json: { error: 'Synthetic history refusal' } }) })

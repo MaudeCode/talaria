@@ -5,7 +5,6 @@ test.use({ serviceWorkers: 'block', video: 'on' })
 // The boundary fixtures supply server-owned permissions; the real built UI performs the request and refresh.
 test('Stop uses the shared action in Background work and Agents and waits for completion', async ({ page }, testInfo) => {
   const sid = 'background-stop'
-  const before = Boolean(process.env.TAL1172_BEFORE)
   let requested = ''
   let completed = false
   const row = (id: string, kind: string, title: string) => ({
@@ -32,30 +31,20 @@ test('Stop uses the shared action in Background work and Agents and waits for co
   await page.locator('[data-notice="background"]').getByRole('button').click()
   const card = page.getByRole('dialog', { name: 'Background work' })
   await expect(card.getByText('Run the tests', { exact: false })).toBeVisible()
-  const shot = async (state: string) => {
-    if (process.env.TAL1172_SHOTS) await page.screenshot({ path: `${process.env.TAL1172_SHOTS}/${state}-${testInfo.project.name}.png` })
-  }
-  await shot(before ? 'before-background' : 'after-background')
-  if (!before) {
-    requested = 'proc_1'
-    await card.locator('[data-task-id="proc_1"]').getByRole('button', { name: 'Stop', exact: true }).click()
-    await expect(card.locator('[data-task-id="proc_1"]')).toHaveAttribute('data-status', 'running')
-  }
+  requested = 'proc_1'
+  await card.locator('[data-task-id="proc_1"]').getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(card.locator('[data-task-id="proc_1"]')).toHaveAttribute('data-status', 'running')
   await page.keyboard.press('Escape')
   if (testInfo.project.name === 'mobile') await page.locator('#btnTitlebarSidePanel').click()
   else await page.getByRole('button', { name: 'Show workspace panel' }).click()
   await page.getByRole('tab', { name: 'Agents', exact: true }).click()
   const agents = page.getByRole('list', { name: 'Agents' })
   await expect(agents).toContainText('Review the logs')
-  await shot(before ? 'before-agents' : 'after-agents')
-  if (!before) {
-    requested = 'd1'
-    await agents.getByRole('button', { name: 'Stop', exact: true }).click()
-    await expect(agents.locator('[data-task-id="d1"]')).toHaveAttribute('data-status', 'running')
-    completed = true
-    await page.reload()
-    await expect(agents.locator('[data-task-id="d1"]')).toHaveAttribute('data-status', 'cancelled')
-    await expect(agents.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
-    await shot('completed-agents')
-  }
+  requested = 'd1'
+  await agents.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(agents.locator('[data-task-id="d1"]')).toHaveAttribute('data-status', 'running')
+  completed = true
+  await page.reload()
+  await expect(agents.locator('[data-task-id="d1"]')).toHaveAttribute('data-status', 'cancelled')
+  await expect(agents.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
 })

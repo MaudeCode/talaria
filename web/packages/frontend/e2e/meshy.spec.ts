@@ -15,13 +15,11 @@ const REVISION = '2937702cb55bf4c56cbaf71f6467479e3eb4f2ba'
  * TAL-1514: the native Meshy plugin is faked at the sidecar boundary with synthetic responses and real disposable files;
  * HTTP routing, grants, byte serving, the GLB check, CSP and the built UI are real. No Meshy account is used.
  */
-test('renders a Meshy model inline and in the gallery through authenticated asset routes', async ({ page }, testInfo) => {
+test('renders a Meshy model inline and in the gallery through authenticated asset routes', async ({ page }) => {
   const { bootTestServer } = await import('../../server/dist/test/harness.js')
   const { FakeSidecar } = await import('../../server/dist/sidecar/fake.js')
   const sidecar = new FakeSidecar()
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1' } })
-  const shots = process.env.TAL1514_SHOTS
-  const shot = async (name: string) => { await page.screenshot({ path: shots ? join(shots, `${name}-${testInfo.project.name}.png`) : testInfo.outputPath(`${name}.png`) }) }
   const root = join(server.state, 'plugin-data', 'agent-plugin-meshy-0')
   const model = join(root, 'meshy_output', TASK, 'model.glb')
   mkdirSync(join(root, 'meshy_output', TASK), { recursive: true })
@@ -66,7 +64,6 @@ test('renders a Meshy model inline and in the gallery through authenticated asse
     await expect(page.getByText('::meshy-model')).toHaveCount(0)
     await expect(figure.getByRole('button', { name: 'View in 3D' })).toBeVisible()
     await expect(page.locator('model-viewer')).toHaveCount(0)
-    await shot('inline-collapsed')
     await figure.getByRole('button', { name: 'View in 3D' }).click()
     const viewer = page.locator('model-viewer')
     await expect(viewer).toHaveAttribute('aria-label', /3D model: Orange robot/)
@@ -75,16 +72,13 @@ test('renders a Meshy model inline and in the gallery through authenticated asse
     await expect(figure.getByRole('button', { name: 'Play animation' })).toBeVisible()
     await viewer.focus()
     await page.keyboard.press('ArrowLeft')
-    await shot('inline-viewer')
     await figure.getByRole('button', { name: 'Formats and next steps' }).click()
     await expect(figure.getByText('GLB saved')).toBeVisible()
     await expect(figure.getByRole('button', { name: 'Save FBX' })).toBeVisible()
     await expect(figure.getByRole('button', { name: 'Convert to STL · 1 credit', exact: true })).toBeVisible()
-    await shot('inline-details')
     await figure.getByRole('button', { name: 'Remesh · 5 credits' }).click()
     await expect(page.locator('#msg')).toHaveValue(/remesh it with meshy_remesh \(5 credits\)/)
     expect(sidecar.calls.filter((c) => c.method === 'chat.start')).toHaveLength(0)
-    await shot('inline-draft')
 
     const manifests = await (await page.request.get(`${server.base}/api/extensions/manifests`)).json() as { manifests: { id: string; native_view?: string }[] }
     const gallery = manifests.manifests.find((m) => m.native_view === 'meshy_gallery')!
@@ -93,14 +87,11 @@ test('renders a Meshy model inline and in the gallery through authenticated asse
     await expect(page.getByText(/1,?180 credits left/)).toBeVisible()
     await expect(page.getByRole('progressbar', { name: 'Meshy 38% · preview' })).toBeVisible()
     await expect.poll(() => page.locator('model-viewer').evaluate((el) => (el as HTMLElement & { loaded: boolean }).loaded), { timeout: 30_000 }).toBe(true)
-    await shot('gallery-model')
     await page.getByRole('button', { name: /Robot concept sheet/ }).click()
     await expect(page.getByRole('img', { name: 'Robot concept sheet, image 1' })).toBeVisible()
-    await shot('gallery-images-partial')
     await page.getByRole('button', { name: 'Retry image download' }).click()
     await expect(page.getByText('Saved image-1.png, image-2.png')).toBeVisible()
     await expect(page.getByRole('img', { name: 'Robot concept sheet, image 2' })).toBeVisible()
-    await shot('gallery-images-complete')
   } finally {
     // Leave the app first, so closing this server does not cut its open event streams mid-response.
     await page.goto('about:blank')

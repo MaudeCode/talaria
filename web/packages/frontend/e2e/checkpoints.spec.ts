@@ -33,14 +33,12 @@ test('the Checkpoints page lists, diffs and restores a workspace checkpoint', as
   const entry = page.getByRole('list', { name: 'Checkpoints' }).getByRole('listitem').filter({ hasText: 'before write_file' })
   await expect(entry).toContainText(recorded.slice(0, 12))
   await expect(entry).toContainText('Files: 0')
-  if (process.env.TAL571_SHOTS) await page.screenshot({ path: `${process.env.TAL571_SHOTS}/list-${testInfo.project.name}.png` })
 
   await entry.getByRole('button', { name: 'View diff' }).click()
   const diff = page.getByRole('dialog', { name: 'Changes in checkpoint' })
   await expect(diff.getByRole('list', { name: '1 file changed' })).toContainText('notes.txt')
   // A RegExp matches the raw text (a string would collapse whitespace): the Agent's git diff, one line per diff line.
   await expect(diff.locator('pre')).toHaveText(/^diff --git a\/notes\.txt b\/notes\.txt\nindex \w+\.\.\w+ 100644\n--- a\/notes\.txt\n\+\+\+ b\/notes\.txt\n@@ -1 \+1 @@\n-original text\n\+edited by the agent$/)
-  if (process.env.TAL571_SHOTS) await page.screenshot({ path: `${process.env.TAL571_SHOTS}/diff-${testInfo.project.name}.png` })
   await diff.getByRole('button', { name: 'Close' }).click()
   await expect(diff).toHaveCount(0)
 
@@ -61,10 +59,8 @@ test('the Checkpoints page lists, diffs and restores a workspace checkpoint', as
   await entry.getByRole('button', { name: 'Restore' }).click()
   await expect(confirm).toContainText('before write_file')
   await expect(confirm.getByRole('button', { name: 'Restore everything' })).toBeVisible()
-  if (process.env.TAL571_SHOTS) await page.screenshot({ path: `${process.env.TAL571_SHOTS}/confirm-${testInfo.project.name}.png` })
   await confirm.getByRole('button', { name: 'Restore', exact: true }).click()
   await expect(page.getByText('Checkpoint restored')).toBeVisible()
-  if (process.env.TAL571_SHOTS) await page.screenshot({ path: `${process.env.TAL571_SHOTS}/restored-${testInfo.project.name}.png` })
   expect(errors).toEqual([])
 })
 

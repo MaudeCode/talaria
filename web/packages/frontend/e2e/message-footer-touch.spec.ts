@@ -1,4 +1,3 @@
-import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
@@ -32,11 +31,6 @@ async function open(page: Page) {
   }
 }
 
-async function capture(page: Page, name: string) {
-  const dir = process.env.TALARIA_EVIDENCE_DIR
-  if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: `${dir}/${name}.png` }) }
-}
-
 const desktopOnly = 'Each case sets its own viewport and input.'
 
 for (const width of [382, 820, 1024]) {
@@ -47,7 +41,6 @@ for (const width of [382, 820, 1024]) {
       expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true)
       const foot = await open(page)
       await expect(foot.latestAssistant).toHaveCSS('opacity', '1')
-      await capture(page, `touch-${width}`)
       for (const f of Object.values(foot)) await expect(f).toHaveCSS('opacity', '1')
       for (const f of [foot.earlierUser, foot.earlierAssistant]) {
         await expect(f.locator('.msg-time')).toBeVisible()

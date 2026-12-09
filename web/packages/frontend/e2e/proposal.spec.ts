@@ -11,7 +11,7 @@ const WIDTHS = [[382, 580], [385, 571], [669, 867], [951, 585]] as const
 
 // TAL-1967: the agent proposes a setting change through the harness toolset; the owner approves it on its transcript
 // card, the server applies it through the settings route, and the session hears the outcome.
-test('shows a proposal on its tool card and applies it once approved', async ({ page }, testInfo) => {
+test('shows a proposal on its tool card and applies it once approved', async ({ page }) => {
   const sidecar = new FakeSidecar()
   const handed: string[] = []
   sidecar.respond('chat.start', (params) => {
@@ -24,7 +24,6 @@ test('shows a proposal on its tool card and applies it once approved', async ({ 
   const server = await bootTestServer({ sidecar, env: { TALARIA_WEB_SKIP_ONBOARDING: '1' } })
   const sid = '20261109_090000_propose'
   const now = Math.floor(Date.now() / 1000)
-  const shot = async (name: string) => { if (process.env.TAL1967_SHOTS) await page.screenshot({ path: `${process.env.TAL1967_SHOTS}/${name}-${testInfo.project.name}.png`, fullPage: true }) }
   try {
     const workspace = server.workspace
     mkdirSync(workspace, { recursive: true })
@@ -49,14 +48,12 @@ test('shows a proposal on its tool card and applies it once approved', async ({ 
     await expect(card).toContainText('Change setting show_token_usage')
     await expect(card).toContainText('-show_token_usage: false')
     await expect(card).toContainText('+show_token_usage: true')
-    await shot('pending')
     const original = page.viewportSize()
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height })
       await card.scrollIntoViewIfNeeded()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${String(width)}px`).toBe(true)
       await expect(card.getByRole('button', { name: 'Approve' })).toBeVisible()
-      await shot(`pending-${String(width)}`)
     }
     if (original) await page.setViewportSize(original)
 
@@ -64,7 +61,6 @@ test('shows a proposal on its tool card and applies it once approved', async ({ 
     await expect(card).toHaveAttribute('data-proposal-status', 'applied')
     await expect(card).toContainText('Set show_token_usage to true.')
     await expect(card.getByRole('button')).toHaveCount(0)
-    await shot('applied')
     expect((await server.deps.settings.load()).show_token_usage).toBe(true)
     await expect.poll(() => handed.length).toBe(1)
     expect(handed[0]).toContain(`Proposal ${result.proposal_id} (Change setting show_token_usage) was approved and applied`)

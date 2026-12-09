@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs'
 import type { BrowserContext, Page } from '@playwright/test'
 import type { ReleaseInfo, WhatsNewAnnouncement } from '@maudecode/talaria-web-contracts'
-import { whatsNewState } from '../../server/dist/release.js'
+import { bootTestServer, type TestServer } from '../../server/dist/test/harness.js'
+import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
 import { expect, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
 /**
- * TAL-1617. The e2e server ships no announcement, so each spec answers `/api/whats-new` with the server's own decision
- * (`whatsNewState`) for a synthetic installed release and the build this server really serves.
+ * TAL-1617. The e2e server ships no announcement, so each spec boots its own server and installs a synthetic release and
+ * announcement on it before each `/api/whats-new` read; that server decides the answer for the build it really serves.
  */
 const fixture = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/whats-new.json', import.meta.url), 'utf8')) as { web: WhatsNewAnnouncement }
 const announcement: WhatsNewAnnouncement = {
@@ -37,15 +38,24 @@ const release = (version: string) => ({ version, sourceRevision: announcement.so
 
 interface Server { version: string; reads: { loaded_build: string | null; observed: string | null }[] }
 
-/** Route the endpoint for every page of `target` to the server decision for `server.version`. */
-async function serveWhatsNew(target: Page | BrowserContext, request: Page['request'], server: Server): Promise<void> {
-  const current = BUILD_META.exec(await (await request.get('/')).text())?.[2] ?? null
+const booted: TestServer[] = []
+test.afterEach(async ({ page }) => {
+  await page.goto('about:blank')
+  await Promise.all(booted.splice(0).map((app) => app.close()))
+})
+
+/** Boot a server that answers every page of `target` for `server.version` installed; returns its base URL. */
+async function serveWhatsNew(target: Page | BrowserContext, server: Server): Promise<string> {
+  const app = await bootTestServer({ sidecar: new FakeSidecar(), env: { TALARIA_WEB_SKIP_ONBOARDING: '1' } })
+  booted.push(app)
   await target.route('**/api/whats-new**', (route) => {
     const params = new URL(route.request().url()).searchParams
     server.reads.push({ loaded_build: params.get('loaded_build'), observed: params.get('observed') })
-    const payload = [announcement, experimental, paged].find((a) => a.version === server.version) ?? null
-    return route.fulfill({ json: whatsNewState(payload, release(server.version), params.get('observed') ?? undefined, params.get('loaded_build') ?? undefined, current) })
+    app.deps.release = release(server.version)
+    app.deps.whatsNew = [announcement, experimental, paged].find((a) => a.version === server.version) ?? null
+    return route.fallback()
   })
+  return app.base
 }
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: TITLE })
@@ -54,8 +64,8 @@ const REPLAY = "What's New"
 
 test('a later Web release introduces itself once, and Settings replays the same dialog', async ({ page }, testInfo) => {
   const server: Server = { version: '1.0.0', reads: [] }
-  await serveWhatsNew(page, page.request, server)
-  await page.goto('/')
+  const base = await serveWhatsNew(page, server)
+  await page.goto(`${base}/`)
   await settle(page)
   // First observation is quiet and records the installed release.
   await expect.poll(() => server.reads.length).toBe(1)
@@ -93,7 +103,7 @@ test('a later Web release introduces itself once, and Settings replays the same 
   await settle(page)
   await expect(dialog(page)).toHaveCount(0)
 
-  await page.goto('/settings/about')
+  await page.goto(`${base}/settings/about`)
   await settle(page)
   await page.screenshot({ path: testInfo.outputPath('whats-new-settings.png') })
   await page.getByRole('button', { name: REPLAY, exact: true }).click()
@@ -112,8 +122,8 @@ test('a later Web release introduces itself once, and Settings replays the same 
 
 test('an open tab still running the old build waits for the refresh before announcing', async ({ page }) => {
   const server: Server = { version: '1.0.0', reads: [] }
-  await serveWhatsNew(page, page.request, server)
-  await page.goto('/')
+  const base = await serveWhatsNew(page, server)
+  await page.goto(`${base}/`)
   await settle(page)
   await expect.poll(() => server.reads.length).toBe(1)
 
@@ -139,13 +149,13 @@ test('an open tab still running the old build waits for the refresh before annou
 
 test('two tabs of one browser converge when either dismisses the prompt', async ({ context, page }) => {
   const server: Server = { version: '1.0.0', reads: [] }
-  await serveWhatsNew(context, page.request, server)
-  await page.goto('/')
+  const base = await serveWhatsNew(context, server)
+  await page.goto(`${base}/`)
   await settle(page)
   server.version = '1.1.0'
   await page.reload()
   const other = await context.newPage()
-  await other.goto('/')
+  await other.goto(`${base}/`)
   await expect(dialog(page)).toBeVisible()
   await expect(dialog(other)).toBeVisible()
   await dialog(other).getByRole('button', { name: 'Continue' }).click()
@@ -156,8 +166,8 @@ test('two tabs of one browser converge when either dismisses the prompt', async 
 
 test('the prompt waits for a draft in progress and returns to it untouched', async ({ page }) => {
   const server: Server = { version: '1.0.0', reads: [] }
-  await serveWhatsNew(page, page.request, server)
-  await page.goto('/')
+  const base = await serveWhatsNew(page, server)
+  await page.goto(`${base}/`)
   await settle(page)
   server.version = '1.1.0'
   let release!: () => void
@@ -176,8 +186,8 @@ test('the prompt waits for a draft in progress and returns to it untouched', asy
 
 test('nine new rows page four at a time with arrows, keys, Continue and a skip line (TAL-2174)', async ({ page }, testInfo) => {
   const server: Server = { version: '1.0.0', reads: [] }
-  await serveWhatsNew(page, page.request, server)
-  await page.goto('/')
+  const base = await serveWhatsNew(page, server)
+  await page.goto(`${base}/`)
   await settle(page)
   await expect.poll(() => server.reads.length).toBe(1)
   server.version = PAGED_VERSION

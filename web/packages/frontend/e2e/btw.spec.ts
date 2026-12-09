@@ -22,7 +22,7 @@ async function sideQuestionChat(page: Page, liveStream: StartLiveStream, sid: st
   return { asked, sent }
 }
 
-test('/btw during a run answers beside the chat and leaves the transcript alone (TAL-518)', async ({ page, liveStream }, testInfo) => {
+test('/btw during a run answers beside the chat and leaves the transcript alone (TAL-518)', async ({ page, liveStream }) => {
   const sid = 'btw-running'
   const chat = await sideQuestionChat(page, liveStream, sid)
   await page.goto(`/session/${sid}`)
@@ -41,7 +41,6 @@ test('/btw during a run answers beside the chat and leaves the transcript alone 
   expect(chat.sent).toEqual([])
   await expect(page.locator('#msg')).toHaveValue('')
   await expect(page.locator('#messages')).not.toContainText('how many nodes?')
-  if (process.env.TAL518_SHOTS) await page.screenshot({ path: `${process.env.TAL518_SHOTS}/btw-running-${testInfo.project.name}.png` })
 
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)

@@ -3,8 +3,7 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import type { Page } from '@playwright/test'
 import { DUO_VIEWPORTS, expect, expectNoOverflow, painted, test } from './fixtures'
-import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
-import { redactSessionData } from '../../server/dist/redact.js'
+import { answeredTurns } from '../src/test/fixtures'
 
 test.use({ serviceWorkers: 'block', video: 'on' })
 const DIAGRAM_SVG = '[role="img"] > svg'
@@ -13,7 +12,7 @@ const MATH_DIAGRAM = 'flowchart LR\n  A[Start] --> B["$$x^2$$"]'
 async function mockMarkdown(page: Page, sessionId: string, content: () => string) {
   await page.route('**/api/session?**', (route) => {
     const messages = [{ role: 'user', id: 1, content: 'Show the diagrams' }, { role: 'assistant', id: 2, content: content() }]
-    return route.fulfill({ json: { session: { session_id: sessionId, title: 'Diagrams', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages } } })
+    return route.fulfill({ json: { session: { session_id: sessionId, title: 'Diagrams', messages: answeredTurns(messages) } } })
   })
 }
 
@@ -182,7 +181,7 @@ test('Markdown lists keep their numbers and bullets, every number inside the mes
     { role: 'assistant', id: 2, content: `Steps:\n\n${steps}\n\nNotes:\n\n- One note` },
   ]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-    session_id: 'markdown-lists', title: 'List the steps', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages,
+    session_id: 'markdown-lists', title: 'List the steps', messages: answeredTurns(messages),
   } } }))
   await page.goto('/session/markdown-lists')
   const ol = page.locator('.msg-body ol').first()
@@ -215,7 +214,7 @@ test('table and diagram fullscreen views are opaque and centre the table (TAL-16
     { role: 'assistant', id: 2, content: `Small:\n\n| Fruit | Count |\n| --- | --- |\n| Apples | 3 |\n| Pears | 5 |\n\nLong:\n\n| Item | Value |\n| --- | --- |\n${rows}\n\n\`\`\`mermaid\ngraph TD\n  A[Start] --> B[Finish]\n\`\`\`` },
   ]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-    session_id: 'markdown-fullscreen', title: 'Show the tables', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages,
+    session_id: 'markdown-fullscreen', title: 'Show the tables', messages: answeredTurns(messages),
   } } }))
   await page.goto('/session/markdown-fullscreen')
   const answer = page.locator('[data-final-answer="1"]')
@@ -300,7 +299,7 @@ test('a chat table reads as prose: no frame, a readable header, controls at its 
     ].join('\n') },
   ]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-    session_id: 'markdown-reading-table', title: 'Compare the models', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages,
+    session_id: 'markdown-reading-table', title: 'Compare the models', messages: answeredTurns(messages),
   } } }))
   await page.goto('/session/markdown-reading-table')
   const tables = page.locator('[data-final-answer="1"] [data-streamdown="table-wrapper"]')

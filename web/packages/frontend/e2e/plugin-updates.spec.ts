@@ -9,9 +9,12 @@ test('TAL-1829: a long update reason stays on its plugin row without widening th
   await routePlugins(page, () => ({
     read_only: false,
     plugins: [
-      { key: 'weather', name: 'Weather', version: '1.0.0', description: 'Local weather tools', enabled: false, activation: 'disabled', disabled_reason: { kind: 'update', reason } },
-      { key: 'notes', name: 'Notes', version: '1.0.0', description: 'Read and write project notes', enabled: false, activation: 'disabled' },
+      { key: 'weather', name: 'Weather', version: '1.0.0', description: 'Local weather tools', enabled: false, activation: 'disabled', disabled_reason: { kind: 'update', reason }, source: 'installed' as const },
+      { key: 'notes', name: 'Notes', version: '1.0.0', description: 'Read and write project notes', enabled: false, activation: 'disabled', source: 'installed' as const },
     ],
+    total: 2, empty: false,
+    groups: [{ id: 'installed', plugin_keys: ['notes', 'weather'], enabled_count: 0, total_count: 2, enabled_percent: 0 }],
+    summary: { installed: 2, bundled: 0, enabled: 0, total: 2, updates: 0, updates_tone: null },
   }))
   await page.goto('/settings/tools?tab=plugins')
   await settle(page)
@@ -30,9 +33,12 @@ async function openUpdates(page: Page) {
     read_only: false,
     auto_update: { auto_apply: state.autoApply, check_hours: 24, inactive_reason: null },
     plugins: [
-      { key: 'weather', name: 'Weather', version: state.updated ? '2.0.0' : '1.0.0', description: 'Local weather tools', enabled: true, activation: 'enabled', update: { available: !state.updated, latest_revision: sha } },
-      { key: 'notes', name: 'Notes', version: '1.0.0', description: 'Read and write project notes', enabled: false, activation: 'disabled' },
+      { key: 'weather', name: 'Weather', version: state.updated ? '2.0.0' : '1.0.0', description: 'Local weather tools', enabled: true, activation: 'enabled', update: { available: !state.updated, latest_revision: sha }, source: 'installed' as const },
+      { key: 'notes', name: 'Notes', version: '1.0.0', description: 'Read and write project notes', enabled: false, activation: 'disabled', source: 'installed' as const },
     ],
+    total: 2, empty: false,
+    groups: [{ id: 'installed', plugin_keys: ['notes', 'weather'], enabled_count: 1, total_count: 2, enabled_percent: 50 }],
+    summary: { installed: 2, bundled: 0, enabled: 1, total: 2, updates: state.updated ? 0 : 1, updates_tone: state.updated ? null : 'warning' },
   }))
   await page.route('**/api/plugins/catalog?*', (route) => route.fulfill({ json: { supported: true, read_only: false, total: 1, next_offset: null, entries: [
     { name: 'weather-catalog', title: 'Weather', description: 'Local weather tools', repo: 'https://example.invalid/plugins/weather', sha, tier: 'verified', category: 'tools', requirements: [], installed_key: 'weather', installed_sha: 'a'.repeat(40), can_install: false, refusal: null, can_update: !state.updated },

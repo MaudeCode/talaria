@@ -76,5 +76,4 @@ test('a contained long sidebar reveals offscreen rows and preserves focus and me
   await first.focus()
   await expect(first).toBeFocused()
   await expect(first.locator('.session-title')).toBeInViewport()
-  if (process.env.TAL1211_SHOTS) await page.screenshot({ path: `${process.env.TAL1211_SHOTS}/long-${testInfo.project.name}.png` })
 })

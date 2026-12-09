@@ -6,7 +6,7 @@ test.use({ serviceWorkers: 'block' })
 const goal: SessionGoal = { text: 'Ship the release notes', status: 'active', turns_used: 3, max_turns: 20, reason: null, parked_until: null }
 
 /** TAL-808: the standing goal sits in the composer's status tab; the server's `session_goal` event replaces it live. */
-test('shows the standing goal and follows the server\'s live goal', async ({ page, liveStream }, testInfo) => {
+test('shows the standing goal and follows the server\'s live goal', async ({ page, liveStream }) => {
   const sid = 'goal-chip'
   let currentGoal: SessionGoal | null = goal
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
@@ -27,12 +27,10 @@ test('shows the standing goal and follows the server\'s live goal', async ({ pag
     seq += 1
     live.send(sseFrame(event, data, `goal-run:${String(seq)}`), isRun)
   }
-  const shot = async (name: string) => { if (process.env.TAL808_SHOTS) await page.screenshot({ path: `${process.env.TAL808_SHOTS}/${name}-${testInfo.project.name}.png` }) }
   await page.goto(`/session/${sid}`)
   const tab = page.locator('#composerWrap')
   await expect(tab.getByText('3/20 turns')).toBeVisible()
   await expect(tab.getByText('Ship the release notes')).toBeVisible()
-  await shot('active')
   await expect.poll(() => live.requests.filter(isRun).length).toBeGreaterThan(0)
   await expect.poll(() => live.requests.filter(isList).length).toBeGreaterThan(0)
   const until = Math.floor(Date.now() / 1000) + 3600
@@ -48,13 +46,10 @@ test('shows the standing goal and follows the server\'s live goal', async ({ pag
   expect(SessionGoalSchema.parse(snapshot.session.goal).status).toBe('parked')
   await expect(tab.getByText(/^4\/20 · until /)).toBeVisible()
   await expect(tab.getByText('CI running', { exact: false })).toBeVisible()
-  await shot('parked')
   send('session_goal', { session_id: sid, goal: { ...goal, turns_used: 4, status: 'paused', reason: 'turn budget exhausted' } })
   await expect(tab.getByText('Goal paused')).toBeVisible()
   await expect(tab.getByText('turn budget exhausted', { exact: false })).toBeVisible()
   await expect(tab.getByText('4/20 turns')).toBeVisible()
-  await shot('paused')
   send('session_goal', { session_id: sid, goal: null })
   await expect(tab.getByText('4/20 turns')).toHaveCount(0)
-  await shot('cleared')
 })

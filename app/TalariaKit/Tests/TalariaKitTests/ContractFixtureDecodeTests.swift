@@ -387,6 +387,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         "transcribe-stream": "Web live dictation WebSocket frames; the App has no streaming transcription client",
         "web-native-launches": "SideLaunch verdicts {state, task_id}; no Swift model reads launch",
         "web-path-completions": "Web composer @-path completion; the App has no completion client or model",
+        "worklog-sessions": "Web browser-test transcripts keyed by case (stored rows and their served projection), pinned by redact.test.ts; the App decodes sessions from web-session.json",
         "workspace-list-visibility": "Server test spec (query to expected names); the App always lists with show_hidden=1 and the fixture holds no response body",
     ]
 

@@ -11,7 +11,7 @@ test('Nous result remains readable, survives reload, and reconnect is an explici
   let result: NousAccount | null = null
   let accountError: string | null = null
   const writes: unknown[] = []
-  await routeProviders(page, () => ({ providers: [{ id: 'nous', display_name: 'Nous Portal', is_oauth: true, has_key: true, configured: true, models: [], nous_account: result, nous_account_error: accountError }], active_provider: 'nous' }))
+  await routeProviders(page, () => ({ providers: [{ id: 'nous', display_name: 'Nous Portal', is_oauth: true, has_key: true, configured: true, setup: 'oauth', models: [], nous_account: result, nous_account_error: accountError }], active_provider: 'nous', groups: [{ id: 'configured', provider_ids: ['nous'] }] }))
   await page.route('**/api/connectors/gmail/connect', async (route) => {
     writes.push(route.request().postDataJSON())
     await route.fulfill({ json: { op_id: 'reconnect-1', settled: false, outcome: null, can_continue: false, tool_call_id: null, targets: [

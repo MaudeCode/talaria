@@ -1,7 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
-import { redactSessionData } from '../../server/dist/redact.js'
+import { answeredTurns } from '../src/test/fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -12,7 +11,7 @@ const messages = [
 
 async function openSession(page: Page) {
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-    session_id: 'link-safety', title: 'Where are the docs?', messages: redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages,
+    session_id: 'link-safety', title: 'Where are the docs?', messages: answeredTurns(messages),
   } } }))
   await page.context().route('https://docs.example.com/**', (route) => route.fulfill({ body: 'docs' }))
   await page.goto('/session/link-safety')

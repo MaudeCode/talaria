@@ -4,7 +4,7 @@ test.use({ serviceWorkers: 'block' })
 
 const output = 'Reloaded skills from disk.\nAdded: 1\nRemoved: 0\nUnchanged: 4\nTotal skills: 5'
 
-test('/reload-skills runs on the server and shows its output above the composer; no chat turn starts (TAL-561)', async ({ page }, testInfo) => {
+test('/reload-skills runs on the server and shows its output above the composer; no chat turn starts (TAL-561)', async ({ page }) => {
   const sid = 'cmd-exec'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Skills', active_stream_id: null, is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
@@ -32,7 +32,6 @@ test('/reload-skills runs on the server and shows its output above the composer;
   await expect(panel).toContainText('Total skills: 5')
   await expect(page.locator('#msg')).toHaveValue('')
   await expect(page.locator('#messages')).not.toContainText('reload')
-  if (process.env.TAL561_SHOTS) await page.screenshot({ path: `${process.env.TAL561_SHOTS}/command-output-${testInfo.project.name}.png` })
 
   await page.keyboard.press('Escape')
   await page.locator('[data-notice="command"]').getByRole('button', { name: 'Dismiss' }).click()
@@ -40,7 +39,7 @@ test('/reload-skills runs on the server and shows its output above the composer;
   await expect(page.locator('[data-notice="command"]')).toHaveCount(0)
 })
 
-test('a plugin command the server marks exec runs on the server; its Markdown output renders (TAL-561)', async ({ page }, testInfo) => {
+test('a plugin command the server marks exec runs on the server; its Markdown output renders (TAL-561)', async ({ page }) => {
   await page.route('**/api/commands', (route) => route.fulfill({ json: { commands: [
     { name: 'standup', description: 'Post the standup', aliases: [], category: 'Plugin', handler: 'agent', clients: ['web', 'ios'], exec: true },
   ] } }))
@@ -63,5 +62,4 @@ test('a plugin command the server marks exec runs on the server; its Markdown ou
   await expect(panel.locator('[data-streamdown="strong"]')).toHaveText('Standup posted')
   await expect(panel).toContainText('Channel: #team')
   await expect(panel).not.toContainText('**')
-  if (process.env.TAL561_SHOTS) await page.screenshot({ path: `${process.env.TAL561_SHOTS}/plugin-output-${testInfo.project.name}.png` })
 })

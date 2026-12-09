@@ -1,11 +1,9 @@
-import { mkdirSync } from 'node:fs'
 import { expect, test } from './fixtures'
 import { discussionServer } from './demo-server'
 import type { Page } from '@playwright/test'
 import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
-import { SpaShell } from '../../server/dist/spa.js'
 
-test.use({ serviceWorkers: 'block', video: process.env.TALARIA_GROUP_ROUTING_EVIDENCE || process.env.TALARIA_GROUP_REPLY_EVIDENCE ? 'on' : 'off' })
+test.use({ serviceWorkers: 'block', video: 'off' })
 
 const activityNotices = (page: Page) => page.locator('.msg-row[data-role=activity][data-origin=talaria]')
 /** The discussion sends the sidecar received. */
@@ -22,32 +20,25 @@ test('live discussion activity shows tools, elapsed time, stalled members and th
   const event = fixture.append('message.user', 'Review this proposal')
   Object.assign(event.payload, { thread_id: 'thread' })
   await page.clock.setFixedTime(new Date(now * 1000))
-  const evidence = process.env.TALARIA_GROUP_ACTIVITY_EVIDENCE
-  if (evidence) mkdirSync(evidence, { recursive: true })
-  const shot = async (name: string) => { if (evidence) await page.screenshot({ path: `${evidence}/${name}-${info.project.name}.png` }) }
   try {
     await page.goto(`${server.base}/groups?room=discussion`)
     const members = page.getByRole('list', { name: 'Members', exact: true })
     await expect(members).toBeVisible()
-    await shot('initial')
     await expect(members.getByRole('listitem').first()).toHaveText('Writer · terminal · 1m 20s')
     await expect(members.getByRole('listitem').nth(1)).toHaveText('Reviewer · Lead · Idle')
     await expect(page.getByText('Round 2 of 3', { exact: true })).toBeVisible()
     expect(await members.getByRole('listitem').first().evaluate((el) => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1)).toBe(true)
-    await shot('running')
     // Real observer polls, even with no new transcript events, replace the tool and stalled state.
     fixture.state.driver_status.member_activity[0]!.progress_at = now - 121
     await expect(members.getByRole('status').first()).toContainText('Stalled')
-    await shot('stalled')
     if (info.project.name === 'desktop') {
-      for (const [name, width, height] of [['outer-portrait', 382, 580], ['outer-landscape', 594, 368], ['inner-split', 385, 571], ['inner-portrait', 669, 867], ['inner-landscape', 951, 585]] as const) {
+      for (const [, width, height] of [['outer-portrait', 382, 580], ['outer-landscape', 594, 368], ['inner-split', 385, 571], ['inner-portrait', 669, 867], ['inner-landscape', 951, 585]] as const) {
         await page.setViewportSize({ width, height })
         await expect(members).toBeInViewport()
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
         const row = members.getByRole('listitem').first()
         expect(await row.evaluate((el) => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1)).toBe(true)
         await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeInViewport()
-        await shot(name)
       }
     }
     fixture.state.driver_status.member_activity = [{ member_id: 'one', status: 'running' }]
@@ -55,7 +46,6 @@ test('live discussion activity shows tools, elapsed time, stalled members and th
     await expect(members.getByRole('listitem').first()).toHaveText('Writer · Answering')
     await expect(page.getByText('Round 2 of 3', { exact: true })).toHaveCount(0)
     await expect(members.locator('.live-run-elapsed')).toHaveCount(0)
-    await shot('legacy')
   } finally { await page.goto('about:blank'); await server.close() }
 })
 
@@ -74,9 +64,6 @@ test('replies in a chosen thread, retaining a refused draft and clearing a confi
     if (unknown) { commit = () => native(params, emit, options); return { state: 'unknown', reason: 'unknown', value: null } }
     return native(params, emit, options)
   })
-  const evidence = process.env.TALARIA_GROUP_REPLY_EVIDENCE
-  if (evidence) mkdirSync(evidence, { recursive: true })
-  const shot = async (name: string) => { if (evidence) await page.screenshot({ path: `${evidence}/${name}-${info.project.name}.png` }) }
   try {
     await page.goto(`${server.base}/groups?room=discussion`)
     const legacy = page.locator('.msg-row').filter({ hasText: 'Legacy message' })
@@ -84,21 +71,18 @@ test('replies in a chosen thread, retaining a refused draft and clearing a confi
     const member = page.locator('.msg-row').filter({ hasText: 'Use the shared boundary' })
     const chip = page.locator('[data-notice="group-reply"]')
     await expect(member).toBeVisible()
-    await shot('before')
     await expect(legacy.getByRole('button', { name: 'Reply in thread', exact: true })).toHaveCount(0)
     await expect(source.getByRole('button', { name: 'Reply in thread', exact: true })).toBeVisible()
     await member.click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Reply in thread', exact: true }).click()
     await expect(chip).toContainText('Replying in thread')
     await page.locator('#msg').fill('Keep the same context')
-    await shot('reply')
     if (info.project.name === 'desktop') {
-      for (const [name, width, height] of [['outer-portrait', 382, 580], ['outer-landscape', 594, 368], ['inner-split', 385, 571], ['inner-portrait', 669, 867], ['inner-landscape', 951, 585]] as const) {
+      for (const [, width, height] of [['outer-portrait', 382, 580], ['outer-landscape', 594, 368], ['inner-split', 385, 571], ['inner-portrait', 669, 867], ['inner-landscape', 951, 585]] as const) {
         await page.setViewportSize({ width, height })
         await expect(chip).toBeInViewport()
         await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeInViewport()
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-        await shot(name)
       }
       await page.setViewportSize({ width: 1280, height: 800 })
     }
@@ -106,7 +90,6 @@ test('replies in a chosen thread, retaining a refused draft and clearing a confi
     await expect(page.getByText('The Agent refused this discussion action.', { exact: true })).toBeVisible()
     await expect(page.locator('#msg')).toHaveValue('Keep the same context')
     await expect(chip).toContainText('Replying in thread')
-    await shot('refused')
     refuse = false
     await page.getByRole('button', { name: 'Send message', exact: true }).click()
     await expect(chip).toHaveCount(0)
@@ -115,7 +98,6 @@ test('replies in a chosen thread, retaining a refused draft and clearing a confi
     const sent = sends(sidecar)
     expect(sent).toHaveLength(2)
     for (const send of sent) expect(send.params).toMatchObject({ operation: { payload: { thread_id: 'proposal-thread' } } })
-    await shot('confirmed')
     await member.getByRole('button', { name: 'Reply in thread', exact: true }).click()
     await chip.getByRole('button', { name: 'Dismiss', exact: true }).click()
     await expect(chip).toHaveCount(0)
@@ -266,17 +248,7 @@ test('the discussion list says so when the Agent gateway has no discussions driv
 
 test('creates a discussion, sends once, shows member replies and reconnects after reload', async ({ page }, info) => {
   const { sidecar, server } = await discussionServer()
-  const evidence = process.env.TALARIA_GROUP_EVIDENCE
   try {
-    if (evidence && process.env.TALARIA_GROUP_BASELINE_DIST) {
-      const current = server.deps.spa
-      server.deps.spa = new SpaShell(process.env.TALARIA_GROUP_BASELINE_DIST)
-      await page.goto(`${server.base}/`)
-      await expect(page.locator('#msg')).toBeVisible()
-      mkdirSync(evidence, { recursive: true })
-      await page.screenshot({ path: `${evidence}/before-${info.project.name}.png` })
-      server.deps.spa = current
-    }
     await page.goto(`${server.base}/groups`)
     const create = page.getByRole('button', { name: 'New discussion', exact: true })
     await expect(create).toBeEnabled()
@@ -304,7 +276,6 @@ test('creates a discussion, sends once, shows member replies and reconnects afte
     }
     await page.reload()
     await expect(page.getByText('First member reply', { exact: true })).toBeVisible()
-    if (evidence) await page.screenshot({ path: `${evidence}/after-${info.project.name}.png` })
     expect(sends(sidecar)).toHaveLength(1)
   } finally { await page.goto('about:blank').catch(() => undefined); await server.close() }
 })
@@ -324,7 +295,7 @@ test('a long discussion name leaves Rename and Disband reachable', async ({ page
   } finally { await page.goto('about:blank').catch(() => undefined); await server.close() }
 })
 
-test('rolls a Disband the Agent refuses while a Stop is pending back to the room, with its wording', async ({ page }, info) => {
+test('rolls a Disband the Agent refuses while a Stop is pending back to the room, with its wording', async ({ page }) => {
   const { sidecar, fixture, server } = await discussionServer()
   const native = sidecar.responderFor('gateway.groups')!
   const refused = Promise.withResolvers<undefined>()
@@ -333,25 +304,19 @@ test('rolls a Disband the Agent refuses while a Stop is pending back to the room
     await refused.promise
     return { state: 'refused', reason: 'stop_pending', value: null }
   })
-  const evidence = process.env.TALARIA_GROUP_EVIDENCE
-  if (evidence) mkdirSync(evidence, { recursive: true })
-  const shot = async (name: string) => { if (evidence) await page.screenshot({ path: `${evidence}/disband-${name}-${info.project.name}.png` }) }
   try {
     await page.goto(`${server.base}/groups?room=discussion`)
     const disband = page.getByRole('button', { name: 'Disband', exact: true })
     await expect(disband).toBeVisible()
-    await shot('before')
     await disband.click()
     // Optimistic: the room leaves the list and the page returns to it before the Agent answers.
     await expect(page).not.toHaveURL(/room=discussion/)
     await expect(page.locator('#main [data-group-room="discussion"]')).toHaveCount(0)
-    await shot('optimistic')
     refused.resolve(undefined)
     await expect(page.getByText('Disband waits until Stop finishes.', { exact: true })).toBeVisible()
     await expect(page).toHaveURL(/room=discussion/)
     await expect(disband).toBeVisible()
     expect(fixture.state.disbanded).toBe(false)
-    await shot('refused')
   } finally { refused.resolve(undefined); await page.goto('about:blank').catch(() => undefined); await server.close() }
 })
 
@@ -378,7 +343,7 @@ test('an unconfirmed send blocks the composer until a replaced owner clears it, 
   } finally { await page.goto('about:blank').catch(() => undefined); await server.close() }
 })
 
-test('labels a scheduled job\'s post by its job and leaves the person\'s own message unlabelled', async ({ page }, info) => {
+test('labels a scheduled job\'s post by its job and leaves the person\'s own message unlabelled', async ({ page }) => {
   const { fixture, server } = await discussionServer()
   try {
     fixture.append('message.user', 'Typed by me')
@@ -391,11 +356,10 @@ test('labels a scheduled job\'s post by its job and leaves the person\'s own mes
     await expect(own).toBeVisible()
     await expect(own).not.toContainText('Nightly')
     await expect(own).not.toContainText('Scheduled')
-    if (process.env.TALARIA_GROUP_EVIDENCE) { mkdirSync(process.env.TALARIA_GROUP_EVIDENCE, { recursive: true }); await page.screenshot({ path: `${process.env.TALARIA_GROUP_EVIDENCE}/scheduled-${info.project.name}.png` }) }
   } finally { await page.goto('about:blank').catch(() => undefined); await server.close() }
 })
 
-test('shows a stalled room\'s wake failure and retries it optimistically, restoring Retry on refusal', async ({ page }, info) => {
+test('shows a stalled room\'s wake failure and retries it optimistically, restoring Retry on refusal', async ({ page }) => {
   const { sidecar, fixture, server } = await discussionServer()
   const native = sidecar.responderFor('gateway.groups')!
   let hold: PromiseWithResolvers<undefined> | null = null
@@ -414,7 +378,6 @@ test('shows a stalled room\'s wake failure and retries it optimistically, restor
     await expect(notice.getByText('Members could not be woken: profile helper not found', { exact: true })).toBeVisible()
     const retry = page.getByRole('button', { name: 'Retry', exact: true })
     await expect(retry).toBeVisible()
-    if (process.env.TALARIA_GROUP_EVIDENCE) { mkdirSync(process.env.TALARIA_GROUP_EVIDENCE, { recursive: true }); await page.screenshot({ path: `${process.env.TALARIA_GROUP_EVIDENCE}/stalled-${info.project.name}.png` }) }
     fixture.state.refuseRetry = true
     const refused = hold = Promise.withResolvers<undefined>()
     await retry.click()
@@ -439,7 +402,7 @@ const fillSettings = async (page: Page, purpose: string, routing: string) => {
   return dialog
 }
 
-test('saves a room\'s settings before the Agent answers and shows who its lead assigned', async ({ page }, info) => {
+test('saves a room\'s settings before the Agent answers and shows who its lead assigned', async ({ page }) => {
   const { sidecar, fixture, server } = await discussionServer()
   const native = sidecar.responderFor('gateway.groups')!
   let hold: PromiseWithResolvers<undefined> | null = null
@@ -447,7 +410,6 @@ test('saves a room\'s settings before the Agent answers and shows who its lead a
     if (params.operation.action === 'context' && hold) await hold.promise
     return native(params, emit, options)
   })
-  const shot = async (name: string) => { if (process.env.TALARIA_GROUP_EVIDENCE) { mkdirSync(process.env.TALARIA_GROUP_EVIDENCE, { recursive: true }); await page.screenshot({ path: `${process.env.TALARIA_GROUP_EVIDENCE}/${name}-${info.project.name}.png` }) } }
   try {
     fixture.append('message.user', 'Who should take this?')
     fixture.state.context = { purpose: '', notes: '', routing: 'lead', lead_member_id: 'one' }
@@ -459,7 +421,6 @@ test('saves a room\'s settings before the Agent answers and shows who its lead a
     await expect(notices.locator('.text-warning')).toHaveCount(0)
     const strip = page.getByRole('list', { name: 'Members' })
     await expect(strip.getByRole('listitem').first()).toContainText('Writer · Lead')
-    await shot('lead-assigned')
 
     const save = hold = Promise.withResolvers<undefined>()
     const dialog = await fillSettings(page, 'Ship the design review', 'Reviewer assigns each message')
@@ -468,7 +429,6 @@ test('saves a room\'s settings before the Agent answers and shows who its lead a
     await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     await dialog.getByRole('textbox', { name: 'Shared notes', exact: true }).fill('Decisions live in the shared doc.')
     await expect(dialog.getByRole('alert')).toHaveCount(0)
-    await shot('settings')
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(dialog).toHaveCount(0)
     await expect(strip.getByRole('listitem').last()).toContainText('Reviewer · Lead')
@@ -499,8 +459,6 @@ test.describe('automatic routing', () => {
       if (params.operation.action === 'context' && hold) await hold.promise
       return native(params, emit, options)
     })
-    const evidence = process.env.TALARIA_GROUP_ROUTING_EVIDENCE
-    const shot = async (name: string) => { if (evidence) { mkdirSync(evidence, { recursive: true }); await page.screenshot({ path: `${evidence}/${name}-${info.project.name}.png` }) } }
     const settings = page.getByRole('button', { name: 'Discussion settings', exact: true })
     const dialog = page.getByRole('dialog', { name: 'Discussion settings' })
     const automatic = dialog.getByRole('radio', { name: 'Automatic', exact: true })
@@ -509,7 +467,6 @@ test.describe('automatic routing', () => {
       await page.goto(`${server.base}/groups?room=discussion`)
       await settings.click()
       await expect(automatic).toHaveCount(0)
-      await shot('before-settings')
       await page.keyboard.press('Escape')
       fixture.state.driver_status.routing_modes = ['everyone', 'lead', 'auto']
       fixture.gateway('room.routed', { member_ids: ['two'], everyone: false, fallback: false })
@@ -518,17 +475,14 @@ test.describe('automatic routing', () => {
       const notices = activityNotices(page)
       await expect(notices).toHaveText(['Picked Reviewer'])
       await expect(notices.locator('.text-warning')).toHaveCount(0)
-      await shot('picked')
       const save = hold = Promise.withResolvers<undefined>()
       await settings.click()
       await automatic.check()
-      await shot('automatic-settings')
       await dialog.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(dialog).toHaveCount(0)
       // Read the optimistic choice while the native response is still held.
       await settings.click()
       await expect(automatic).toBeChecked()
-      await shot('optimistic')
       await page.keyboard.press('Escape')
       save.resolve(undefined); hold = null
       await expect.poll(() => fixture.state.context.routing).toBe('auto')
@@ -540,27 +494,23 @@ test.describe('automatic routing', () => {
       await dialog.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page.getByText('The Agent refused this discussion action.', { exact: true })).toBeVisible()
       await expect(dialog.getByRole('radio', { name: 'Everyone', exact: true })).toBeChecked()
-      await shot('refused-draft')
       await page.keyboard.press('Escape')
       await settings.click()
       await expect(automatic).toBeChecked()
-      await shot('rollback')
       await page.keyboard.press('Escape')
       if (info.project.name === 'desktop') {
         await expect(page.getByText('The Agent refused this discussion action.', { exact: true })).toHaveCount(0)
-        for (const [name, width, height] of [['outer-portrait', 382, 580], ['outer-landscape', 594, 368], ['inner-split', 385, 571], ['inner-portrait', 669, 867], ['inner-landscape', 951, 585]] as const) {
+        for (const [, width, height] of [['outer-portrait', 382, 580], ['outer-landscape', 594, 368], ['inner-split', 385, 571], ['inner-portrait', 669, 867], ['inner-landscape', 951, 585]] as const) {
           await page.setViewportSize({ width, height })
           await page.mouse.move(0, 0)
           await page.keyboard.press('Tab')
           await expect(page.getByRole('tooltip')).toHaveCount(0)
           await expect(notices).toBeInViewport()
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-          await shot(`room-${name}`)
           await settings.click()
           await automatic.scrollIntoViewIfNeeded()
           await expect(automatic).toBeInViewport()
           await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeInViewport()
-          await shot(`settings-${name}`)
           await page.keyboard.press('Escape')
         }
       }
@@ -569,12 +519,11 @@ test.describe('automatic routing', () => {
       await settings.click()
       await expect(automatic).toBeChecked()
       await expect(automatic).toBeDisabled()
-      await shot('desktop-auto-without-modes')
     } finally { hold?.resolve(undefined); await page.goto('about:blank').catch(() => undefined); await server.close() }
   })
 })
 
-test('rolls a refused settings save back to its draft and retries a lost one with its event id', async ({ page }, info) => {
+test('rolls a refused settings save back to its draft and retries a lost one with its event id', async ({ page }) => {
   const { sidecar, fixture, server } = await discussionServer()
   try {
     await page.goto(`${server.base}/groups?room=discussion`)
@@ -599,7 +548,6 @@ test('rolls a refused settings save back to its draft and retries a lost one wit
     await expect(unknown).toContainText('This save could not be confirmed.')
     await expect(dialog).toHaveCount(0)
     await expect(strip).toContainText('Writer · Lead')
-    if (process.env.TALARIA_GROUP_EVIDENCE) { mkdirSync(process.env.TALARIA_GROUP_EVIDENCE, { recursive: true }); await page.screenshot({ path: `${process.env.TALARIA_GROUP_EVIDENCE}/unknown-${info.project.name}.png` }) }
     fixture.state.lostContext = null
     await unknown.getByRole('button', { name: 'Retry', exact: true }).click()
     await expect(unknown).toHaveCount(0)
@@ -620,7 +568,7 @@ test('rolls a refused settings save back to its draft and retries a lost one wit
   } finally { await page.goto('about:blank').catch(() => undefined); await server.close() }
 })
 
-test('shows a discussion paused at its cap and continues it optimistically, restoring Continue on refusal', async ({ page, errors }, info) => {
+test('shows a discussion paused at its cap and continues it optimistically, restoring Continue on refusal', async ({ page, errors }) => {
   const { sidecar, fixture, server } = await discussionServer()
   const native = sidecar.responderFor('gateway.groups')!
   let hold: PromiseWithResolvers<undefined> | null = null
@@ -628,7 +576,6 @@ test('shows a discussion paused at its cap and continues it optimistically, rest
     if (params.operation.action === 'continue' && hold) await hold.promise
     return native(params, emit, options)
   })
-  const shot = async (name: string) => { if (process.env.TALARIA_GROUP_EVIDENCE) { mkdirSync(process.env.TALARIA_GROUP_EVIDENCE, { recursive: true }); await page.screenshot({ path: `${process.env.TALARIA_GROUP_EVIDENCE}/${name}-${info.project.name}.png` }) } }
   const grants = () => fixture.state.events.filter((event) => event.kind === 'room.continued').length
   try {
     const ask = fixture.discussion('Review this', 'thread')
@@ -640,12 +587,10 @@ test('shows a discussion paused at its cap and continues it optimistically, rest
     await expect(page.locator('.composer-notice')).toContainText('Paused at the round limit · 5 left')
     const resume = page.getByRole('button', { name: 'Continue', exact: true })
     await expect(resume).toBeEnabled()
-    await shot('paused')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
     fixture.state.driver_status.member_activity = [{ member_id: 'one', status: 'stopping' }]
     await expect(resume).toBeDisabled()
-    await shot('stop-pending')
     fixture.state.driver_status.member_activity = []
     await expect(resume).toBeEnabled()
 
@@ -654,7 +599,6 @@ test('shows a discussion paused at its cap and continues it optimistically, rest
     await resume.click()
     await expect(resume).toHaveCount(0)
     await expect(notice).toHaveCount(0)
-    await shot('continued')
     refused.resolve(undefined)
     await expect(page.getByText('The Agent refused this discussion action.', { exact: true })).toBeVisible()
     await expect(resume).toBeVisible()

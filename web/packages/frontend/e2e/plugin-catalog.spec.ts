@@ -7,7 +7,12 @@ const entry = { name: 'calendar-probe', title: 'Calendar', description: 'Calenda
 test('catalog previews, confirms a disabled install and reconciles a lost acknowledgment', async ({ page, errors }, testInfo) => {
   let installed = false
   const calls: unknown[] = []
-  await routePlugins(page, () => ({ read_only: false, plugins: [{ key: 'notes', name: 'Notes', version: '1.0.0', description: 'Read and write project notes', enabled: true, activation: 'enabled' }, ...(installed ? [{ key: 'calendar-native', name: 'Calendar', version: '1.0.0', description: 'Calendar tools', enabled: false, activation: 'disabled' }] : [])] }))
+  await routePlugins(page, () => ({
+    read_only: false, total: installed ? 2 : 1, empty: false,
+    plugins: [{ key: 'notes', name: 'Notes', version: '1.0.0', description: 'Read and write project notes', enabled: true, activation: 'enabled', source: 'installed' as const }, ...(installed ? [{ key: 'calendar-native', name: 'Calendar', version: '1.0.0', description: 'Calendar tools', enabled: false, activation: 'disabled', source: 'installed' as const }] : [])],
+    groups: [installed ? { id: 'installed', plugin_keys: ['calendar-native', 'notes'], enabled_count: 1, total_count: 2, enabled_percent: 50 } : { id: 'installed', plugin_keys: ['notes'], enabled_count: 1, total_count: 1, enabled_percent: 100 }],
+    summary: { installed: installed ? 2 : 1, bundled: 0, enabled: 1, total: installed ? 2 : 1, updates: 0, updates_tone: null },
+  }))
   await page.route('**/api/plugins/catalog?*', (route) => route.fulfill({ json: { supported: true, read_only: false, entries: [{ ...entry, installed_key: installed ? 'calendar-native' : null, installed_sha: installed ? entry.sha : null, can_install: !installed }], total: 1, next_offset: null } }))
   await page.route('**/api/plugins/install', (route) => {
     const body = route.request().postDataJSON() as { name: string; consent_token?: string }
@@ -50,7 +55,11 @@ test('catalog previews, confirms a disabled install and reconciles a lost acknow
 })
 
 test('catalog and installed empty states identify their own list', async ({ page }, testInfo) => {
-  await routePlugins(page, () => ({ read_only: false, plugins: [] }))
+  await routePlugins(page, () => ({
+    read_only: false, plugins: [], total: 0, empty: true,
+    groups: [{ id: 'installed', plugin_keys: [], enabled_count: 0, total_count: 0, enabled_percent: 0 }],
+    summary: { installed: 0, bundled: 0, enabled: 0, total: 0, updates: 0, updates_tone: null },
+  }))
   await page.route('**/api/plugins/catalog?*', (route) => {
     const empty = new URL(route.request().url()).searchParams.get('query') === 'absent'
     return route.fulfill({ json: { supported: true, read_only: false, entries: empty ? [] : [entry], total: empty ? 0 : 1, next_offset: null } })

@@ -1,24 +1,14 @@
+import { readFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
 import { expect, sseFrame, test } from './fixtures'
 import { deferred } from '../src/test/fixtures'
 import { REVEAL_MS } from '../src/lib/motion'
-import { hydrateAnchorActivityScenes, withTurnIds } from '../../server/dist/sessions/anchor.js'
-import { publicToolFrame, redactSessionData } from '../../server/dist/redact.js'
-import { LiveActivityGroups } from '../../server/dist/sessions/activity-groups.js'
 
-/** Mocked transcripts pass through the server's own turn and public projection, so the page sees exactly what the server sends. */
-const asServer = (messages: unknown[]): unknown[] => redactSessionData({ messages: hydrateAnchorActivityScenes(withTurnIds(messages), {}) }, true).messages as unknown[]
-/** Mocked live frames with the activity groups the server stamps on them (TAL-2332, TAL-2481): prose and steers end a group. */
-function withServerGroups(events: [string, Record<string, unknown>][]): [string, Record<string, unknown>][] {
-  const groups = new LiveActivityGroups()
-  return events.map(([event, data]) => {
-    if (event === 'token' && typeof data.text === 'string' && data.text.trim()) groups.close()
-    if (event === 'reasoning') return [event, { ...data, ...groups.reasoning() }]
-    if (event === 'tool') return [event, { ...data, ...groups.start(String(data.id), data.name) }]
-    if (event === 'tool_complete') return [event, { ...data, ...groups.complete(String(data.id), data.name, data.is_error === true) }]
-    return [event, data]
-  })
-}
+interface Transcript { stored: unknown[]; messages: unknown[] }
+/** Each mocked transcript as stored and as the server serves it after its turn and public projection; redact.test.ts pins every one. */
+const sessions = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/worklog-sessions.json', import.meta.url), 'utf8')) as Record<'expanded' | 'live_completed' | 'live_tool_limit' | 'thinking' | 'secret' | 'steady_live' | 'steady' | 'landing', Transcript>
+/** The activity group the server stamps on a live frame (TAL-2332, TAL-2481); activity-groups.test.ts owns the counting. */
+const stamped = (id: string, count: number, failed: number, running: boolean) => ({ group_id: id, group: { group_id: id, parts: [{ kind: 'read', count, failed }], failed, running } })
 
 test.use({ serviceWorkers: 'block' })
 
@@ -37,14 +27,7 @@ const motionSettled = (page: Page, quiet = 3) => page.evaluate((quiet) => new Pr
 
 test('expanded worklog and tool details are visually readable', async ({ page }, testInfo) => {
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
-    session_id: 'worklog-fixture', title: 'Inspect the project', messages: asServer([
-      { role: 'user', id: 1, content: 'Inspect the project' },
-      { role: 'assistant', id: 2, content: 'Reading the project.', tool_calls: [
-        { id: 'read-a', function: { name: 'read_file', arguments: '{"path":"README.md"}' } },
-      ] },
-      { role: 'tool', id: 3, tool_call_id: 'read-a', content: 'Synthetic project documentation' },
-      { role: 'assistant', id: 4, content: 'The project is ready.' },
-    ]),
+    session_id: 'worklog-fixture', title: 'Inspect the project', messages: sessions.expanded.messages,
   } } }))
   await page.goto('/session/worklog-fixture')
   const summary = page.locator('.tool-worklog-summary').first()
@@ -73,32 +56,22 @@ test(`live tool batches settle once: ${limited ? 'tool limit' : 'completed'}`, a
   const closing = limited ? 'Tool budget exhausted; saved closing explanation.' : 'All files checked.'
   let finished = false
   // As the server persists the turn: every row stamped with the stream id, and a tool-limit outcome on its last row.
-  const messages = [
-    { role: 'user', id: 1, content: 'Inspect the files' },
-    { role: 'assistant', id: 2, content: 'First pass', tool_calls: [
-      { id: 'a', name: 'read_file', args: { path: 'a.txt' }, result: 'A failed', is_error: true },
-    ] },
-    { role: 'assistant', id: 3, content: 'Second pass', tool_calls: [
-      { id: 'b', name: 'read_file', args: { path: 'b.txt' }, result: 'B contents' },
-      { id: 'c', name: 'read_file', args: { path: 'c.txt' }, result: 'C contents' },
-    ] },
-    { role: 'assistant', id: 4, content: '', reasoning: 'Verifying the second batch.' },
-    { role: 'assistant', id: 5, content: closing, ...(limited ? { _terminal_state: 'tool_limit_reached' } : {}) },
-  ].map((m) => ({ ...m, _turn_id: 'worklog-run' }))
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Inspect the files', messages: finished ? asServer(messages) : messages.slice(0, 1), active_stream_id: finished ? null : 'worklog-run' } } }))
+  const { stored, messages } = sessions[limited ? 'live_tool_limit' : 'live_completed']
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Inspect the files', messages: finished ? messages : stored.slice(0, 1), active_stream_id: finished ? null : 'worklog-run' } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'worklog-run', replay_available: true } }))
-  const events = withServerGroups([
+  // Prose ends a group, so the failed read and the two later reads sit in separate groups.
+  const events: [string, Record<string, unknown>][] = [
     ['server_turn_started', { session_id: sid, stream_id: 'worklog-run', user_message_id: 1 }],
     ['token', { text: 'First pass' }],
-    ['tool', { id: 'a', name: 'read_file', args: { path: 'a.txt' } }],
-    ['tool_complete', { id: 'a', name: 'read_file', result_view: { text: 'A failed' }, is_error: true }],
+    ['tool', { id: 'a', name: 'read_file', args: { path: 'a.txt' }, ...stamped('group:0', 1, 0, true) }],
+    ['tool_complete', { id: 'a', name: 'read_file', result_view: { text: 'A failed' }, is_error: true, ...stamped('group:0', 1, 1, false) }],
     ['token', { text: 'Second pass' }],
-    ['tool', { id: 'b', name: 'read_file', args: { path: 'b.txt' } }],
-    ['tool', { id: 'c', name: 'read_file', args: { path: 'c.txt' } }],
-    ['tool_complete', { id: 'b', name: 'read_file', result_view: { text: 'B contents' } }],
-    ['tool_complete', { id: 'c', name: 'read_file', result_view: { text: 'C contents' } }],
-    ['reasoning', { text: 'Verifying the second batch.', titles: ['Verifying results'] }],
-  ])
+    ['tool', { id: 'b', name: 'read_file', args: { path: 'b.txt' }, ...stamped('group:1', 1, 0, true) }],
+    ['tool', { id: 'c', name: 'read_file', args: { path: 'c.txt' }, ...stamped('group:1', 2, 0, true) }],
+    ['tool_complete', { id: 'b', name: 'read_file', result_view: { text: 'B contents' }, ...stamped('group:1', 2, 0, true) }],
+    ['tool_complete', { id: 'c', name: 'read_file', result_view: { text: 'C contents' }, ...stamped('group:1', 2, 0, false) }],
+    ['reasoning', { text: 'Verifying the second batch.', titles: ['Verifying results'], group_id: 'group:1' }],
+  ]
   const live = await liveStream(page, { open: () => events.map(([event, data], i) => sseFrame(event, data, `worklog-run:${i + 1}`)).join('') })
   await page.goto(`/session/${sid}`)
   const outer = page.locator('.live-turn > .assistant-turn-blocks > .activity')
@@ -179,7 +152,7 @@ test(`live tool batches settle once: ${limited ? 'tool limit' : 'completed'}`, a
   expect(order).toEqual(['First pass', 'a', 'Second pass', 'b', 'c'])
   await group.locator(':scope > button').click()
   finished = true
-  live.send(sseFrame('done', { session: { session_id: sid, title: 'Inspect the files', messages: asServer(messages) }, terminal_state: limited ? 'tool_limit_reached' : 'completed' }, `worklog-run:${events.length + 1}`))
+  live.send(sseFrame('done', { session: { session_id: sid, title: 'Inspect the files', messages }, terminal_state: limited ? 'tool_limit_reached' : 'completed' }, `worklog-run:${events.length + 1}`))
   await expect(page.locator('.live-turn')).toHaveCount(0)
   await expect(page.locator('.assistant-turn')).toHaveCount(1)
   if (limited) await expect(page.getByRole('status').filter({ hasText: 'Tool limit reached' })).toBeVisible()
@@ -207,12 +180,8 @@ test(`live tool batches settle once: ${limited ? 'tool limit' : 'completed'}`, a
 test('a thinking card opened while live stays open when its turn settles and after reload (TAL-1175)', async ({ page, liveStream }, testInfo) => {
   const sid = 'thinking-settle'
   let finished = false
-  const messages = [
-    { role: 'user', id: 1, content: 'Read a.txt' },
-    { role: 'assistant', id: 2, content: 'Reading a.txt.', reasoning: 'Planning the read of a.txt.', tool_calls: [{ id: 'a', name: 'read_file', args: { path: 'a.txt' }, result: 'A contents' }] },
-    { role: 'assistant', id: 3, content: 'a.txt holds A.', reasoning: 'Checking what came back.' },
-  ].map((m) => ({ ...m, _turn_id: 'thinking-run' }))
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Read a.txt', messages: finished ? asServer(messages) : messages.slice(0, 1), active_stream_id: finished ? null : 'thinking-run' } } }))
+  const { stored, messages } = sessions.thinking
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Read a.txt', messages: finished ? messages : stored.slice(0, 1), active_stream_id: finished ? null : 'thinking-run' } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'thinking-run', replay_available: true } }))
   // The server keys each reasoning segment; its settled row (built by the server below) carries the same key.
   const events: [string, Record<string, unknown>][] = [
@@ -234,7 +203,7 @@ test('a thinking card opened while live stays open when its turn settles and aft
   await page.screenshot({ path: testInfo.outputPath(`thinking-live-open-${testInfo.project.name}.png`), fullPage: true })
 
   finished = true
-  live.send(sseFrame('done', { session: { session_id: sid, title: 'Read a.txt', messages: asServer(messages) }, terminal_state: 'completed' }, `thinking-run:${events.length + 1}`))
+  live.send(sseFrame('done', { session: { session_id: sid, title: 'Read a.txt', messages }, terminal_state: 'completed' }, `thinking-run:${events.length + 1}`))
   await expect(page.locator('.live-turn')).toHaveCount(0)
   const worked = page.locator('.assistant-turn > .assistant-turn-blocks > .activity > button')
   await worked.click()
@@ -251,21 +220,18 @@ test('a thinking card opened while live stays open when its turn settles and aft
 test('a credential in a tool command never reaches the page, live or settled', async ({ page, liveStream }) => {
   const sid = 'tool-secret'
   const token = 'synthetic-bearer-0123456789abcdef'
-  const command = `curl -H "Authorization: Bearer ${token}" https://example.test`
   let finished = false
-  const messages = [
-    { role: 'user', id: 1, content: 'Call the API' },
-    { role: 'assistant', id: 2, content: '', tool_calls: [{ id: 'curl', type: 'function', function: { name: 'terminal', arguments: JSON.stringify({ command }) } }] },
-    { role: 'tool', id: 3, tool_call_id: 'curl', content: 'ok' },
-    { role: 'assistant', id: 4, content: 'Called it.' },
-  ].map((m) => ({ ...m, _turn_id: 'secret-run' }))
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Secret', messages: finished ? asServer(messages) : messages.slice(0, 1), active_stream_id: finished ? null : 'secret-run' } } }))
+  // The stored command carries the token; the served rows carry its masked form.
+  const { stored, messages } = sessions.secret
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Secret', messages: finished ? messages : stored.slice(0, 1), active_stream_id: finished ? null : 'secret-run' } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'secret-run', replay_available: true } }))
-  // Live frames as the server sends them: the sidecar's raw args through the server's public tool frame.
+  // Live frames as the server's public tool frame sends them, with the token masked (redact.test.ts owns the masking).
+  const masked = 'curl -H "Authorization: Bearer synthe...cdef" https://example.test'
+  const frame = { id: 'curl', name: 'terminal', args: { command: masked }, args_fields: [{ key: 'command', value: masked, multiline: false }], kind: 'shell', target: masked, raw_args: JSON.stringify({ command: masked }, null, 2) }
   const events: [string, Record<string, unknown>][] = [
     ['server_turn_started', { session_id: sid, stream_id: 'secret-run', user_message_id: 1 }],
-    ['tool', publicToolFrame({ id: 'curl', name: 'terminal', args: { command } }, true)],
-    ['tool_complete', publicToolFrame({ id: 'curl', name: 'terminal', args: { command }, preview: 'ok' }, true)],
+    ['tool', frame],
+    ['tool_complete', { ...frame, preview: 'ok' }],
   ]
   const live = await liveStream(page, { open: () => events.map(([event, data], i) => sseFrame(event, data, `secret-run:${i + 1}`)).join('') })
   try {
@@ -277,7 +243,7 @@ test('a credential in a tool command never reaches the page, live or settled', a
     await expect(card.locator('.tool-card-args')).toContainText('synthe...cdef')
     expect(await page.content()).not.toContain(token)
     finished = true
-    live.send(sseFrame('done', { session: { session_id: sid, title: 'Secret', messages: asServer(messages) }, terminal_state: 'completed' }, `secret-run:${events.length + 1}`))
+    live.send(sseFrame('done', { session: { session_id: sid, title: 'Secret', messages }, terminal_state: 'completed' }, `secret-run:${events.length + 1}`))
     await expect(page.locator('.live-turn')).toHaveCount(0)
     await page.locator('.assistant-turn > .assistant-turn-blocks > .activity > button').click()
     const settled = page.locator('[data-tool-id="curl"]')
@@ -426,26 +392,16 @@ test('streaming and settlement keep a pinned transcript steady', async ({ page, 
   test.skip(testInfo.project.name !== 'desktop', 'frame sampling needs one stable viewport')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const sid = 'steady'
-  const history = Array.from({ length: 10 }, (_, i) => [
-    { role: 'user', id: 100 + i * 2, content: `Earlier question ${i + 1}` },
-    { role: 'assistant', id: 101 + i * 2, content: `Earlier answer ${i + 1}. `.repeat(6) },
-  ]).flat()
+  // Ten earlier exchanges, then the turn's rows stamped with its stream id, which is how the settled row takes over from the live turn.
   const answer = 'Both files agree: the service binds to port 8080 on host 0.0.0.0. No changes are needed, and the defaults in the second file only apply when the first is missing. You can start the service as it is.'
-  const turn = [{ role: 'user', id: 1, content: 'Check the config files' },
-    { role: 'assistant', id: 2, content: 'Reading both files.', reasoning: 'Compare the ports.', tool_calls: [{ id: 'a', name: 'read_file', args: { path: 'a.toml' }, result: 'port = 8080' }, { id: 'b', name: 'read_file', args: { path: 'b.toml' }, result: 'port = 8080' }] },
-    { role: 'assistant', id: 3, content: answer }]
-  // The server stamps the turn's rows with its stream id, which is how the settled row takes over from the live turn.
-  const messages = [...history, ...turn.map((m) => ({ ...m, _turn_id: 'steady-run' }))]
   let finished = false
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Steady', messages: finished ? asServer(messages) : asServer([...history, messages[history.length]]), active_stream_id: finished ? null : 'steady-run' } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Steady', messages: (finished ? sessions.steady : sessions.steady_live).messages, active_stream_id: finished ? null : 'steady-run' } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'steady-run', replay_available: true } }))
   let seq = 0
   const frame = (event: string, data: Record<string, unknown>) => sseFrame(event, data, `steady-run:${++seq}`)
   const live = await liveStream(page, { open: () => frame('server_turn_started', { session_id: sid, stream_id: 'steady-run', user_message_id: 1 }) })
   const send = (event: string, data: Record<string, unknown>) => live.send(frame(event, data))
   try {
-    // TAL-2274: E2E_CPU_THROTTLE=<rate> slows the page's CPU, as a loaded CI runner does, to check that frame sampling holds.
-    if (process.env.E2E_CPU_THROTTLE) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.E2E_CPU_THROTTLE) })
     await page.goto(`/session/${sid}`)
     await expect(page.locator('.live-run-status')).toBeVisible()
     // Sample every frame: how far content extends below the viewport, where an older message sits, and the animation clock.
@@ -488,7 +444,7 @@ test('streaming and settlement keep a pinned transcript steady', async ({ page, 
     await motionSettled(page)
     await page.evaluate(() => { (window as unknown as { phase: string }).phase = 'settle' })
     finished = true
-    send('done', { session: { session_id: sid, title: 'Steady', messages: asServer(messages) } })
+    send('done', { session: { session_id: sid, title: 'Steady', messages: sessions.steady.messages } })
     await expect(page.locator('.live-turn')).toHaveCount(0)
     await motionSettled(page)
     const samples = await page.evaluate(() => (window as unknown as { samples: { below: number; old: number; body: number; dock: number; cover: number; t: number; phase: string }[] }).samples)
@@ -530,14 +486,10 @@ test('a sent message lands at its own height while a pinned transcript keeps its
   test.skip(testInfo.project.name !== 'desktop', 'frame sampling needs one stable viewport')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const sid = 'landing'
-  const history = Array.from({ length: 6 }, (_, i) => [
-    { role: 'user', id: 100 + i * 2, content: `Earlier question ${i + 1}` },
-    { role: 'assistant', id: 101 + i * 2, content: `Earlier answer ${i + 1}. `.repeat(8) },
-  ]).flat()
   const question = 'Why does the login test fail on CI?'
   let running = false
   // The server has not persisted the message yet, so the sent row stays the pending one while it lands.
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Landing', messages: asServer(history), active_stream_id: running ? 'landing-run' : null } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Landing', messages: sessions.landing.messages, active_stream_id: running ? 'landing-run' : null } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: running, stream_id: 'landing-run', replay_available: true } }))
   // The pending row shows before the page opens its stream; frames are written only once it is connected.
   const connected = deferred<URL>()

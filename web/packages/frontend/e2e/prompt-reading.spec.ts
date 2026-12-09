@@ -3,7 +3,7 @@ import { expect, sseFrame, test } from './fixtures'
 test.use({ serviceWorkers: 'block', reducedMotion: 'no-preference', video: 'on' })
 
 /** TAL-1058: real built composer and stream reducer, with only the provider and HTTP state replaced. */
-test('prompt-reading progress uses the existing status and survives a cold attach until Stop', async ({ page, liveStream }, testInfo) => {
+test('prompt-reading progress uses the existing status and survives a cold attach until Stop', async ({ page, liveStream }) => {
   const sid = 'prompt-reading'
   const streamId = `${sid}-run`
   let status: unknown = { phase: 'working' }
@@ -26,20 +26,15 @@ test('prompt-reading progress uses the existing status and survives a cold attac
     live.send('event: cancel\ndata: {}\n\n')
     await route.fulfill({ json: { ok: true } })
   })
-  const shot = async (name: string) => {
-    if (process.env.TAL1058_SHOTS) await page.screenshot({ path: `${process.env.TAL1058_SHOTS}/${name}-${testInfo.project.name}.png`, animations: 'disabled' })
-  }
   await page.goto(`/session/${sid}`)
   const pill = page.locator('.composer-notices .live-run-status')
   await expect(pill).toContainText('Working')
   await expect.poll(() => live.requests.length > 0).toBe(true)
-  await shot('before')
   for (const progress_percent of [0, 42, 100, null]) {
     send({ phase: 'prompt_reading', progress_percent })
     await expect(pill).toHaveText(progress_percent === null ? 'Reading prompt' : `Reading prompt · ${String(progress_percent)}%`)
     await expect(pill.locator('.live-laurel')).toHaveCount(1)
     await expect(page.locator('#btnStop')).toBeVisible()
-    if (progress_percent === 42) await shot('after')
   }
   send({ phase: 'prompt_reading', progress_percent: 42 })
   await expect(pill).toHaveText('Reading prompt · 42%')
@@ -53,7 +48,6 @@ test('prompt-reading progress uses the existing status and survives a cold attac
   }
   await expect(pill).toHaveText('Reading prompt · 42%')
   await expect.poll(() => live.requests.length > previous).toBe(true)
-  await shot('retained')
   snapshotStatus = undefined
   send({ phase: 'compressing' })
   await expect(pill).toHaveText('Compressing context')
@@ -63,10 +57,8 @@ test('prompt-reading progress uses the existing status and survives a cold attac
   await page.reload()
   await expect(pill).toHaveText('Reading prompt · 42%')
   await expect.poll(() => live.requests.length > ended).toBe(true)
-  await shot('reconnect')
   await page.locator('#btnStop').click()
   await expect.poll(() => stopped).toBe(true)
   await expect(pill).toHaveCount(0)
   await expect(page.getByRole('button').and(page.locator('#btnStop'))).toHaveCount(0)
-  await shot('stopped')
 })
