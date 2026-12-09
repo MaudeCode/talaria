@@ -75,8 +75,8 @@ describe('UpdatingDialog step details (TAL-2843)', () => {
     expect(within(dialog).queryByRole('button')).toBeNull()
   })
 
-  it('times the whole update by the server\'s finish, not by its steps', () => {
-    const { dialog } = show({ ...FIXTURES.succeeded, finished_at: '2026-12-03T10:00:50.000Z' })
+  it('shows the server\'s duration of the whole update (TAL-3013)', () => {
+    const { dialog } = show({ ...FIXTURES.succeeded, duration_ms: 50_000 })
     expect(dialog.querySelector('[data-update-summary]')).toHaveTextContent('1.25.2 → 1.25.3 · 50s')
   })
 

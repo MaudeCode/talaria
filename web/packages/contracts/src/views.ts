@@ -1786,6 +1786,8 @@ export const MemorySchema = z.looseObject({
   memory_name: z.string().optional(), user_name: z.string().optional(), soul_name: z.string().optional(),
   memory_entries: z.array(z.string()).optional(), user_entries: z.array(z.string()).optional(),
   profile: z.string().describe('TAL-2717: the active profile these files belong to; a save sends it back as `profile`.'),
+  memory_enabled: z.boolean().describe('TAL-3013: whether the config lets the server read and write MEMORY.md (`memory_enabled`, default on).'),
+  user_enabled: z.boolean().describe('TAL-3013: whether the config lets the server read and write USER.md (`user_profile_enabled`, default on).'),
 })
 export type Memory = z.infer<typeof MemorySchema>
 export const PromptSchema = z.looseObject({ id: z.string().optional(), name: z.string().optional(), title: z.string().optional(), label: z.string().optional(), text: z.string().optional(), content: z.string().optional(), created_at: z.number().optional() })
@@ -2091,6 +2093,7 @@ export const UpdateStepSchema = z.object({
   state: z.enum(['done', 'active', 'pending', 'failed']),
   started_at: z.iso.datetime().nullable().optional().describe('TAL-2841: when the step started; null while pending, absent on records from before step timings.'),
   finished_at: z.iso.datetime().nullable().optional().describe('TAL-2841: when the step finished or failed; null until then.'),
+  duration_ms: z.number().int().nonnegative().nullable().optional().describe('TAL-3013: milliseconds from `started_at` to `finished_at`; null until the step finished, absent where those are.'),
   detail: z.string().max(160).nullable().optional().describe('TAL-2841: the active step\'s current one-line status, such as the latest npm output line or what the Agent waits for.'),
   progress: UpdateStepProgressSchema.nullable().optional().describe('TAL-2841: the active step\'s measured progress, when the job can count it.'),
 })
@@ -2143,7 +2146,8 @@ export const UpdateNotificationSchema = z.object({
   from_version: z.string().min(1).max(80).nullable().optional().describe('TAL-2841: the version installed when the update started, once the job resolved it.'),
   to_version: z.string().min(1).max(80).nullable().optional().describe('TAL-2841: the version the update installs, once the job resolved it.'),
   started_at: z.iso.datetime().optional().describe('TAL-2841: when the update operation started.'),
-  finished_at: z.iso.datetime().nullable().optional().describe('TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show the time from `started_at` to it, or a running time while it is null.'),
+  finished_at: z.iso.datetime().nullable().optional().describe('TAL-2843: when the update operation ended (`succeeded`, `failed`, `blocked` or `unknown`), the finish of its last step; null while it runs or waits. Clients show `duration_ms`, or a running time from `started_at` while it is null.'),
+  duration_ms: z.number().int().nonnegative().nullable().optional().describe('TAL-3013: milliseconds from `started_at` to `finished_at`; null while the update runs or waits, absent where those are.'),
   /** TAL-1138: every client that sees this record opens its Updating dialog, which cannot be closed while this holds; Web may hide it while `active`, and the update goes on. */
   presents_dialog: z.boolean(),
   /** TAL-1138: how an open Updating dialog for this record closes: not at all, with Close, with Restart later (the wait goes on), or by itself after showing the outcome. */

@@ -33,6 +33,7 @@
         "state": "active",
         "started_at": "2026-12-03T10:00:00.000Z",
         "finished_at": null,
+        "duration_ms": null,
         "progress": {
           "done": 3145728,
           "total": 8388608,
@@ -44,42 +45,48 @@
         "label": "Checking the package",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "dependencies",
         "label": "Installing dependencies",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "self_check",
         "label": "Checking the new build",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "switch",
         "label": "Switching over",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "web_restart",
         "label": "Restarting Talaria Web",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "ready",
         "label": "Ready",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       }
     ],
     "output_tail": [],
@@ -87,6 +94,7 @@
     "to_version": "1.25.3",
     "started_at": "2026-12-03T10:00:00.000Z",
     "finished_at": null,
+    "duration_ms": null,
     "waiting_for_restart": false,
     "presents_dialog": true,
     "dialog_close": "none"
@@ -131,42 +139,48 @@
         "label": "Fetched",
         "state": "done",
         "started_at": "2026-12-03T10:02:00.000Z",
-        "finished_at": "2026-12-03T10:02:05.000Z"
+        "finished_at": "2026-12-03T10:02:05.000Z",
+        "duration_ms": 5000
       },
       {
         "id": "merge",
         "label": "Applied",
         "state": "done",
         "started_at": "2026-12-03T10:02:05.000Z",
-        "finished_at": "2026-12-03T10:02:05.000Z"
+        "finished_at": "2026-12-03T10:02:05.000Z",
+        "duration_ms": 0
       },
       {
         "id": "dependencies",
         "label": "Synced dependencies",
         "state": "done",
         "started_at": "2026-12-03T10:02:05.000Z",
-        "finished_at": "2026-12-03T10:02:30.000Z"
+        "finished_at": "2026-12-03T10:02:30.000Z",
+        "duration_ms": 25000
       },
       {
         "id": "gateway_wait",
         "label": "Waiting for 1 gateway task",
         "state": "active",
         "started_at": "2026-12-03T10:02:30.000Z",
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "gateway_restart",
         "label": "Restarting gateway",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "agent_ready",
         "label": "Agent responding",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       }
     ],
     "output_tail": [],
@@ -174,6 +188,7 @@
     "to_version": "v0.23.5",
     "started_at": "2026-12-03T10:02:00.000Z",
     "finished_at": null,
+    "duration_ms": null,
     "restart_waiting_for": [
       {
         "kind": "run",
@@ -218,49 +233,56 @@
         "label": "Downloaded",
         "state": "done",
         "started_at": "2026-12-03T10:00:00.000Z",
-        "finished_at": "2026-12-03T10:00:20.000Z"
+        "finished_at": "2026-12-03T10:00:20.000Z",
+        "duration_ms": 20000
       },
       {
         "id": "verify",
         "label": "Checked the package",
         "state": "done",
         "started_at": "2026-12-03T10:00:20.000Z",
-        "finished_at": "2026-12-03T10:00:20.000Z"
+        "finished_at": "2026-12-03T10:00:20.000Z",
+        "duration_ms": 0
       },
       {
         "id": "dependencies",
         "label": "Installed dependencies",
         "state": "done",
         "started_at": "2026-12-03T10:00:20.000Z",
-        "finished_at": "2026-12-03T10:00:20.000Z"
+        "finished_at": "2026-12-03T10:00:20.000Z",
+        "duration_ms": 0
       },
       {
         "id": "self_check",
         "label": "Checked the new build",
         "state": "done",
         "started_at": "2026-12-03T10:00:20.000Z",
-        "finished_at": "2026-12-03T10:00:20.000Z"
+        "finished_at": "2026-12-03T10:00:20.000Z",
+        "duration_ms": 0
       },
       {
         "id": "switch",
         "label": "Switched over",
         "state": "done",
         "started_at": "2026-12-03T10:00:20.000Z",
-        "finished_at": "2026-12-03T10:00:40.000Z"
+        "finished_at": "2026-12-03T10:00:40.000Z",
+        "duration_ms": 20000
       },
       {
         "id": "web_restart",
         "label": "Restarting Talaria Web",
         "state": "active",
         "started_at": "2026-12-03T10:00:40.000Z",
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "ready",
         "label": "Ready",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       }
     ],
     "output_tail": [
@@ -271,6 +293,7 @@
     "to_version": "1.25.3",
     "started_at": "2026-12-03T10:00:00.000Z",
     "finished_at": null,
+    "duration_ms": null,
     "restart_waiting_for": [
       {
         "kind": "chat",
@@ -320,49 +343,56 @@
         "label": "Downloaded",
         "state": "done",
         "started_at": "2026-12-03T10:00:00.000Z",
-        "finished_at": "2026-12-03T10:00:20.000Z"
+        "finished_at": "2026-12-03T10:00:20.000Z",
+        "duration_ms": 20000
       },
       {
         "id": "verify",
         "label": "Checked the package",
         "state": "done",
         "started_at": "2026-12-03T10:00:20.000Z",
-        "finished_at": "2026-12-03T10:00:20.000Z"
+        "finished_at": "2026-12-03T10:00:20.000Z",
+        "duration_ms": 0
       },
       {
         "id": "dependencies",
         "label": "Installed dependencies",
         "state": "done",
         "started_at": "2026-12-03T10:00:20.000Z",
-        "finished_at": "2026-12-03T10:00:20.000Z"
+        "finished_at": "2026-12-03T10:00:20.000Z",
+        "duration_ms": 0
       },
       {
         "id": "self_check",
         "label": "Checked the new build",
         "state": "done",
         "started_at": "2026-12-03T10:00:20.000Z",
-        "finished_at": "2026-12-03T10:00:20.000Z"
+        "finished_at": "2026-12-03T10:00:20.000Z",
+        "duration_ms": 0
       },
       {
         "id": "switch",
         "label": "Switched over",
         "state": "done",
         "started_at": "2026-12-03T10:00:20.000Z",
-        "finished_at": "2026-12-03T10:00:40.000Z"
+        "finished_at": "2026-12-03T10:00:40.000Z",
+        "duration_ms": 20000
       },
       {
         "id": "web_restart",
         "label": "Restarting Talaria Web",
         "state": "done",
         "started_at": "2026-12-03T10:00:40.000Z",
-        "finished_at": "2026-12-03T10:01:10.000Z"
+        "finished_at": "2026-12-03T10:01:10.000Z",
+        "duration_ms": 30000
       },
       {
         "id": "ready",
         "label": "Talaria Web 1.25.3 is ready",
         "state": "done",
         "started_at": "2026-12-03T10:01:10.000Z",
-        "finished_at": "2026-12-03T10:01:10.000Z"
+        "finished_at": "2026-12-03T10:01:10.000Z",
+        "duration_ms": 0
       }
     ],
     "output_tail": [
@@ -373,6 +403,7 @@
     "to_version": "1.25.3",
     "started_at": "2026-12-03T10:00:00.000Z",
     "finished_at": "2026-12-03T10:01:10.000Z",
+    "duration_ms": 70000,
     "waiting_for_restart": false,
     "presents_dialog": false,
     "dialog_close": "auto"
@@ -407,28 +438,32 @@
         "label": "Fetching",
         "state": "failed",
         "started_at": "2026-12-03T10:03:00.000Z",
-        "finished_at": "2026-12-03T10:03:15.000Z"
+        "finished_at": "2026-12-03T10:03:15.000Z",
+        "duration_ms": 15000
       },
       {
         "id": "merge",
         "label": "Applying",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "dependencies",
         "label": "Syncing dependencies",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       },
       {
         "id": "agent_ready",
         "label": "Agent responding",
         "state": "pending",
         "started_at": null,
-        "finished_at": null
+        "finished_at": null,
+        "duration_ms": null
       }
     ],
     "output_tail": [
@@ -438,6 +473,7 @@
     "to_version": null,
     "started_at": "2026-12-03T10:03:00.000Z",
     "finished_at": "2026-12-03T10:03:15.000Z",
+    "duration_ms": 15000,
     "waiting_for_restart": false,
     "presents_dialog": false,
     "dialog_close": "close"
