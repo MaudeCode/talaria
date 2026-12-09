@@ -652,6 +652,34 @@ final class CronManagementViewModelTests: APIClientTestCase {
     }
 
     @MainActor
+    func testTasksViewModelUsesServerNotificationControlsCapability() async throws {
+        let payloads = LockedValues<String>()
+        _ = payloads.append(#"{"jobs": [], "notification_controls_supported": true}"#)
+        _ = payloads.append(#"{"jobs": [{"id": "job123", "notify_on_success": true, "notify_on_failure": false}], "notification_controls_supported": false}"#)
+        _ = payloads.append(#"{"jobs": [{"id": "job123", "notify_on_success": true}]}"#)
+        var call = 0
+        let routes: TestRoutes = [
+            "GET /api/crons": .reply { request in
+                let payload = payloads.values[call]
+                call += 1
+                return apiTestJSONResponse(payload, for: request)
+            },
+            "GET /api/crons/status": .json(#"{"running": {}}"#),
+            "GET /api/crons/delivery-options": .json(#"{"platforms": []}"#),
+        ]
+        let viewModel = TasksViewModel(server: Self.defaultServerURL, client: makeClient(handler: routes.handle))
+
+        await viewModel.load()
+        XCTAssertTrue(viewModel.supportsNotificationControls)
+
+        await viewModel.load()
+        XCTAssertFalse(viewModel.supportsNotificationControls)
+
+        await viewModel.load()
+        XCTAssertFalse(viewModel.supportsNotificationControls)
+    }
+
+    @MainActor
     func testTaskDetailViewModelPauseUpdatesJobAndPublishesMutation() async throws {
         let client = makeClient(handler: expectRequest(path: "/api/crons/pause", reply: """
             {

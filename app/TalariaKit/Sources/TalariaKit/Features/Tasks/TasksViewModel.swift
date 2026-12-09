@@ -216,7 +216,6 @@ public final class TasksViewModel {
         jobs = sortsLocally ? (response.jobs ?? []).sorted(by: sortJobs) : response.jobs ?? []
         unwritableStores = response.unwritableStores
         supportsNotificationControls = response.notificationControlsSupported == true
-            || jobs.contains { $0.notifyOnSuccess != nil || $0.notifyOnFailure != nil }
     }
 
     private func sortJobs(_ left: CronJob, _ right: CronJob) -> Bool {
