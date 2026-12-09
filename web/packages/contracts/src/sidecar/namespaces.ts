@@ -12,7 +12,7 @@ import { SpeedTierSchema } from '../speed.js'
 import { FallbackCheckSidecarSchema } from '../fallback-check.js'
 import { GatewayClarifyBatchSchema, GatewayCreateParamsSchema, GatewaySessionParamsSchema, GatewaySessionResultSchema } from '../gateway-session.js'
 import { ConnectorOperationSnapshotSchema } from '../connector-operation.js'
-import { CanonicalBotChatSchema, CommandBundleInvocationSchema, CommandBundleSchema, CronBlueprintFillInputSchema, CronBlueprintFillSchema, CronBlueprintsSchema, CronRunNowRefusalSchema, GatewayModeSchema, KanbanAssigneeSchema, KanbanBoardMetaSchema, KanbanEventSchema, KanbanInspectionSnapshotSchema, KanbanRunStartShape, KanbanTaskLinksShape, KanbanTaskSchema, ModelSelectionWarningSchema, NousAccountSchema, PendingWriteRefSchema, PendingWriteSchema, PluginCatalogQuerySchema, PluginCatalogSchema, PluginDisabledReasonSchema, PluginInstallInputSchema, PluginInstallResultSchema, PluginIdleTaskStateSchema, PluginOAuthClientSchema, PluginRuntimeApplicationSchema, PluginSettingFieldSchema, PluginUpdateAllResultSchema, PluginUpdateResultSchema, SessionDeleteRefusedSchema, SkillCatalogIdentitySchema, SkillReplayCaseResultSchema, SkillReplayPlanInputSchema, SkillReplayPlanSidecarSchema, SkillReplayRouteSchema, SkillRevisionIdSchema, SkillRevisionsInputSchema, SkillRevisionsSchema, ToolsetsCatalogSchema } from '../sidecar-shared.js'
+import { CanonicalBotChatSchema, CommandBundleInvocationSchema, CommandBundleSchema, CronBlueprintFillInputSchema, CronBlueprintFillSchema, CronBlueprintsSchema, CronRunNowRefusalSchema, GatewayModeSchema, KanbanAssigneeSchema, KanbanBoardMetaSchema, KanbanCommentResultSchema, KanbanConfigSchema, KanbanDispatchSchema, KanbanEventSchema, KanbanInspectionSnapshotSchema, KanbanLinkResultSchema, KanbanRunStartShape, KanbanTaskLinksShape, KanbanTaskSchema, KanbanUnlinkResultSchema, ModelSelectionWarningSchema, NousAccountSchema, PendingWriteRefSchema, PendingWriteSchema, PluginCatalogQuerySchema, PluginCatalogSchema, PluginDisabledReasonSchema, PluginInstallInputSchema, PluginInstallResultSchema, PluginIdleTaskStateSchema, PluginOAuthClientSchema, PluginRuntimeApplicationSchema, PluginSettingFieldSchema, PluginUpdateAllResultSchema, PluginUpdateResultSchema, SessionDeleteRefusedSchema, SkillCatalogIdentitySchema, SkillReplayCaseResultSchema, SkillReplayPlanInputSchema, SkillReplayPlanSidecarSchema, SkillReplayRouteSchema, SkillRevisionIdSchema, SkillRevisionsInputSchema, SkillRevisionsSchema, ToolsetsCatalogSchema } from '../sidecar-shared.js'
 
 /** Shared param shapes. */
 export const ProfileHomeParams = z.object({ profile_home: z.string().min(1) })
@@ -200,18 +200,18 @@ export const KANBAN_METHODS = {
   'kanban.create_task': { params: Board.extend({ task: Loose }), result: TaskEnvelope },
   'kanban.patch_task': { params: Board.extend({ task_id: z.string(), patch: Loose }), result: TaskEnvelope },
   'kanban.task_action': { params: Board.extend({ task_id: z.string(), action: z.enum(['block', 'unblock']), reason: z.string().nullable().optional(), confirm_running_exit: z.boolean().optional() }), result: TaskEnvelope },
-  'kanban.comment': { params: Board.extend({ task_id: z.string(), body: z.string(), author: z.string().optional() }), result: z.object({ ok: z.literal(true), comment_id: z.union([z.number().int(), z.string()]), read_only: z.boolean() }) },
-  'kanban.link': { params: Board.extend({ parent_id: z.string(), child_id: z.string() }), result: z.object({ ok: z.literal(true), parent_id: z.string(), child_id: z.string(), read_only: z.boolean() }) },
-  'kanban.unlink': { params: Board.extend({ parent_id: z.string(), child_id: z.string() }), result: z.object({ ok: z.literal(true), changed: z.boolean(), parent_id: z.string(), child_id: z.string(), read_only: z.boolean() }) },
+  'kanban.comment': { params: Board.extend({ task_id: z.string(), body: z.string(), author: z.string().optional() }), result: KanbanCommentResultSchema },
+  'kanban.link': { params: Board.extend({ parent_id: z.string(), child_id: z.string() }), result: KanbanLinkResultSchema },
+  'kanban.unlink': { params: Board.extend({ parent_id: z.string(), child_id: z.string() }), result: KanbanUnlinkResultSchema },
   'kanban.normalize_board': { params: Board, result: z.object({ board: z.string() }) },
   'kanban.events': { params: Board.extend({ since: z.number().int().optional(), limit: z.number().int().optional() }), result: z.object({ events: z.array(KanbanEventSchema), cursor: z.number().int(), latest_event_id: z.number().int(), read_only: z.boolean() }) },
-  'kanban.config': { params: Board, result: z.object({ columns: z.array(z.string()), assignees: z.array(KanbanAssigneeSchema), default_tenant: z.string(), lane_by_profile: z.boolean(), include_archived_by_default: z.boolean(), render_markdown: z.boolean(), read_only: z.boolean() }) },
+  'kanban.config': { params: Board, result: KanbanConfigSchema },
   /** `column_order`: the Agent workflow's column keys in board order (TAL-796). */
   'kanban.stats': { params: Board, result: z.object({ column_order: z.array(z.string()) }).catchall(Json) },
   'kanban.assignees': { params: Board, result: z.object({ assignees: z.array(KanbanAssigneeSchema) }) },
   'kanban.task_log': { params: Board.extend({ task_id: z.string(), tail: z.number().int().optional() }), result: z.object({ task_id: z.string(), path: z.string(), exists: z.boolean(), size_bytes: z.number().int(), content: z.string(), truncated: z.boolean() }) },
   'kanban.bulk': { params: Board.extend({ bulk: Loose }), result: z.object({ results: z.array(z.object({ id: z.string(), ok: z.boolean(), error: z.string().optional() })), read_only: z.boolean() }) },
-  'kanban.dispatch': { params: Board.extend({ dry_run: z.boolean().optional(), max: z.number().int().optional() }), result: Loose },
+  'kanban.dispatch': { params: Board.extend({ dry_run: z.boolean().optional(), max: z.number().int().optional() }), result: KanbanDispatchSchema },
 } as const
 
 // ── state_db ───────────────────────────────────────────────────────────

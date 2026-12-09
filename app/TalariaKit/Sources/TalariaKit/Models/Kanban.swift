@@ -49,17 +49,6 @@ public struct KanbanBoardsResponse: Decodable, Equatable, Sendable {
     public let boards: [KanbanBoard]?
     public let current: String?
     public let readOnly: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case boards, current, readOnly
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        boards = try? container.decodeIfPresent([KanbanBoard].self, forKey: .boards)
-        current = container.decodeLossyStringIfPresent(forKey: .current)
-        readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
-    }
 }
 
 public struct KanbanBoard: Decodable, Equatable, Sendable {
@@ -81,8 +70,8 @@ public struct KanbanBoard: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        slug = container.decodeLossyStringIfPresent(forKey: .slug)
-        name = container.decodeLossyStringIfPresent(forKey: .name)
+        slug = try container.decodeIfPresent(String.self, forKey: .slug)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
         description = container.decodeLossyStringIfPresent(forKey: .description)
         icon = container.decodeLossyStringIfPresent(forKey: .icon)
         color = container.decodeLossyStringIfPresent(forKey: .color)
@@ -98,17 +87,6 @@ public struct KanbanBoardMutationEnvelope: Decodable, Equatable, Sendable {
     let board: KanbanBoard?
     let current: String?
     let readOnly: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case board, current, readOnly
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        board = try? container.decodeIfPresent(KanbanBoard.self, forKey: .board)
-        current = container.decodeLossyStringIfPresent(forKey: .current)
-        readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
-    }
 }
 
 public struct KanbanBoardSnapshot: Decodable, Equatable, Sendable {
@@ -157,16 +135,16 @@ public struct KanbanBoardSnapshot: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        columns = try? container.decodeIfPresent([KanbanColumn].self, forKey: .columns)
+        columns = try container.decodeIfPresent([KanbanColumn].self, forKey: .columns)
         tenants = try? container.decodeIfPresent([String].self, forKey: .tenants)
         assignees = try? container.decodeIfPresent([String].self, forKey: .assignees)
         filters = try? container.decodeIfPresent(KanbanAppliedFilters.self, forKey: .filters)
-        changed = container.decodeLossyBoolIfPresent(forKey: .changed)
+        changed = try container.decodeIfPresent(Bool.self, forKey: .changed)
         latestEventID = container.decodeLossyIntIfPresent(forKey: .latestEventID)
-        readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
-        bulkMoveTargets = try? container.decodeIfPresent([String].self, forKey: .bulkMoveTargets)
-        laneByProfile = container.decodeLossyBoolIfPresent(forKey: .laneByProfile)
-        lanes = try? container.decodeIfPresent([KanbanLane].self, forKey: .lanes)
+        readOnly = try container.decodeIfPresent(Bool.self, forKey: .readOnly)
+        bulkMoveTargets = try container.decodeIfPresent([String].self, forKey: .bulkMoveTargets)
+        laneByProfile = try container.decodeIfPresent(Bool.self, forKey: .laneByProfile)
+        lanes = try container.decodeIfPresent([KanbanLane].self, forKey: .lanes)
     }
 }
 
@@ -192,10 +170,6 @@ public struct KanbanCardActions: Decodable, Equatable, Sendable {
     /// Statuses a Move may target, in display order.
     public let moveTo: [String]
 
-    enum CodingKeys: String, CodingKey {
-        case block, unblock, complete, archive, moveTo
-    }
-
     public init(block: Bool, unblock: Bool, complete: Bool, archive: Bool, moveTo: [String]) {
         self.block = block
         self.unblock = unblock
@@ -204,14 +178,6 @@ public struct KanbanCardActions: Decodable, Equatable, Sendable {
         self.moveTo = moveTo
     }
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        block = container.decodeLossyBoolIfPresent(forKey: .block) ?? false
-        unblock = container.decodeLossyBoolIfPresent(forKey: .unblock) ?? false
-        complete = container.decodeLossyBoolIfPresent(forKey: .complete) ?? false
-        archive = container.decodeLossyBoolIfPresent(forKey: .archive) ?? false
-        moveTo = (try? container.decodeIfPresent([String].self, forKey: .moveTo)) ?? []
-    }
 }
 
 public struct KanbanColumn: Decodable, Equatable, Sendable {
@@ -226,12 +192,6 @@ public struct KanbanColumn: Decodable, Equatable, Sendable {
     public init(name: String?, cards: [KanbanCard]?) {
         self.name = name
         self.cards = cards
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        name = container.decodeLossyStringIfPresent(forKey: .name)
-        cards = try? container.decodeIfPresent([KanbanCard].self, forKey: .cards)
     }
 }
 
@@ -328,8 +288,8 @@ public struct KanbanCard: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         cardID = container.decodeLossyStringIfPresent(forKey: .cardID)
-        title = container.decodeLossyStringIfPresent(forKey: .title)
-        status = container.decodeLossyStringIfPresent(forKey: .status).map(KanbanStatus.init(rawValue:))
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        status = try container.decodeIfPresent(String.self, forKey: .status).map(KanbanStatus.init(rawValue:))
         assignee = container.decodeLossyStringIfPresent(forKey: .assignee)
         body = container.decodeLossyStringIfPresent(forKey: .body)
         tenant = container.decodeLossyStringIfPresent(forKey: .tenant)
@@ -348,8 +308,8 @@ public struct KanbanCard: Decodable, Equatable, Sendable {
         claimLock = container.decodeLossyStringIfPresent(forKey: .claimLock)
         claimExpires = container.decodeLossyStringIfPresent(forKey: .claimExpires)
         workerID = container.decodeLossyStringIfPresent(forKey: .workerID)
-        availableActions = try? container.decodeIfPresent(KanbanCardActions.self, forKey: .availableActions)
-        requiresRunningExitConfirmation = container.decodeLossyBoolIfPresent(forKey: .requiresRunningExitConfirmation) ?? false
+        availableActions = try container.decodeIfPresent(KanbanCardActions.self, forKey: .availableActions)
+        requiresRunningExitConfirmation = try container.decodeIfPresent(Bool.self, forKey: .requiresRunningExitConfirmation) ?? false
     }
 
     public var staleness: KanbanStaleness {
@@ -418,14 +378,14 @@ public struct KanbanCardDetailEnvelope: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        card = try? container.decodeIfPresent(KanbanCard.self, forKey: .card)
+        card = try container.decodeIfPresent(KanbanCard.self, forKey: .card)
         comments = try? container.decodeIfPresent([KanbanComment].self, forKey: .comments)
         events = try? container.decodeIfPresent([KanbanDetailEvent].self, forKey: .events)
-        links = try? container.decodeIfPresent(KanbanDependencyLinks.self, forKey: .links)
-        linkedCards = try? container.decodeIfPresent([KanbanLinkedCard].self, forKey: .linkedCards)
+        links = try container.decodeIfPresent(KanbanDependencyLinks.self, forKey: .links)
+        linkedCards = try container.decodeIfPresent([KanbanLinkedCard].self, forKey: .linkedCards)
         runs = try? container.decodeIfPresent([KanbanDispatchRun].self, forKey: .runs)
         readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
-        lastCardAction = try? container.decodeIfPresent(KanbanLastCardAction.self, forKey: .lastCardAction)
+        lastCardAction = try container.decodeIfPresent(KanbanLastCardAction.self, forKey: .lastCardAction)
     }
 }
 
@@ -447,12 +407,6 @@ public struct KanbanCardMutationEnvelope: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case card = "task"
         case readOnly
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        card = try? container.decodeIfPresent(KanbanCard.self, forKey: .card)
-        readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
     }
 }
 

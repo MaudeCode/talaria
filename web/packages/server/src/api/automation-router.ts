@@ -129,9 +129,9 @@ export const automationRouter = os.router({
     dispatch: os.kanban.dispatch.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.dispatch', { profile_home: home(ctx), board: boardOf(input.board), dry_run: truthy(input.dry_run), max: intQuery(input.max, 8, 1, 100) ?? 8 }))),
     bulk: os.kanban.bulk.handler(({ input, context: { ctx } }) => kb(() => { const { board, ...bulk } = input; return kanbanCall(ctx, 'kanban.bulk', { profile_home: home(ctx), board: boardOf(board), bulk }) })),
     createTask: os.kanban.createTask.handler(({ input, context: { ctx } }) => kb(() => { const { board, ...task } = input; return kanbanCall(ctx, 'kanban.create_task', { profile_home: home(ctx), board: boardOf(board), task }) }) as never),
-    link: os.kanban.link.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, false))),
-    unlink: os.kanban.unlink.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, true))),
-    unlinkDelete: os.kanban.unlinkDelete.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, true))),
+    link: os.kanban.link.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, 'kanban.link'))),
+    unlink: os.kanban.unlink.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, 'kanban.unlink'))),
+    unlinkDelete: os.kanban.unlinkDelete.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, 'kanban.unlink'))),
     task: os.kanban.task.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.task', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id) })) as never),
     taskLog: os.kanban.taskLog.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.task_log', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id), ...(intQuery(input.tail, null, 1, 2_000_000) !== null ? { tail: intQuery(input.tail, null, 1, 2_000_000) ?? 0 } : {}) }))),
     comment: os.kanban.comment.handler(({ input, context: { ctx } }) => kb(() => {
@@ -250,12 +250,12 @@ async function manifestList(ctx: RequestContext): Promise<{ protocol_version: 1;
   return out
 }
 
-function linkCall(ctx: RequestContext, input: Dict, unlink: boolean): Promise<Dict> {
+function linkCall<M extends 'kanban.link' | 'kanban.unlink'>(ctx: RequestContext, input: Dict, method: M) {
   const parent = str(input.parent_id).trim()
   const child = str(input.child_id).trim()
   if (!parent || !child) throw new HttpFailure(400, 'parent_id and child_id are required')
   const params = { profile_home: home(ctx), board: boardOf(input.board), parent_id: parent, child_id: child }
-  return unlink ? kanbanCall(ctx, 'kanban.unlink', params) : kanbanCall(ctx, 'kanban.link', params)
+  return kanbanCall(ctx, method, params as SidecarParams<M>)
 }
 
 function patchCall(ctx: RequestContext, input: { task_id: string } & Dict): Promise<never> {

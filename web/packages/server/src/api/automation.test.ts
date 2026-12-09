@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { request } from 'node:http'
 import { deflateRawSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { SidecarResultInput } from '@maudecode/talaria-web-contracts'
+import type { SidecarMethodName, SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { bootTestServer, type SseFrame, type TestServer, openStateDb, freshCronListingsPerTest, post, json } from '../test/harness.js'
@@ -580,6 +580,23 @@ describe('crons, kanban, extensions, terminal', () => {
     expect((await json(await post(s, '/api/kanban/tasks/t_1', { status: 'archived' }, {}, 'PATCH'))).task).toMatchObject({ available_actions: { archive: false } })
     sidecar.respond('kanban.create_task', () => ({ task: { id: 't_new', title: 'N', status: 'triage', priority: 0, claim_live: false, has_completion_evidence: false, agent_move_targets: null }, read_only: false }))
     expect((await json(await post(s, '/api/kanban/tasks', { title: 'N' }))).task).toMatchObject({ available_actions: { move_to: ['todo', 'ready'] } })
+  })
+
+  it('serves the shared kanban-card fixture: a running card on the board, its detail and a comment write (TAL-3025)', async () => {
+    interface Fixture<M extends SidecarMethodName> { agent: SidecarResultInput<M>; view: Json }
+    const fixture = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/kanban-card.json', import.meta.url), 'utf8')) as { board: Fixture<'kanban.board'>; detail: Fixture<'kanban.task'>; comment: Fixture<'kanban.comment'> }
+    const methods = ['kanban.board', 'kanban.task', 'kanban.comment'] as const
+    const saved = methods.map((m) => [m, sidecar.responderFor(m)] as const)
+    onTestFinished(() => { for (const [m, r] of saved) sidecar.respond(m, r) })
+    sidecar.respond('kanban.board', () => fixture.board.agent)
+    sidecar.respond('kanban.task', () => fixture.detail.agent)
+    sidecar.respond('kanban.comment', () => fixture.comment.agent)
+    const views = {
+      board: await json(await s.get('/api/kanban/board')),
+      detail: await json(await s.get('/api/kanban/tasks/t_run')),
+      comment: await json(await post(s, '/api/kanban/tasks/t_run/comments', { body: 'Use the changelog fragments.' })),
+    }
+    expect(views).toEqual({ board: fixture.board.view, detail: fixture.detail.view, comment: fixture.comment.view })
   })
 
   it('kanban search, profile lanes, stats totals, removable boards and board slugs are server-owned (TAL-567)', async () => {

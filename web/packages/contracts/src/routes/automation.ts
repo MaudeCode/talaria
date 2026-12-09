@@ -3,8 +3,8 @@ import { oc } from '@orpc/contract'
 import { z } from 'zod'
 import { TerminalIdSchema, TerminalViewSliceSchema } from '../terminal.js'
 import { PromptQueueRunSchema, PromptQueueCardsSchema, PromptQueueActionSchema } from '../prompt-queue.js'
-import { CronsSchema, CronContextSourcesSchema, CronRecentSchema, CronScriptsSchema, CronHistorySchema, CronRunSchema, CronStatusSchema, CronMutationSchema, TabIdSchema, KanbanInspectionSchema, KanbanBoardsViewSchema, KanbanBoardViewSchema, KanbanStatsViewSchema, KanbanTaskPolicyShape, ExtensionStatusSchema, ExtensionRegistrySchema } from '../views.js'
-import { CronBlueprintsSchema, CronBlueprintFillInputSchema, CronBlueprintFillSchema, KanbanAssigneeSchema, KanbanBoardMetaSchema, KanbanEventSchema, KanbanRunStartShape, KanbanTaskLinksShape, KanbanTaskSchema } from '../sidecar-shared.js'
+import { CronsSchema, CronContextSourcesSchema, CronRecentSchema, CronScriptsSchema, CronHistorySchema, CronRunSchema, CronStatusSchema, CronMutationSchema, TabIdSchema, KanbanInspectionSchema, KanbanBoardsViewSchema, KanbanBoardViewSchema, KanbanStatsViewSchema, KanbanTaskCardShape, KanbanTaskPolicyShape, ExtensionStatusSchema, ExtensionRegistrySchema } from '../views.js'
+import { CronBlueprintsSchema, CronBlueprintFillInputSchema, CronBlueprintFillSchema, KanbanAssigneeSchema, KanbanBoardMetaSchema, KanbanCommentResultSchema, KanbanConfigSchema, KanbanDispatchSchema, KanbanEventSchema, KanbanLinkResultSchema, KanbanRunStartShape, KanbanTaskLinksShape, KanbanTaskSchema, KanbanUnlinkResultSchema } from '../sidecar-shared.js'
 
 /** Crons, kanban, extensions, and the embedded terminal. */
 
@@ -22,7 +22,7 @@ export const CronCreateInputSchema = cronFields([...CRON_FIELDS, 'repeat'])
 /** The Agent dashboard's editable set (`_DASHBOARD_UPDATABLE_FIELDS`) without `repeat`, which a task keeps from its create. */
 export const CronUpdateInputSchema = cronFields([...CRON_FIELDS, 'job_id', 'failure_deliver', 'skill', 'enabled', 'base_url', 'pinned', 'monitor_script', 'monitor_url', 'interpreter', 'enabled_toolsets', 'attach_to_session', 'workdir'])
 // The Agent move table a task arrives with stays on the server; clients get `available_actions` (TAL-796).
-const PolicyTaskSchema = KanbanTaskSchema.omit({ agent_move_targets: true }).extend(KanbanTaskPolicyShape)
+const PolicyTaskSchema = KanbanTaskSchema.omit({ agent_move_targets: true }).extend({ ...KanbanTaskCardShape, ...KanbanTaskPolicyShape })
 /** The newest Block or Unblock in the task's events (TAL-557); a client whose write outcome was lost compares `event_id` with the cursor it held when writing. */
 const KanbanLastCardActionSchema = z.object({ action: z.enum(['block', 'unblock']), event_id: z.number().int() }).nullable()
 export const TaskEnvelopeSchema = z.object({ task: PolicyTaskSchema, read_only: z.boolean() })
@@ -69,8 +69,8 @@ export const automationContract = {
     board: oc.route({ method: 'GET', path: '/api/kanban/board', tags }).input(z.object({ board: z.string().optional(), tenant: z.string().optional(), assignee: z.string().optional(), include_archived: z.string().optional(), only_mine: z.string().optional(), since: z.string().optional(),
       /** Case-insensitive text match on id, title, body, assignee and tenant (TAL-567). */
       search: z.string().optional() })).output(KanbanBoardViewSchema),
-    config: oc.route({ method: 'GET', path: '/api/kanban/config', tags }).input(z.object({ board: z.string().optional() })).output(Loose),
-    updateConfig: oc.route({ method: 'PATCH', path: '/api/kanban/config', tags }).input(z.object({ lane_by_profile: Json.optional() })).output(Loose),
+    config: oc.route({ method: 'GET', path: '/api/kanban/config', tags }).input(z.object({ board: z.string().optional() })).output(KanbanConfigSchema),
+    updateConfig: oc.route({ method: 'PATCH', path: '/api/kanban/config', tags }).input(z.object({ lane_by_profile: Json.optional() })).output(KanbanConfigSchema),
     stats: oc.route({ method: 'GET', path: '/api/kanban/stats', tags }).input(z.object({ board: z.string().optional() })).output(KanbanStatsViewSchema),
     assignees: oc.route({ method: 'GET', path: '/api/kanban/assignees', tags }).input(z.object({ board: z.string().optional() })).output(z.object({ assignees: z.array(KanbanAssigneeSchema) })),
     events: oc.route({ method: 'GET', path: '/api/kanban/events', tags }).input(z.object({ board: z.string().optional(), since: z.string().optional(), limit: z.string().optional() })).output(z.object({ events: z.array(KanbanEventSchema), cursor: z.number().int(), latest_event_id: z.number().int(), read_only: z.boolean() })),
@@ -78,15 +78,15 @@ export const automationContract = {
     switchBoard: oc.route({ method: 'POST', path: '/api/kanban/boards/{slug}/switch', tags }).input(z.object({ slug: z.string() })).output(z.object({ current: z.string(), read_only: z.boolean() })),
     updateBoard: oc.route({ method: 'PATCH', path: '/api/kanban/boards/{slug}', tags }).input(z.object({ slug: z.string() }).catchall(Json)).output(z.object({ board: KanbanBoardMetaSchema, read_only: z.boolean() })),
     deleteBoard: oc.route({ method: 'DELETE', path: '/api/kanban/boards/{slug}', tags }).input(z.object({ slug: z.string(), delete: z.string().optional() })).output(z.object({ result: Json, current: z.string(), read_only: z.boolean() })),
-    dispatch: oc.route({ method: 'POST', path: '/api/kanban/dispatch', tags }).input(z.object({ board: z.string().optional(), dry_run: z.string().optional(), max: z.string().optional() })).output(Loose),
+    dispatch: oc.route({ method: 'POST', path: '/api/kanban/dispatch', tags }).input(z.object({ board: z.string().optional(), dry_run: z.string().optional(), max: z.string().optional() })).output(KanbanDispatchSchema),
     bulk: oc.route({ method: 'POST', path: '/api/kanban/tasks/bulk', tags }).input(Loose).output(z.object({ results: z.array(Loose), read_only: z.boolean() })),
     createTask: oc.route({ method: 'POST', path: '/api/kanban/tasks', tags }).input(Loose).output(TaskEnvelopeSchema),
-    link: oc.route({ method: 'POST', path: '/api/kanban/links', tags }).input(Loose).output(Loose),
-    unlink: oc.route({ method: 'POST', path: '/api/kanban/links/delete', tags }).input(Loose).output(Loose),
-    unlinkDelete: oc.route({ method: 'DELETE', path: '/api/kanban/links', tags }).input(Loose).output(Loose),
+    link: oc.route({ method: 'POST', path: '/api/kanban/links', tags }).input(Loose).output(KanbanLinkResultSchema),
+    unlink: oc.route({ method: 'POST', path: '/api/kanban/links/delete', tags }).input(Loose).output(KanbanUnlinkResultSchema),
+    unlinkDelete: oc.route({ method: 'DELETE', path: '/api/kanban/links', tags }).input(Loose).output(KanbanUnlinkResultSchema),
     task: oc.route({ method: 'GET', path: '/api/kanban/tasks/{task_id}', tags }).input(z.object({ task_id: z.string(), board: z.string().optional() })).output(z.looseObject({ task: PolicyTaskSchema.extend(KanbanRunStartShape), last_card_action: KanbanLastCardActionSchema, ...KanbanTaskLinksShape })),
     taskLog: oc.route({ method: 'GET', path: '/api/kanban/tasks/{task_id}/log', tags }).input(z.object({ task_id: z.string(), board: z.string().optional(), tail: z.string().optional() })).output(z.looseObject({ log: z.array(Json).optional(), entries: z.array(Json).optional() })),
-    comment: oc.route({ method: 'POST', path: '/api/kanban/tasks/{task_id}/comments', tags }).input(z.object({ task_id: z.string() }).catchall(Json)).output(Loose),
+    comment: oc.route({ method: 'POST', path: '/api/kanban/tasks/{task_id}/comments', tags }).input(z.object({ task_id: z.string() }).catchall(Json)).output(KanbanCommentResultSchema),
     block: oc.route({ method: 'POST', path: '/api/kanban/tasks/{task_id}/block', tags }).input(CardWriteInput).output(TaskEnvelopeSchema),
     unblock: oc.route({ method: 'POST', path: '/api/kanban/tasks/{task_id}/unblock', tags }).input(z.object({ task_id: z.string() }).catchall(Json)).output(TaskEnvelopeSchema),
     patch: oc.route({ method: 'POST', path: '/api/kanban/tasks/{task_id}/patch', tags }).input(CardWriteInput).output(TaskEnvelopeSchema),

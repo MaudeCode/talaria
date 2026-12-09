@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { withKanbanPolicy, withTaskPolicy } from './kanban.js'
+import { KanbanTaskViewSchema } from '@maudecode/talaria-web-contracts'
 
 const task = (board: string, id: string, status = 'todo', extra = {}) => ({ key: `${board}/${id}`, board, task: { id, title: id, status, priority: 0, claim_live: false, has_completion_evidence: false, agent_move_targets: null, ...extra } })
 const edge = (source: string, target: string) => ({ source, target })
@@ -106,4 +107,11 @@ describe('Kanban task age and staleness (TAL-2648)', () => {
     expect((withKanbanPolicy({ task: fixture.sidecar_task, read_only: false }) as { task: unknown }).task).toMatchObject(fields)
     expect(inspect([{ key: 'b/synthetic-ready', board: 'b', board_name: 'B', task: fixture.sidecar_task }] as never).nodes[0]!.task).toMatchObject(fields)
   })
+})
+
+it('normalizes the card fields an Agent task sends to the types KanbanTaskViewSchema declares (TAL-3025)', () => {
+  const task = withTaskPolicy({ id: 't', status: 'todo', agent_move_targets: null, body: 5, tenant: ['acme'], claim_lock: 1, claim_expires: '1770003900', current_run_id: '7', max_runtime_seconds: 1.5, worker_pid: null, comment_count: 'two', link_counts: { parents: '1' }, age_seconds: 'old' })
+  expect(task).toMatchObject({ body: null, tenant: null, claim_lock: null, claim_expires: null, current_run_id: null, max_runtime_seconds: null, worker_pid: null, comment_count: 0, link_counts: { parents: 0, children: 0 }, age_seconds: null })
+  expect(KanbanTaskViewSchema.safeParse(task).success).toBe(true)
+  expect(withTaskPolicy({ id: 't', status: 'todo', agent_move_targets: null })).not.toHaveProperty('body')
 })

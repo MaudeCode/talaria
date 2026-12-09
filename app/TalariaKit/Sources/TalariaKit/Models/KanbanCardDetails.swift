@@ -115,12 +115,6 @@ public struct KanbanDependencyLinks: Decodable, Equatable, Sendable {
         case prerequisites = "parents"
         case dependents = "children"
     }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        prerequisites = try? container.decodeIfPresent([String].self, forKey: .prerequisites)
-        dependents = try? container.decodeIfPresent([String].self, forKey: .dependents)
-    }
 }
 
 public struct KanbanLinkedCard: Decodable, Equatable, Sendable {
@@ -131,13 +125,6 @@ public struct KanbanLinkedCard: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case cardID = "id"
         case title, status
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        cardID = container.decodeLossyStringIfPresent(forKey: .cardID)
-        title = container.decodeLossyStringIfPresent(forKey: .title)
-        status = container.decodeLossyStringIfPresent(forKey: .status)
     }
 }
 
@@ -282,7 +269,7 @@ public struct KanbanStats: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        total = container.decodeLossyIntIfPresent(forKey: .total)
+        total = try container.decodeIfPresent(Int.self, forKey: .total)
         byStatus = try? container.decodeIfPresent([String: Int].self, forKey: .byStatus)
         byAssignee = try? container.decodeIfPresent([String: Int].self, forKey: .byAssignee)
     }

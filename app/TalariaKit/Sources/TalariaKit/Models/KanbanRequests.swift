@@ -26,14 +26,6 @@ public struct KanbanBulkActionRequest: Equatable, Sendable {
 public struct KanbanBulkActionEnvelope: Decodable, Equatable, Sendable {
     let results: [KanbanBulkActionResult]?
     let readOnly: Bool?
-
-    enum CodingKeys: String, CodingKey { case results, readOnly }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        results = try? container.decodeIfPresent([KanbanBulkActionResult].self, forKey: .results)
-        readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
-    }
 }
 
 struct KanbanBulkActionResult: Decodable, Equatable, Sendable {
@@ -270,14 +262,6 @@ public struct KanbanEventsEnvelope: Decodable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case events, cursor, readOnly
         case latestEventID = "latestEventId"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        events = try? container.decodeIfPresent([KanbanEvent].self, forKey: .events)
-        cursor = container.decodeLossyIntIfPresent(forKey: .cursor)
-        latestEventID = container.decodeLossyIntIfPresent(forKey: .latestEventID)
-        readOnly = container.decodeLossyBoolIfPresent(forKey: .readOnly)
     }
 }
 

@@ -1,0 +1,261 @@
+## board.view
+KanbanBoardSnapshot
+  columns: Array<KanbanColumn> (2)
+    [0]: KanbanColumn
+      name: "ready"
+      cards: Array<KanbanCard> (1)
+        [0]: KanbanCard
+          cardID: "t_ready"
+          title: "Collect fragments"
+          status: KanbanStatus
+            rawValue: "ready"
+          assignee: nil
+          body: nil
+          tenant: nil
+          priority: 0
+          commentCount: 0
+          linkCounts: KanbanLinkCounts
+            parents: 0
+            children: 1
+          ageSeconds: nil
+          createdAt: "1769990000"
+          updatedAt: nil
+          workspaceKind: "scratch"
+          workspacePath: nil
+          skills: nil
+          maxRuntimeSeconds: nil
+          currentRunID: nil
+          currentRunStartedAt: nil
+          claimLock: nil
+          claimExpires: nil
+          workerID: nil
+          availableActions: KanbanCardActions
+            block: true
+            unblock: false
+            complete: false
+            archive: true
+            moveTo: Array<String> (1)
+              [0]: "todo"
+          requiresRunningExitConfirmation: false
+    [1]: KanbanColumn
+      name: "running"
+      cards: Array<KanbanCard> (1)
+        [0]: KanbanCard
+          cardID: "t_run"
+          title: "Ship the release notes"
+          status: KanbanStatus
+            rawValue: "running"
+          assignee: "builder"
+          body: "Draft the notes from the changelog fragments."
+          tenant: "acme"
+          priority: 2
+          commentCount: 1
+          linkCounts: KanbanLinkCounts
+            parents: 1
+            children: 0
+          ageSeconds: nil
+          createdAt: "1770000000"
+          updatedAt: nil
+          workspaceKind: "scratch"
+          workspacePath: "/tmp/kanban/t_run"
+          skills: Array<String> (1)
+            [0]: "release-notes"
+          maxRuntimeSeconds: 1800
+          currentRunID: "7"
+          currentRunStartedAt: nil
+          claimLock: "host:4242"
+          claimExpires: "1770003900"
+          workerID: "4242"
+          availableActions: KanbanCardActions
+            block: false
+            unblock: false
+            complete: false
+            archive: true
+            moveTo: Array<String> (0)
+          requiresRunningExitConfirmation: true
+  tenants: Array<String> (1)
+    [0]: "acme"
+  assignees: Array<String> (1)
+    [0]: "builder"
+  filters: KanbanAppliedFilters
+    tenant: nil
+    assignee: nil
+    includeArchived: false
+    onlyMine: false
+    profile: nil
+  changed: true
+  latestEventID: 12
+  readOnly: false
+  bulkMoveTargets: Array<String> (5)
+    [0]: "triage"
+    [1]: "todo"
+    [2]: "ready"
+    [3]: "blocked"
+    [4]: "done"
+  laneByProfile: true
+  lanes: Array<KanbanLane> (2)
+    [0]: KanbanLane
+      assignee: "builder"
+      count: 1
+      columns: Array<KanbanColumn> (2)
+        [0]: KanbanColumn
+          name: "ready"
+          cards: Array<KanbanCard> (0)
+        [1]: KanbanColumn
+          name: "running"
+          cards: Array<KanbanCard> (1)
+            [0]: KanbanCard
+              cardID: "t_run"
+              title: "Ship the release notes"
+              status: KanbanStatus
+                rawValue: "running"
+              assignee: "builder"
+              body: "Draft the notes from the changelog fragments."
+              tenant: "acme"
+              priority: 2
+              commentCount: 1
+              linkCounts: KanbanLinkCounts
+                parents: 1
+                children: 0
+              ageSeconds: nil
+              createdAt: "1770000000"
+              updatedAt: nil
+              workspaceKind: "scratch"
+              workspacePath: "/tmp/kanban/t_run"
+              skills: Array<String> (1)
+                [0]: "release-notes"
+              maxRuntimeSeconds: 1800
+              currentRunID: "7"
+              currentRunStartedAt: nil
+              claimLock: "host:4242"
+              claimExpires: "1770003900"
+              workerID: "4242"
+              availableActions: KanbanCardActions
+                block: false
+                unblock: false
+                complete: false
+                archive: true
+                moveTo: Array<String> (0)
+              requiresRunningExitConfirmation: true
+    [1]: KanbanLane
+      assignee: nil
+      count: 1
+      columns: Array<KanbanColumn> (2)
+        [0]: KanbanColumn
+          name: "ready"
+          cards: Array<KanbanCard> (1)
+            [0]: KanbanCard
+              cardID: "t_ready"
+              title: "Collect fragments"
+              status: KanbanStatus
+                rawValue: "ready"
+              assignee: nil
+              body: nil
+              tenant: nil
+              priority: 0
+              commentCount: 0
+              linkCounts: KanbanLinkCounts
+                parents: 0
+                children: 1
+              ageSeconds: nil
+              createdAt: "1769990000"
+              updatedAt: nil
+              workspaceKind: "scratch"
+              workspacePath: nil
+              skills: nil
+              maxRuntimeSeconds: nil
+              currentRunID: nil
+              currentRunStartedAt: nil
+              claimLock: nil
+              claimExpires: nil
+              workerID: nil
+              availableActions: KanbanCardActions
+                block: true
+                unblock: false
+                complete: false
+                archive: true
+                moveTo: Array<String> (1)
+                  [0]: "todo"
+              requiresRunningExitConfirmation: false
+        [1]: KanbanColumn
+          name: "running"
+          cards: Array<KanbanCard> (0)
+## detail.view
+KanbanCardDetailEnvelope
+  card: KanbanCard
+    cardID: "t_run"
+    title: "Ship the release notes"
+    status: KanbanStatus
+      rawValue: "running"
+    assignee: "builder"
+    body: "Draft the notes from the changelog fragments."
+    tenant: "acme"
+    priority: 2
+    commentCount: nil
+    linkCounts: nil
+    ageSeconds: nil
+    createdAt: "1770000000"
+    updatedAt: nil
+    workspaceKind: "scratch"
+    workspacePath: "/tmp/kanban/t_run"
+    skills: Array<String> (1)
+      [0]: "release-notes"
+    maxRuntimeSeconds: 1800
+    currentRunID: "7"
+    currentRunStartedAt: 1770003000.0
+    claimLock: "host:4242"
+    claimExpires: "1770003900"
+    workerID: "4242"
+    availableActions: KanbanCardActions
+      block: false
+      unblock: false
+      complete: false
+      archive: true
+      moveTo: Array<String> (0)
+    requiresRunningExitConfirmation: true
+  comments: Array<KanbanComment> (1)
+    [0]: KanbanComment
+      commentID: "3"
+      cardID: "t_run"
+      author: "webui"
+      body: "Use the changelog fragments."
+      createdAt: "1770003100"
+  events: Array<KanbanDetailEvent> (1)
+    [0]: KanbanDetailEvent
+      eventID: "12"
+      cardID: "t_run"
+      runID: "7"
+      kind: "claimed"
+      createdAt: "1770003000"
+      payload: KanbanDetailEventPayload
+        status: "running"
+        reason: nil
+        summary: nil
+        fields: nil
+  links: KanbanDependencyLinks
+    prerequisites: Array<String> (1)
+      [0]: "t_ready"
+    dependents: Array<String> (0)
+  linkedCards: Array<KanbanLinkedCard> (1)
+    [0]: KanbanLinkedCard
+      cardID: "t_ready"
+      title: "Collect fragments"
+      status: "ready"
+  runs: Array<KanbanDispatchRun> (1)
+    [0]: KanbanDispatchRun
+      runID: "7"
+      status: "running"
+      outcome: nil
+      summary: nil
+      error: nil
+      startedAt: "1770003000"
+      finishedAt: nil
+      workerID: "4242"
+      logTail: nil
+  readOnly: false
+  lastCardAction: nil
+## comment.view
+KanbanAddCommentResponse
+  ok: true
+  commentID: "4"
+  readOnly: false
