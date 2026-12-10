@@ -124,6 +124,21 @@ export const METADATA_FIELDS = [
 const PLACED = new Set(['message_count', 'anchor_scene_index', 'messages', 'tool_calls', 'anchor_activity_scenes', 'context_messages'])
 const KNOWN = new Set<string>([...METADATA_FIELDS, ...PLACED])
 /** TAL-1254: an `extra` key, present only once a sidecar start found the session's worktree gone from git. */
+/**
+ * TAL-3095: the chat start identity that admitted a turn, kept with that turn's stream id: once another turn is active it
+ * no longer answers, so nothing has to clear it.
+ */
+export const ADMISSION_SUBMISSION_KEY = 'admission_submission'
+export function activeSubmissionId(s: Pick<Session, 'active_stream_id' | 'extra'>): string | null {
+  const record = s.extra[ADMISSION_SUBMISSION_KEY]
+  return isDict(record) && s.active_stream_id && record.stream_id === s.active_stream_id ? str(record.submission_id) || null : null
+}
+/** Records (or, without an identity, drops) the admitting start's `submission_id`; `undefined` restores an absent record. */
+export function recordAdmissionSubmission(s: Pick<Session, 'extra'>, record: unknown): void {
+  if (record === undefined || record === null) Reflect.deleteProperty(s.extra, ADMISSION_SUBMISSION_KEY)
+  else s.extra[ADMISSION_SUBMISSION_KEY] = record
+}
+
 export const WORKTREE_RETAINED_KEY = 'worktree_retained'
 /**
  * TAL-2303: an `extra` key, `{ cwd, workspace }`: where the chat's local terminal was after its last turn (the Agent's

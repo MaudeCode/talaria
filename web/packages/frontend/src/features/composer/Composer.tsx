@@ -4,7 +4,7 @@ import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import type { CommandDecision, Session, Settings, TtsFailureCondition } from '@maudecode/talaria-web-contracts'
 import type { ExecutionMode, OwnerActionRequest } from '@maudecode/talaria-web-contracts'
-import { adoptTurn, cancelTurn, getStreamContext, retryPendingTurn, startTurn } from '../../stream/connection'
+import { adoptTurn, cancelTurn, getStreamContext, reloadUncertainSend, retryPendingTurn, startTurn } from '../../stream/connection'
 import { forgetOwnSteer, onReturnToComposer, rememberOwnSteer, returnToComposer } from './composerReturn'
 import { dispatch, getTurnIntent, setTurnIntent, useTurnIntent } from '../../stream/store'
 import { useBootstrap } from '../../app/bootstrap'
@@ -1011,11 +1011,17 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const ownerInputs = session?.owner_attachment?.queued_input_count ?? 0
   // TAL-1043: an owner input with an unknown outcome blocks sending until it is retried or discarded, so its chip says so.
   const outcomeUnknown = admissions.some((a) => a.status === 'unknown')
+  // A refused send retries; an unconfirmed one reloads the session in place (TAL-3095).
+  const sendAction = (send: NonNullable<typeof intent.send>): Pick<ComposerNotice, 'action'> => {
+    if (!sessionId || send.reconciling) return {}
+    if (send.uncertain) return { action: { label: m.reload(), run: () => { void reloadUncertainSend(sessionId).catch(showErrorToast) } } }
+    return send.error && !send.files ? { action: { label: m.retry(), run: () => { void retryPendingTurn(sessionId)?.catch(() => undefined) } } } : {}
+  }
   // The chips over the card: the running turn first, then runtime notices and this message's state.
   const chipNotices: ComposerNotice[] = [
     ...(busy && !liveStatusHidden ? [{ id: 'live', content: <LiveStatusPill sessionId={sessionId} background={session?.active_turn_origin === 'background' && session.active_stream_id === streamId} /> }] : []),
     ...notices,
-    ...(intent.send ? [{ id: 'send', tone: intent.send.error ? 'error' as const : 'neutral' as const, content: <span role="status">{intent.send.uncertain ? m.composer_send_uncertain() : intent.send.error ?? m.composer_sending()}</span>, ...(intent.send.error && !intent.send.uncertain && !intent.send.files && sessionId ? { action: { label: m.retry(), run: () => { void retryPendingTurn(sessionId)?.catch(() => undefined) } } } : {}) }] : []),
+    ...(intent.send ? [{ id: 'send', tone: intent.send.error && !intent.send.reconciling ? 'error' as const : 'neutral' as const, content: <span role="status">{intent.send.reconciling ? m.composer_send_checking() : intent.send.uncertain ? m.composer_send_unconfirmed() : intent.send.error ?? m.composer_sending()}</span>, ...sendAction(intent.send) }] : []),
     ...(intent.stop ? [{ id: 'stop', tone: intent.stop.failed ? 'error' as const : 'neutral' as const, content: <span role="status">{intent.stop.failed ? m.composer_stop_failed() : m.composer_stopping()}</span> }] : []),
     ...(btwNotice ? [btwNotice] : []),
     ...(commandNotice ? [commandNotice] : []),

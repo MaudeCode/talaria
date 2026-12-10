@@ -1,4 +1,4 @@
-import { applyPlanGauge, projectPromptCache, savedTerminalCwd, TERMINAL_CWD_KEY } from './session.js'
+import { ADMISSION_SUBMISSION_KEY, applyPlanGauge, projectPromptCache, recordAdmissionSubmission, savedTerminalCwd, TERMINAL_CWD_KEY } from './session.js'
 /**
  * One agent turn: admission, pending-state persistence, the sidecar
  * `chat.start` call, live frame relay into the journal and stream channel,
@@ -194,6 +194,8 @@ export interface StartTurnOptions {
   voiceTurn?: boolean
   /** TAL-818: the starting client renders `connect_card`; other turns keep the Agent's plain connect links. */
   connectCard?: boolean
+  /** TAL-3095: the chat start's `submission_id`, reported back as `active_submission_id` while this turn runs. */
+  submissionId?: string | undefined
   /** The starting client can answer the masked skill-secret variant. */
   skillSecret?: boolean
   /** Recheck a queued target immediately before mutating admission state. */
@@ -779,6 +781,8 @@ export class TurnRunner {
     const previousActivities = s.extra.talaria_activities
     if (opts.backgroundUpdate) recordBackgroundUpdate(s, streamId, opts.backgroundUpdate)
     if (opts.talariaActivity) recordTalariaActivity(s, `turn:${streamId}`, opts.talariaActivity)
+    const previousSubmission = s.extra[ADMISSION_SUBMISSION_KEY]
+    recordAdmissionSubmission(s, opts.submissionId ? { stream_id: streamId, submission_id: opts.submissionId } : undefined)
     const admission = { stream_id: streamId, session_id: s.session_id, started_at: this.deps.now(), phase: 'starting', workspace: opts.workspace, workspaceServerOwner: opts.workspaceServerOwner, model: opts.model, provider: opts.modelProvider, ephemeral: Boolean(opts.ephemeral), ...(opts.activityParentSessionId ? { activity_parent_session_id: opts.activityParentSessionId } : {}), origin: turnOrigin(source), voiceTurn: opts.voiceTurn === true, admitting: true }
     this.registry.registerActiveRun(admission)
     // A run is visible from here, before its worker exists: `finished()` waits for its admission first (TAL-1165).
@@ -790,6 +794,7 @@ export class TurnRunner {
         s.extra.background_updates = previousUpdates
         s.extra.talaria_activities = previousActivities
         s.extra.completion_acceptances = previousAcceptances
+        recordAdmissionSubmission(s, previousSubmission)
         s.automatic_turns_stop_held = previousStopHold
         throw error
       }

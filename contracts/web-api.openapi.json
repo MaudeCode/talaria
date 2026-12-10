@@ -13162,6 +13162,17 @@
                             }
                           ]
                         },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
+                        },
                         "context_length": {
                           "anyOf": [
                             {
@@ -21698,6 +21709,17 @@
                             }
                           ]
                         },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
+                        },
                         "context_length": {
                           "anyOf": [
                             {
@@ -28401,6 +28423,17 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
                         },
                         "context_length": {
                           "anyOf": [
@@ -38488,6 +38521,17 @@
                             }
                           ]
                         },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
+                        },
                         "context_length": {
                           "anyOf": [
                             {
@@ -47878,6 +47922,17 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
                         },
                         "context_length": {
                           "anyOf": [
@@ -57824,6 +57879,17 @@
                             }
                           ]
                         },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
+                        },
                         "context_length": {
                           "anyOf": [
                             {
@@ -64471,6 +64537,17 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
                         },
                         "context_length": {
                           "anyOf": [
@@ -71182,6 +71259,17 @@
                             }
                           ]
                         },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
+                        },
                         "context_length": {
                           "anyOf": [
                             {
@@ -77889,6 +77977,17 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
                         },
                         "context_length": {
                           "anyOf": [
@@ -98661,6 +98760,17 @@
                             }
                           ]
                         },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
+                        },
                         "context_length": {
                           "anyOf": [
                             {
@@ -105484,6 +105594,17 @@
                             }
                           ]
                         },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
+                        },
                         "context_length": {
                           "anyOf": [
                             {
@@ -106658,7 +106779,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "description": "Stable native-owner admission identity. Reuse only for an exact retry of the same submission."
+                    "description": "Stable admission identity: a native owner deduplicates by it, and the server reports it as the session's `active_submission_id` while the turn it started runs (TAL-3095). Reuse only for an exact retry of the same submission."
                   },
                   "session_id": {
                     "type": "string",
@@ -112911,6 +113032,17 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "active_submission_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
                         },
                         "context_length": {
                           "anyOf": [
@@ -119775,6 +119907,17 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "active_submission_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it."
                             },
                             "context_length": {
                               "anyOf": [

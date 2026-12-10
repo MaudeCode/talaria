@@ -28,7 +28,7 @@ vi.mock('../api/sse', () => ({
   },
 }))
 
-const { attachToStream, resetConnectionsForTests, teardown, teardownAll, discardSession, configureStream, hasLiveConnection, reconcileSession, startTurn, cancelTurn, retryPendingTurn } = await import('./connection')
+const { attachToStream, resetConnectionsForTests, teardown, teardownAll, discardSession, configureStream, hasLiveConnection, reconcileSession, startTurn, cancelTurn, retryPendingTurn, reloadUncertainSend } = await import('./connection')
 const { onReturnToComposer, rememberOwnSteer, returnToComposer } = await import('../features/composer/composerReturn')
 const withdrawn = (steer_id: string | null, reason: string, text: string) => parseChatEvent('steer_withdrawn', JSON.stringify({ steer_id, reason, text }))!
 const { getStreamState, resetStreamStoreForTests, getTurnIntent } = await import('./store')
@@ -587,12 +587,80 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     expect(api.startChat).toHaveBeenCalledOnce()
   })
 
+  it('leaves Sending at once and bounds the check of an uncertain send (TAL-3095)', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    try {
+      const detail = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
+      vi.mocked(api.fetchSession).mockReturnValue(detail.promise)
+      vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
+      const sending = startTurn({ sessionId: SID, message: 'Same', request: {} })
+      await vi.waitFor(() => expect(api.fetchSession).toHaveBeenCalledOnce())
+      expect(getTurnIntent(SID).send).toMatchObject({ text: 'Same', reconciling: true })
+      expect(timeout).toHaveBeenCalledWith(15_000)
+      expect(vi.mocked(api.fetchSession).mock.calls[0]![2]).toBe(timeout.mock.results.at(-1)!.value)
+      detail.resolve({ session: sessionFixture({ session_id: SID, messages: [] }) })
+      await expect(sending).rejects.toThrow('Timed out')
+      expect(getTurnIntent(SID).send).toMatchObject({ uncertain: true })
+      expect(getTurnIntent(SID).send?.reconciling).toBeFalsy()
+    } finally { timeout.mockRestore() }
+  })
+
+  it('follows the turn without a lock when the session reports this start admitted it (TAL-3095)', async () => {
+    vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
+    vi.mocked(api.fetchSession).mockImplementation(() => Promise.resolve({ session: sessionFixture({ session_id: SID, messages: [], active_stream_id: 'run-new', pending_user_message: 'Same', active_submission_id: vi.mocked(api.startChat).mock.calls[0]![0].submission_id }) }))
+    vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, stream_id: 'run-new', blocking_stream_id: 'run-new' })
+    await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).resolves.toMatchObject({ stream_id: 'run-new' })
+    expect(getTurnIntent(SID).send).toBeUndefined()
+    expect(opened.map((s) => s.streamId)).toEqual(['run-new'])
+    expect(api.startChat).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the lock but follows a stream another start admitted with the same text (TAL-3095)', async () => {
+    vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'network', path: '/api/chat/start', message: 'Connection lost' }))
+    vi.mocked(api.fetchSession).mockResolvedValue({ session: sessionFixture({ session_id: SID, messages: [], active_stream_id: 'run-a', pending_user_message: 'Same', active_submission_id: 'another-tab' }) })
+    await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).rejects.toThrow('Connection lost')
+    expect(getTurnIntent(SID).send).toMatchObject({ text: 'Same', uncertain: true })
+    expect(opened.map((s) => s.streamId)).toEqual(['run-a'])
+  })
+
+  it('Reload replaces an unconfirmed send with the fresh session and its running stream (TAL-3095)', async () => {
+    const qc = testQueryClient()
+    configureStream({ queryClient: qc })
+    vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
+    await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).rejects.toThrow('Timed out')
+    expect(getTurnIntent(SID).send?.uncertain).toBe(true)
+    const fresh = sessionFixture({ session_id: SID, messages: [{ role: 'user', id: 1, content: 'Same' }], active_stream_id: 'run-a' })
+    const detail = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
+    vi.mocked(api.fetchSession).mockReturnValue(detail.promise)
+    const reloading = reloadUncertainSend(SID)
+    expect(getTurnIntent(SID).send).toMatchObject({ uncertain: true, reconciling: true })
+    detail.resolve({ session: fresh })
+    await reloading
+    expect(getTurnIntent(SID).send).toBeUndefined()
+    expect(qc.getQueryData(keys.sessions.detail(SID))).toEqual({ session: fresh })
+    expect(opened.map((s) => s.streamId)).toEqual(['run-a'])
+    expect(api.startChat).toHaveBeenCalledOnce()
+    qc.clear()
+  })
+
+  it('Reload keeps the lock when the session cannot be read (TAL-3095)', async () => {
+    vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
+    await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).rejects.toThrow('Timed out')
+    vi.mocked(api.fetchSession).mockRejectedValue(new ApiError({ kind: 'network', path: '/api/session', message: 'Offline' }))
+    await expect(reloadUncertainSend(SID)).rejects.toThrow('Offline')
+    expect(getTurnIntent(SID).send).toMatchObject({ text: 'Same', uncertain: true })
+    expect(getTurnIntent(SID).send?.reconciling).toBeFalsy()
+  })
+
   it('retries a refused resend with the exact prompt and attachment payload without another history cut', async () => {
     const request = { profile: 'default', attachments: [{ path: '/synthetic/notes.txt', filename: 'notes.txt' }] }
     vi.mocked(api.startChat).mockResolvedValueOnce({ ok: false, reason: 'Refused' }).mockResolvedValueOnce({ status: 'suppressed' })
     await expect(startTurn({ sessionId: SID, message: 'Original prompt', request, recover: true })).rejects.toThrow('Refused')
     await retryPendingTurn(SID)
-    expect(api.startChat).toHaveBeenNthCalledWith(2, { session_id: SID, message: 'Original prompt', ...request })
+    // The exact retry keeps the refused start's identity (TAL-3095).
+    const first = vi.mocked(api.startChat).mock.calls[0]![0]
+    expect(first.submission_id).toEqual(expect.any(String))
+    expect(api.startChat).toHaveBeenNthCalledWith(2, { session_id: SID, message: 'Original prompt', ...request, submission_id: first.submission_id })
     expect(getTurnIntent(SID).send).toBeUndefined()
   })
 
