@@ -24,7 +24,7 @@ public struct TalkBargeInDetector {
     private let grace: Duration
     private let multiplier: Double
     private let voiceAmplitude: Double
-    private var recent: [(at: Duration, level: Double)] = []
+    private var room = TalkRoomLevel(span: calibration)
     private var threshold: Double?
     private var playbackStart = Duration.zero
     private var aboveSince: Duration?
@@ -40,7 +40,7 @@ public struct TalkBargeInDetector {
     /// Playback starts: the floor is the readings of the last 300 ms, so each playback measures its own room. With no
     /// readings nothing can trigger.
     public mutating func playbackStarted(at time: Duration) {
-        let floor = recent.filter { $0.at >= time - Self.calibration }.map { AudioLevel.amplitude(normalized: $0.level) }
+        let floor = room.amplitudes(since: time - Self.calibration)
         threshold = floor.isEmpty ? nil : max(voiceAmplitude, floor.reduce(0, +) / Double(floor.count) * multiplier)
         playbackStart = time
         aboveSince = nil
@@ -50,8 +50,7 @@ public struct TalkBargeInDetector {
     /// the one trigger.
     public mutating func sample(at time: Duration, level: Double) -> Duration? {
         guard !fired else { return nil }
-        recent.append((time, level))
-        recent.removeAll { $0.at < time - Self.calibration }
+        room.record(level, at: time)
         guard let threshold, time >= playbackStart + grace, AudioLevel.amplitude(normalized: level) > threshold else {
             aboveSince = nil
             return nil
@@ -62,4 +61,56 @@ public struct TalkBargeInDetector {
         fired = true
         return since
     }
+}
+
+/// Listening's voice threshold over the room it hears (TAL-3088). A quiet room keeps `voiceLevel`, so a soft voice still
+/// counts. Noise that has filled the last 2 s, such as a car's on the road, is the room: a voice must be twice as loud as
+/// its quietest moment, so sustained noise is neither heard as speech nor in the way of the pause that ends a turn.
+struct TalkListeningFloor {
+    static let span: Duration = .seconds(2)
+    static let multiplier = 2.0
+
+    private let voiceAmplitude: Double
+    private var room = TalkRoomLevel(span: span)
+    private var threshold: Double
+
+    init(voiceLevel: Double) {
+        voiceAmplitude = AudioLevel.amplitude(normalized: voiceLevel)
+        threshold = voiceAmplitude
+    }
+
+    /// Whether `level` is a voice in the room heard so far.
+    func isVoice(_ level: Double) -> Bool { AudioLevel.amplitude(normalized: level) >= threshold }
+
+    /// One reading, which also measures the room; returns whether it is a voice.
+    mutating func hear(_ level: Double, at time: Duration) -> Bool {
+        room.record(level, at: time)
+        let quietest = room.covers(Self.span, at: time) ? room.amplitudes(since: time - Self.span).min() : nil
+        threshold = max(voiceAmplitude, (quietest ?? 0) * Self.multiplier)
+        return isVoice(level)
+    }
+}
+
+/// Microphone readings over the last `span` on the caller's clock: the room barge-in calibrates against and listening
+/// adapts to. Levels are `AudioLevel.normalized` readings.
+struct TalkRoomLevel {
+    let span: Duration
+    private var readings: [(at: Duration, level: Double)] = []
+    private var firstReading: Duration?
+
+    init(span: Duration) { self.span = span }
+
+    mutating func record(_ level: Double, at time: Duration) {
+        firstReading = firstReading ?? time
+        readings.append((time, level))
+        readings.removeAll { $0.at < time - span }
+    }
+
+    /// The linear amplitudes of the readings since `time`.
+    func amplitudes(since time: Duration) -> [Double] {
+        readings.filter { $0.at >= time }.map { AudioLevel.amplitude(normalized: $0.level) }
+    }
+
+    /// Whether readings reach back over the whole of `duration` before `time`.
+    func covers(_ duration: Duration, at time: Duration) -> Bool { firstReading.map { $0 <= time - duration } ?? false }
 }

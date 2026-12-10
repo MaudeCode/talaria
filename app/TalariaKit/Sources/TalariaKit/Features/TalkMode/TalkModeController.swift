@@ -40,7 +40,7 @@ public final class TalkModeController {
         }
     }
 
-    /// Microphone level that counts as a voice.
+    /// Microphone level that counts as a voice in a quiet room; sustained noise raises it (`TalkListeningFloor`).
     static let voiceThreshold = 0.18
     static let silenceTick: Duration = .milliseconds(100)
     /// How often the barge-in microphone's level is read while a reply is prepared and played (TAL-2857).
@@ -78,6 +78,9 @@ public final class TalkModeController {
     @ObservationIgnored private var wakeups: [(streamID: String, turnID: String)] = []
     @ObservationIgnored private var seenWakeups: Set<String> = []
     @ObservationIgnored private var heardSpeech = false
+    /// The room listening hears, kept across the session's turns, and time on its clock in silence ticks (TAL-3088).
+    @ObservationIgnored private var listeningFloor = TalkListeningFloor(voiceLevel: voiceThreshold)
+    @ObservationIgnored private var listeningTime = Duration.zero
     @ObservationIgnored private var activePlayer: (any ListenAudioPlaying)?
     /// From the send until the reply has played, the open microphone listens for the user talking over it (TAL-2857).
     @ObservationIgnored private var bargeInWatch: Task<Void, Never>?
@@ -128,6 +131,8 @@ public final class TalkModeController {
         isPausedForAttention = false
         spokeAttentionNotice = false
         mutedByInterruption = false
+        listeningFloor = TalkListeningFloor(voiceLevel: Self.voiceThreshold)
+        listeningTime = .zero
         size = defaults.string(forKey: TalkModeSize.storageKey).flatMap(TalkModeSize.init) ?? .full
         holdScreen(true)
         audioSession.onEvent = { [weak self] event in self?.handle(event) }
@@ -248,11 +253,13 @@ public final class TalkModeController {
             guard (try? await clock.sleep(for: Self.silenceTick)) != nil, self.generation == generation,
                   !endedByAppLock() else { return }
             let text = recognizer.talkTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
-            let voiced = recognizer.talkInputLevel >= Self.voiceThreshold
+            listeningTime += Self.silenceTick
+            let voiced = listeningFloor.hear(recognizer.talkInputLevel, at: listeningTime)
             if voiced || text != lastText {
                 heard = heard || voiced || !text.isEmpty
                 heardSpeech = heard
-                if !prepared, !text.isEmpty {
+                // Server speech-to-text has no words until the turn ends, so the voice itself counts.
+                if !prepared, voiced || !text.isEmpty {
                     prepared = true
                     conversation?.prepareSpokenTurn()
                 }
@@ -312,7 +319,7 @@ public final class TalkModeController {
     private func playNextWakeup(checkCapture: Bool = true) -> Bool {
         guard isActive, state == .listening, !isPausedForAttention, !heardSpeech, !wakeups.isEmpty,
               let recognizer, let conversation, !endedByAppLock() else { return false }
-        if checkCapture && (recognizer.talkInputLevel >= Self.voiceThreshold || !recognizer.talkTranscript.isEmpty) { return false }
+        if checkCapture && (listeningFloor.isVoice(recognizer.talkInputLevel) || !recognizer.talkTranscript.isEmpty) { return false }
         let wakeup = wakeups.removeFirst()
         let generation = advance()
         recognizer.cancelTalkCapture()
@@ -641,7 +648,7 @@ public final class TalkModeController {
         } else if state == .muted { return false }
         // A heads-up written before tools run leaves the turn thinking with no reply audio, so a check-in still plays.
         if state == .listening, heardSpeech || !recognizer.talkTranscript.isEmpty { return false }
-        return recognizer.talkInputLevel < Self.voiceThreshold
+        return !listeningFloor.isVoice(recognizer.talkInputLevel)
     }
 
     func receiveCheckin(sessionID: String, text: String) {
