@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In Talk mode, a reply that runs several quick lookups now gives a spoken check-in while you wait and no longer says \"let me check\" before every lookup.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

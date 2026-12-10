@@ -455,14 +455,20 @@ describe('chat turns through the sidecar', () => {
     expect(marks).toEqual([true, undefined])
   })
 
-  it('publishes a live talk check-in after five seconds in a spoken tool call', async () => {
+  // TAL-3087: fast tools finish between model steps; the turn's check-in stays armed until its reply streams.
+  it('publishes a live talk check-in five seconds into a spoken multi-tool turn and stops it once the reply streams', async () => {
     const sid = await newSession(s)
     const finished = deferred()
     const originalAux = sidecar.responderFor('aux.complete')
     const checkin = vi.fn((_params: { task: string; messages: Json[] }) => ({ model: 'test-voice', text: 'I’m still checking the sample logs.', usage: null }))
     sidecar.respond('aux.complete', (params, emit, opts) => params.task === 'voice_chat' ? checkin(params) : originalAux!(params, emit, opts))
+    let emitLive!: (frame: { event: string; data: Json }) => void
     sidecar.respond('chat.start', async (params, emit) => {
-      emit({ event: 'tool', data: { name: 'read_file', args: {}, tid: 'sample-tool' } })
+      emitLive = emit
+      for (const [name, tid] of [['search_files', 'search-tool'], ['read_file', 'sample-tool']]) {
+        emit({ event: 'tool', data: { name, args: {}, tid } })
+        emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name, preview: 'ok', args: {}, tid, is_error: false } })
+      }
       await finished.promise
       return completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'The logs are ready.' }])
     })
@@ -475,7 +481,8 @@ describe('chat turns through the sidecar', () => {
       expect(new TextDecoder().decode(first.value as Uint8Array)).toContain('event: initial')
       vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
       streamId = str((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Check my sample logs', voice_turn: true }))).stream_id)
-      await s.sse(`/api/chat/stream?stream_id=${streamId}`, (frame) => frame.event === 'tool')
+      let completions = 0
+      await s.sse(`/api/chat/stream?stream_id=${streamId}`, (frame) => frame.event === 'tool_complete' && ++completions === 2)
       await vi.advanceTimersByTimeAsync(4_999)
       expect(checkin).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1)
@@ -492,6 +499,10 @@ describe('chat turns through the sidecar', () => {
       }
       expect(received).toContain('event: talk_checkin')
       expect(received).toContain(`"work_id":"${streamId}"`)
+      emitLive({ event: 'token', data: { text: 'The logs are ready.' } })
+      await s.sse(`/api/chat/stream?stream_id=${streamId}`, (frame) => frame.event === 'token')
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(checkin).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()
       controller.abort()
