@@ -13,6 +13,10 @@ final class FakeTalkConversation: TalkConversation {
     var talkTurnIsRunning = false
     var talkTurnFailure: String?
     var talkNeedsAttention = false
+    var talkEventsURL: URL?
+    /// What the transcript shows once `refreshTalkReply()` has read it afresh; nil keeps the reply as it is.
+    @ObservationIgnored var refreshedReplyText: String?
+    @ObservationIgnored private(set) var refreshCount = 0
     @ObservationIgnored let speech = FakeTalkSpeech()
     @ObservationIgnored private(set) var sentTurns: [String] = []
     @ObservationIgnored private(set) var played: [any ListenAudioPlaying] = []
@@ -30,6 +34,11 @@ final class FakeTalkConversation: TalkConversation {
 
     @ObservationIgnored private(set) var prepareCount = 0
     func prepareSpokenTurn() { prepareCount += 1 }
+
+    func refreshTalkReply() async {
+        refreshCount += 1
+        if let refreshedReplyText { talkReplyText = refreshedReplyText }
+    }
 
     func sendSpokenTurn(_ text: String) async -> TalkSendResult {
         sentTurns.append(text)

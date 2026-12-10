@@ -58,6 +58,7 @@ public final class TalkModeController {
     @ObservationIgnored private let makeDataPlayer: @MainActor (Data) throws -> any ListenAudioPlaying
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let makeEventStream: @MainActor () -> any SessionEventStreaming
 
     @ObservationIgnored private var timing = TalkTiming.agentDefaults
     /// Bumped by every transition, so a callback from an earlier step changes nothing.
@@ -97,9 +98,11 @@ public final class TalkModeController {
         makeDataPlayer: @escaping @MainActor (Data) throws -> any ListenAudioPlaying,
         clock: any Clock<Duration> = ContinuousClock(),
         defaults: UserDefaults = .standard,
-        locksBackgroundWork: @escaping @MainActor () -> Bool = { false }
+        locksBackgroundWork: @escaping @MainActor () -> Bool = { false },
+        makeEventStream: @escaping @MainActor () -> any SessionEventStreaming = { SessionEventStreamClient() }
     ) {
         self.locksBackgroundWork = locksBackgroundWork
+        self.makeEventStream = makeEventStream
         self.audioSession = audioSession
         self.thinkingTone = thinkingTone
         self.holdScreen = holdScreen
@@ -386,15 +389,23 @@ public final class TalkModeController {
 
     private func speakFinishedReply(_ generation: Int) async {
         guard await turnFinished(generation) else { return }
-        guard let speech = conversation?.talkSpeech,
-              let text = conversation?.talkReplyText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty
-        else { return await listen(generation) }
+        // CarPlay and a locked phone have no chat screen syncing the transcript, so a wakeup's reply is read afresh.
+        if Self.replyText(conversation) == nil {
+            await conversation?.refreshTalkReply()
+            guard self.generation == generation else { return }
+        }
+        guard let speech = conversation?.talkSpeech, let text = Self.replyText(conversation) else { return await listen(generation) }
         stopCheckin()
         let player = await readAloud(text, speech: speech)
         guard self.generation == generation else { return }
         guard let player else { return end(.failed(Self.playbackFailure)) }
         activePlayer = player
         beginSpeaking(player, generation)
+    }
+
+    private static func replyText(_ conversation: (any TalkConversation)?) -> String? {
+        guard let text = conversation?.talkReplyText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
     }
 
     private func beginSpeaking(_ player: any ListenAudioPlaying, _ generation: Int) {
@@ -609,9 +620,14 @@ public final class TalkModeController {
         checkinFeed = nil
         checkinURL = url
         guard let url else { return }
-        let client = SessionEventStreamClient()
+        let client = makeEventStream()
         checkinFeed = Task { [weak self] in
-            await SessionEventsMonitor.run(url: url, client: client, onChange: { _ in }, onTalkCheckin: { sessionID, text in
+            // The feed runs with no chat screen too, so CarPlay and a locked phone hear wakeups; the chat screen's
+            // own announcement of the same turn is dropped by `receiveSpokenWakeup`.
+            await SessionEventsMonitor.run(url: url, client: client, onChange: { _ in }, onSpokenTurn: { sessionID, streamID, turnID in
+                guard let self, let conversation = self.conversation else { return }
+                self.receiveSpokenWakeup(sessionID: sessionID, streamID: streamID, turnID: turnID, in: conversation)
+            }, onTalkCheckin: { sessionID, text in
                 self?.receiveCheckin(sessionID: sessionID, text: text)
             })
         }
@@ -623,8 +639,8 @@ public final class TalkModeController {
             guard let stream = activePlayer as? any TalkStreamingAudioPlaying,
                   !stream.hasBufferedAudio, conversation?.talkTurnIsRunning == true else { return false }
         } else if state == .muted { return false }
+        // A heads-up written before tools run leaves the turn thinking with no reply audio, so a check-in still plays.
         if state == .listening, heardSpeech || !recognizer.talkTranscript.isEmpty { return false }
-        if state == .thinking, conversation?.talkReplyText?.isEmpty == false { return false }
         return recognizer.talkInputLevel < Self.voiceThreshold
     }
 

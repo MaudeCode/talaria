@@ -83,6 +83,18 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(viewModel.talkReplyText, "The first part.\n\nThe second part.")
     }
 
+    /// CarPlay has no chat screen syncing the transcript, so a wakeup's settled reply is read afresh (TAL-3088).
+    func testAWakeupsSettledReplyIsReadAfreshFromTheSession() async throws {
+        let session = String(decoding: try sharedContractFixture("spoken-reply"), as: UTF8.self)
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: #"{"session":\#(session)}"#))
+        viewModel.adoptSpokenWakeup(streamID: "wake-stream", turnID: "spoken-turn")
+        XCTAssertNil(viewModel.talkReplyText)
+
+        await viewModel.refreshTalkReply()
+
+        XCTAssertEqual(viewModel.talkReplyText, "The first part.\n\nThe second part.")
+    }
+
     func testTalkReplyIsAbsentWhenTheSettledTranscriptCannotPairIt() async throws {
         let rows: [(name: String, messages: String)] = [
             ("transcript rows have no turn ID", """

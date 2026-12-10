@@ -63,6 +63,8 @@ public protocol TalkConversation: AnyObject {
     func adoptSpokenWakeup(streamID: String, turnID: String)
     /// Live or settled reply text for the spoken turn.
     var talkReplyText: String? { get }
+    /// Reads the transcript afresh, for a reply no chat screen has synced, such as a wakeup's in CarPlay (TAL-3088).
+    func refreshTalkReply() async
     /// Whether the newest turn still runs.
     var talkTurnIsRunning: Bool { get }
     /// Why the newest turn failed, once it has ended; nil when it succeeded.

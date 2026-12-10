@@ -15,6 +15,8 @@ final class TalkModeControllerTests: XCTestCase {
     var appLocked = false
     var streamPlayers: [FakeTalkStreamPlayer] = []
     private var dataPlayers: [(audio: String, player: SpyListenAudioPlayer)] = []
+    /// The chat's Talk event feed; each connection replays its next scripted attempt.
+    var eventStream = ScriptedSessionEventClient(attempts: [])
     var controller: TalkModeController!
 
     override func setUp() async throws {
@@ -28,6 +30,7 @@ final class TalkModeControllerTests: XCTestCase {
         appLocked = false
         streamPlayers = []
         dataPlayers = []
+        eventStream = ScriptedSessionEventClient(attempts: [])
         controller = TalkModeController(
             audioSession: session,
             thinkingTone: tone,
@@ -44,7 +47,8 @@ final class TalkModeControllerTests: XCTestCase {
             },
             clock: clock,
             defaults: defaults,
-            locksBackgroundWork: { [unowned self] in appLocked }
+            locksBackgroundWork: { [unowned self] in appLocked },
+            makeEventStream: { [unowned self] in eventStream }
         )
     }
 
@@ -131,6 +135,21 @@ final class TalkModeControllerTests: XCTestCase {
         try await say("A new question")
         try await waitUntil { self.conversation.sentTurns == ["A new question"] }
         XCTAssertTrue(speech.readAloudTexts.isEmpty)
+    }
+
+    /// A short heads-up before tools run fills the reply text; the turn still thinks, so a check-in plays.
+    func testACheckinSpeaksAfterAnInterimHeadsUpWhileTheTurnThinks() async throws {
+        speech.useLiveStream()
+        speech.serverAudio = Data("check-in".utf8)
+        try await startListening()
+        try await say("Check the timetable")
+        try await waitUntil { self.speech.openedStreamCount == 1 }
+        conversation.talkReplyText = "Let me look that up."
+
+        controller.receiveCheckin(sessionID: "session-1", text: "Still checking.")
+        try await waitUntil { self.controller.state == .speaking }
+        XCTAssertEqual(controller.caption, "Still checking.")
+        XCTAssertEqual(dataPlayers.map(\.audio), ["check-in"])
     }
 
     func testCheckinSpeaksInALiveReplyGapAndYieldsToMoreAudio() async throws {
@@ -267,6 +286,39 @@ final class TalkModeControllerTests: XCTestCase {
         conversation.finishPlayback()
         try await waitUntil { self.speech.openedTurnIDs.count == 2 }
         XCTAssertEqual(speech.openedTurnIDs, ["turn-1", "wake-1"])
+    }
+
+    /// CarPlay and a locked phone have no chat screen: the wakeup arrives on Talk mode's own event feed, and the chat
+    /// screen's copy of the same announcement is not spoken again.
+    func testAWakeupOnTalkModesOwnFeedSpeaksOnceWhenTheChatScreenAnnouncesItToo() async throws {
+        speech.useLiveStream()
+        conversation.talkEventsURL = URL(string: "https://example.test/api/session/stream?session_id=session-1&talk=1")
+        eventStream = ScriptedSessionEventClient(attempts: [[
+            .frame(.spokenTurnStarted(sessionID: "session-1", streamID: "wake-stream-1", turnID: "wake-1", source: nil)),
+            .fail
+        ]])
+        controller.start(in: conversation, recognizer: recognizer)
+        try await waitUntil { self.eventStream.stopCount == 1 }
+        XCTAssertEqual(controller.state, .thinking, "the feed's wakeup starts its reply")
+
+        receiveWakeup()
+        try await waitUntil { self.streamPlayers.count == 1 }
+        speech.yield("result")
+        speech.finishStream()
+        try await waitUntil { self.controller.state == .speaking && self.streamPlayers.first?.inputFinished == true }
+        conversation.finishPlayback()
+        try await waitForListening(after: 0)
+        XCTAssertEqual(speech.openedTurnIDs, ["wake-1"])
+    }
+
+    /// With no chat screen syncing the transcript, a wakeup's finished reply is read afresh before it is spoken.
+    func testAWakeupsFinishedReplyIsReadAfreshWhenTheTranscriptLacksIt() async throws {
+        conversation.refreshedReplyText = "The build finished."
+        try await startListening()
+        receiveWakeup()
+        try await waitUntil { self.controller.state == .speaking }
+        XCTAssertEqual(conversation.refreshCount, 1)
+        XCTAssertEqual(speech.readAloudTexts, ["The build finished."])
     }
 
     func receiveWakeup() {

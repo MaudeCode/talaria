@@ -7905,6 +7905,8 @@ extension ChatViewModel: TalkConversation {
         return Self.nonEmpty(parts.joined(separator: "\n\n"))
     }
 
+    public func refreshTalkReply() async { await refreshSession() }
+
     public var talkTurnIsRunning: Bool {
         if let spokenRun, spokenRun.automatic { return activeStreamID == spokenRun.streamID }
         return activeStreamID != nil || isStartingChat
