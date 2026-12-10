@@ -510,7 +510,14 @@ public final class TalkModeController {
         isVoiced = false
     }
 
+    /// An interruption or a lost route may have deactivated the audio session, and capture in an inactive session hears
+    /// silence; one that cannot come back ends Talk mode with its error (TAL-3088).
     private func resumeListening() {
+        do {
+            try audioSession.activate()
+        } catch {
+            return end(.failed(error.localizedDescription))
+        }
         let generation = advance()
         work = Task { [weak self] in await self?.listen(generation) }
         state = .listening

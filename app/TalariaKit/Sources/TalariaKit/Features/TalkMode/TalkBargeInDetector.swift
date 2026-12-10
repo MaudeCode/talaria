@@ -13,7 +13,8 @@ public struct TalkBargeInTiming: Equatable, Sendable {
 }
 
 /// The Agent's barge-in rule over microphone level readings (TAL-2857), the same rule Web's `BargeInDetector` applies
-/// (TAL-2856). Readings calibrate the room's floor; once playback starts, the floor is the mean of the last 300 ms.
+/// (TAL-2856). Readings calibrate the room's floor; once playback starts, the floor is the mean of the last 300 ms, or of
+/// playback's first 300 ms when it started before any reading (TAL-3088).
 /// After the grace window, input above floor × multiplier (and at least a voice's level) for 200 ms in a row triggers
 /// once. Levels are the 0 to 1 meter readings of `AudioLevel.normalized`; "times louder" compares their linear
 /// amplitudes, as Web's linear level does. Times are offsets on the caller's clock.
@@ -26,6 +27,8 @@ public struct TalkBargeInDetector {
     private let voiceAmplitude: Double
     private var room = TalkRoomLevel(span: calibration)
     private var threshold: Double?
+    /// Playback started with no readings: its opening measures the room.
+    private var calibratesOpening = false
     private var playbackStart = Duration.zero
     private var aboveSince: Duration?
     private var fired = false
@@ -38,12 +41,17 @@ public struct TalkBargeInDetector {
     }
 
     /// Playback starts: the floor is the readings of the last 300 ms, so each playback measures its own room. With no
-    /// readings nothing can trigger.
+    /// readings, a fast or cached reply's, the first 300 ms of playback measure it instead.
     public mutating func playbackStarted(at time: Duration) {
-        let floor = room.amplitudes(since: time - Self.calibration)
-        threshold = floor.isEmpty ? nil : max(voiceAmplitude, floor.reduce(0, +) / Double(floor.count) * multiplier)
+        threshold = floor(since: time - Self.calibration)
+        calibratesOpening = threshold == nil
         playbackStart = time
         aboveSince = nil
+    }
+
+    private func floor(since time: Duration) -> Double? {
+        let floor = room.amplitudes(since: time)
+        return floor.isEmpty ? nil : max(voiceAmplitude, floor.reduce(0, +) / Double(floor.count) * multiplier)
     }
 
     /// One reading. Returns when the interrupting input began, once it has held long enough; nil otherwise and after
@@ -51,6 +59,10 @@ public struct TalkBargeInDetector {
     public mutating func sample(at time: Duration, level: Double) -> Duration? {
         guard !fired else { return nil }
         room.record(level, at: time)
+        if calibratesOpening, time >= playbackStart + Self.calibration {
+            calibratesOpening = false
+            threshold = floor(since: playbackStart)
+        }
         guard let threshold, time >= playbackStart + grace, AudioLevel.amplitude(normalized: level) > threshold else {
             aboveSince = nil
             return nil

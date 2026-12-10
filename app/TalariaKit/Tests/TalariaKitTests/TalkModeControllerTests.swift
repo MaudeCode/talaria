@@ -479,6 +479,32 @@ final class TalkModeControllerTests: XCTestCase {
         XCTAssertEqual(conversation.played.count, 1)
     }
 
+    /// The phone call, Siri or navigation prompt deactivated Talk mode's audio session; listening activates it again
+    /// first, after the interruption and after an unmute (TAL-3088).
+    func testListeningAgainActivatesTheAudioSessionFirst() async throws {
+        try await startListening()
+        session.send(.interruptionBegan)
+        session.send(.interruptionEnded(shouldResume: true))
+        try await waitForListening(after: 1)
+        XCTAssertEqual(session.activateCount, 2)
+
+        controller.toggleMute()
+        controller.toggleMute()
+        try await waitForListening(after: 2)
+        XCTAssertEqual(session.activateCount, 3)
+    }
+
+    /// A session that cannot come back ends Talk mode with its error instead of recording silence.
+    func testAnAudioSessionThatCannotComeBackEndsTalkModeWithItsError() async throws {
+        try await startListening()
+        session.send(.routeLost)
+        session.activateError = NSError(domain: "Talk", code: 1, userInfo: [NSLocalizedDescriptionKey: "The audio session is busy."])
+        controller.toggleMute()
+
+        try await assertEnded(.failed("The audio session is busy."), "reactivation")
+        XCTAssertEqual(recognizer.startCount, 1)
+    }
+
     func testLosingTheRouteMutesUntilTheUserUnmutes() async throws {
         _ = try await speakStreamedReply()
         session.send(.routeLost)
