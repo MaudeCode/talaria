@@ -909,7 +909,8 @@ export class SessionService {
 
   sessionGateReads(sid: string): SessionGateReads {
     const profile = this.deps.activeProfile()
-    const dbPath = this.stateDbPath(profile)
+    // Resolved per read: chat start makes these before any check, and an unresolvable home must fail closed there (403).
+    const dbPath = (): string => this.stateDbPath(profile)
     const owners = new Map<string, Promise<Map<string, StateDbSessionSource> | null>>()
     let row: Promise<ReturnType<typeof stateDbSessionRow>> | undefined
     let meta: Promise<Row | null> | undefined
@@ -920,7 +921,7 @@ export class SessionService {
     const claudeCode = isClaudeCodeSessionId(sid)
     const read = (): Promise<StateDbRead> => transcript ??= claudeCode
       ? (this.deps.claudeCode?.messages(sid) ?? Promise.resolve([])).then((rows) => ({ ...failedStateDbRead(), ok: true, rows }))
-      : stateDbSessionReadAsync({ ...failedStateDbRead(), reason: TRANSCRIPT_UNREADABLE }, 'stateDbSessionRead', dbPath, sid, { stitch: true, display: true })
+      : stateDbSessionReadAsync({ ...failedStateDbRead(), reason: TRANSCRIPT_UNREADABLE }, 'stateDbSessionRead', dbPath(), sid, { stitch: true, display: true })
     return {
       sid,
       owners: (ownerProfile = profile) => {
@@ -928,15 +929,15 @@ export class SessionService {
         if (!pending) { pending = this.stateDbSources([sid], ownerProfile); owners.set(ownerProfile, pending) }
         return pending
       },
-      row: () => row ??= stateDbSessionReadAsync(null, 'stateDbSessionRow', dbPath, sid),
+      row: () => row ??= stateDbSessionReadAsync(null, 'stateDbSessionRow', dbPath(), sid),
       meta: () => meta ??= this.lookupCliMeta(sid),
-      context: () => context ??= stateDbSessionReadAsync([], 'stateDbSessionMessages', dbPath, sid, { stitch: false }),
+      context: () => context ??= stateDbSessionReadAsync([], 'stateDbSessionMessages', dbPath(), sid, { stitch: false }),
       transcript: read,
       // A Claude Code transcript is a local file, not state.db: its size comes from the one read of it.
       summary: () => summary ??= claudeCode
         ? read().then((r) => ({ count: r.rows.length, last: r.rows.reduce((last, m) => Math.max(last, Number(m.timestamp) || 0), 0) || null, reason: null }))
-        : stateDbSessionReadAsync({ count: 0, last: null, reason: TRANSCRIPT_UNREADABLE }, 'stateDbSessionMessageSummary', dbPath, sid),
-      existing: () => existing ??= agentSessionRowsExistingAsync(dbPath, [sid]),
+        : stateDbSessionReadAsync({ count: 0, last: null, reason: TRANSCRIPT_UNREADABLE }, 'stateDbSessionMessageSummary', dbPath(), sid),
+      existing: () => existing ??= agentSessionRowsExistingAsync(dbPath(), [sid]),
     }
   }
 
