@@ -30,6 +30,7 @@
 		A06100000000000000000003 /* ProviderQuotaWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A06100000000000000000004 /* ProviderQuotaWidgetTests.swift */; };
 		E14790000000000000000014 /* NeedsYouWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E14790000000000000000002 /* NeedsYouWidgetTests.swift */; };
 		E22300000000000000000101 /* CarPlayWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E22300000000000000000100 /* CarPlayWidgetTests.swift */; };
+		E30840000000000000000101 /* CarPlayTemplateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30840000000000000000100 /* CarPlayTemplateTests.swift */; };
 		26AB000000000000000000B4 /* ProvidersViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26AB000000000000000000F4 /* ProvidersViewTests.swift */; };
 		B2859A000000000000000003 /* AssistantVoiceHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2859A000000000000000004 /* AssistantVoiceHostedTests.swift */; };
 		759A00000000000000000003 /* UpdateSummaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759A00000000000000000004 /* UpdateSummaryTests.swift */; };
@@ -921,6 +922,7 @@
 		A06100000000000000000004 /* ProviderQuotaWidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderQuotaWidgetTests.swift; sourceTree = "<group>"; };
 		E14790000000000000000002 /* NeedsYouWidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeedsYouWidgetTests.swift; sourceTree = "<group>"; };
 		E22300000000000000000100 /* CarPlayWidgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayWidgetTests.swift; sourceTree = "<group>"; };
+		E30840000000000000000100 /* CarPlayTemplateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayTemplateTests.swift; sourceTree = "<group>"; };
 		26AB000000000000000000F4 /* ProvidersViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProvidersViewTests.swift; sourceTree = "<group>"; };
 		B2859A000000000000000004 /* AssistantVoiceHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantVoiceHostedTests.swift; sourceTree = "<group>"; };
 		759A00000000000000000004 /* UpdateSummaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateSummaryTests.swift; sourceTree = "<group>"; };
@@ -1142,6 +1144,7 @@
 				A06100000000000000000004 /* ProviderQuotaWidgetTests.swift */,
 				E14790000000000000000002 /* NeedsYouWidgetTests.swift */,
 				E22300000000000000000100 /* CarPlayWidgetTests.swift */,
+				E30840000000000000000100 /* CarPlayTemplateTests.swift */,
 				26AB000000000000000000F4 /* ProvidersViewTests.swift */,
 				B2859A000000000000000004 /* AssistantVoiceHostedTests.swift */,
 				759A00000000000000000004 /* UpdateSummaryTests.swift */,
@@ -2306,6 +2309,7 @@
 				A06100000000000000000003 /* ProviderQuotaWidgetTests.swift in Sources */,
 				E14790000000000000000014 /* NeedsYouWidgetTests.swift in Sources */,
 				E22300000000000000000101 /* CarPlayWidgetTests.swift in Sources */,
+				E30840000000000000000101 /* CarPlayTemplateTests.swift in Sources */,
 				26AB000000000000000000B4 /* ProvidersViewTests.swift in Sources */,
 				B2859A000000000000000003 /* AssistantVoiceHostedTests.swift in Sources */,
 				759A00000000000000000003 /* UpdateSummaryTests.swift in Sources */,

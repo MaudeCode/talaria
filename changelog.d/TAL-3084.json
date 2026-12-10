@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Tapping Mute, Resume, End, Chats or Dismiss on the CarPlay screen no longer closes Talaria.",
+      "highlight": false
+    }
+  ]
+}
