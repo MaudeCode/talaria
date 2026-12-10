@@ -241,6 +241,38 @@ final class HostedViewTests: XCTestCase {
         XCTAssertEqual(taps, 1)
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Heading"))
     }
+
+    /// Hosted text inputs (`UITextView` and `UITextField`) default to a local zero-frame input view so ordinary hosted
+    /// tests do not connect to the simulator's remote software keyboard service (`_UIRemoteKeyboards`), whose XPC and
+    /// rendering stalled a loaded runner inside `DuoFoldHostedTests` (TAL-3073).
+    func testAHostedTextViewUsesALocalInputViewByDefault() throws {
+        let window = try hostWindow(Color.clear)
+        let editor = UITextView(frame: CGRect(x: 16, y: 100, width: 300, height: 44))
+        let field = UITextField(frame: CGRect(x: 16, y: 160, width: 300, height: 44))
+        window.addSubview(editor)
+        window.addSubview(field)
+        defer {
+            editor.resignFirstResponder()
+            field.resignFirstResponder()
+            editor.removeFromSuperview()
+            field.removeFromSuperview()
+        }
+        let inputView = try XCTUnwrap(editor.inputView, "A hosted text view must use a local input view by default")
+        XCTAssertEqual(inputView.frame, .zero)
+        XCTAssertTrue(editor.inputView === inputView, "The local input view must be stable per text view")
+        XCTAssertTrue(editor.becomeFirstResponder())
+        editor.insertText("Local input")
+        XCTAssertEqual(editor.text, "Local input")
+        XCTAssertTrue(editor.resignFirstResponder())
+
+        let fieldInputView = try XCTUnwrap(field.inputView, "A hosted text field must use a local input view by default")
+        XCTAssertEqual(fieldInputView.frame, .zero)
+        XCTAssertTrue(field.inputView === fieldInputView, "The local input view must be stable per text field")
+        XCTAssertTrue(field.becomeFirstResponder())
+        field.insertText("Field input")
+        XCTAssertEqual(field.text, "Field input")
+        XCTAssertTrue(field.resignFirstResponder())
+    }
 }
 
 /// A fixture's teardown ends the work its screens left pending before its cache goes (TAL-1097). SwiftData traps on a
@@ -318,6 +350,21 @@ final class FixtureTeardownTests: XCTestCase {
         let held = await awaitCondition { UITestFixtureHold.shared.pendingCount > 0 }
         XCTAssertTrue(held, "The list's reload never reached the fixture")
         throw SetupFailure()
+    }
+
+    /// `FixtureApp` installs a test-owned Live Activity spy at `PlatformHooks.liveActivityManager` so screens opened
+    /// through `SessionListView` / `ChatView.makeViewModel` never start or leak real ActivityKit activities (TAL-3073).
+    func testFixtureAppIsolatesTheLiveActivityPlatformHook() async throws {
+        let fixture = try FixtureApp(for: self)
+        XCTAssertTrue(
+            PlatformHooks.liveActivityManager() is SpyChatLiveActivityManager,
+            "FixtureApp must isolate PlatformHooks.liveActivityManager while open"
+        )
+        await fixture.tearDown()
+        XCTAssertFalse(
+            PlatformHooks.liveActivityManager() is SpyChatLiveActivityManager,
+            "FixtureApp teardown must restore PlatformHooks.liveActivityManager"
+        )
     }
 }
 

@@ -88,6 +88,8 @@ final class ComposerDropHostedTests: XCTestCase {
     /// Focusing the editor raises the keyboard, which lifts the composer whenever its frame arrives: on a slow runner,
     /// after a drop has aimed at the composer (TAL-1614). The drop still lands on the composer.
     func testADropLandsWhenTheKeyboardLiftsTheComposerAfterItsAim() async throws {
+        HostedScene.usesSystemKeyboard = true
+        defer { HostedScene.usesSystemKeyboard = false }
         let window = try await hostFixtureChat(size: HostedSize.padLandscape)
         let shown = try await awaitKeyboard(UIResponder.keyboardDidShowNotification) {
             try await self.typeIntoComposer("Hello", in: window)

@@ -52,6 +52,9 @@ final class FixtureApp {
     @ObservationIgnored private weak var testCase: XCTestCase?
     /// Fixtures not yet torn down; the warm-up, whose teardown blocks never run, tears its own down through it.
     private static var open: [FixtureApp] = []
+    /// The app host's Live Activity factory, replaced while any fixture is open so screens opened through
+    /// `SessionListView` / `ChatView.makeViewModel` never start or leak real ActivityKit activities (TAL-3073).
+    private static var installedLiveActivityManager: (() -> any AgentLiveActivityManaging)?
     nonisolated(unsafe) private static var busyCacheKey: UInt8 = 0
 
     var client: APIClient { environment.client }
@@ -80,6 +83,10 @@ final class FixtureApp {
         )
         self.testCase = testCase
         UITestCacheOwnerHook.created = { [weak self] in self?.cacheOwners.add($0) }
+        if Self.open.isEmpty {
+            Self.installedLiveActivityManager = PlatformHooks.liveActivityManager
+            PlatformHooks.liveActivityManager = { SpyChatLiveActivityManager() }
+        }
         Self.open.append(self)
         // The block holds the fixture, and so its cache, until its work has ended, whether the test passed, failed or threw.
         testCase.addTeardownBlock { @MainActor in await self.tearDown() }
@@ -108,7 +115,13 @@ final class FixtureApp {
         FixtureLaunchArguments.scenario = []
         UITestFixtureURLProtocol.resetForHostedTest()
         Self.open.removeAll { $0 === self }
-        if Self.open.isEmpty { UserDefaults.standard.removeObject(forKey: ComposerVisibilitySettings.talkModeKey) }
+        if Self.open.isEmpty {
+            UserDefaults.standard.removeObject(forKey: ComposerVisibilitySettings.talkModeKey)
+            if let installed = Self.installedLiveActivityManager {
+                PlatformHooks.liveActivityManager = installed
+                Self.installedLiveActivityManager = nil
+            }
+        }
         self.cache = nil
     }
 

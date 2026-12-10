@@ -107,6 +107,8 @@ private struct ChatStreamTickHarness {
 
     init(test: XCTestCase) async throws {
         StreamingTextFadeLab.shared.fadeDuration = Self.heldFadeDuration
+        HostedScene.usesSystemKeyboard = true
+        test.addTeardownBlock { MainActor.assumeIsolated { HostedScene.usesSystemKeyboard = false } }
         let fixture = try FixtureApp(for: test)
         let stream = ScriptedSSEStreamingClient()
         let summary = SessionSummary(sessionId: "session-budget", title: "Stream tick budget")
