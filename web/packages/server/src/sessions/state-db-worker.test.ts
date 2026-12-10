@@ -215,6 +215,15 @@ describe('admission authority queue isolation (TAL-1437)', () => {
     } finally { hold.release(); try { await Promise.all([listing, response]) } finally { hold.restore() } }
   })
 
+  it('reads ownership once for admission and once for the pre-dispatch recheck (TAL-3092)', async () => {
+    const res = await post(s, '/api/chat/start', { session_id: 'authority-web', message: 'hello' })
+    expect(res.status, await res.clone().text()).toBe(200)
+    await s.deps.turns.finished(String((await res.json() as Json).stream_id))
+    const dispatch = s.logs.map((line) => line.includes('"event":"chat_start_timing"') ? JSON.parse(line.slice(line.indexOf('{'))) as Json : null)
+      .findLast((record) => record?.stage === 'dispatch' && record.session_key === timingKey('authority-web'))!
+    expect((dispatch.state_db_reads as Record<string, { count: number }>)['authority.stateDbSessionSources']!.count).toBe(2)
+  })
+
   it.each(['stateDbSessionMessages', 'stateDbSettlementRead'] as const)('answers source, existence and local-target probes before releasing %s', async (read) => {
     const hold = holdWorkerRead((r) => r.op === 'session' && r.read === read)
     const transcript = read === 'stateDbSessionMessages'

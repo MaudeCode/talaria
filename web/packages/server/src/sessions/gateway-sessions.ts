@@ -20,7 +20,7 @@ import { PendingPrompts } from './pending.js'
 import { OWNER_IMAGE_MIMES, ownerImages } from './owner-images.js'
 import { wrapExportHtml, renderSessionHtml, renderSessionMarkdown } from './export.js'
 import { approvalAllows, clarifyReply } from './pending.js'
-import type { SessionService } from './service.js'
+import type { SessionGateReads, SessionService } from './service.js'
 import { HttpFailure } from './service.js'
 import type { SessionChannels, StreamRegistry } from './streams.js'
 import { SessionNotices } from './notices.js'
@@ -700,9 +700,9 @@ export class GatewaySessions {
     return { release: () => { signal.removeEventListener('abort', release); release() }, ended: observation.ended }
   }
 
-  private async target(sid: string, profile = this.deps.activeProfile(), requireKnownOwnership = false): Promise<Target | null> {
+  private async target(sid: string, profile = this.deps.activeProfile(), requireKnownOwnership = false, reads?: SessionGateReads): Promise<Target | null> {
     if (sid.length === 0 || sid !== sid.trim()) return null
-    const sources = await this.deps.service.stateDbSources([sid], profile)
+    const sources = await (reads?.sid === sid ? reads.owners(profile) : this.deps.service.stateDbSources([sid], profile))
     if (requireKnownOwnership && !sources) throw new HttpFailure(503, 'Agent session ownership could not be verified')
     const owner = sources?.get(sid)
     if (typeof owner !== 'object') return null
@@ -747,7 +747,8 @@ export class GatewaySessions {
     return [...ids]
   }
 
-  async isOwned(sid: string): Promise<boolean> { return (await this.target(sid)) !== null }
+  /** `reads` shares this owner read with the gate sequence that follows it (TAL-3092). */
+  async isOwned(sid: string, reads?: SessionGateReads): Promise<boolean> { return (await this.target(sid, undefined, false, reads)) !== null }
   /**
    * TAL-1579: whether a native owner holds the session in `profile`: any canonical source, usable here or not, since its
    * work never runs in this server's Agent. null when ownership could not be read, which `isOwned` reports as false.

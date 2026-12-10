@@ -261,8 +261,12 @@ interface ReadonlyStateDb {
   dev: bigint
   mtimeNs: bigint
   schemaVersion: number | null
+  /** SQLite's `data_version`: it changes on every commit by another connection, so equal values mean an unchanged database. */
+  dataVersion: number | null
   columns: Map<string, Set<string>>
   indexes: Map<string, Set<string>>
+  /** Ownership receipts matching a sorted segment set, valid only for `dataVersion` (TAL-3092). */
+  receiptScans: Map<string, { key: string; value: unknown }[]>
 }
 
 /** Bound descriptors and page caches even when deleted profiles are never read again. */
@@ -292,7 +296,7 @@ function openStateDbReadonly(dbPath: string, busyTimeoutMs = STATE_DB_BUSY_TIMEO
   if (!cached) {
     if (readonlyStateDbs.size >= STATE_DB_HANDLE_CACHE_MAX) closeStateDbs([readonlyStateDbs.keys().next().value!])
     const db = new DatabaseSync(dbPath, { readOnly: true, timeout: busyTimeoutMs })
-    cached = { db, ino, dev, mtimeNs, schemaVersion: null, columns: new Map(), indexes: new Map() }
+    cached = { db, ino, dev, mtimeNs, schemaVersion: null, dataVersion: null, columns: new Map(), indexes: new Map(), receiptScans: new Map() }
     schemaCaches.set(db, cached)
   }
   readonlyStateDbs.delete(dbPath)
@@ -303,11 +307,14 @@ function openStateDbReadonly(dbPath: string, busyTimeoutMs = STATE_DB_BUSY_TIMEO
     // The schema cookie and all probes/queries must describe the same committed snapshot.
     db.exec('BEGIN')
     const version = (db.prepare('PRAGMA schema_version').get() as { schema_version: number }).schema_version
+    const dataVersion = (db.prepare('PRAGMA data_version').get() as { data_version: number }).data_version
+    if (cached.schemaVersion !== version || cached.dataVersion !== dataVersion) cached.receiptScans.clear()
     if (cached.schemaVersion !== version) {
       cached.columns.clear()
       cached.indexes.clear()
       cached.schemaVersion = version
     }
+    cached.dataVersion = dataVersion
     return db
   } catch (error) {
     closeStateDbs([dbPath])
@@ -365,6 +372,27 @@ function lastMessageTimestamp(indexed: boolean, alias = 'm'): string {
 
 interface LocalLineage { owner: string; ids: string[]; context: string[]; rows: Dict[]; title: unknown }
 const LOCAL_POLICY_PREFIX = 'gateway.local_policy.v1:'
+/**
+ * TAL-3092: the receipts `sessionSources`' fallback must see, filtered in SQLite so unrelated receipts (megabytes of
+ * embedded config) never reach JavaScript: every one JavaScript would refuse, then every one naming a segment of ?3. CASE
+ * keeps malformed JSON away from the JSON functions. SQLite reads the first of duplicate keys and JSON.parse the last,
+ * and json_tree paths keep an escaped key's spelling (`lin\u0065age`) where JSON.parse decodes it, so a receipt with
+ * either at the top level or in `entry` passes too. The scalar calls share SQLite's parse cache; the one json_tree walk
+ * is the only reparse.
+ */
+const RECEIPT_SCAN = `SELECT key, value FROM state_meta WHERE key GLOB ?1 AND CASE
+  WHEN key = ?2 OR typeof(value) != 'text' OR NOT json_valid(value) THEN 1
+  WHEN json_type(value) != 'object' OR json_type(value, '$.session_id') IS NOT 'text' OR json_type(value, '$.entry') IS NOT 'object'
+    OR json_type(value, '$.entry.session_id') IS NOT 'text'
+    OR json_array_length(value, '$.lineage') = 0 THEN 1
+  ELSE json_extract(value, '$.session_id') IN (SELECT value FROM json_each(?3))
+    OR json_extract(value, '$.legacy_session_id') IN (SELECT value FROM json_each(?3))
+    OR json_extract(value, '$.entry.session_id') IN (SELECT value FROM json_each(?3))
+    OR (SELECT count(*) FILTER (WHERE path != '$.lineage') != count(DISTINCT fullkey) FILTER (WHERE path != '$.lineage')
+        OR max(path IN ('$', '$.entry') AND instr(fullkey, char(92)) > 0)
+        OR max(path = '$.lineage' AND (type != 'text' OR value IN (SELECT value FROM json_each(?3))))
+      FROM json_tree(state_meta.value) WHERE path IN ('$', '$.entry', '$.lineage'))
+  END ORDER BY key`
 
 /** Read-only equivalent of Agent validate_local_lineage. A receipt, never a reset edge alone, proves ownership. */
 function localLineages(db: DatabaseSync, sid?: string): Map<string, LocalLineage> {
@@ -838,7 +866,16 @@ function sessionSources(db: DatabaseSync, cols: Set<string>, ids: string[]): Map
   }
   // Pruned/reset segments can survive only in a receipt, without a row or chat_id to follow.
   if (tables.has('state_meta') && segments.some((id) => !receiptOwners.has(id) && !ledgerIds.has(id) && !retired.has(id) && !bindings.has(id))) {
-    for (const raw of db.prepare('SELECT key, value FROM state_meta WHERE key GLOB ?').iterate(`${LOCAL_POLICY_PREFIX}*`) as Iterable<{ key: string; value: string }>) {
+    const scans = schemaCaches.get(db)!.receiptScans
+    const scanKey = JSON.stringify([...segments].sort())
+    let matched = scans.get(scanKey)
+    if (!matched) {
+      matched = db.prepare(RECEIPT_SCAN).all(`${LOCAL_POLICY_PREFIX}*`, LOCAL_POLICY_PREFIX, scanKey) as { key: string; value: unknown }[]
+      // One snapshot sees few distinct segment sets; a reset bounds memory without an LRU.
+      if (scans.size >= 64) scans.clear()
+      scans.set(scanKey, matched)
+    }
+    for (const raw of matched) {
       const policy = policyValue(raw.value)
       const entry = policy?.entry
       const target = entry && typeof entry === 'object' && !Array.isArray(entry) ? (entry as Dict).session_id : null

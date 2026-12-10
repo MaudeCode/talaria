@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Chats start sooner on servers with large Agent histories, because Talaria Web checks session ownership once instead of rescanning every gateway receipt.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

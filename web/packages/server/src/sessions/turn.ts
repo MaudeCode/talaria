@@ -17,7 +17,7 @@ import type { SidecarLike } from '../sidecar/client.js'
 import { runtimeFailureDetails, SidecarError } from '../sidecar/client.js'
 import type { SessionStore } from './store.js'
 import type { TalkCheckins } from './talk-checkins.js'
-import type { SessionService, TitleProvenance } from './service.js'
+import type { SessionGateReads, SessionService, TitleProvenance } from './service.js'
 import type { StateDbRead, StateDbSettlementRead } from './state-db.js'
 import { HttpFailure, markSessionTitleGenerated, UNSAVED_REPLY } from './service.js'
 import type { SessionEventBus } from './events.js'
@@ -198,6 +198,8 @@ export interface StartTurnOptions {
   skillSecret?: boolean
   /** Recheck a queued target immediately before mutating admission state. */
   admissionCheck?: ((session: Session) => void) | undefined
+  /** The caller's admission reads, so the read-only check reuses its ownership read; dispatch still rechecks it fresh. */
+  gateReads?: SessionGateReads | undefined
   /** The settled turn's answer: its last non-error assistant reply, or `` when it produced none. */
   onDone?: (answer: string) => void | Promise<void>
   onToolProgress?: (text: string) => void
@@ -703,7 +705,7 @@ export class TurnRunner {
     const closeChecks = timing.begin('admission_checks')
     const s = session
     if (this.draining) return { error: SHUTTING_DOWN_MESSAGE, _status: 503 }
-    const readOnly = (await this.deps.service().readOnlyReason(s))
+    const readOnly = (await this.deps.service().readOnlyReason(s, undefined, opts.gateReads?.sid === s.session_id ? opts.gateReads : undefined))
     if (readOnly) return { error: readOnly, _status: 403 }
     if (this.deps.updateInProgress?.()) return { error: UPDATING_MESSAGE, _status: 503 }
     if (this.deps.restoreInProgress?.()) return { error: 'Agent-home restore is in progress.', _status: 503 }
@@ -1117,7 +1119,8 @@ export class TurnRunner {
         : []
       // The sidecar's per-session YOLO state does not survive its restarts: push the local flag (either way) before
       // the turn so a stale sidecar-side enable cannot auto-approve a session the UI reports as guarded.
-      await this.withYoloLock(sessionId, async () => { try { await sidecar.call('approval.set_yolo', { session_id: sessionId, enabled: deps.service().yolo(sessionId).yolo_enabled === true }) } catch { /* the approval path re-asserts it */ } })
+      // The pre-dispatch `assertWritable` below fences this turn, so the push skips the lock's own owner read (TAL-3092).
+      await this.withYoloLock(sessionId, async () => { try { await sidecar.call('approval.set_yolo', { session_id: sessionId, enabled: deps.service().yolo(sessionId).yolo_enabled === true }) } catch { /* the approval path re-asserts it */ } }, false)
       // Last yield before `chat.start`: a cancel that landed during the attachment, config or YOLO awaits must not
       // start an Agent turn (the client also refuses an already-aborted signal outright).
       if (this.registry.cancelled.has(streamId)) {
@@ -2983,9 +2986,9 @@ export class TurnRunner {
     if (this.deps.pending.dropApprovals(sessionId, new Set(before.filter((id) => !live.has(id)))).length) (await this.emitToSession(sessionId, ...this.approvalHeadFrame(sessionId)))
   }
 
-  private withYoloLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+  private withYoloLock<T>(sessionId: string, fn: () => Promise<T>, fenced = true): Promise<T> {
     const run = (this.yoloChains.get(sessionId) ?? Promise.resolve()).then(async () => {
-      sessionId = (await this.deps.service().idForMutation(sessionId))
+      if (fenced) sessionId = (await this.deps.service().idForMutation(sessionId))
       return fn()
     })
     const settled = run.catch(() => undefined).then(() => { if (this.yoloChains.get(sessionId) === settled) this.yoloChains.delete(sessionId) })
