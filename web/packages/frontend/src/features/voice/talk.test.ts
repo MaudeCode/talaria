@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { beginFirstSend, bindFirstSend, endFirstSend } from '../chat/firstSend'
+import { ApiError } from '../../schemas/common'
 import { BargeInDetector, claimTalk, endTalk, getTalkSession, SAMPLE_MS, startTalk, TalkSession, type Heard, type SpeechPlaybackEvent, type TalkDeps, type TalkTiming, type TalkTurn } from './talk'
 
 /** Settles a promise the test resolves or rejects by hand. */
@@ -38,6 +39,7 @@ function harness(timing: Partial<TalkTiming> = {}) {
     playTts: (text, ready, signal) => { if (ready?.() === false) return Promise.resolve(); calls.push(`tts:${text}`); const h = held(); tts.push({ ...h, signal }); return h.promise },
     speakBrowser: (text) => { calls.push(`browser:${text}`); const h = held(); browser.push(h); return h.promise },
     notice: () => calls.push('notice'),
+    voiceNotice: (condition) => calls.push(`voiceNotice:${condition}`),
     stopAudio: () => calls.push('stopAudio'),
     tone: (on) => calls.push(`tone:${String(on)}`),
     wakeLock: (on) => calls.push(`wakeLock:${String(on)}`),
@@ -244,6 +246,82 @@ describe('Talk mode loop (TAL-2855)', () => {
     browser[0]!.resolve()
     await flush()
     expect(session.state.phase).toBe('listening')
+  })
+
+  /** TAL-3086: a provider that refused for good is not asked again through /api/tts this session. */
+  it('speaks in the browser voice without /api/tts once the provider refuses for good, noticing the condition once', async () => {
+    const { session, calls, streams, tts, browser, turn, flush, ask } = harness()
+    const refused = new ApiError({ kind: 'http', status: 503, path: 'api/tts', message: 'refused', body: { error: 'The speech provider\'s quota is used up', condition: 'tts_quota_exceeded' } })
+    await ask('Hi')
+    turn({ text: 'Hello' })
+    streams[0]!.reject(new Error('stream refused'))
+    turn({ text: 'Hello there.', done: true })
+    await flush()
+    tts[0]!.reject(refused)
+    await flush()
+    browser[0]!.resolve()
+    await flush()
+    await ask('Again')
+    turn({ text: 'Sure.' })
+    streams[1]!.reject(new Error('stream refused'))
+    turn({ text: 'Sure.', done: true })
+    await flush()
+
+    expect(calls.filter((c) => c.startsWith('tts:'))).toEqual(['tts:Hello there.'])
+    expect(calls).toContain('browser:Sure.')
+    expect(calls.filter((c) => c.startsWith('voiceNotice:'))).toEqual(['voiceNotice:tts_quota_exceeded'])
+    expect(session.active).toBe(true)
+  })
+
+  /** TAL-3086: `speech_failed` cut the reply off after its first audio; the browser voice finishes it. */
+  it('finishes a reply the server cut off mid-stream in the browser voice and listens again', async () => {
+    const { session, calls, streams, browser, turn, flush, ask, playback } = harness()
+    await ask('Hi')
+    turn({ text: 'Hello' })
+    playback[0]!('playing')
+    session.speechFailed({ session_id: 's1', turn_id: 'run-1', condition: 'tts_failed' })
+    turn({ text: 'Hello there.', done: true })
+    streams[0]!.resolve()
+    await flush()
+
+    expect(calls).toContain('browser:Hello there.')
+    expect(calls.some((c) => c.startsWith('tts:'))).toBe(false)
+    expect(calls).toContain('voiceNotice:tts_failed')
+    expect(session.state.phase).toBe('speaking')
+    browser[0]!.resolve()
+    await flush()
+    expect(session.state.phase).toBe('listening')
+  })
+
+  it('finishes a spoken wakeup the server cut off only once its turn ends, with the whole reply', async () => {
+    const { session, calls, streams, turn, flush, playback } = harness()
+    turn({ streamId: 'wake-1', turnId: 'wake-1', voiceTurn: true })
+    playback[0]!('playing')
+    session.speechFailed({ session_id: 's1', turn_id: 'wake-1', condition: 'tts_failed' })
+    turn({ streamId: 'wake-1', text: 'Your build' })
+    streams[0]!.resolve()
+    await flush()
+    expect(calls.some((c) => c.startsWith('browser:'))).toBe(false)
+
+    turn({ streamId: 'wake-1', text: 'Your build finished.', done: true })
+    await flush()
+    expect(calls).toContain('browser:Your build finished.')
+    expect(session.state.phase).toBe('speaking')
+  })
+
+  it('finishes a reply whose stream dropped after its first audio in the browser voice', async () => {
+    const { session, calls, streams, turn, flush, ask, playback } = harness()
+    await ask('Hi')
+    turn({ text: 'Hello' })
+    playback[0]!('playing')
+    streams[0]!.reject(new Error('network'))
+    turn({ text: 'Hello there.', done: true })
+    await flush()
+
+    expect(calls).toContain('browser:Hello there.')
+    expect(calls.some((c) => c.startsWith('tts:'))).toBe(false)
+    expect(calls).toContain('voiceNotice:tts_failed')
+    expect(session.active).toBe(true)
   })
 
   it('ends on voice_stopped and releases everything', async () => {
@@ -481,7 +559,7 @@ describe('Talk mode ownership (TAL-2855)', () => {
 
   const quiet = (): TalkDeps => ({
     listen: () => ({ stop: () => undefined, cancel: () => undefined }), send: () => new Promise(() => undefined),
-    playStream: () => Promise.resolve(), playTts: () => Promise.resolve(), speakBrowser: () => Promise.resolve(), notice: () => undefined,
+    playStream: () => Promise.resolve(), playTts: () => Promise.resolve(), speakBrowser: () => Promise.resolve(), notice: () => undefined, voiceNotice: () => undefined,
     stopAudio: () => undefined, tone: () => undefined, wakeLock: () => undefined, warm: () => undefined, release: vi.fn(),
     timer: () => () => undefined, level: () => 0, bargeInMic: () => { throw new Error('barge-in is off') }, stopTurn: () => undefined, now: () => 0,
   })

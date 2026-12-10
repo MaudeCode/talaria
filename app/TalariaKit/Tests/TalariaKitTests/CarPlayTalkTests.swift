@@ -178,6 +178,32 @@ final class CarPlayTalkTests: XCTestCase {
         try await waitForListening(after: starts)
     }
 
+    // MARK: - Device voice
+
+    /// TAL-3086: a reply the server's voice refused plays on the device voice, and a Dismiss-only alert says why while
+    /// it plays; a later turn refused the same way shows nothing more.
+    func testARefusedServerVoiceShowsADismissOnlyAlertWhileTheReplyPlaysOnce() async throws {
+        try await connect()
+        chat.speech.stream = .failed(.quotaExceeded)
+        chat.talkReplyText = "Answer"
+        for turn in 1...2 {
+            let starts = recognizer.startCount
+            try await say("hi")
+            try await waitUntil { self.chat.sentTurns.count == turn }
+            chat.talkTurnIsRunning = false
+            try await waitUntil { self.clock.sleeperCount > 0 }
+            await clock.advance(by: .milliseconds(100))
+            try await waitUntil { self.car.states.last == .speaking }
+            if turn == 1 {
+                XCTAssertEqual(car.presented, .alert(TalkVoiceFailure.quotaExceeded.notice))
+                car.tap(.dismissAlert)
+            }
+            XCTAssertNil(car.presented, "turn \(turn)")
+            chat.finishPlayback()
+            try await waitForListening(after: starts)
+        }
+    }
+
     // MARK: - Disconnect
 
     func testDisconnectEndsTalkModeAndReleasesRecordingPlaybackAndTheStream() async throws {

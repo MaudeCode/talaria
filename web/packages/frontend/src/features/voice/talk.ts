@@ -5,7 +5,8 @@
  * send remounts the composer for the session it creates (see `claimTalk`).
  */
 import { useSyncExternalStore } from 'react'
-import type { TalkCheckin } from '@maudecode/talaria-web-contracts'
+import { PERMANENT_TTS_FAILURES, TtsFailureSchema, type SpeechFailed, type TalkCheckin, type TtsFailureCondition } from '@maudecode/talaria-web-contracts'
+import { isApiError } from '../../schemas/common'
 import { readPersisted, writePersisted } from '../../lib/persisted'
 import { getFirstSend } from '../chat/firstSend'
 import type { PcmCapture } from './liveDictation'
@@ -69,6 +70,8 @@ export interface TalkDeps {
   speakBrowser: (text: string, ready?: () => boolean, checkin?: AbortSignal) => Promise<void>
   /** The short spoken "Needs you" beside the reply's audio: the speech provider, else the browser voice. */
   notice: () => void
+  /** TAL-3086: shows why the browser voice now speaks instead of the server's; Talk mode calls it once per condition. */
+  voiceNotice: (condition: TtsFailureCondition) => void
   stopAudio: () => void
   tone: (on: boolean) => void
   wakeLock: (on: boolean) => void
@@ -90,7 +93,14 @@ export interface BargeInTiming { graceMs: number; multiplier: number }
 export interface TalkTiming { endOfSpeechMs: number; thinkingSound: boolean; bargeIn?: BargeInTiming | null }
 
 type Audio = 'idle' | 'stream' | 'failed' | 'fallback' | 'ended'
-interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio; streamGap?: boolean; turnId?: string; startedAt?: number | null | undefined }
+/** `cutOff`: the server's voice failed after the stream's first audio, so the browser voice finishes the reply (TAL-3086). */
+interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio; streamGap?: boolean; turnId?: string; startedAt?: number | null | undefined; cutOff?: TtsFailureCondition }
+
+/** TAL-3085: the condition a failed `POST /api/tts` names, or null from a server that names none. */
+const ttsFailure = (error: unknown): TtsFailureCondition | null => {
+  const parsed = TtsFailureSchema.safeParse(isApiError(error) ? error.body : null)
+  return parsed.success ? parsed.data.condition : null
+}
 
 /** Empty recognition listens again after this pause, so a recognizer that ends at once never spins. */
 const RELISTEN_MS = 250
@@ -156,6 +166,9 @@ export class TalkSession {
   private readonly seenWakeups = new Set<string>()
   private resumeSize: TalkSize = 'full'
   private barge: Armed | null = null
+  /** The provider refused the server's voice for good, so `POST /api/tts` is not tried again (TAL-3086). */
+  private voiceRefused = false
+  private readonly noticed = new Set<TtsFailureCondition>()
 
   constructor(private readonly deps: TalkDeps, private readonly timing: TalkTiming, size: TalkSize, sessionId: string | null, private readonly emit: () => void) {
     this.state = { phase: 'listening', muted: false, size, heard: '', question: '', replyText: '', paused: false, sessionId }
@@ -361,6 +374,22 @@ export class TalkSession {
     this.barge?.detector.start(this.deps.now())
   }
 
+  /** TAL-3085: the server cut a turn's speech stream off mid-reply; the stream's own end finishes it in the browser voice. */
+  speechFailed({ session_id: sessionId, turn_id: turnId, condition }: SpeechFailed): void {
+    if (!this.active || sessionId !== this.state.sessionId) return
+    if (PERMANENT_TTS_FAILURES.has(condition)) this.voiceRefused = true
+    const reply = this.reply
+    if (reply?.audio === 'stream' && (reply.turnId ?? reply.streamId) === turnId) reply.cutOff = condition
+  }
+
+  /** Remembers a permanent refusal and shows each condition's notice once a session (TAL-3086). */
+  private noteVoiceFailure(condition: TtsFailureCondition): void {
+    if (PERMANENT_TTS_FAILURES.has(condition)) this.voiceRefused = true
+    if (this.noticed.has(condition)) return
+    this.noticed.add(condition)
+    this.deps.voiceNotice(condition)
+  }
+
   /** A check-in is a disposable clip. A reply, the user's speech or a newer Talk session can take over. */
   receiveCheckin({ session_id: sessionId, text }: TalkCheckin): void {
     const { phase, muted, paused } = this.state
@@ -411,9 +440,15 @@ export class TalkSession {
     else this.checkin = null
   }
 
-  private async readAloud(text: string, owns: () => boolean, ready?: () => boolean, checkin?: AbortSignal): Promise<void> {
-    try { await this.deps.playTts(text, ready, checkin) }
-    catch { if (owns() && !checkin?.aborted) { try { await this.deps.speakBrowser(text, ready, checkin) } catch { /* Audio can be unavailable. */ } } }
+  /** `/api/tts`, else the browser voice; `serverVoice` false, or a provider that refused for good, skips `/api/tts`. */
+  private async readAloud(text: string, owns: () => boolean, ready?: () => boolean, checkin?: AbortSignal, serverVoice = true): Promise<void> {
+    if (serverVoice && !this.voiceRefused) {
+      try { await this.deps.playTts(text, ready, checkin); return } catch (error) {
+        const condition = ttsFailure(error)
+        if (condition && owns()) this.noteVoiceFailure(condition)
+      }
+    }
+    if (owns() && !checkin?.aborted) { try { await this.deps.speakBrowser(text, ready, checkin) } catch { /* Audio can be unavailable. */ } }
   }
 
   private playStream(reply: Reply): void {
@@ -430,21 +465,27 @@ export class TalkSession {
       if (event === 'playing') { heardAudio = true; this.beginSpeaking(reply) }
     }
     const playing = sessionId ? this.deps.playStream(sessionId, reply.turnId, activity) : Promise.reject(new Error('no session'))
-    playing.then(() => { if (ownsReply()) { this.stopCheckin(); reply.audio = 'ended'; if (reply.turnId) reply.done = true; this.afterReply(reply) } },
-      () => { if (ownsReply()) { this.stopCheckin(); reply.audio = 'failed'; this.afterReply(reply) } })
+    // A stream that fails after its first audio was cut off mid-reply, with `speech_failed`'s condition when it came.
+    // Only a stream that played whole says a wakeup's turn is done; a cut-off one waits for the turn's own end.
+    playing.then(() => { if (ownsReply()) { this.stopCheckin(); reply.audio = reply.cutOff ? 'failed' : 'ended'; if (reply.turnId && !reply.cutOff) reply.done = true; this.afterReply(reply) } },
+      () => { if (ownsReply()) { this.stopCheckin(); if (heardAudio) reply.cutOff ??= 'tts_failed'; reply.audio = 'failed'; this.afterReply(reply) } })
   }
 
-  /** Once the turn is done and its audio has finished: a failed stream speaks the finished reply, else listen again. */
+  /**
+   * Once the turn is done and its audio has finished: a failed stream speaks the finished reply, else listen again. A
+   * stream cut off mid-reply speaks it in the browser voice: the whole reply, since nothing says what its audio covered.
+   */
   private afterReply(reply: Reply): void {
     if (!reply.done || reply.audio === 'stream' || reply.audio === 'fallback') return
     const generation = this.generation
     if (reply.audio === 'failed') {
       const text = reply.text
+      if (reply.cutOff) this.noteVoiceFailure(reply.cutOff)
       if (text.trim()) {
         reply.audio = 'fallback'
         this.beginSpeaking(reply)
         const finished = () => { if (this.live(generation) && this.reply === reply) { reply.audio = 'ended'; this.afterReply(reply) } }
-        void this.readAloud(text, () => this.live(generation)).then(finished)
+        void this.readAloud(text, () => this.live(generation), undefined, undefined, !reply.cutOff).then(finished)
         return
       }
     }

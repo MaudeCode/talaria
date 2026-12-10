@@ -144,6 +144,8 @@ public final class CarPlayTalkCoordinator {
     /// The driver dismissed this pause's alert; the next pause shows it again.
     private var attentionDismissed = false
     private var talkWasOwn = false
+    /// The last device-voice notice the car showed (TAL-3086).
+    private var shownNoticeID: Int?
 
     private enum AlertReason { case attention, notice }
 
@@ -184,6 +186,7 @@ public final class CarPlayTalkCoordinator {
         alert = nil
         attentionDismissed = false
         talkWasOwn = false
+        shownNoticeID = nil
     }
 
     // MARK: - Actions
@@ -285,6 +288,7 @@ public final class CarPlayTalkCoordinator {
             _ = talk.state
             _ = talk.isPausedForAttention
             _ = talk.conversationID
+            _ = talk.notice
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.connection == connection else { return }
@@ -324,6 +328,12 @@ public final class CarPlayTalkCoordinator {
                 alert = nil
                 interface.dismissPresented()
             }
+        }
+        // Why the reply plays on the device voice; it waits for any other alert to be dismissed first.
+        if owns, let notice = talk.notice, notice.id != shownNoticeID, alert == nil {
+            shownNoticeID = notice.id
+            alert = .notice
+            interface.present(.alert(notice.text))
         }
         if talkWasOwn, !owns, !talk.isActive, let message = talk.endReason?.errorMessage, alert == nil {
             alert = .notice

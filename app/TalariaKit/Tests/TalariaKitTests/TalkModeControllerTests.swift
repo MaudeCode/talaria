@@ -14,7 +14,7 @@ final class TalkModeControllerTests: XCTestCase {
     private var screenHolds: [Bool] = []
     var appLocked = false
     var streamPlayers: [FakeTalkStreamPlayer] = []
-    private var dataPlayers: [(audio: String, player: SpyListenAudioPlayer)] = []
+    var dataPlayers: [(audio: String, player: SpyListenAudioPlayer)] = []
     /// The chat's Talk event feed; each connection replays its next scripted attempt.
     var eventStream = ScriptedSessionEventClient(attempts: [])
     var controller: TalkModeController!
@@ -420,13 +420,12 @@ final class TalkModeControllerTests: XCTestCase {
         }
     }
 
-    /// End, and a speech stream, playback or run that fails mid-reply, each end Talk mode; End and a failed stream stop
-    /// the reply still playing.
+    /// End, and playback or a run that fails mid-reply, each end Talk mode; End stops the reply still playing. A speech
+    /// stream that fails mid-reply falls back to the device voice instead (TAL-3086).
     func testEndAndEveryFailureMidReplyReleaseTheReply() async throws {
         let playback = TalkModeController.playbackFailure
         let cases: [(String, (TalkModeControllerTests, FakeTalkStreamPlayer) -> Void, TalkModeEndReason)] = [
             ("End", { test, _ in test.controller.end() }, .ended),
-            ("stream failure", { test, _ in test.speech.failStream() }, .failed(playback)),
             ("playback failure", { test, player in
                 player.didFail = true
                 test.conversation.finishPlayback()
@@ -443,7 +442,7 @@ final class TalkModeControllerTests: XCTestCase {
             let player = try await speakStreamedReply()
             fail(self, player)
             try await assertEnded(reason, name)
-            if reason == .ended || name == "stream failure" {
+            if reason == .ended {
                 XCTAssertGreaterThan(conversation.stopCount, 0, "\(name): the reply stops")
             }
         }

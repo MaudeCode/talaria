@@ -12,7 +12,9 @@ struct ServerTalkSpeech: TalkSpeechProviding {
         try await client.openSpeechStream(sessionID: sessionID, turnID: turnID)
     }
 
-    func readAloud(_ text: String) async -> (script: String, audio: Data?) { await client.readAloudAudio(text) }
+    func readAloud(_ text: String, serverVoice: Bool) async -> (script: String, audio: Data?, failure: TalkVoiceFailure?) {
+        await client.readAloudAudio(text, serverVoice: serverVoice)
+    }
     func renderOnDevice(_ text: String) async throws -> Data { try await deviceVoice(text) }
     func warmTranscription() async { await client.warmTranscriptionIfSupported() }
     func timing() async -> TalkTiming { (try? await client.settings())?.talk ?? .agentDefaults }

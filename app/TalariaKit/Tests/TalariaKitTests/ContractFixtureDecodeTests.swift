@@ -24,6 +24,11 @@ final class ContractFixtureDecodeTests: XCTestCase {
         Row(fixture: fixture, path: path, decode: decode)
     }
 
+    /// A failed speech request's body as Talk mode reads it: the condition it falls back to the device voice for.
+    static func voiceFailure(_ fixture: String, _ path: String) -> Row {
+        row(fixture, path) { APIError.http(statusCode: 503, body: String(decoding: $0, as: UTF8.self)).voiceFailure }
+    }
+
     static func frame(_ fixture: String, _ path: String, event: String) -> Row {
         row(fixture, path) { SSEEventDecoder.decodeFrame(eventType: event, data: String(decoding: $0, as: UTF8.self)) }
     }
@@ -193,6 +198,10 @@ final class ContractFixtureDecodeTests: XCTestCase {
         row("show", "html", as: ShowBlock.self),
         row("skills", as: SkillsResponse.self),
         row("speech-prepare", "response", as: SpeechPrepareResponse.self),
+        row("speech-stream", "speech_failed") { SessionEventFrameDecoder.decode(eventType: "speech_failed", data: String(decoding: $0, as: UTF8.self)) },
+        voiceFailure("speech-stream", "tts_auth_failed"),
+        voiceFailure("speech-stream", "tts_failed"),
+        voiceFailure("speech-stream", "tts_quota_exceeded"),
         row("speech-voice", "voice", as: SpeechVoice.self),
         row("speech-voice", "voices", as: SpeechVoicesPage.self),
         row("spoken-reply", as: SessionDetail.self),
@@ -380,7 +389,6 @@ final class ContractFixtureDecodeTests: XCTestCase {
         "skill-replay-job": "Web-only skill replay; App has no replay route or model",
         "skill-replay-plan": "Web-only skill replay; App has no replay route or model",
         "skill-revisions": "Web-only skill revisions; App has no revisions route or model",
-        "speech-stream": "App branches on HTTP status only (APIClient+SpeechStream.swift:21) and never reads the refusal body",
         "system-health": "App has no system health route or model (Web-only System health row)",
         "talaria-tool-names": "Sidecar/contracts tool-registry name list; no App decode",
         "tool-presentations": "Web/sidecar tool presentation table exported from TOOL_PRESENTATIONS; the App gets kind and presentation as server row fields",

@@ -127,6 +127,10 @@ final class FakeTalkSpeech: TalkSpeechProviding {
     private(set) var openedTurnIDs: [String] = []
     var openedStreamCount: Int { openedTurnIDs.count }
     private(set) var readAloudTexts: [String] = []
+    /// Whether each read-aloud request allowed `POST /api/tts`.
+    private(set) var readAloudServerVoice: [Bool] = []
+    /// The condition `POST /api/tts` refuses with, when the server voice is allowed.
+    var serverFailure: TalkVoiceFailure?
     private(set) var deviceTexts: [String] = []
     private var parts: AsyncThrowingStream<Data, Error>.Continuation?
     private(set) var streamClosed = false
@@ -148,9 +152,11 @@ final class FakeTalkSpeech: TalkSpeechProviding {
         return stream
     }
 
-    func readAloud(_ text: String) async -> (script: String, audio: Data?) {
+    func readAloud(_ text: String, serverVoice: Bool) async -> (script: String, audio: Data?, failure: TalkVoiceFailure?) {
         readAloudTexts.append(text)
-        return ("script: \(text)", serverAudio)
+        readAloudServerVoice.append(serverVoice)
+        guard serverVoice else { return ("script: \(text)", nil, nil) }
+        return ("script: \(text)", serverFailure == nil ? serverAudio : nil, serverFailure)
     }
 
     func renderOnDevice(_ text: String) async throws -> Data {

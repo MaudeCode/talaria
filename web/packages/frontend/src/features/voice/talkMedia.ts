@@ -24,7 +24,7 @@ export interface TalkMediaOptions {
   onError: (kind: DictationErrorKind, detail: string) => void
 }
 
-export type TalkMedia = Omit<TalkDeps, 'send' | 'timer' | 'stopTurn' | 'now'>
+export type TalkMedia = Omit<TalkDeps, 'send' | 'timer' | 'stopTurn' | 'now' | 'voiceNotice'>
 
 /** How much of the barge-in microphone's PCM is kept for the next turn's pre-roll. */
 const PREROLL_KEEP_MS = 1000

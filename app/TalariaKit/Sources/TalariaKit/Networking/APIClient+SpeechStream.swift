@@ -2,8 +2,9 @@ import Foundation
 
 extension APIClient {
     /// TAL-2853: `GET /api/sessions/{id}/speech?turn=…`, the specified turn's reply as MP3 parts. Resolves once
-    /// the server answers: 200 streams audio, 204 has nothing to speak, and any refusal (409
-    /// `speech_stream_unsupported`, 503 `tts_unconfigured`, 429, 404) asks for the finished reply instead.
+    /// the server answers: 200 streams audio, 204 has nothing to speak, a failure naming its condition (TAL-3085) is
+    /// `.failed`, and any other refusal (409 `speech_stream_unsupported`, 503 `tts_unconfigured`, 429, 404) asks for the
+    /// finished reply instead.
     public func openSpeechStream(sessionID: String, turnID: String) async throws -> TalkSpeechStream {
         let url = Endpoint.sessionSpeech(sessionID: sessionID, turnID: turnID).url(relativeTo: baseURL)
         let request = downloadRequest(from: url, accept: "audio/mpeg")
@@ -13,7 +14,7 @@ extension APIClient {
         task.delegate = delegate
         continuation.onTermination = { _ in task.cancel() }
         task.resume()
-        let response = try await withTaskCancellationHandler {
+        let (response, refusal) = try await withTaskCancellationHandler {
             try await delegate.response()
         } onCancel: {
             task.cancel()
@@ -22,34 +23,51 @@ extension APIClient {
         case 200..<204, 205..<300:
             return .audio(parts)
         case 401:
-            task.cancel()
             throw APIError.unauthorized
         case 204:
             task.cancel()
             return .empty
         default:
-            task.cancel()
-            return .unsupported
+            let body = refusal.map { String(decoding: $0, as: UTF8.self) }
+            return APIError.http(statusCode: response.statusCode, body: body).voiceFailure.map(TalkSpeechStream.failed) ?? .unsupported
         }
     }
 }
 
-/// Hands the speech stream's response to its caller once, then its body as it arrives.
+extension APIError {
+    /// TAL-3085: the condition a failed `POST /api/tts` or speech stream names; nil from servers that name none.
+    var voiceFailure: TalkVoiceFailure? {
+        guard case .http(_, let body) = self, let body else { return nil }
+        return (try? APIClient.responseDecoder().decode(VoiceFailureBody.self, from: Data(body.utf8)))?.condition
+    }
+
+    private struct VoiceFailureBody: Decodable {
+        let condition: TalkVoiceFailure
+    }
+}
+
+/// Hands the speech stream's response to its caller once, then its body as it arrives. A refusal's body is read whole
+/// first and handed over with it, for the condition it names.
 private final class SpeechStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    typealias Answer = (response: HTTPURLResponse, refusal: Data?)
+
     private let parts: AsyncThrowingStream<Data, Error>.Continuation
     private let redirects: CrossOriginHeaderStripper
     private let lock = NSLock()
-    private var waiter: CheckedContinuation<HTTPURLResponse, Error>?
-    private var outcome: Result<HTTPURLResponse, Error>?
+    private var waiter: CheckedContinuation<Answer, Error>?
+    private var outcome: Result<Answer, Error>?
+    /// A refusal's response while its body arrives.
+    private var refused: HTTPURLResponse?
+    private var refusal = Data()
 
     init(parts: AsyncThrowingStream<Data, Error>.Continuation, redirects: CrossOriginHeaderStripper) {
         self.parts = parts
         self.redirects = redirects
     }
 
-    func response() async throws -> HTTPURLResponse {
+    func response() async throws -> Answer {
         try await withCheckedThrowingContinuation { continuation in
-            let ready: Result<HTTPURLResponse, Error>? = lock.withLock {
+            let ready: Result<Answer, Error>? = lock.withLock {
                 if outcome == nil { waiter = continuation }
                 return outcome
             }
@@ -57,8 +75,8 @@ private final class SpeechStreamDelegate: NSObject, URLSessionDataDelegate, @unc
         }
     }
 
-    private func settle(_ result: Result<HTTPURLResponse, Error>) {
-        let waiting: CheckedContinuation<HTTPURLResponse, Error>? = lock.withLock {
+    private func settle(_ result: Result<Answer, Error>) {
+        let waiting: CheckedContinuation<Answer, Error>? = lock.withLock {
             guard outcome == nil else { return nil }
             outcome = result
             defer { waiter = nil }
@@ -75,15 +93,32 @@ private final class SpeechStreamDelegate: NSObject, URLSessionDataDelegate, @unc
             settle(.failure(APIError.http(statusCode: -1, body: nil)))
             return completionHandler(.cancel)
         }
-        settle(.success(http))
-        completionHandler((200..<300).contains(http.statusCode) && http.statusCode != 204 ? .allow : .cancel)
+        switch http.statusCode {
+        case 204, 401:
+            settle(.success((http, nil)))
+            completionHandler(.cancel)
+        case 200..<300:
+            settle(.success((http, nil)))
+            completionHandler(.allow)
+        default:
+            lock.withLock { refused = http }
+            completionHandler(.allow)
+        }
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        parts.yield(data)
+        let isRefusal = lock.withLock {
+            guard refused != nil else { return false }
+            refusal.append(data)
+            return true
+        }
+        if !isRefusal { parts.yield(data) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let refusal = lock.withLock { refused.map { ($0, self.refusal) } }
+        // A refusal whose body was cut off still names its status.
+        if let refusal { settle(.success((refusal.0, error == nil ? refusal.1 : nil))) }
         settle(.failure(APIError.network(underlying: error ?? URLError(.badServerResponse))))
         if let error, (error as? URLError)?.code != .cancelled {
             parts.finish(throwing: error)

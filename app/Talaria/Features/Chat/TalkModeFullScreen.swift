@@ -13,6 +13,9 @@ struct TalkModeFullScreen: View {
     let hinge: SessionRunMonitor.HingeStatus?
     /// The side of the window's vertical bar, as the chat underneath read it when the full screen opened.
     let barEdge: HorizontalEdge?
+    /// The chat's notice, which its own chip under the full screen cannot show, such as why the device voice speaks.
+    var notice: ChatNotice?
+    var dismissNotice: () -> Void = {}
 
     /// The mock's caption: 22 pt type on a 1.3 line height, scaled with Dynamic Type as `title2` is. The text style
     /// itself brings its own leading, which moves the lines off the mock's.
@@ -62,8 +65,9 @@ struct TalkModeFullScreen: View {
             caption(height: TalkModePhoneMetrics.captionHeight)
                 .padding(.horizontal, TalkModePhoneMetrics.captionSideInset)
                 .padding(.top, TalkModePhoneMetrics.captionTop)
-            VStack {
+            VStack(spacing: 0) {
                 Spacer(minLength: 0)
+                noticeChip
                 bottomRow.padding(.bottom, TalkModePhoneMetrics.controlsBottom)
             }
         }
@@ -116,6 +120,7 @@ struct TalkModeFullScreen: View {
             }
             .frame(maxWidth: 420)
             .frame(maxHeight: .infinity, alignment: centersWords ? .center : .top)
+            noticeChip
             if layout.controls == .bottomRow {
                 bottomRow.padding(.bottom, layout.bottomRowBottomMargin)
             }
@@ -177,6 +182,17 @@ struct TalkModeFullScreen: View {
         }
         .frame(height: height)
         .clipped()
+    }
+
+    @ViewBuilder
+    private var noticeChip: some View {
+        if let notice {
+            NoticeChip(text: notice.text, level: notice.level, dismiss: dismissNotice)
+                .frame(maxWidth: 420)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .transition(.opacity)
+        }
     }
 
     private var bottomRow: some View {

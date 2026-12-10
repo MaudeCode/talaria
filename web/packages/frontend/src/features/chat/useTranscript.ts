@@ -185,6 +185,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     const stream = openSessionStream(sessionId, { onEvent: ({ event, data }) => {
       if (retired || scope !== getStreamContext() || data.session_id !== sessionId) return
       if (event === 'talk_checkin') { if (talkPresent) getTalkSession()?.receiveCheckin(data); return }
+      if (event === 'speech_failed') { if (talkPresent) getTalkSession()?.speechFailed(data); return }
       if (event === 'initial') {
         const reconnect = initialized
         initialized = true
