@@ -137,8 +137,8 @@ BAD_KEY = ("TTS generation failed (elevenlabs): status_code: 401, body: {'detail
 
 
 @pytest.mark.parametrize('detail, condition, message', [
-    (QUOTA, 'tts_quota_exceeded', "The speech provider's quota is used up"),
-    (BAD_KEY, 'tts_auth_failed', 'The speech provider refused its credentials'),
+    (QUOTA, 'tts_quota_exceeded', 'Speech provider quota exceeded'),
+    (BAD_KEY, 'tts_auth_failed', 'Speech provider rejected the credentials'),
     ('TTS generation failed (openai): Connection reset by peer', 'tts_failed', 'TTS generation failed (openai): Connection reset by peer'),
 ])
 def test_a_provider_refusal_no_retry_fixes_is_named_without_the_providers_message(tts_call, detail, condition, message):

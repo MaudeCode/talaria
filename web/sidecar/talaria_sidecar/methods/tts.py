@@ -54,14 +54,14 @@ _EDGE_VOICES = frozenset({
 # This request's Edge voice and whether the Agent's config loader applied it.
 _edge_voice: contextvars.ContextVar[dict | None] = contextvars.ContextVar('talaria_tts_edge_voice', default=None)
 _install_lock = threading.Lock()
-# TAL-3085: provider refusals no retry fixes, read from the provider's own error text, with the fixed message that replaces
-# it. The quota comes first: ElevenLabs answers a used-up quota with HTTP 401 as well.
+# TAL-3085: provider refusals no retry fixes, read from the provider's own error text, with the fixed message the server
+# logs instead of it (clients get the server's own wording). The quota comes first: ElevenLabs answers it with HTTP 401 too.
 _REFUSALS = (
     ('tts_quota_exceeded', re.compile(r'quota[_ ]exceeded|insufficient[_ ](?:credits|quota)', re.I),
-     "The speech provider's quota is used up"),
+     'Speech provider quota exceeded'),
     ('tts_auth_failed', re.compile(r'invalid[_ ]api[_ ]key|authentication[_ ]required|unauthori[sz]ed|\bHTTP 40[13]\b'
                                    r'|status_code: 40[13]\b', re.I),
-     'The speech provider refused its credentials'),
+     'Speech provider rejected the credentials'),
 )
 
 
