@@ -78,9 +78,14 @@ public struct TalkBargeInDetector {
 /// Listening's voice threshold over the room it hears (TAL-3088). A quiet room keeps `voiceLevel`, so a soft voice still
 /// counts. Noise that has filled the last 2 s, such as a car's on the road, is the room: a voice must be twice as loud as
 /// its quietest moment, so sustained noise is neither heard as speech nor in the way of the pause that ends a turn.
+/// Only a steady level raises the threshold: speech swings more than noise even when it never pauses, so a long
+/// utterance never raises the threshold into itself and reads as silence.
 struct TalkListeningFloor {
     static let span: Duration = .seconds(2)
     static let multiplier = 2.0
+    /// The widest swing (about 3.5 dB) a window may have and still be the room.
+    // ponytail: a fixed spread; speech steadier than this for 2 s still raises the floor, measure real cabins if it does.
+    static let steadySpread = 1.5
 
     private let voiceAmplitude: Double
     private var room = TalkRoomLevel(span: span)
@@ -97,8 +102,12 @@ struct TalkListeningFloor {
     /// One reading, which also measures the room; returns whether it is a voice.
     mutating func hear(_ level: Double, at time: Duration) -> Bool {
         room.record(level, at: time)
-        let quietest = room.covers(Self.span, at: time) ? room.amplitudes(since: time - Self.span).min() : nil
-        threshold = max(voiceAmplitude, (quietest ?? 0) * Self.multiplier)
+        let window = room.covers(Self.span, at: time) ? room.amplitudes(since: time - Self.span) : []
+        if let quietest = window.min(), let loudest = window.max() {
+            let floor = quietest * Self.multiplier
+            // A window that swings, such as speech, may only lower the threshold.
+            threshold = max(voiceAmplitude, loudest <= quietest * Self.steadySpread ? floor : min(threshold, floor))
+        }
         return isVoice(level)
     }
 }

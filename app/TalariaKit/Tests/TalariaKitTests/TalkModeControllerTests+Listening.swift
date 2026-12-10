@@ -29,4 +29,17 @@ extension TalkModeControllerTests {
 
         try await waitUntil { self.conversation.sentTurns == ["Find a charger"] }
     }
+
+    /// A long utterance whose level stays within 5 dB (−25 and −20 dB) for over 2 s is still a voice: speech never
+    /// raises the threshold into itself, so server speech-to-text, which has no words to reset the pause, keeps it.
+    func testASteadyLongUtteranceStaysAVoiceAndIsNotCutShort() async throws {
+        try await startListening()
+        for tick in 0..<35 {
+            recognizer.talkInputLevel = tick.isMultiple(of: 2) ? 0.5 : 0.6
+            try await pass(100)
+        }
+
+        XCTAssertTrue(controller.isVoiced)
+        XCTAssertEqual(recognizer.finishCount, 0, "the turn is still being spoken")
+    }
 }
