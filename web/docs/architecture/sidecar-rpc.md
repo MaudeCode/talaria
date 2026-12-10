@@ -483,12 +483,20 @@ from the Agent's resolver as `xi-api-key` over the Agent's TLS context and
 `websockets` client. Node never sees the key. The first message names the profile's
 voice (`voices`, or the Agent's default voice). Each push sends `inputs` and then
 `flush`, `end` sends `close_socket`, and `audio` messages become `audio` frames until
-`is_final`. An `error` message fails the call as `tts_failed`. While no text arrives,
+`is_final`. An `error` message fails the call as `tts_failed`, or by the refusal it
+names (below). While no text arrives,
 as during a tool call, the sidecar sends `keep_alive` every 10 s, inside
 ElevenLabs' 20 s idle limit. After `end` it fails the call if ElevenLabs stays
 silent for 60 s before `is_final`.
 Other engines and ElevenLabs models never open a socket and refuse the call as
 `tts_dialogue_unavailable`.
+
+TAL-3085: `tts.synthesize` and `tts.dialogue_stream` read a failure's provider text
+(the Agent's error, an ElevenLabs `error` message, a close reason or a refused
+handshake) for the two refusals no retry fixes: a used-up quota fails the call as
+`tts_quota_exceeded`, a rejected key as `tts_auth_failed`. The quota is read first,
+since ElevenLabs answers it with HTTP 401 too. Those two carry a fixed message, never
+the provider's payload; every other failure stays `tts_failed`.
 
 The sidecar loads the Agent's transcription, streaming, warmup, silence filter,
 and spoken-text helpers from `speech.*` on Agent v0.23.6 and later. It falls

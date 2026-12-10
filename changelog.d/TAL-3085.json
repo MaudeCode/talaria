@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "When the speech provider's quota is used up or it rejects its key, Talaria Web now says so instead of a generic speech error, and a reply's spoken audio that stops partway is reported as cut off rather than ending as if finished.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

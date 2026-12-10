@@ -44,17 +44,25 @@ class FakeSocket:
 
     def recv(self, timeout):
         try:
-            return self.inbox.get(timeout=0.01)
+            message = self.inbox.get(timeout=0.01)
         except queue.Empty:
             self.clock.now += timeout
             self.idle.set()
             return None
+        if isinstance(message, Exception):
+            from talaria_sidecar.methods.tts_dialogue import Closed
+            raise Closed() from message
+        return message
 
     def close(self):
         self.closed.set()
 
     def answer(self, **message):
         self.inbox.put(json.dumps(message))
+
+    def drop(self, reason):
+        """ElevenLabs closes the socket, as the ``websockets`` client reports it."""
+        self.inbox.put(Exception(reason))
 
 
 class Ctx:
@@ -176,12 +184,46 @@ def test_a_cancel_closes_the_socket_and_releases_the_stream(dialogue):
 
 def test_an_elevenlabs_error_fails_the_stream_and_closes_the_socket(dialogue):
     stream = dialogue['start']()
-    stream.socket.answer(message='Invalid API key', error='authentication_required', code=1008)
+    stream.socket.answer(message='The synthesis backend is overloaded', error='internal_error', code=1011)
     stream.thread.join(WAIT)
     error = stream.outcome['error']
-    assert error.data['condition'] == 'tts_failed' and 'Invalid API key' in str(error)
+    assert error.data['condition'] == 'tts_failed' and 'overloaded' in str(error)
     assert SECRET not in str(error)
     assert stream.socket.closed.is_set()
+
+
+@pytest.mark.parametrize('case, condition', [
+    ('quota error', 'tts_quota_exceeded'),
+    ('key error', 'tts_auth_failed'),
+    ('quota close', 'tts_quota_exceeded'),
+])
+def test_an_elevenlabs_refusal_no_retry_fixes_is_named_without_its_message(dialogue, case, condition):
+    """TAL-3085: ElevenLabs refuses a used-up quota or a bad key on the socket, or closes it with the reason."""
+    stream = dialogue['start']()
+    if case == 'quota error':
+        stream.socket.answer(message='You have 0 credits remaining, while 21 credits are required', error='quota_exceeded', code=1008)
+    elif case == 'key error':
+        stream.socket.answer(message='Invalid API key', error='authentication_required', code=1008)
+    else:
+        stream.socket.drop('received 1008 (policy violation) quota_exceeded; then sent 1008 (policy violation) quota_exceeded')
+    stream.thread.join(WAIT)
+    error = stream.outcome['error']
+    assert error.data['condition'] == condition
+    assert not any(detail in str(error) for detail in ('credits', 'Invalid API key', '1008', SECRET))
+    assert stream.socket.closed.is_set()
+
+
+def test_a_socket_elevenlabs_refuses_with_401_is_an_auth_failure(dialogue, monkeypatch):
+    from talaria_sidecar.methods import tts_dialogue
+
+    def refuse(url, key):
+        raise ConnectionRefusedError('server rejected WebSocket connection: HTTP 401')
+
+    monkeypatch.setattr(tts_dialogue, 'connect', refuse)
+    with pytest.raises(RpcError) as error:
+        dialogue['methods']['tts.dialogue_stream'](Ctx(), {'profile_home': 'unused'})
+    assert error.value.data['condition'] == 'tts_auth_failed'
+    assert 'HTTP 401' not in str(error.value)
 
 
 @pytest.mark.parametrize('case, eleven, expected', [

@@ -1,5 +1,5 @@
 /** Binary and public raw handlers: `/api/transcribe`, `/api/tts`, `/api/csp-report` (Python `handle_transcribe`, `_handle_tts`, `_handle_csp_report`). */
-import { RPC_ERROR_CODES } from '@maudecode/talaria-web-contracts'
+import { PERMANENT_TTS_FAILURES, RPC_ERROR_CODES, type TtsFailure, type TtsFailureCondition } from '@maudecode/talaria-web-contracts'
 import type { RequestContext } from '../http/context.js'
 import { activeProfileName } from '../auth/gate.js'
 import { sanitizeUploadName } from '../workspace/upload.js'
@@ -142,10 +142,26 @@ export async function handleTts(ctx: RequestContext): Promise<void> {
   }
 }
 
-/** Log a failed synthesis privately and answer it; a provider's own failure is never disclosed. */
+/** TAL-3085: a failed synthesis's condition: the provider's permanent refusal the sidecar named, else `tts_failed`. */
+export function ttsFailureCondition(error: unknown): TtsFailureCondition {
+  const condition = error instanceof SidecarError ? error.condition : ''
+  return PERMANENT_TTS_FAILURES.has(condition as TtsFailureCondition) ? condition as TtsFailureCondition : 'tts_failed'
+}
+
+const TTS_FAILURE_MESSAGES: Record<TtsFailureCondition, string> = {
+  tts_quota_exceeded: 'The speech provider\'s quota is used up',
+  tts_auth_failed: 'The speech provider refused its credentials',
+  tts_failed: 'Text-to-speech generation failed',
+}
+
+/**
+ * Log a failed synthesis privately and answer it; a provider's own failure is never disclosed. TAL-3085: a permanent
+ * refusal answers 503 with its condition, any other synthesis failure 502 `tts_failed`.
+ */
 export async function ttsFailure(ctx: RequestContext, error: unknown): Promise<void> {
   ctx.deps.log(`[tts] synthesis failed: ${str((error as Error).message)}`)
-  if (error instanceof SidecarError) {
+  const condition = ttsFailureCondition(error)
+  if (error instanceof SidecarError && condition === 'tts_failed') {
     // The sidecar names the refused engine: unknown, or not the profile's configured `tts.provider`.
     if (error.code === RPC_ERROR_CODES.invalidParams) {
       await ctx.json({ error: error.message }, { status: 400 }); return
@@ -154,7 +170,8 @@ export async function ttsFailure(ctx: RequestContext, error: unknown): Promise<v
       await ctx.json({ error: 'Speech synthesis is unavailable on this server', condition: error.condition }, { status: 503 }); return
     }
   }
-  await ctx.json({ error: 'Text-to-speech generation failed' }, { status: 502 })
+  const body: TtsFailure = { error: TTS_FAILURE_MESSAGES[condition], condition }
+  await ctx.json(body, { status: condition === 'tts_failed' ? 502 : 503 })
 }
 
 /** Public sink: always 204, rate limited per client, payload logged. */

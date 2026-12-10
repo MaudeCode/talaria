@@ -54,6 +54,25 @@ _EDGE_VOICES = frozenset({
 # This request's Edge voice and whether the Agent's config loader applied it.
 _edge_voice: contextvars.ContextVar[dict | None] = contextvars.ContextVar('talaria_tts_edge_voice', default=None)
 _install_lock = threading.Lock()
+# TAL-3085: provider refusals no retry fixes, read from the provider's own error text, with the fixed message that replaces
+# it. The quota comes first: ElevenLabs answers a used-up quota with HTTP 401 as well.
+_REFUSALS = (
+    ('tts_quota_exceeded', re.compile(r'quota[_ ]exceeded|insufficient[_ ](?:credits|quota)', re.I),
+     "The speech provider's quota is used up"),
+    ('tts_auth_failed', re.compile(r'invalid[_ ]api[_ ]key|authentication[_ ]required|unauthori[sz]ed|\bHTTP 40[13]\b'
+                                   r'|status_code: 40[13]\b', re.I),
+     'The speech provider refused its credentials'),
+)
+
+
+def failure(detail: str, message: str | None = None) -> RpcError:
+    """A failed synthesis as the server sees it (TAL-3085): a refusal no retry fixes by its condition and a fixed
+    message, so the provider's own payload stays here; anything else ``tts_failed`` with ``message`` (default
+    ``detail``), which the server only logs."""
+    for condition, pattern, refusal in _REFUSALS:
+        if pattern.search(detail):
+            return RpcError(refusal, condition=condition)
+    return RpcError(message or detail, condition='tts_failed')
 
 
 def _spoken_language(text: str) -> str | None:
@@ -156,7 +175,7 @@ def synthesize(text: str, provider: str, speed: float | None = None) -> dict:
             return {'provider': str(result.get('provider') or provider), 'format': audio_format,
                     'audio_b64': base64.b64encode(audio).decode('ascii')}
     except Exception as error:
-        raise RpcError(str(error), condition='tts_failed') from error
+        raise failure(str(error)) from error
     finally:
         _edge_voice.reset(token)
 

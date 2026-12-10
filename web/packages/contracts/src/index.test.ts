@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, SystemHealthSchema, ErrorBodySchema, ChatEventSchema, InsightsSchema, ClarifyPendingEnvelopeSchema, MemoryWriteRefusalSchema, ModelsSchema, SettingsModelPickerSchema, ProviderQuotasSchema, SkillsSchema, SpeechPrepareSchema, TranscribeResponseSchema, TranscribeStreamEndSchema, TranscribeStreamEventSchema, TranscribeStreamStartSchema, UpdatesCheckSchema, UpdateNotificationsSchema, UpdateNotificationSchema, UpdateApplySchema, SteerSendNowResponseSchema, TALARIA_TOOL_NAMES, WhatsNewAnnouncementSchema, WhatsNewStateSchema } from './index.js'
+import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, SystemHealthSchema, ErrorBodySchema, ChatEventSchema, InsightsSchema, ClarifyPendingEnvelopeSchema, MemoryWriteRefusalSchema, ModelsSchema, SettingsModelPickerSchema, ProviderQuotasSchema, SkillsSchema, SpeechPrepareSchema, TtsFailureSchema, TranscribeResponseSchema, TranscribeStreamEndSchema, TranscribeStreamEventSchema, TranscribeStreamStartSchema, UpdatesCheckSchema, UpdateNotificationsSchema, UpdateNotificationSchema, UpdateApplySchema, SteerSendNowResponseSchema, TALARIA_TOOL_NAMES, WhatsNewAnnouncementSchema, WhatsNewStateSchema } from './index.js'
 
 const shared = (path: string): unknown => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts', path), 'utf8'))
 
@@ -30,6 +30,15 @@ describe('contracts package', () => {
     const event = 'talk_checkin'
     expect(SessionStreamEventSchema.parse({ event, data }).data).toEqual(data)
     expect(SessionStreamEventSchema.safeParse({ event, data: { ...data, work_id: '' } }).success).toBe(false)
+  })
+
+  it('names a speech failure by its condition, on the failed response and on the Talk feed (TAL-3085)', () => {
+    const fixture = shared('fixtures/speech-stream.json') as Record<string, Record<string, unknown>>
+    for (const condition of ['tts_quota_exceeded', 'tts_auth_failed', 'tts_failed']) expect(TtsFailureSchema.parse(fixture[condition]).condition).toBe(condition)
+    expect(TtsFailureSchema.safeParse({ error: 'Speech failed', condition: 'quota_exceeded' }).success).toBe(false)
+    const data = fixture.speech_failed!
+    expect(SessionStreamEventSchema.parse({ event: 'speech_failed', data }).data).toEqual(data)
+    expect(SessionStreamEventSchema.safeParse({ event: 'speech_failed', data: { ...data, turn_id: '' } }).success).toBe(false)
   })
 
   it('accepts an optional settled spoken reply as text (TAL-2898)', () => {

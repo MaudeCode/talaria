@@ -15,7 +15,8 @@ import type { SidecarLike } from '../sidecar/client.js'
 import { speechStreamsDialogue } from '../tools/speech-voice.js'
 import { str } from '../util.js'
 import { clientStreamKey } from './sse-routes.js'
-import { spokenText, synthesizeAudio, ttsEngine, ttsFailure } from './tools-raw.js'
+import { PERMANENT_TTS_FAILURES, type SpeechFailed } from '@maudecode/talaria-web-contracts'
+import { spokenText, synthesizeAudio, ttsEngine, ttsFailure, ttsFailureCondition } from './tools-raw.js'
 
 /** Later segments group whole sentences up to this many characters, so synthesis requests stay few. */
 export const SPEECH_GROUP_CHARS = 250
@@ -404,14 +405,24 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   try {
     const dialogue = speechStreamsDialogue(target.config, target.engine)
     let { played, started } = await play(dialogue)
-    // A dialogue stream that failed before any audio: the same turn, per segment, from its start.
-    if (dialogue && played.status === 'rejected' && !started && !signal.aborted && !res.headersSent && !ctx.isFinished) {
+    // A dialogue stream that failed before any audio: the same turn, per segment, from its start. TAL-3085: not after a
+    // permanent refusal (used-up quota, rejected key), which per-segment synthesis meets again.
+    if (dialogue && played.status === 'rejected' && !started && !signal.aborted && !res.headersSent && !ctx.isFinished
+      && !PERMANENT_TTS_FAILURES.has(ttsFailureCondition(played.reason))) {
       ctx.deps.log(`[tts] dialogue stream unavailable, speaking per segment: ${str((played.reason as Error).message)}`);
       ({ played, started } = await play(false))
     }
     if (played.status === 'rejected') {
       if (!res.headersSent && !ctx.isFinished) { await ttsFailure(ctx, played.reason); return }
-      ctx.deps.log(`[tts] speech stream ended early: ${str((played.reason as Error).message)}`)
+      const condition = ttsFailureCondition(played.reason)
+      ctx.deps.log(`[tts] speech stream ended early (${condition}): ${str((played.reason as Error).message)}`)
+      // TAL-3085: the audio stopped mid-reply. Aborting the response (no clean end) tells the client so; Talk mode hears why.
+      if (!signal.aborted) {
+        const failed: SpeechFailed = { session_id: sessionId, turn_id: streamId, condition }
+        ctx.deps.channels.emit(sessionId, 'speech_failed', failed, profile)
+      }
+      res.destroy()
+      return
     }
     if (res.headersSent || ctx.isFinished) return
     if (!found) { (await ctx.json({ error: 'Turn not found', code: 'turn_not_found' }, { status: 404 })); return }
@@ -422,6 +433,6 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
     if (streams.get(sessionId) === controller) streams.delete(sessionId)
     if (!streams.size && principals.get(principal) === streams) principals.delete(principal)
     controller.abort()
-    if (res.headersSent && !res.writableEnded) res.end()
+    if (res.headersSent && !res.writableEnded && !res.destroyed) res.end()
   }
 }

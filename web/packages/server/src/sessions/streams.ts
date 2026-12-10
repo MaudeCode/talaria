@@ -5,6 +5,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { TALK_SESSION_STREAM_EVENTS } from '@maudecode/talaria-web-contracts'
 import type { TurnOrigin } from './background-updates.js'
 import type { PlanProgress } from './todo.js'
 
@@ -411,7 +412,7 @@ export class SessionChannels {
   emit(sessionId: string, event: string, data: unknown, profile = this.activeProfile()): number {
     const channel = this.channels.get(this.key(sessionId, profile))
     if (!channel) return 0
-    const talk = event === 'talk_checkin'
+    const talk = TALK_SESSION_STREAM_EVENTS.has(event)
     const item: SessionChannelItem = [event, data]
     if (!talk) {
       item[2] = cursorAt(channel, ++channel.seq)

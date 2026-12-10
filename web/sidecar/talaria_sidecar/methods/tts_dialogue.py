@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
+from .tts import failure
 
 DIALOGUE_PATH = '/v1/text-to-dialogue/stream-input'
 DEFAULT_WSS = 'wss://api.elevenlabs.io'
@@ -174,8 +175,8 @@ def run(ctx: CallContext, dialogue: Dialogue) -> dict:
             if not isinstance(message, dict):
                 continue
             if message.get('error'):
-                raise RpcError(f"ElevenLabs refused the dialogue stream: {message.get('message') or message['error']}",
-                               condition='tts_failed')
+                raise failure(f"{message['error']}: {message.get('message') or ''}",
+                              f"ElevenLabs refused the dialogue stream: {message.get('message') or message['error']}")
             audio = message.get('audio')
             if isinstance(audio, str) and audio:
                 ctx.emit('audio', {'audio_b64': audio})
@@ -183,7 +184,8 @@ def run(ctx: CallContext, dialogue: Dialogue) -> dict:
             if message.get('is_final') is True:
                 return {'audio_chunks': chunks}
     except Closed as error:
-        raise RpcError('ElevenLabs closed the dialogue stream', condition='tts_failed') from error
+        # The close reason may name the refusal (a used-up quota).
+        raise failure(str(error.__cause__ or ''), 'ElevenLabs closed the dialogue stream') from error
     finally:
         with _STREAMS_LOCK:
             _STREAMS.pop(stream_id, None)
@@ -213,8 +215,8 @@ def register(registry) -> None:
             url, voice, key = target()
         try:
             socket = connect(url, key)
-        except Exception as error:  # noqa: BLE001 - refused, unreachable or a bad URL: the server falls back
-            raise RpcError(f'ElevenLabs dialogue stream did not open: {type(error).__name__}', condition='tts_failed') from error
+        except Exception as error:  # noqa: BLE001 - refused, unreachable or a bad URL: the server falls back unless refused for good
+            raise failure(str(error), f'ElevenLabs dialogue stream did not open: {type(error).__name__}') from error
         return run(ctx, Dialogue(socket, voice))
 
     @registry.method('tts.dialogue_push')

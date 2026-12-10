@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
+import { SessionStreamEventSchema } from '@maudecode/talaria-web-contracts'
 import { SidecarError } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, type TestServer } from '../test/harness.js'
@@ -10,7 +11,7 @@ import { AudioTagStream } from '../sessions/audio-tags.js'
 import { SpeechSegmenter } from './speech-stream.js'
 
 type Json = Record<string, unknown>
-const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/speech-stream.json'), 'utf8')) as Record<'speech_stream_unsupported' | 'no_live_turn' | 'speech_stream_limit', Json>
+const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/speech-stream.json'), 'utf8')) as Record<'speech_stream_unsupported' | 'no_live_turn' | 'speech_stream_limit' | 'tts_quota_exceeded' | 'tts_auth_failed' | 'tts_failed', Json>
 
 /** One `tts.synthesize` call the test answers when it chooses: its text, its cancellation, and how to settle it. */
 interface HeldSynthesis { text: string; signal: AbortSignal | undefined; answer: (format?: string) => void; fail: (error: Error) => void }
@@ -102,7 +103,16 @@ function audioReader(res: Response) {
       for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) text += Buffer.from(chunk.value).toString()
       return text
     },
+    /** What arrived so far. */
+    get text(): string { return text },
   }
+}
+
+/** TAL-3085: the events a Talk mode connection (`talk=1`) to the session's feed receives, and a plain connection's. */
+function sessionFeeds(s: TestServer, sid: string) {
+  const subscribers = { talk: s.deps.channels.subscribe(sid, 'default', null, true), plain: s.deps.channels.subscribe(sid, 'default') }
+  const events = (which: keyof typeof subscribers) => subscribers[which].queue.map(([event, data]) => SessionStreamEventSchema.parse({ event, data }))
+  return { talk: () => events('talk'), plain: () => events('plain') }
 }
 
 const subscribed = async (channel: StreamChannel, count: number): Promise<void> => { await vi.waitFor(() => { expect(channel.subscriberCount).toBe(count) }) }
@@ -289,9 +299,10 @@ it('answers 409 speech_stream_unsupported with no audio when the provider return
   await run.close()
 })
 
-it('a synthesis failure while the turn runs ends the stream at once, cancelling the other synthesis, without the provider error', async () => {
+it('a synthesis failure while the turn runs cuts the stream off at once, cancelling the other synthesis, and tells Talk why without the provider error', async () => {
   const { s, sid, held } = await boot()
   const run = await liveRun(s, sid)
+  const feeds = sessionFeeds(s, sid)
   const response = s.get(`/api/sessions/${sid}/speech`)
   await subscribed(run.channel, 1)
   await run.emit('token', { text: 'Spoken. ' })
@@ -308,7 +319,11 @@ it('a synthesis failure while the turn runs ends the stream at once, cancelling 
   // The turn has not ended: the stream stops following it and cancels the other synthesis.
   await vi.waitFor(() => { expect(held[2]!.signal?.aborted).toBe(true) })
   await subscribed(run.channel, 0)
-  expect(await body.rest()).toBe('<Spoken.>')
+  // TAL-3085: the response is aborted, never ended cleanly, so no client takes the first sentence for the whole reply.
+  await expect(body.rest()).rejects.toThrow()
+  expect(body.text).toBe('<Spoken.>')
+  expect(feeds.talk()).toEqual([{ event: 'speech_failed', data: { session_id: sid, turn_id: 'live', condition: 'tts_failed' } }])
+  expect(feeds.plain()).toEqual([])
   expect(s.logs.some((line) => line.includes('private provider detail'))).toBe(true)
   await run.close()
 })
@@ -324,8 +339,22 @@ it('a synthesis failure before any audio answers at once like /api/tts, without 
   await subscribed(run.channel, 0)
   const res = await response
   expect(res.status).toBe(502)
-  expect(await res.text()).not.toContain('private provider detail')
+  expect(await res.json()).toEqual(fixture.tts_failed)
   expect(s.deps.registry.activeRunStreamForSession(sid)).toBe('live')
+  await run.close()
+})
+
+it.each(['tts_quota_exceeded', 'tts_auth_failed'] as const)('a %s refusal before any audio answers 503 with its condition, without the provider error (TAL-3085)', async (condition) => {
+  const { s, sid, held } = await boot()
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Refused. ' })
+  await vi.waitFor(() => { expect(held).toHaveLength(1) })
+  held[0]!.fail(new SidecarError('private provider detail', { condition }))
+  const res = await response
+  expect(res.status).toBe(503)
+  expect(await res.json()).toEqual(fixture[condition])
   await run.close()
 })
 
@@ -453,16 +482,34 @@ it.each([
   await run.close()
 })
 
-it('a dialogue stream failure after audio ends the response without the provider error (TAL-2907)', async () => {
+it('a dialogue stream the provider refuses for good does not start again per segment (TAL-3085)', async () => {
+  const { s, sid, dialogues, held } = await boot({ tts: V4_TURBO, dialogue: 'hold', autoAnswer: true })
+  const run = await liveRun(s, sid)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await run.emit('token', { text: 'Never spoken. ' })
+  await vi.waitFor(() => { expect(dialogues[0]?.pushed).toEqual(['Never spoken.']) })
+  dialogues[0]!.fail(new SidecarError('private provider detail', { condition: 'tts_quota_exceeded' }))
+  const res = await response
+  expect(res.status).toBe(503)
+  expect(await res.json()).toEqual(fixture.tts_quota_exceeded)
+  expect(held).toEqual([])
+  await run.close()
+})
+
+it('a dialogue stream failure after audio cuts the response off and tells Talk the condition, without the provider error (TAL-2907, TAL-3085)', async () => {
   const { s, sid, dialogues, held } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
   const run = await liveRun(s, sid)
+  const feeds = sessionFeeds(s, sid)
   const response = s.get(`/api/sessions/${sid}/speech`)
   await subscribed(run.channel, 1)
   await run.emit('token', { text: 'Spoken. ' })
   const body = audioReader(await response)
   await body.until('{Spoken.}')
-  dialogues[0]!.fail(new SidecarError('private provider detail', { condition: 'tts_failed' }))
-  expect(await body.rest()).toBe('{Spoken.}')
+  dialogues[0]!.fail(new SidecarError('private provider detail', { condition: 'tts_quota_exceeded' }))
+  await expect(body.rest()).rejects.toThrow()
+  expect(body.text).toBe('{Spoken.}')
+  expect(feeds.talk()).toEqual([{ event: 'speech_failed', data: { session_id: sid, turn_id: 'live', condition: 'tts_quota_exceeded' } }])
   await subscribed(run.channel, 0)
   expect(held).toEqual([])
   expect(s.logs.some((line) => line.includes('private provider detail'))).toBe(true)
