@@ -77,33 +77,88 @@ export function FilesPage({ workspace, sessionId, active, restored = null }: { w
   const [source, setSource] = useState<'workspace' | 'managed'>('workspace')
   const [managedOpened, setManagedOpened] = useState(false)
   const [drafts, setDrafts] = useState<Drafts>({})
+  const [localFile, setLocalFile] = useState<OpenFileRequest | null>(null)
+  const activeLocal = localFile?.sessionId === sessionId ? localFile : null
   // TAL-571: a restore rewrote these files; a draft of one would put the pre-restore text back on Save, so it goes.
   const [seenRestore, setSeenRestore] = useState(restored?.seq)
-  // Bring Workspace forward even if its tree hasn't mounted to take the request yet.
-  useEffect(() => {
-    const showWorkspace = () => {
-      if (peekOpenFileRequest(sessionId)) setSource('workspace')
+  // TAL-3093: handle local read-only file previews directly (even on no-workspace sessions), and bring Workspace forward for workspace links.
+  const handleOpenFileRequest = useEffectEvent(() => {
+    const pending = peekOpenFileRequest(sessionId)
+    if (!pending) return
+    if (pending.source === 'local') {
+      if (!active) return
+      const request = takeOpenFileRequest(sessionId)
+      if (request) setLocalFile({ ...request })
+      return
     }
-    showWorkspace()
-    return onOpenFileRequest(showWorkspace)
-  }, [sessionId])
+    setLocalFile(null)
+    setSource('workspace')
+  })
+  useEffect(() => {
+    const unsubscribe = onOpenFileRequest(() => handleOpenFileRequest())
+    let subscribed = true
+    queueMicrotask(() => { if (subscribed) handleOpenFileRequest() })
+    return () => { subscribed = false; unsubscribe() }
+  }, [active, sessionId])
   if (restored && restored.seq !== seenRestore) {
     setSeenRestore(restored.seq)
     const rewritten = new Set(restored.paths.map((path) => draftKey(sessionId, 'workspace', restored.workspace, path)))
     setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([key]) => !rewritten.has(key))))
   }
   const sources: ('workspace' | 'managed')[] = managedOpened ? ['workspace', 'managed'] : ['workspace']
-  const sourceControl = <Select aria-label={m.ws_panel_source()} value={source} onValueChange={(value) => { setSource(value as 'workspace' | 'managed'); if (value === 'managed') setManagedOpened(true) }}>
+  const sourceControl = <Select aria-label={m.ws_panel_source()} value={source} onValueChange={(value) => { setLocalFile(null); setSource(value as 'workspace' | 'managed'); if (value === 'managed') setManagedOpened(true) }}>
     <option value="workspace">{m.ws_panel_workspace_source()}</option>
     <option value="managed">{m.ws_panel_managed_source()}</option>
   </Select>
   return <>
-    {sources.map((owner) => <div key={owner} hidden={source !== owner} className={cn('min-h-0 flex-1 flex-col', source === owner && 'flex')}>
+    {activeLocal && (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <LocalFilePreview request={activeLocal} sessionId={sessionId} sourceControl={sourceControl} active={active} onBack={() => setLocalFile(null)} />
+      </div>
+    )}
+    {sources.map((owner) => <div key={owner} hidden={!!activeLocal || source !== owner} className={cn('min-h-0 flex-1 flex-col', !activeLocal && source === owner && 'flex')}>
       {owner === 'workspace' && !workspace
         ? <><div className="border-b border-border-subtle px-3 py-1">{sourceControl}</div><div className="p-3 text-xs text-muted" role="status">{m.panel_files_unavailable()}</div></>
-        : <WorkspaceFiles key={owner === 'managed' ? sessionId : workspace} workspace={owner === 'managed' ? JSON.stringify(['managed', sessionId]) : workspace ?? ''} sessionId={sessionId} source={owner} sourceControl={sourceControl} active={active && source === owner} drafts={drafts} setDrafts={setDrafts} />}
+        : <WorkspaceFiles key={owner === 'managed' ? sessionId : workspace} workspace={owner === 'managed' ? JSON.stringify(['managed', sessionId]) : workspace ?? ''} sessionId={sessionId} source={owner} sourceControl={sourceControl} active={active && !activeLocal && source === owner} drafts={drafts} setDrafts={setDrafts} />}
     </div>)}
   </>
+}
+
+/** TAL-3093: read-only sidebar preview for an authorized outside-workspace local file. */
+function LocalFilePreview({ request, sessionId, sourceControl, active, onBack }: { request: OpenFileRequest; sessionId: string; sourceControl: ReactNode; active: boolean; onBack: () => void }) {
+  const content = useQuery({
+    queryKey: keys.files.content(JSON.stringify(['local', sessionId]), request.path),
+    queryFn: () => api.readFile(sessionId, request.path, 'local'),
+    enabled: active,
+    staleTime: 5_000,
+  })
+  const displayPath = content.data?.display_path ?? request.path
+  const fileName = content.data?.name ?? request.path.split('/').pop() ?? request.path
+  const rawUrl = (inline?: boolean) => appUrl(api.mediaFileUrl(sessionId, request.path, inline)).href
+  return (
+    <>
+      <div className="flex items-center gap-1 border-b border-border-subtle px-3 py-1" data-files-toolbar>
+        {sourceControl}
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted" title={displayPath}>{displayPath}</span>
+        <IconButton label={m.refresh()} className="h-7 w-7" onClick={() => { void content.refetch() }}><RefreshCw size={14} aria-hidden="true" /></IconButton>
+      </div>
+      <FilePreviewPane
+        active={active}
+        file={request.path}
+        fileName={fileName}
+        fileTitle={displayPath}
+        content={content}
+        managed={false}
+        local
+        atLine={request.line !== undefined}
+        opened={request}
+        rawUrl={rawUrl}
+        draft={null}
+        saving={undefined}
+        onBack={onBack}
+      />
+    </>
+  )
 }
 
 function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, drafts, setDrafts }: { workspace: string; sessionId: string; sourceControl: ReactNode; source: 'workspace' | 'managed'; active: boolean; drafts: Drafts; setDrafts: Dispatch<SetStateAction<Drafts>> }) {
@@ -144,13 +199,11 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
   // TAL-1606: the tree has one tab stop, the row last focused in this folder. A refresh keeps it on that row; a removed
   // row passes it to the row now at its index. Opening a folder starts at its first row; Up returns to the folder left.
   const [cursor, setCursor] = useState({ dir: '.', path: '', index: 0 })
-  // TAL-2323: the line a read or search result opened the file at, selected and scrolled to once its text shows.
-  const textRef = useRef<HTMLTextAreaElement>(null)
-  const revealed = useRef<OpenFileRequest | null>(null)
   // Take the request only from the mounted workspace tree. Its preview and line selection belong to this tree.
   const [lastOpened, setLastOpened] = useState<OpenFileRequest | null>(null)
   const opened = lastOpened?.sessionId === sessionId ? lastOpened : null
   const openRequestedFile = useEffectEvent(() => {
+    if (peekOpenFileRequest(sessionId)?.source === 'local') return
     const request = takeOpenFileRequest(sessionId)
     if (!request) return
     const folder = parentOf(request.path)
@@ -208,11 +261,6 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
     const base = committed === undefined ? saving?.base ?? { revision: content.data?.revision } : { revision: committed }
     updateDraft(file, (current) => text === null ? undefined : { text, base: current?.base ?? base })
   }
-  useEffect(() => {
-    if (!opened?.line || opened.path !== file || !content.data || !textRef.current || revealed.current === opened) return
-    revealed.current = opened
-    revealLine(textRef.current, opened.line)
-  }, [opened, file, content.data])
   // The saved text shows until the reread of that same file confirms it; edits typed meanwhile stay as the draft.
   const save = useResourceMutation({
     resource: ({ path }: { path: string; draft: Draft; office: boolean }) => contentResource(workspace, path),
@@ -302,23 +350,8 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
     items[Math.max(0, Math.min(to, items.length - 1))]?.focus()
   }
   const g = git.data?.git
-  const readError = content.error
-  const sizeRefused = !managed && isApiError(readError) && readError.status === 413
-  const sizeError = sizeRefused ? WorkspaceTextSizeErrorSchema.safeParse(readError.body).data : undefined
-  const kind = sizeError ? undefined : content.data?.preview
-  // TAL-262: an Office preview saves only when the server marks it editable; otherwise it shows the server's reason.
-  const office = kind === 'office' || (kind === 'document' && content.data?.office_format !== undefined)
-  const downloadOnly = kind === 'binary' || (kind === 'document' && !office)
-  const officeBlocked = office && content.data?.editable !== true
-  const readOnly = !!sizeError || (managed && (content.data?.read_only !== false || content.isError)) || officeBlocked
-  const fileName = content.data?.name ?? listed.find((entry) => entry.path === file)?.name ?? file
-  const downloadLabel = m.ws_panel_download_file({ name: fileName ?? '' })
-  const canDownload = !managed && (!sizeRefused || sizeError?.download_allowed === true)
-  // Markdown, CSV and HTML show their rendered form until Edit opens the text; TAL-2323: a file opened at a line shows its text.
+  const fileName = content.data?.name ?? listed.find((entry) => entry.path === file)?.name ?? file ?? ''
   const atLine = opened?.line !== undefined && opened.path === file
-  const renderable = kind === 'markdown' || kind === 'csv' || kind === 'html'
-  const rendered = draft === null && !atLine && renderable
-  const text = draft?.text ?? saving?.text ?? content.data?.content ?? ''
   const rawUrl = (inline?: boolean) => appUrl(api.rawFileUrl(sessionId, file ?? '', inline)).href
   // One list for a row's kebab and its right-click and long-press menu.
   const entryItems = (entry: Entry) => <>
@@ -352,46 +385,22 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
         <IconButton label={m.refresh()} className="h-7 w-7" onClick={() => { void listing.refetch(); if (!managed) void git.refetch(); if (file) void content.refetch() }}><RefreshCw size={14} aria-hidden="true" /></IconButton>
       </div>
       {file ? (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center gap-1 border-b border-border-subtle px-2 py-1 text-xs">
-            <Button variant="ghost" onClick={() => setFile(null)}><ArrowUp size={12} aria-hidden="true" /> {m.back()}</Button>
-            <span className="min-w-0 flex-1 truncate font-mono text-muted">{fileName}</span>
-            {canDownload && <Tooltip label={downloadLabel}><a className={iconButtonClass('ghost', 'h-7 w-7')} href={rawUrl()} download aria-label={downloadLabel}><Download aria-hidden="true" /></a></Tooltip>}
-          </div>
-          {content.isPending && <LoadingState />}
-          {sizeError ? <ErrorState><span className="break-words">{sizeError.error}</span></ErrorState>
-            : content.isError && <ErrorState error={content.error} onRetry={() => { void content.refetch() }} />}
-          {downloadOnly && <div className="p-3 text-xs text-muted">{m.ws_panel_binary({ size: formatBytes(content.data?.size) })}</div>}
-          {/* Media and HTML frames mount only while the page is shown, so a hidden page stops playing; the selection stays. */}
-          {active && (kind === 'image' || kind === 'pdf' || kind === 'audio' || kind === 'video') && (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <MediaPreview kind={kind} name={file} src={rawUrl(kind === 'pdf')} />
-              <div className="border-t border-border-subtle px-2 py-1.5 text-right text-[11px] text-muted">{formatBytes(content.data?.size)}</div>
-            </div>
-          )}
-          {content.data && !downloadOnly && (kind === 'text' || office || renderable || draft !== null) && (
-            <div className="flex min-h-0 flex-1 flex-col">
-              {rendered && kind === 'markdown' && <div className="min-h-0 flex-1 overflow-auto p-3 text-[13px]"><Markdown text={text} /></div>}
-              {rendered && kind === 'csv' && <CsvTable rows={content.data.table ?? []} truncated={!!content.data.table_truncated} />}
-              {rendered && kind === 'html' && active && content.data.preview_url && (
-                // The server's preview URL serves the page and its relative assets with a sandbox CSP; the frame sandbox
-                // repeats it without same-origin.
-                <iframe src={appUrl(content.data.preview_url).href} title={file} sandbox="allow-scripts allow-popups" className="min-h-0 w-full flex-1 border-0 bg-white" />
-              )}
-              {!rendered && (
-                <textarea ref={textRef} readOnly={readOnly} value={text} onChange={(e) => setDraft(e.target.value)} spellCheck={false} aria-label={m.ws_panel_preview()} className="min-h-0 flex-1 resize-none bg-code-bg p-3 font-mono text-[12px] text-pre-text outline-none" />
-              )}
-              <div className="flex items-center gap-2 border-t border-border-subtle px-2 py-1.5">
-                {rendered && !readOnly && <Button variant="ghost" onClick={() => setDraft(text)}>{m.edit()}</Button>}
-                {!officeBlocked && <Button variant="primary" disabled={draft === null || readOnly || (!managed && saving !== undefined)} onClick={() => { if (draft !== null && file) save.mutate({ path: file, draft, office }) }}>{m.save()}</Button>}
-                {draft !== null && <Button variant="ghost" onClick={() => setDraft(null)}>{m.cancel()}</Button>}
-                <span className="ml-auto text-[11px] text-muted">{officeBlocked ? content.data.edit_blocked_reason ?? m.ws_panel_read_only() : readOnly ? m.ws_panel_read_only() : ''}</span>
-                {managed && <HelpTip label={m.ws_panel_write_semantics()}>{m.ws_panel_unconditional_save()}</HelpTip>}
-                <span className="text-[11px] text-muted">{content.data.truncated ? m.logs_truncated({ n: content.data.lines ?? 0 }) : formatBytes(content.data.size)}</span>
-              </div>
-            </div>
-          )}
-        </div>
+        <FilePreviewPane
+          active={active}
+          file={file}
+          fileName={fileName}
+          content={content}
+          managed={managed}
+          local={false}
+          atLine={atLine}
+          opened={opened}
+          rawUrl={rawUrl}
+          draft={draft}
+          saving={saving}
+          onDraftChange={setDraft}
+          onSave={(office) => { if (draft !== null && file) save.mutate({ path: file, draft, office }) }}
+          onBack={() => setFile(null)}
+        />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           {!managed && <div className="flex items-center gap-1 border-b border-border-subtle px-2 py-1 text-xs">
@@ -462,6 +471,91 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
         onConfirm={() => { if (pending?.kind === 'delete') { const { path, isDir } = pending.entry; setNotice(null); remove.mutate({ path, call: () => api.deleteEntry(sessionId, path, isDir) }) } }}
       />
     </>
+  )
+}
+
+/** Shared preview pane for workspace, managed, and read-only local files. */
+function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, local, atLine, opened, rawUrl, draft, saving, onDraftChange, onSave, onBack }: {
+  active: boolean
+  file: string
+  fileName: string
+  fileTitle?: string | undefined
+  content: ReturnType<typeof useQuery<Awaited<ReturnType<typeof api.readFile>>>>
+  managed: boolean
+  local: boolean
+  atLine: boolean
+  opened: OpenFileRequest | null
+  rawUrl: (inline?: boolean) => string
+  draft: Draft | null
+  saving: Draft | undefined
+  onDraftChange?: (text: string | null) => void
+  onSave?: (office: boolean) => void
+  onBack: () => void
+}) {
+  // TAL-2323: the line a read, search result, or file link opened the file at, selected and scrolled to once its text shows.
+  const textRef = useRef<HTMLTextAreaElement>(null)
+  const revealed = useRef<OpenFileRequest | null>(null)
+  useEffect(() => {
+    if (!opened?.line || opened.path !== file || !content.data || !textRef.current || revealed.current === opened) return
+    revealed.current = opened
+    revealLine(textRef.current, opened.line)
+  }, [opened, file, content.data])
+  const readError = content.error
+  const sizeRefused = !managed && isApiError(readError) && readError.status === 413
+  const sizeError = sizeRefused ? WorkspaceTextSizeErrorSchema.safeParse(readError.body).data : undefined
+  const kind = sizeError ? undefined : content.data?.preview
+  // TAL-262: an Office preview saves only when the server marks it editable; otherwise it shows the server's reason.
+  const office = kind === 'office' || (kind === 'document' && content.data?.office_format !== undefined)
+  const downloadOnly = kind === 'binary' || (kind === 'document' && !office)
+  const officeBlocked = office && content.data?.editable !== true
+  const readOnly = local || !!sizeError || content.data?.read_only === true || (managed && (content.data?.read_only !== false || content.isError)) || officeBlocked
+  const downloadLabel = m.ws_panel_download_file({ name: fileName })
+  const canDownload = !managed && (!sizeRefused || sizeError?.download_allowed === true)
+  // Markdown, CSV and signed HTML show their rendered form until Edit opens the text; TAL-2323: a file opened at a line shows its text.
+  const renderable = kind === 'markdown' || kind === 'csv' || (kind === 'html' && !!content.data?.preview_url)
+  const rendered = draft === null && !atLine && renderable
+  const text = draft?.text ?? saving?.text ?? content.data?.content ?? ''
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-1 border-b border-border-subtle px-2 py-1 text-xs">
+        <Button variant="ghost" onClick={onBack}><ArrowUp size={12} aria-hidden="true" /> {m.back()}</Button>
+        <span className="min-w-0 flex-1 truncate font-mono text-muted" title={fileTitle}>{fileName}</span>
+        {canDownload && <Tooltip label={downloadLabel}><a className={iconButtonClass('ghost', 'h-7 w-7')} href={rawUrl()} download aria-label={downloadLabel}><Download aria-hidden="true" /></a></Tooltip>}
+      </div>
+      {content.isPending && <LoadingState />}
+      {sizeError ? <ErrorState><span className="break-words">{sizeError.error}</span></ErrorState>
+        : content.isError && <ErrorState error={content.error} onRetry={() => { void content.refetch() }} />}
+      {downloadOnly && <div className="p-3 text-xs text-muted">{m.ws_panel_binary({ size: formatBytes(content.data?.size) })}</div>}
+      {/* Media and HTML frames mount only while the page is shown, so a hidden page stops playing; the selection stays. */}
+      {active && (kind === 'image' || kind === 'pdf' || kind === 'audio' || kind === 'video') && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <MediaPreview kind={kind} name={fileName} src={rawUrl(kind === 'pdf')} />
+          <div className="border-t border-border-subtle px-2 py-1.5 text-right text-[11px] text-muted">{formatBytes(content.data?.size)}</div>
+        </div>
+      )}
+      {content.data && !downloadOnly && (kind === 'text' || office || renderable || kind === 'html' || draft !== null) && (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {rendered && kind === 'markdown' && <div className="min-h-0 flex-1 overflow-auto p-3 text-[13px]"><Markdown text={text} /></div>}
+          {rendered && kind === 'csv' && <CsvTable rows={content.data.table ?? []} truncated={!!content.data.table_truncated} />}
+          {rendered && kind === 'html' && active && content.data.preview_url && (
+            // The server's preview URL serves the page and its relative assets with a sandbox CSP; the frame sandbox
+            // repeats it without same-origin.
+            <iframe src={appUrl(content.data.preview_url).href} title={file} sandbox="allow-scripts allow-popups" className="min-h-0 w-full flex-1 border-0 bg-white" />
+          )}
+          {!rendered && (
+            <textarea ref={textRef} readOnly={readOnly} value={text} onChange={(e) => onDraftChange?.(e.target.value)} spellCheck={false} aria-label={m.ws_panel_preview()} className="min-h-0 flex-1 resize-none bg-code-bg p-3 font-mono text-[12px] text-pre-text outline-none" />
+          )}
+          <div className="flex items-center gap-2 border-t border-border-subtle px-2 py-1.5">
+            {!local && rendered && !readOnly && onDraftChange && <Button variant="ghost" onClick={() => onDraftChange(text)}>{m.edit()}</Button>}
+            {!local && !officeBlocked && onSave && <Button variant="primary" disabled={draft === null || readOnly || (!managed && saving !== undefined)} onClick={() => onSave(office)}>{m.save()}</Button>}
+            {!local && draft !== null && onDraftChange && <Button variant="ghost" onClick={() => onDraftChange(null)}>{m.cancel()}</Button>}
+            <span className="ml-auto text-[11px] text-muted">{officeBlocked ? content.data.edit_blocked_reason ?? m.ws_panel_read_only() : readOnly ? m.ws_panel_read_only() : ''}</span>
+            {managed && <HelpTip label={m.ws_panel_write_semantics()}>{m.ws_panel_unconditional_save()}</HelpTip>}
+            <span className="text-[11px] text-muted">{content.data.truncated ? m.logs_truncated({ n: content.data.lines ?? 0 }) : formatBytes(content.data.size)}</span>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 

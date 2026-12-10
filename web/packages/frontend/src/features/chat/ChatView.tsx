@@ -48,6 +48,8 @@ import { useRuntimeNotices } from '../notices/useRuntimeNotices'
 import { decisionReviewNotice } from '../decisions/reviewStatus'
 import { dismissToast, showRichToast, showToast } from '../toast/toast'
 import { requestOpenCheckpoints } from '../workspace/openCheckpointsRequest'
+import { requestOpenFile } from '../workspace/openFileRequest'
+import { OpenFileContext } from './render/OpenFileContext'
 import { showErrorToast } from '../toast/errorToast'
 import { isApiError } from '../../schemas/common'
 import { ErrorState, formatDate, formatUsd } from '../../ui/States'
@@ -583,40 +585,42 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
         {/* TAL-1122: off unless chosen in Settings › Chat; keyed so each chat opens with it closed. */}
         {settings.data?.chat_task_list === true && !query.isError && <ChatTaskList key={sessionId} state={session?.todo_state} />}
         {!query.isError && (
-          <Transcript
-            switching={fromTitle !== null}
-            showReasoning={showReasoning}
-            disclosureScope={JSON.stringify([bootstrap.profile?.name ?? 'default', sessionId])}
-            rows={shownRows}
-            live={live}
-            subscribeToStream
-            assistantName={assistantName}
-            mode={mode}
-            renderUserMarkdown={!!settings.data?.render_user_markdown}
-            autoFollow={settings.data?.auto_scroll_follow !== false}
-            sessionId={sessionId ?? undefined}
-            focusKey={focusKey}
-            actions={actions}
-            tts={!!settings.data?.tts_enabled}
-            tokenUsage={settings.data?.show_token_usage === true}
-            tps={settings.data?.show_tps === true}
-            autoRead={settings.data?.tts_auto_read === true}
-            truncated={truncated}
-            loadedFrom={base}
-            onLoadOlder={(retry, beforePrepend) => { void loadOlder(retry, beforePrepend) }}
-            loadingOlder={loadingOlder}
-            olderError={olderError}
-            emptyState={query.isPending && !knownEmpty ? <TranscriptSkeleton /> : null}
-            pendingUserText={pendingUserText}
-            pendingAttachments={intent.send?.attachments}
-            pendingPreviousStreamId={intent.send?.previousStreamId}
-            showJumpButtons={settings.data?.session_jump_buttons !== false}
-            virtualizeLongTranscripts={settings.data?.virtualize_transcript === true}
-            endlessScroll={settings.data?.session_endless_scroll !== false}
-            fadeText={settings.data?.fade_text_effect === true}
-            eventTimestamps={settings.data?.transparent_stream_event_timestamps !== false}
-            outline={outline}
-          />
+          <OpenFileContext value={sessionId ? requestOpenFile : null}>
+            <Transcript
+              switching={fromTitle !== null}
+              showReasoning={showReasoning}
+              disclosureScope={JSON.stringify([bootstrap.profile?.name ?? 'default', sessionId])}
+              rows={shownRows}
+              live={live}
+              subscribeToStream
+              assistantName={assistantName}
+              mode={mode}
+              renderUserMarkdown={!!settings.data?.render_user_markdown}
+              autoFollow={settings.data?.auto_scroll_follow !== false}
+              sessionId={sessionId ?? undefined}
+              focusKey={focusKey}
+              actions={actions}
+              tts={!!settings.data?.tts_enabled}
+              tokenUsage={settings.data?.show_token_usage === true}
+              tps={settings.data?.show_tps === true}
+              autoRead={settings.data?.tts_auto_read === true}
+              truncated={truncated}
+              loadedFrom={base}
+              onLoadOlder={(retry, beforePrepend) => { void loadOlder(retry, beforePrepend) }}
+              loadingOlder={loadingOlder}
+              olderError={olderError}
+              emptyState={query.isPending && !knownEmpty ? <TranscriptSkeleton /> : null}
+              pendingUserText={pendingUserText}
+              pendingAttachments={intent.send?.attachments}
+              pendingPreviousStreamId={intent.send?.previousStreamId}
+              showJumpButtons={settings.data?.session_jump_buttons !== false}
+              virtualizeLongTranscripts={settings.data?.virtualize_transcript === true}
+              endlessScroll={settings.data?.session_endless_scroll !== false}
+              fadeText={settings.data?.fade_text_effect === true}
+              eventTimestamps={settings.data?.transparent_stream_event_timestamps !== false}
+              outline={outline}
+            />
+          </OpenFileContext>
         )}
         <div ref={dock} className={cn('composer-dock', hero && 'composer-dock--hero')}>
         {hero && <h2 className="composer-hero-title" id="emptyHeroTitle">{wsLabel ? m.empty_hero_title_workspace({ a0: wsLabel }) : m.empty_hero_title()}</h2>}

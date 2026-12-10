@@ -1692,6 +1692,7 @@ export const FileEntrySchema = z.looseObject({
   birthtime_ns: z.union([z.number(), z.string()]).nullable().optional(), hidden: z.boolean().optional(), workspace_sort_rank: z.number().int().optional(), target: z.string().optional(), target_outside_workspace: z.boolean().optional(),
 })
 export const FileSourceSchema = z.enum(['workspace', 'managed'])
+export const FileReadSourceSchema = z.enum(['workspace', 'managed', 'local'])
 const ManagedFileFields = { source: FileSourceSchema.describe('Which store the reply reads: workspace files or the session\'s managed buffers.'), read_only: z.boolean().optional(), write_semantics: z.literal('unconditional').optional() }
 export const DirListingSchema = z.looseObject({ ...ManagedFileFields, unavailable: z.boolean().optional(), path: z.string().optional(), entries: z.array(FileEntrySchema), signature: z.string().optional(), workspace: z.string().optional(), workspace_recovered: z.boolean().optional(), is_git: z.boolean().optional() })
 /** How a workspace file renders (TAL-566): media streams from `/api/file/raw`; text kinds carry `content`. `office` is a

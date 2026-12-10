@@ -87120,7 +87120,8 @@
             "schema": {
               "enum": [
                 "workspace",
-                "managed"
+                "managed",
+                "local"
               ],
               "type": "string"
             },
@@ -87139,10 +87140,11 @@
                     "source": {
                       "enum": [
                         "workspace",
-                        "managed"
+                        "managed",
+                        "local"
                       ],
                       "type": "string",
-                      "description": "Which store the reply reads: workspace files or the session's managed buffers."
+                      "description": "Which store the reply reads: workspace files, the session's managed buffers, or an authorized read-only local file."
                     },
                     "read_only": {
                       "type": "boolean"
@@ -87225,6 +87227,10 @@
                     "edit_blocked_reason": {
                       "type": "string",
                       "description": "Why an Office text preview is not editable, in English; clients show it as sent."
+                    },
+                    "display_path": {
+                      "type": "string",
+                      "description": "Display path for a read-only local file preview."
                     },
                     "revision": {
                       "type": "string",

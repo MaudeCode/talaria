@@ -267,9 +267,11 @@ export const listDir = (session_id: string, path = '.', showHidden = false, sour
   ...(source === 'managed' ? {} : { show_hidden: showHidden ? '1' : '0' }),
   ...(page ? { cursor: page.cursor } : {}),
 }, page ? { signal: page.signal } : {})
-export const readFile = (session_id: string, path: string, source?: 'workspace' | 'managed') => orpc().files.read({ session_id, path, ...(source ? { source } : {}) })
+export const readFile = (session_id: string, path: string, source?: 'workspace' | 'managed' | 'local') => orpc().files.read({ session_id, path, ...(source ? { source } : {}) })
 /** `inline` asks for the sandboxed, frameable preview response (HTML, PDF). */
 export const rawFileUrl = (session_id: string, path: string, inline?: boolean) => `api/file/raw${qs({ session_id, path, inline: flag(inline) })}`
+/** TAL-3093: read-only local file previews stream binary/image/PDF bytes through `/api/media`. */
+export const mediaFileUrl = (session_id: string, path: string, inline?: boolean) => `api/media${qs({ path, session_id, inline: flag(inline) })}`
 export const saveFile = (session_id: string, path: string, content: string, options: { source?: 'workspace' | 'managed'; base_revision?: string | undefined } = {}) => orpc().files.save({ session_id, path, content, ...options })
 /** TAL-262: an editable `.docx` preview's text, saved back as its paragraphs. */
 export const saveOfficeFile = (session_id: string, path: string, content: string, base_revision?: string) => orpc().files.officeSave({ session_id, path, content, base_revision })

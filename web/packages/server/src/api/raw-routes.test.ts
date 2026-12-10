@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { readdirSync, rmSync } from 'node:fs'
 import { appendFileSync, chmodSync, closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
@@ -866,5 +866,86 @@ describe('folder download walk (TAL-1699)', () => {
     const { value, turns } = await loopTurnsDuring(() => collectFolder(root, root, 1024 * 1024 * 1024, 50_000))
     expect(turns).toBeGreaterThan(10)
     expect(value).toEqual({ files: expected, total: expected.reduce((sum, [, , size]) => sum + size, 0), limit: null })
+  })
+})
+
+describe('GET /api/file?source=local and HTML export links (TAL-3093)', () => {
+  let s: TestServer
+  let sid = ''
+
+  beforeEach(async () => {
+    s = await bootTestServer({ sidecar: new FakeSidecar() })
+    const res = await post(s, '/api/session/new', { workspace: realpathSync(s.workspace) })
+    sid = String(((await json(res)).session as Record<string, unknown>).session_id)
+  })
+  afterEach(async () => { await s.close() })
+
+  it('serves authorized owner local files read-only, enforces deny policy and hard-link checks, and rejects mutating routes', async () => {
+    const hermesHome = realpathSync(s.deps.config.hermesHome)
+    const soul = join(hermesHome, 'SOUL.md')
+    const config = join(hermesHome, 'config.yaml')
+    const html = join(hermesHome, 'notes.html')
+    const deniedDir = join(hermesHome, 'sessions')
+    const deniedInSubdir = join(deniedDir, 'secret.txt')
+    const hardLink = join(hermesHome, 'hardlinked.md')
+    const outside = realpathSync(tempDir('tal3093-outside-'))
+    const outsideSecret = join(outside, 'secret.txt')
+    const escapeLink = join(hermesHome, 'escape.md')
+    mkdirSync(deniedDir, { recursive: true })
+    writeFileSync(soul, '# Soul\nline 2\n')
+    writeFileSync(config, 'secret: true\n')
+    writeFileSync(html, '<h1>Local HTML</h1>')
+    writeFileSync(deniedInSubdir, 'private session')
+    writeFileSync(outsideSecret, 'outside secret')
+    linkSync(config, hardLink)
+    symlinkSync(outsideSecret, escapeLink)
+
+    // Authorized owner file in Hermes home succeeds read-only with display_path.
+    const okRes = await s.get(`/api/file?session_id=${sid}&source=local&path=${encodeURIComponent(soul)}`)
+    expect(okRes.status).toBe(200)
+    expect(await json(okRes)).toMatchObject({
+      source: 'local',
+      read_only: true,
+      path: soul,
+      name: 'SOUL.md',
+      preview: 'markdown',
+      content: '# Soul\nline 2\n',
+    })
+
+    // HTML outside workspace omits inline preview_url.
+    const htmlRes = await s.get(`/api/file?session_id=${sid}&source=local&path=${encodeURIComponent(html)}`)
+    expect(htmlRes.status).toBe(200)
+    const htmlBody = await json(htmlRes)
+    expect(htmlBody).toMatchObject({ source: 'local', read_only: true, preview: 'html', content: '<h1>Local HTML</h1>' })
+    expect(htmlBody.preview_url).toBeUndefined()
+
+    // Denied filenames, denied subdirs, outside paths, escaping symlinks, and hard links are refused with 403.
+    for (const deniedPath of [config, deniedInSubdir, outsideSecret, escapeLink, hardLink, '/etc/passwd']) {
+      const res = await s.get(`/api/file?session_id=${sid}&source=local&path=${encodeURIComponent(deniedPath)}`)
+      expect(res.status, deniedPath).toBe(403)
+    }
+
+    // Directories inside an allowed root return 404, not a read.
+    const dirRes = await s.get(`/api/file?session_id=${sid}&source=local&path=${encodeURIComponent(hermesHome)}`)
+    expect([403, 404]).toContain(dirRes.status)
+
+    // Mutating and listing routes reject source=local.
+    expect((await post(s, '/api/file/save', { session_id: sid, path: soul, content: 'overwrite', source: 'local' })).status).toBe(400)
+    expect((await s.get(`/api/list?session_id=${sid}&source=local`)).status).toBe(400)
+  })
+
+  it('drops relative ./api/file and file:// links to plain label text in HTML exports', async () => {
+    const session = await s.deps.sessionStore.get(sid)
+    session.messages = [
+      { role: 'user', content: 'Check files' },
+      { role: 'assistant', content: 'See [app.ts](./api/file?session_id=s1&path=app.ts) and [SOUL.md](file:///etc/passwd) and [docs](https://example.com).' },
+    ]
+    await s.deps.sessionStore.save(session)
+    const res = await s.get(`/api/session/export?session_id=${sid}&format=html`)
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('See app.ts and SOUL.md and <a href="https://example.com">docs</a>.')
+    expect(html).not.toContain('./api/file')
+    expect(html).not.toContain('file:///etc/passwd')
   })
 })

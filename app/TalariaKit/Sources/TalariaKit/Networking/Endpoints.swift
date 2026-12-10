@@ -84,8 +84,9 @@ public enum Endpoint: Sendable {
     case workspaceRename
     case workspaceReorder
     case directoryList(sessionID: String, path: String?)
-    case file(sessionID: String, path: String)
+    case file(sessionID: String, path: String, source: WorkspaceFileLink.Source = .workspace)
     case rawFile(sessionID: String, path: String)
+    case media(sessionID: String, path: String)
     case gitInfo(sessionID: String)
     case gitStatus(sessionID: String)
     case gitBranches(sessionID: String)
@@ -299,6 +300,7 @@ public enum Endpoint: Sendable {
         case .directoryList: "/api/list"
         case .file: "/api/file"
         case .rawFile: "/api/file/raw"
+        case .media: "/api/media"
         case .gitInfo: "/api/git-info"
         case .gitStatus: "/api/git/status"
         case .gitBranches: "/api/git/branches"
@@ -574,8 +576,17 @@ public enum Endpoint: Sendable {
             return [URLQueryItem(name: "prefix", value: prefix)]
         case let .stageAgentRestore(filename):
             return [URLQueryItem(name: "name", value: filename)]
-        case let .file(sessionID, path),
-            let .rawFile(sessionID, path):
+        case let .file(sessionID, path, source):
+            var items = [
+                URLQueryItem(name: "session_id", value: sessionID),
+                URLQueryItem(name: "path", value: path)
+            ]
+            if source == .local {
+                items.append(URLQueryItem(name: "source", value: "local"))
+            }
+            return items
+        case let .rawFile(sessionID, path),
+            let .media(sessionID, path):
             return [
                 URLQueryItem(name: "session_id", value: sessionID),
                 URLQueryItem(name: "path", value: path)

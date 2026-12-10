@@ -38,6 +38,7 @@ struct FilePreviewView: View {
         session: SessionSummary,
         server: URL,
         entry: WorkspaceEntry,
+        source: WorkspaceFileLink.Source = .workspace,
         initialLine: Int? = nil,
         showsNavigationTitle: Bool = true,
         showsControls: Bool = true,
@@ -51,7 +52,7 @@ struct FilePreviewView: View {
         self.showsControls = showsControls
         self.scrollOffset = scrollOffset
         self.onAPIError = onAPIError
-        _viewModel = State(initialValue: viewModel ?? FilePreviewViewModel(session: session, server: server, path: entry.path ?? ""))
+        _viewModel = State(initialValue: viewModel ?? FilePreviewViewModel(session: session, server: server, path: entry.path ?? "", source: source))
     }
 
     var body: some View {
@@ -283,7 +284,7 @@ struct FilePreviewView: View {
     private var displayPath: String {
         let path: String?
         if case let .text(file) = viewModel.preview {
-            path = file.path ?? entry.path
+            path = file.displayPath ?? file.path ?? entry.path
         } else {
             path = entry.path
         }

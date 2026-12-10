@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import Markdown from './MarkdownRenderer'
 import { stubAnimate } from '../../../test/animate'
 import { LinkCheckContext, type LinkCheck } from './LinkCheckContext'
+import { OpenFileContext } from './OpenFileContext'
 import { appUrl } from '../../../lib/appRoot'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -236,4 +237,49 @@ it('follows only the live enabled answer height and releases it immediately on o
     view.rerender(<Markdown text="Streaming" streaming fade />)
     expect(view.container.innerHTML).toBe(instant)
   } finally { motion.restore(); vi.unstubAllGlobals() }
+})
+
+describe('file links (TAL-3093)', () => {
+  it('unwraps raw file: Markdown links to plain label text without [blocked] while streaming', async () => {
+    const { container } = render(
+      <Markdown
+        text={'See [SOUL.md](file:///Volumes/Data/hermes/home/SOUL.md) and [config.yaml](file:///Volumes/Data/hermes/home/config.yaml) and [ref][r].\n\n[r]: file:///etc/passwd'}
+        streaming
+      />,
+    )
+    expect(await screen.findByText(/SOUL\.md/)).toBeInTheDocument()
+    expect(container.textContent).toContain('SOUL.md')
+    expect(container.textContent).toContain('config.yaml')
+    expect(container.textContent).toContain('ref')
+    expect(container.textContent).not.toContain('[blocked]')
+    expect(container.querySelectorAll('a')).toHaveLength(0)
+  })
+
+  it('routes projected workspace and local /api/file links to OpenFileContext without link-check, dialog, or window.open', async () => {
+    const open = openSpy()
+    const check = vi.fn(() => Promise.resolve<LinkCheck>({ opens_directly: true, host: 'example.com' }))
+    const openFile = vi.fn()
+    render(
+      <LinkCheckContext value={check}>
+        <OpenFileContext value={openFile}>
+          <Markdown
+            text={'Open [app.ts](./api/file?session_id=s1&path=src%2Fapp.ts&line=12), [SOUL.md](./api/file?session_id=s1&source=local&path=%2Fhermes%2FSOUL.md&line=4), and [docs](https://example.com/guide).'}
+          />
+        </OpenFileContext>
+      </LinkCheckContext>,
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'app.ts' }))
+    await userEvent.click(screen.getByRole('button', { name: 'SOUL.md' }))
+    expect(openFile).toHaveBeenNthCalledWith(1, { sessionId: 's1', path: 'src/app.ts', line: 12 })
+    expect(openFile).toHaveBeenNthCalledWith(2, { sessionId: 's1', path: '/hermes/SOUL.md', line: 4, source: 'local' })
+    expect(check).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // External http(s) links keep their existing LinkCheckContext flow.
+    await userEvent.click(screen.getByRole('button', { name: 'docs' }))
+    await waitFor(() => { expect(open).toHaveBeenCalledWith('https://example.com/guide', '_blank', 'noreferrer') })
+    expect(check).toHaveBeenCalledWith('https://example.com/guide')
+  })
 })

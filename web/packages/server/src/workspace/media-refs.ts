@@ -18,6 +18,15 @@ export interface MediaRefResolver {
   /** The app-relative media URL for a local path as written (`~/`, absolute or relative), or null when it is not served. */
   localUrl: (path: string) => string | null
   htmlPreviewUrl?: (path: string) => string | null
+  /** TAL-3093: rewrites a local or workspace Markdown link destination to `./api/file?...`, or null when refused/unresolved. */
+  fileLinkUrl?: (rawDestination: string) => string | null
+}
+
+/** TAL-3093: a Markdown link destination that could name a local or workspace file, with an optional one-based line. */
+export interface ParsedFileLink {
+  path: string
+  line: number | null
+  isFileScheme: boolean
 }
 
 export interface MediaProjection {
@@ -90,7 +99,8 @@ const MEDIA = 'MEDIA:'
 
 /** Null when the text has no reference the resolver serves. `content` is never touched; this is display text only. */
 export function projectMediaRefs(markdown: string, resolver: MediaRefResolver): MediaProjection | null {
-  if (!markdown.includes(MEDIA) && !markdown.includes(FILE_URL) && !hasImageSyntax(markdown) && !markdown.includes(MESHY_DIRECTIVE)) return null
+  const mayHaveFileLink = resolver.fileLinkUrl !== undefined && (markdown.includes('[') || /file:/i.test(markdown))
+  if (!markdown.includes(MEDIA) && !markdown.includes(FILE_URL) && !hasImageSyntax(markdown) && !markdown.includes(MESHY_DIRECTIVE) && !mayHaveFileLink) return null
   // TAL-2199: a remote image is a link in display text; a media tool's own result is relayed when it ships (`withResultFocusPaths`).
   const displayed = (ref: string): DisplayMedia | null => {
     const media = mediaFor(ref, resolver)
@@ -98,16 +108,18 @@ export function projectMediaRefs(markdown: string, resolver: MediaRefResolver): 
   }
   const tree = fromMarkdown(markdown)
   const definitions = definitionsOf(tree)
+  const imageRefIds = imageReferenceIdsOf(tree)
   const edits: Edit[] = []
   const models: Edit[] = markdown.includes(MESHY_DIRECTIVE)
     ? directiveLines(markdown).map(({ start, end, directive }) => ({ start, end, text: '', media: { url: '', name: directive.title ?? 'Meshy model', mime: 'model/gltf-binary', kind: 'model', model: { ref: directive.ref } } }))
     : []
-  const visit = (node: Nodes, parent: Parents | null): void => {
+  const visit = (node: Nodes, parent: Parents | null, inLink: boolean): void => {
     const start = node.position?.start.offset
     const end = node.position?.end.offset
     if (start === undefined || end === undefined) return
-    if (node.type === 'text') edits.push(...textEdits(markdown, start, end, displayed))
-    else if (node.type === 'image') {
+    if (node.type === 'text') {
+      if (!inLink) edits.push(...textEdits(markdown, start, end, displayed))
+    } else if (node.type === 'image') {
       const ref = imageDestinationRef(node.url, resolver.workspace)
       const media = ref === null ? null : displayed(ref)
       if (media) edits.push({ start, end, text: mediaMarkdown(media, node.alt), media })
@@ -117,15 +129,20 @@ export function projectMediaRefs(markdown: string, resolver: MediaRefResolver): 
       const media = displayed(node.url.slice(MEDIA.length))
       const at = media ? markdown.lastIndexOf(node.url, end) : -1
       if (media && at >= start) edits.push({ start: at, end: at + node.url.length, text: media.url, media })
+    } else if (resolver.fileLinkUrl && (node.type === 'link' || node.type === 'linkReference' || node.type === 'definition')) {
+      const result = fileLinkNodeEdits(markdown, node, start, end, definitions, imageRefIds, resolver.fileLinkUrl)
+      edits.push(...result.edits)
+      if (result.skipChildren) return
     } else if (node.type === 'inlineCode') {
       // TAL-2029: `` `MEDIA:/path` `` is a directive, as the Agent's gateway reads it; longer or double-backtick code stays literal.
       const ref = wholeCodeTag(markdown.slice(start, end), node.value)
       const media = ref === null ? null : displayed(ref)
       if (media) edits.push({ start, end, text: mediaMarkdown(media), media })
     } else edits.push(...remoteImageEdits(markdown, node, parent, definitions))
-    if ('children' in node) for (const child of node.children) visit(child, node)
+    const childInLink = inLink || node.type === 'link' || node.type === 'linkReference'
+    if ('children' in node) for (const child of node.children) visit(child, node, childInLink)
   }
-  visit(tree, null)
+  visit(tree, null, false)
   // A directive line is replaced whole; no other reference inside it is rewritten.
   edits.splice(0, edits.length, ...edits.filter((edit) => !models.some((m) => edit.start < m.end && m.start < edit.end)), ...models)
   return edits.length ? applyEdits(markdown, edits) : null
@@ -185,6 +202,150 @@ function definitionsOf(tree: Nodes): Map<string, string> {
   }
   visit(tree)
   return out
+}
+
+function imageReferenceIdsOf(tree: Nodes): Set<string> {
+  const out = new Set<string>()
+  const visit = (node: Nodes): void => {
+    if (node.type === 'imageReference') out.add(node.identifier)
+    if ('children' in node) for (const child of node.children) visit(child)
+  }
+  visit(tree)
+  return out
+}
+
+/** TAL-3093: whether a URL uses the `file:` scheme after stripping control chars/spaces as URL parsers do. */
+export function isFileSchemeUrl(url: string): boolean {
+  return /^file:/i.test(url.replace(/[\u0000-\u0020\u007f]/g, ''))
+}
+
+/**
+ * TAL-3093: parses a Markdown link destination that could name a workspace or local file (`file://` with empty or
+ * `localhost` host, `./`, `../`, `/`, or `~/`, excluding `./api` and `/api` app routes), plus an optional `:line[:col]`
+ * suffix or `#L12[C3]` / `#L12-L20` fragment. Returns null for remote hosts, other schemes, or bare relative paths.
+ */
+export function parseFileLinkDestination(rawDestination: string): ParsedFileLink | null {
+  const trimmed = rawDestination.trim()
+  if (!trimmed) return null
+  if (isFileSchemeUrl(trimmed)) {
+    try {
+      const parsed = new URL(trimmed)
+      if (parsed.protocol !== 'file:') return null
+      const host = parsed.hostname.toLowerCase()
+      if (host !== '' && host !== 'localhost') return null
+      const pathname = safeDecode(parsed.pathname)
+      if (!pathname.startsWith('/') || pathname === '/') return null
+      const fragment = safeDecode(parsed.hash.slice(1))
+      const { path, line } = splitFilePosition(pathname, fragment)
+      if (!path || path === '/') return null
+      return { path, line, isFileScheme: true }
+    } catch {
+      return null
+    }
+  }
+  if (trimmed.startsWith('//') || /^\.?\/api(?:[/?#]|$)/i.test(trimmed)) return null
+  if (!trimmed.startsWith('./') && !trimmed.startsWith('../') && !trimmed.startsWith('/') && !trimmed.startsWith('~/')) return null
+  let pathPart = trimmed
+  let fragment = ''
+  const hashIdx = pathPart.indexOf('#')
+  if (hashIdx >= 0) {
+    fragment = pathPart.slice(hashIdx + 1)
+    pathPart = pathPart.slice(0, hashIdx)
+  }
+  const queryIdx = pathPart.indexOf('?')
+  if (queryIdx >= 0) pathPart = pathPart.slice(0, queryIdx)
+  const { path, line } = splitFilePosition(safeDecode(pathPart), safeDecode(fragment))
+  if (!path || path === '/' || path === './' || path === '../' || path === '~/') return null
+  return { path, line, isFileScheme: false }
+}
+
+function splitFilePosition(path: string, fragment: string): { path: string; line: number | null } {
+  const suffix = /:(\d+)(?::\d+)?$/.exec(path)
+  if (suffix) {
+    const n = Number.parseInt(suffix[1] ?? '', 10)
+    return { path: path.slice(0, suffix.index), line: n > 0 ? n : null }
+  }
+  const frag = /^L(\d+)(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/i.exec(fragment)
+  if (frag) {
+    const n = Number.parseInt(frag[1] ?? '', 10)
+    return { path, line: n > 0 ? n : null }
+  }
+  return { path, line: null }
+}
+
+function linkLabelEnd(markdown: string, node: Extract<Nodes, { type: 'link' | 'linkReference' }>, start: number, end: number): number | null {
+  if (markdown[start] !== '[') return null
+  const lastChildEnd = node.children.length > 0 ? node.children[node.children.length - 1]?.position?.end.offset : start + 1
+  if (lastChildEnd === undefined) return null
+  const close = markdown.indexOf(']', lastChildEnd)
+  if (close < start + 1 || close >= end) return null
+  if (node.type === 'link' && markdown[close + 1] !== '(') return null
+  return close
+}
+
+/** One node's edits for local/workspace Markdown links: rewrite authorized targets, strip denied `file:` links to label text. */
+function fileLinkNodeEdits(
+  markdown: string,
+  node: Extract<Nodes, { type: 'link' | 'linkReference' | 'definition' }>,
+  start: number,
+  end: number,
+  definitions: Map<string, string>,
+  imageRefIds: Set<string>,
+  resolveLink: (rawDestination: string) => string | null,
+): { edits: Edit[]; skipChildren: boolean } {
+  if (node.type === 'definition') {
+    if (!isFileSchemeUrl(node.url) || imageRefIds.has(node.identifier)) return { edits: [], skipChildren: false }
+    let removeEnd = end
+    if (markdown[removeEnd] === '\r' && markdown[removeEnd + 1] === '\n') removeEnd += 2
+    else if (markdown[removeEnd] === '\n') removeEnd += 1
+    return { edits: [{ start, end: removeEnd, text: '' }], skipChildren: true }
+  }
+  const url = node.type === 'link' ? node.url : definitions.get(node.identifier)
+  if (url === undefined || url.startsWith(MEDIA)) return { edits: [], skipChildren: false }
+  const rewritten = resolveLink(url)
+  const isAutolink = node.type === 'link' && markdown[start] === '<' && markdown[end - 1] === '>'
+  if (rewritten) {
+    if (isAutolink) {
+      const label = basename(parseFileLinkDestination(url)?.path ?? '') || url
+      return { edits: [{ start, end, text: `[${escapeLabel(label)}](${markdownDestination(rewritten)})` }], skipChildren: true }
+    }
+    const close = linkLabelEnd(markdown, node, start, end)
+    if (close === null) return { edits: [], skipChildren: false }
+    return { edits: [{ start: close, end, text: `](${markdownDestination(rewritten)})` }], skipChildren: false }
+  }
+  if (!isFileSchemeUrl(url)) return { edits: [], skipChildren: false }
+  if (isAutolink) {
+    return { edits: [{ start, end, text: markdown.slice(start + 1, end - 1) }], skipChildren: true }
+  }
+  const close = linkLabelEnd(markdown, node, start, end)
+  if (close === null) return { edits: [], skipChildren: false }
+  return { edits: [{ start, end: start + 1, text: '' }, { start: close, end, text: '' }], skipChildren: false }
+}
+
+/**
+ * TAL-3093: strips Markdown `file:` links (inline, reference-style, and autolinks) to their plain label text so shared
+ * transcripts never expose host `file://` URLs and never render Streamdown's `[blocked]`. Code blocks, code spans, and
+ * `![alt](file://...)` images stay untouched.
+ */
+export function stripFileLinks(markdown: string): string {
+  if (!/file:/i.test(markdown)) return markdown
+  const tree = fromMarkdown(markdown)
+  const definitions = definitionsOf(tree)
+  const imageRefIds = imageReferenceIdsOf(tree)
+  const edits: Edit[] = []
+  const refuse = (): null => null
+  const visit = (node: Nodes): void => {
+    const start = node.position?.start.offset
+    const end = node.position?.end.offset
+    if (start !== undefined && end !== undefined && (node.type === 'link' || node.type === 'linkReference' || node.type === 'definition')) {
+      const result = fileLinkNodeEdits(markdown, node, start, end, definitions, imageRefIds, refuse)
+      edits.push(...result.edits)
+      if (result.skipChildren) return
+    }
+    if ('children' in node) for (const child of node.children) visit(child)
+  }
+  visit(tree)
+  return edits.length ? applyEdits(markdown, edits).text : markdown
 }
 
 /** The edits that turn one node's remote images into links: a Markdown image or image reference, or `<img>` tags in HTML. */

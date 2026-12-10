@@ -6,6 +6,9 @@ FileResponse
   language: nil
   size: nil
   lines: nil
+  source: "workspace"
+  readOnly: nil
+  displayPath: nil
   error: nil
 ## office
 FileResponse
@@ -15,6 +18,9 @@ FileResponse
   language: nil
   size: nil
   lines: nil
+  source: "workspace"
+  readOnly: nil
+  displayPath: nil
   error: nil
 ## previewTooLarge
 (code: Optional<String>, message: Optional<String>, reason: Optional<String>)

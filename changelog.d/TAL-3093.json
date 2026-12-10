@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Local file and workspace links in chat messages now open directly in the Files sidebar, including read-only previews of authorized local files.",
+      "highlight": false,
+      "components": ["web", "app"],
+      "announce": false
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { oc, type OpenAPI } from '@orpc/contract'
 import { z } from 'zod'
-import { WorkspaceEntrySchema, WorkspacesSchema, DirListingSchema, FileContentSchema, FileEntrySchema, FileSourceSchema } from '../views.js'
+import { WorkspaceEntrySchema, WorkspacesSchema, DirListingSchema, FileContentSchema, FileEntrySchema, FileReadSourceSchema, FileSourceSchema } from '../views.js'
 
 const Json = z.unknown()
 const tags = ['workspaces']
@@ -9,6 +9,7 @@ export const WorkspacesMutation = z.object({ ok: z.literal(true), workspaces: z.
 
 
 const FileSource = FileSourceSchema.optional()
+const FileReadSource = FileReadSourceSchema.optional()
 const SessionPath = z.object({ session_id: z.string(), path: z.string() })
 const FileRevision = z.string().regex(/^[a-f0-9]{64}$/)
 const FileReplacement = SessionPath.extend({
@@ -16,7 +17,11 @@ const FileReplacement = SessionPath.extend({
   base_revision: FileRevision.optional().describe('Revision of the workspace file when editing started. A stale revision returns 409 with condition file_revision_conflict. Older clients may omit it.'),
 })
 const SavedFileRevision = FileRevision.optional().describe('Opaque revision of the committed workspace file after a conditional save.')
-const FileRead = FileContentSchema.extend({ revision: FileRevision.optional().describe('Opaque revision of this editable workspace file. Send it back as base_revision when saving.') })
+const FileRead = FileContentSchema.extend({
+  source: FileReadSourceSchema.describe("Which store the reply reads: workspace files, the session's managed buffers, or an authorized read-only local file."),
+  display_path: z.string().optional().describe('Display path for a read-only local file preview.'),
+  revision: FileRevision.optional().describe('Opaque revision of this editable workspace file. Send it back as base_revision when saving.'),
+})
 export const WorkspaceTextSizeErrorSchema = z.object({
   error: z.string(),
   condition: z.literal('file_too_large'),
@@ -63,7 +68,7 @@ export const workspacesContract = {
     })).output(DirListingSchema.extend({
       next_cursor: DirectoryCursor.optional().describe('Continuation for the next workspace page. Omitted when there are no more rows.'),
     })),
-    read: oc.route({ method: 'GET', path: '/api/file', tags: ['files'], spec: workspaceTextSizeSpec }).input(SessionPath.extend({ source: FileSource })).output(FileRead),
+    read: oc.route({ method: 'GET', path: '/api/file', tags: ['files'], spec: workspaceTextSizeSpec }).input(SessionPath.extend({ source: FileReadSource })).output(FileRead),
     save: oc.route({ method: 'POST', path: '/api/file/save', tags: ['files'], spec: workspaceTextSizeSpec }).input(FileReplacement.extend({ source: FileSource })).output(OkPath.extend({ size: z.number().int(), source: FileSource, revision: SavedFileRevision })),
     /** TAL-262: saves an editable `.docx` preview's text as its paragraphs; `.xlsx` and `.pptx` are preview-only (400). */
     officeSave: oc.route({ method: 'POST', path: '/api/file/office-save', tags: ['files'] }).input(FileReplacement).output(FileContentSchema.extend({ ok: z.literal(true), path: z.string(), size: z.number().int(), revision: SavedFileRevision })),

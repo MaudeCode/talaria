@@ -13,6 +13,7 @@ vi.mock(import('../../api/endpoints'), () => ({
   readFile: vi.fn(),
   saveFile: vi.fn(),
   rawFileUrl: (sid: string, path: string) => `api/file/raw?session_id=${sid}&path=${path}`,
+  mediaFileUrl: (sid: string, path: string) => `api/media?path=${encodeURIComponent(path)}&session_id=${encodeURIComponent(sid)}`,
   folderDownloadUrl: (sid: string, path: string) => `api/folder?session_id=${sid}&path=${path}`,
   fetchCheckpoints: vi.fn(),
   fetchCheckpointDiff: vi.fn(),

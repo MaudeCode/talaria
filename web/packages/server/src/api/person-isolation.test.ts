@@ -458,4 +458,32 @@ describe('owner-only reach', () => {
       expect((await server.get(path, { headers: viewer.headers })).status, path).toBe(owner ? 200 : 404)
     }
   })
+
+  it('fences non-owner GET /api/file?source=local to the caller profile home while letting the owner read Hermes home (TAL-3093)', async () => {
+    const server = await seeded(false)
+    const owner = signIn(server, 'olive', true)
+    const workUser = boundLogin(server, 'work')
+    const ownerSid = await chat(server, owner)
+    const workSid = await chat(server, workUser)
+
+    const rootSoul = join(server.deps.config.hermesHome, 'SOUL.md')
+    const workHome = server.deps.profileHome('work')
+    const workNote = join(workHome, 'NOTE.md')
+    mkdirSync(workHome, { recursive: true })
+    writeFileSync(rootSoul, '# Owner Soul\n')
+    writeFileSync(workNote, '# Work Note\n')
+
+    // Owner reaches root Hermes home read-only.
+    const ownerRes = await server.get(`/api/file?session_id=${ownerSid}&source=local&path=${encodeURIComponent(rootSoul)}`, { headers: owner.headers })
+    expect(ownerRes.status).toBe(200)
+    expect(await ownerRes.json()).toMatchObject({ source: 'local', read_only: true, content: '# Owner Soul\n' })
+
+    // Non-owner profile-bound login reaches its own profile home, never root Hermes home or Web state.
+    const workOwn = await server.get(`/api/file?session_id=${workSid}&source=local&path=${encodeURIComponent(workNote)}`, { headers: workUser.headers })
+    expect(workOwn.status).toBe(200)
+    expect(await workOwn.json()).toMatchObject({ source: 'local', read_only: true, content: '# Work Note\n' })
+
+    const workDeniedRoot = await server.get(`/api/file?session_id=${workSid}&source=local&path=${encodeURIComponent(rootSoul)}`, { headers: workUser.headers })
+    expect(workDeniedRoot.status).toBe(403)
+  })
 })

@@ -22,8 +22,9 @@ import { folderBrowse, isBlockedSystemPath, isDir, REMOTE_WORKSPACE_UNSUPPORTED_
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
 import { fileSourceSession, managedBuffers } from '../workspace/managed-buffers.js'
 import { officeFilePreview, previewUrl, readFilePreview } from '../workspace/preview.js'
+import { mediaAccessFor, mediaAccessResolver, mediaTarget, resolveMediaAccess } from '../workspace/media.js'
 import { OfficeError, officeFormat, saveDocx } from '../workspace/office.js'
-import { dirSignature, FileExistsError, FileRevisionConflict, listDirPage, makeAnchoredDir, MAX_FILE_BYTES, NotFoundError, openAnchoredCreateFd, readFileSnapshot, replaceAnchoredFile, PathTraversalError, renameAnchored, rmtreeAnchored, safeResolve, serializeEntriesForBrowser, unlinkAnchored, FileTooLargeError } from '../workspace/fs.js'
+import { dirSignature, FileExistsError, FileRevisionConflict, HardLinkError, listDirPage, makeAnchoredDir, MAX_FILE_BYTES, NotFoundError, openAnchoredCreateFd, readFileSnapshot, replaceAnchoredFile, PathTraversalError, renameAnchored, rmtreeAnchored, safeResolve, serializeEntriesForBrowser, unlinkAnchored, FileTooLargeError } from '../workspace/fs.js'
 import { randomUUID } from 'node:crypto'
 import { pyOsError, pyRepr, storageFull, str } from '../util.js'
 import { activeProfileName, ensureTrustedAuthSession, requestCanManageServer, sessionCanManageServer } from '../auth/gate.js'
@@ -60,6 +61,10 @@ export function assertWorkspaceFileAllowed(ctx: RequestContext, target: string, 
   if (ws.isInWebState(target) || (recursive && ws.containsWebState(target))) {
     throw new HttpError(403, 'Path is outside the allowed workspace files')
   }
+}
+
+function displayPath(home: string, target: string): string {
+  return home !== '/' && isWithin(target, home) ? `~${target.slice(home.length)}` : target
 }
 
 function workspaceFileTarget(ctx: RequestContext, root: string, path: string): string {
@@ -231,7 +236,7 @@ async function workspaceRows(deps: AppDeps, entries: WorkspaceEntry[], profile: 
     ...w,
     is_default: w.path === defaultPath,
     ...(local ? { exists: isDir(w.path) } : {}),
-    display_path: home !== '/' && isWithin(w.path, home) ? `~${w.path.slice(home.length)}` : w.path,
+    display_path: displayPath(home, w.path),
     ...(counts ? { chat_count: counts.get(w.path) ?? 0 } : {}),
   }))
 }
@@ -798,8 +803,53 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'read') as never }
       if (!input.session_id) throw new HttpError(400, 'session_id is required')
       await guardVisibility(ctx, input.session_id)
-      const s = (await fileOpsSession(ctx, input.session_id))
       if (!input.path) throw new HttpError(400, 'path is required')
+      if (input.source === 'local') {
+        const { session, profile } = await fileSourceSession(ctx, input.session_id)
+        const activeProfile = session?.profile ?? profile
+        if (!ctx.deps.workspaces.profileSupportsLocalIo(activeProfile)) {
+          throw new HttpError(400, REMOTE_WORKSPACE_UNSUPPORTED_CODE, { message: REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE })
+        }
+        let target: string
+        try { target = mediaTarget(input.path) } catch { throw new HttpError(400, 'Invalid path') }
+        const serverOwner = await requestCanManageServer(ctx)
+        const access = await resolveMediaAccess(mediaAccessFor(ctx.deps.mediaAccess, serverOwner, activeProfileName(ctx), input.session_id))
+        const anchorRoot = mediaAccessResolver(session, access)(target, target, false)
+        if (!anchorRoot) throw new HttpError(403, 'Path not in allowed location')
+        const rel = relative(anchorRoot, target)
+        if (!rel || rel.startsWith('..')) throw new HttpError(403, 'Path not in allowed location')
+        try {
+          const preview = readFilePreview(anchorRoot, rel, { revision: false, denyHardLinks: true })
+          const base = {
+            ...preview,
+            source: 'local' as const,
+            read_only: true as const,
+            path: target,
+            name: basename(target),
+            display_path: displayPath(ctx.deps.workspaces.homePath(), target),
+          }
+          if (base.preview === 'html') {
+            const ws = session?.workspace.trim() || null
+            const previewWorkspace = ws
+              ? (!serverOwner
+                ? await ctx.deps.workspaces.resolveTrusted(ws, activeProfile, serverOwner).catch(() => null)
+                : ws)
+              : null
+            if (previewWorkspace) {
+              try {
+                const wsTarget = workspaceFileTarget(ctx, previewWorkspace, target)
+                return { ...base, preview_url: previewUrl(ctx.deps.auth.signingKey(), previewWorkspace, wsTarget) }
+              } catch { /* outside workspace: omit inline HTML execution */ }
+            }
+          }
+          return base
+        } catch (error) {
+          if (error instanceof HardLinkError) throw new HttpError(403, 'Path not in allowed location')
+          if (error instanceof FileTooLargeError) throw workspaceTextSizeError('read')
+          throw fileError(error, 404)
+        }
+      }
+      const s = (await fileOpsSession(ctx, input.session_id))
       try {
         workspaceFileTarget(ctx, s.workspace, input.path)
         const file = { ...readFilePreview(s.workspace, input.path, { revision: true }), source: 'workspace' as const }
