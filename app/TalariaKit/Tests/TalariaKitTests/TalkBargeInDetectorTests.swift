@@ -57,6 +57,14 @@ final class TalkBargeInDetectorTests: XCTestCase {
         XCTAssertNotNil(read(0.6, for: 220), "a quieter room before the next playback lowers the threshold")
     }
 
+    /// A cached reply can start before the first reading (TAL-3088): the room is measured over the reply's opening.
+    func testAPlaybackWithNoReadingYetMeasuresTheRoomOverItsOpening() {
+        detector.playbackStarted(at: time)
+        _ = read(0.1, for: 500)
+
+        XCTAssertNotNil(read(0.6, for: 220))
+    }
+
     /// Three times a −27.5 dB room is −18 dB of amplitude, not 1.35 on the meter: louder speech still interrupts.
     func testALoudRoomStillLetsLouderSpeechThrough() {
         startPlayback(room: 0.45)

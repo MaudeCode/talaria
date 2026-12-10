@@ -28,6 +28,26 @@ final class ComposerVoiceSTTWarmTests: APIClientTestCase {
         XCTAssertFalse(warmed.value, "The start warmed a server that does not support it")
     }
 
+    /// Talk mode warms the engine once per conversation (TAL-3088), so a Talk turn's capture leaves it alone: only the
+    /// dictation after it reads the capability.
+    func testATalkTurnsCaptureLeavesTheWarmUpToTalkMode() async throws {
+        let reads = LockedTestValue(0)
+        let controller = try makeController(capability: "warmable", onCapability: { reads.value += 1 }) {}
+        let decided = expectation(description: "The dictation's warm-up decided")
+        // A Talk turn's own warm-up, the bug, finishes too; the count below reports it.
+        decided.assertForOverFulfill = false
+        await controller.apiClient?.setOnWarmTranscriptionFinished { decided.fulfill() }
+
+        do {
+            try await controller.startTalkCapture(replaying: nil)
+            XCTFail("The denied microphone cannot capture")
+        } catch {}
+        await controller.toggle(currentDraft: "")
+        await fulfillment(of: [decided], timeout: 10)
+
+        XCTAssertEqual(reads.value, 1)
+    }
+
     func testStartingVoiceInAnotherComposerCancelsTheFirstPermissionRequest() async throws {
         var permission: CheckedContinuation<Bool, Never>?
         let first = try makeController(capability: "unwarmable", permission: {

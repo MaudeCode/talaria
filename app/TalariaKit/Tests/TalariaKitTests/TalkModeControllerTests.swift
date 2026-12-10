@@ -15,6 +15,8 @@ final class TalkModeControllerTests: XCTestCase {
     var appLocked = false
     var streamPlayers: [FakeTalkStreamPlayer] = []
     private var dataPlayers: [(audio: String, player: SpyListenAudioPlayer)] = []
+    /// The chat's Talk event feed; each connection replays its next scripted attempt.
+    var eventStream = ScriptedSessionEventClient(attempts: [])
     var controller: TalkModeController!
 
     override func setUp() async throws {
@@ -28,6 +30,7 @@ final class TalkModeControllerTests: XCTestCase {
         appLocked = false
         streamPlayers = []
         dataPlayers = []
+        eventStream = ScriptedSessionEventClient(attempts: [])
         controller = TalkModeController(
             audioSession: session,
             thinkingTone: tone,
@@ -44,7 +47,8 @@ final class TalkModeControllerTests: XCTestCase {
             },
             clock: clock,
             defaults: defaults,
-            locksBackgroundWork: { [unowned self] in appLocked }
+            locksBackgroundWork: { [unowned self] in appLocked },
+            makeEventStream: { [unowned self] in eventStream }
         )
     }
 
@@ -131,6 +135,35 @@ final class TalkModeControllerTests: XCTestCase {
         try await say("A new question")
         try await waitUntil { self.conversation.sentTurns == ["A new question"] }
         XCTAssertTrue(speech.readAloudTexts.isEmpty)
+    }
+
+    /// A short heads-up before tools run fills the reply text; the turn still thinks, so a check-in plays.
+    func testACheckinSpeaksAfterAnInterimHeadsUpWhileTheTurnThinks() async throws {
+        speech.useLiveStream()
+        speech.serverAudio = Data("check-in".utf8)
+        try await startListening()
+        try await say("Check the timetable")
+        try await waitUntil { self.speech.openedStreamCount == 1 }
+        conversation.talkReplyText = "Let me look that up."
+
+        controller.receiveCheckin(sessionID: "session-1", text: "Still checking.")
+        try await waitUntil { self.controller.state == .speaking }
+        XCTAssertEqual(controller.caption, "Still checking.")
+        XCTAssertEqual(dataPlayers.map(\.audio), ["check-in"])
+    }
+
+    /// Once the turn has finished, its reply is being prepared to speak, so a late check-in stays silent.
+    func testACheckinAfterTheTurnFinishedStaysSilent() async throws {
+        conversation.talkReplyText = "Answer"
+        try await startListening()
+        try await say("hi")
+        try await waitUntil { self.conversation.sentTurns.count == 1 }
+        conversation.talkTurnIsRunning = false
+
+        controller.receiveCheckin(sessionID: "session-1", text: "Still checking.")
+        try await pass(100)
+        try await waitUntil { self.controller.state == .speaking }
+        XCTAssertEqual(speech.readAloudTexts, ["Answer"])
     }
 
     func testCheckinSpeaksInALiveReplyGapAndYieldsToMoreAudio() async throws {
@@ -267,6 +300,41 @@ final class TalkModeControllerTests: XCTestCase {
         conversation.finishPlayback()
         try await waitUntil { self.speech.openedTurnIDs.count == 2 }
         XCTAssertEqual(speech.openedTurnIDs, ["turn-1", "wake-1"])
+    }
+
+    /// CarPlay and a locked phone have no chat screen: the wakeup arrives on Talk mode's own event feed, and the chat
+    /// screen's copy of the same announcement is not spoken again.
+    func testAWakeupOnTalkModesOwnFeedSpeaksOnceWhenTheChatScreenAnnouncesItToo() async throws {
+        speech.useLiveStream()
+        conversation.talkEventsURL = URL(string: "https://example.test/api/session/stream?session_id=session-1&talk=1")
+        eventStream = ScriptedSessionEventClient(attempts: [[
+            .frame(.spokenTurnStarted(sessionID: "session-1", streamID: "wake-stream-1", turnID: "wake-1", source: nil)),
+            .fail
+        ]])
+        controller.start(in: conversation, recognizer: recognizer)
+        try await waitUntil { self.eventStream.stopCount == 1 }
+        XCTAssertEqual(controller.state, .thinking, "the feed's wakeup starts its reply")
+        XCTAssertEqual(conversation.runEvents, ["sync server_turn_started", "adopt wake-1"],
+                       "the chat attaches to the run first, so its turn reads as running until the reply has finished")
+
+        receiveWakeup()
+        try await waitUntil { self.streamPlayers.count == 1 }
+        speech.yield("result")
+        speech.finishStream()
+        try await waitUntil { self.controller.state == .speaking && self.streamPlayers.first?.inputFinished == true }
+        conversation.finishPlayback()
+        try await waitForListening(after: 0)
+        XCTAssertEqual(speech.openedTurnIDs, ["wake-1"])
+    }
+
+    /// With no chat screen syncing the transcript, a wakeup's finished reply is read afresh before it is spoken.
+    func testAWakeupsFinishedReplyIsReadAfreshWhenTheTranscriptLacksIt() async throws {
+        conversation.refreshedReplyText = "The build finished."
+        try await startListening()
+        receiveWakeup()
+        try await waitUntil { self.controller.state == .speaking }
+        XCTAssertEqual(conversation.refreshCount, 1)
+        XCTAssertEqual(speech.readAloudTexts, ["The build finished."])
     }
 
     func receiveWakeup() {
@@ -425,6 +493,32 @@ final class TalkModeControllerTests: XCTestCase {
         try await waitForListening(after: 1)
         XCTAssertEqual(controller.state, .listening)
         XCTAssertEqual(conversation.played.count, 1)
+    }
+
+    /// The phone call, Siri or navigation prompt deactivated Talk mode's audio session; listening activates it again
+    /// first, after the interruption and after an unmute (TAL-3088).
+    func testListeningAgainActivatesTheAudioSessionFirst() async throws {
+        try await startListening()
+        session.send(.interruptionBegan)
+        session.send(.interruptionEnded(shouldResume: true))
+        try await waitForListening(after: 1)
+        XCTAssertEqual(session.activateCount, 2)
+
+        controller.toggleMute()
+        controller.toggleMute()
+        try await waitForListening(after: 2)
+        XCTAssertEqual(session.activateCount, 3)
+    }
+
+    /// A session that cannot come back ends Talk mode with its error instead of recording silence.
+    func testAnAudioSessionThatCannotComeBackEndsTalkModeWithItsError() async throws {
+        try await startListening()
+        session.send(.routeLost)
+        session.activateError = NSError(domain: "Talk", code: 1, userInfo: [NSLocalizedDescriptionKey: "The audio session is busy."])
+        controller.toggleMute()
+
+        try await assertEnded(.failed("The audio session is busy."), "reactivation")
+        XCTAssertEqual(recognizer.startCount, 1)
     }
 
     func testLosingTheRouteMutesUntilTheUserUnmutes() async throws {

@@ -7373,6 +7373,8 @@ extension ChatViewModel {
         // `play()` fails, release it so other audio resumes while the on-device voice renders.
         activateListenAudioSession()
         guard player.play() else {
+            // A Talk reply's engine and level tap may be half set up (TAL-3088).
+            player.stop()
             releaseListenAudioSession()
             return false
         }
@@ -7904,6 +7906,10 @@ extension ChatViewModel: TalkConversation {
         }
         return Self.nonEmpty(parts.joined(separator: "\n\n"))
     }
+
+    public func refreshTalkReply() async { await refreshSession() }
+
+    public func syncTalkRun(_ change: SessionsChange) async { await handleSessionsChange(change) }
 
     public var talkTurnIsRunning: Bool {
         if let spokenRun, spokenRun.automatic { return activeStreamID == spokenRun.streamID }

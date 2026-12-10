@@ -83,6 +83,18 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(viewModel.talkReplyText, "The first part.\n\nThe second part.")
     }
 
+    /// CarPlay has no chat screen syncing the transcript, so a wakeup's settled reply is read afresh (TAL-3088).
+    func testAWakeupsSettledReplyIsReadAfreshFromTheSession() async throws {
+        let session = String(decoding: try sharedContractFixture("spoken-reply"), as: UTF8.self)
+        let viewModel = try makeViewModel(handler: expectRequest(path: "/api/session", reply: #"{"session":\#(session)}"#))
+        viewModel.adoptSpokenWakeup(streamID: "wake-stream", turnID: "spoken-turn")
+        XCTAssertNil(viewModel.talkReplyText)
+
+        await viewModel.refreshTalkReply()
+
+        XCTAssertEqual(viewModel.talkReplyText, "The first part.\n\nThe second part.")
+    }
+
     func testTalkReplyIsAbsentWhenTheSettledTranscriptCannotPairIt() async throws {
         let rows: [(name: String, messages: String)] = [
             ("transcript rows have no turn ID", """
@@ -182,6 +194,20 @@ extension ChatViewModelSendTests {
         XCTAssertTrue(viewModel.playTalkAudio(player) { finished += 1 })
         viewModel.stopTalkAudio()
         XCTAssertEqual(finished, 1, "Stopping never reports a natural finish.")
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .idle)
+    }
+
+    /// A reply whose engine would not start is stopped, so its engine and level tap are released (TAL-3088).
+    func testATalkReplyThatCannotStartIsStopped() throws {
+        let viewModel = try makeViewModel { request in
+            XCTFail("Unexpected request \(request.url?.path ?? "")")
+            throw URLError(.badURL)
+        }
+        let player = SpyListenAudioPlayer()
+        player.playResult = false
+
+        XCTAssertFalse(viewModel.playTalkAudio(player) {})
+        XCTAssertEqual(player.stopCount, 1)
         XCTAssertEqual(viewModel.listenPlaybackPhase, .idle)
     }
 }

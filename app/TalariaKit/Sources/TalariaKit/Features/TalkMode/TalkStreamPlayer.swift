@@ -11,7 +11,10 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
     var onFinish: (@MainActor () -> Void)?
     var rate: Float = 1
 
-    private let engine = AVAudioEngine()
+    let engine = AVAudioEngine()
+    /// The mixer's output format, read before each meter tap: a route changing over reports 0 Hz.
+    private let outputFormat: @MainActor (AVAudioEngine) -> AVAudioFormat
+    private var routeWatch: AudioEngineConfigurationWatch?
     private let node = AVAudioPlayerNode()
     private let parser = MP3PacketParser()
     private let meter = OSAllocatedUnfairLock<Float>(initialState: 0)
@@ -27,6 +30,10 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
     private(set) var didFail = false
     private var didFinish = false
     private var meterInstalled = false
+
+    init(outputFormat: @escaping @MainActor (AVAudioEngine) -> AVAudioFormat = { $0.mainMixerNode.outputFormat(forBus: 0) }) {
+        self.outputFormat = outputFormat
+    }
 
     var duration: TimeInterval {
         guard let pcmFormat else { return 0 }
@@ -72,11 +79,7 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
     /// Starts the engine once playback is wanted and a decoded packet has connected the node.
     private func startIfReady() -> Bool {
         guard wantsToPlay, !isPlaying, node.engine != nil else { return true }
-        if !meterInstalled {
-            let mixer = engine.mainMixerNode
-            mixer.installTap(onBus: 0, bufferSize: 1_024, format: mixer.outputFormat(forBus: 0), block: Self.meterTap(meter))
-            meterInstalled = true
-        }
+        installMeter()
         do {
             if !engine.isRunning { try engine.start() }
         } catch {
@@ -90,10 +93,35 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
     func stop() {
         didFinish = true
         isPlaying = false
+        routeWatch = nil
         node.stop()
+        removeMeter()
+        engine.stop()
+    }
+
+    /// Taps the mixer for the level only while its route has a format; a tap on a 0 Hz or channel-less output raises an
+    /// uncaught Objective-C exception (TAL-3088). Without one the reply still plays, its meter at rest.
+    private func installMeter() {
+        guard !meterInstalled else { return }
+        let format = outputFormat(engine)
+        guard (try? ComposerVoiceInputPreflight.validate(recordingFormat: format)) != nil else { return }
+        engine.mainMixerNode.installTap(onBus: 0, bufferSize: 1_024, format: format, block: Self.meterTap(meter))
+        meterInstalled = true
+    }
+
+    private func removeMeter() {
         if meterInstalled { engine.mainMixerNode.removeTap(onBus: 0) }
         meterInstalled = false
-        engine.stop()
+    }
+
+    /// A CarPlay or Bluetooth route change stops the engine: the meter taps the new route, and a playing reply goes on.
+    private func routeChanged() {
+        guard !didFinish else { return }
+        removeMeter()
+        installMeter()
+        guard isPlaying else { return }
+        isPlaying = false
+        if !startIfReady() { fail() }
     }
 
     private func schedule(_ packets: MP3PacketParser.Packets) {
@@ -101,6 +129,8 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
         if node.engine == nil {
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: buffer.format)
+            routeWatch = AudioEngineConfigurationWatch(engine) { [weak self] in self?.routeChanged() }
+            installMeter()
         }
         scheduledFrames += AVAudioFramePosition(buffer.frameLength)
         scheduledBuffers += 1
@@ -174,6 +204,20 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
             meter.withLock { $0 = level }
         }
     }
+}
+
+/// Runs `changed` on the main actor each time `engine`'s configuration changes, as a CarPlay or Bluetooth route change
+/// does, until the watch is released (TAL-3088). The engine has stopped by then, and its formats may have changed.
+final class AudioEngineConfigurationWatch {
+    private let observer: NSObjectProtocol
+
+    init(_ engine: AVAudioEngine, changed: @escaping @MainActor () -> Void) {
+        observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { _ in MainActor.assumeIsolated { changed() } }
+    }
+
+    deinit { NotificationCenter.default.removeObserver(observer) }
 }
 
 /// `AudioFileStream` over MP3 bytes: hands back complete packets with the stream's format. Parsing runs synchronously

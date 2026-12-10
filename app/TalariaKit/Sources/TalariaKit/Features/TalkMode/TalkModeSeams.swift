@@ -61,8 +61,13 @@ public protocol TalkConversation: AnyObject {
     var talkTurnID: String? { get }
     /// Selects a server-started spoken reply when its playback reaches the front of the queue.
     func adoptSpokenWakeup(streamID: String, turnID: String)
+    /// Syncs the chat with a run the server announced, attaching to its stream, so a wakeup's turn reads as running
+    /// with no chat screen open too (TAL-3088).
+    func syncTalkRun(_ change: SessionsChange) async
     /// Live or settled reply text for the spoken turn.
     var talkReplyText: String? { get }
+    /// Reads the transcript afresh, for a reply no chat screen has synced, such as a wakeup's in CarPlay (TAL-3088).
+    func refreshTalkReply() async
     /// Whether the newest turn still runs.
     var talkTurnIsRunning: Bool { get }
     /// Why the newest turn failed, once it has ended; nil when it succeeded.

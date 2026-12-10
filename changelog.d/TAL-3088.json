@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talk mode speaks background replies in CarPlay and with the iPhone locked, and plays its progress check-ins after a short heads-up.",
+      "highlight": false
+    },
+    {
+      "category": "Fixed",
+      "summary": "Talk mode keeps playing and listening when CarPlay or a Bluetooth device switches audio routes.",
+      "highlight": false
+    },
+    {
+      "category": "Fixed",
+      "summary": "Talk mode hears when you stop talking over car and road noise, and starts preparing your turn sooner with server speech-to-text.",
+      "highlight": false
+    },
+    {
+      "category": "Fixed",
+      "summary": "Talk mode listens again after a phone call, Siri or a navigation prompt, and you can talk over replies that start playing right away.",
+      "highlight": false
+    }
+  ]
+}

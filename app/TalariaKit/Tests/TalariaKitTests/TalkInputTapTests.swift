@@ -16,7 +16,9 @@ final class TalkInputTapTests: XCTestCase {
         return buffer
     }
 
-    func testTheHeldAudioThenTheLiveAudioReachTheCaptureInOrder() {
+    /// The capture writes and encodes what it hears, so it runs off the caller's thread and outside the tap's lock, which
+    /// the audio thread takes for every buffer (TAL-3088); closing the tap waits for everything handed off.
+    func testTheHeldAudioThenTheLiveAudioReachTheCaptureInOrderOffTheCallersThread() {
         let tap = TalkInputTap(keptFrames: 250, level: OSAllocatedUnfairLock(initialState: 0))
         let source = buffer(0)
         for marker in 1...5 {
@@ -27,9 +29,15 @@ final class TalkInputTapTests: XCTestCase {
         // The capture starts later than the kept window reaches back; nothing held is dropped meanwhile.
         for marker in 6...8 { tap.receive(buffer(Float(marker))) }
         nonisolated(unsafe) var heard: [Float] = []
-        tap.handOff { heard.append($0.floatChannelData![0][0]) }
+        nonisolated(unsafe) var onCallersThread = false
+        tap.handOff {
+            heard.append($0.floatChannelData![0][0])
+            if Thread.isMainThread { onCallersThread = true }
+        }
         tap.receive(buffer(9))
+        tap.close()
 
         XCTAssertEqual(heard, [4, 5, 6, 7, 8, 9], "the last 150 frames held, then each buffer after them")
+        XCTAssertFalse(onCallersThread)
     }
 }

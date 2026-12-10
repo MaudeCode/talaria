@@ -221,7 +221,8 @@ public final class ComposerVoiceInputController {
     }
 
     private func startServerProvider() async {
-        if let apiClient {
+        // Talk mode warms the engine once per conversation (TAL-3088); each of its turns would only repeat that.
+        if let apiClient, !isTalkCapture {
             Task { await apiClient.warmTranscriptionIfSupported() }
         }
         let isMicrophonePermissionGranted = await requestMicrophonePermission()

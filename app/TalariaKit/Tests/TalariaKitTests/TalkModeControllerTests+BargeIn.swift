@@ -114,6 +114,23 @@ extension TalkModeControllerTests {
         try await waitUntil { self.speech.streamClosed }
     }
 
+    /// A wakeup's or a cached reply's audio can start before the microphone's first 20 ms reading (TAL-3088).
+    func testAReplyThatPlaysBeforeTheFirstReadingCanStillBeTalkedOver() async throws {
+        speech.timingValue = Self.bargeIn
+        speech.useLiveStream()
+        try await startListening()
+        receiveWakeup()
+        try await waitUntil { self.streamPlayers.count == 1 }
+        speech.yield("result")
+        try await waitUntil { self.controller.state == .speaking }
+        recognizer.talkInputLevel = 0.1
+        try await read(500)
+        try await talkOverReply()
+
+        XCTAssertEqual(conversation.stopCount, 1)
+        XCTAssertEqual(recognizer.replays.last, .milliseconds(220))
+    }
+
     /// The open microphone obeys App Lock's background deadline like listening does: Talk mode ends, and nothing the
     /// locked phone hears stops the turn.
     func testAppLockEndsTalkModeWhileTheBargeInMicrophoneIsOpen() async throws {
