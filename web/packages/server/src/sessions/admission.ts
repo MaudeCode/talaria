@@ -3,7 +3,7 @@ import { MAX_CHAT_ATTACHMENTS, RPC_ERROR_CODES, type SidecarResult, type PromptQ
 import { randomUUID } from 'node:crypto'
 import type { AppDeps } from '../http/context.js'
 import type { StartupTiming } from '../startup-timing.js'
-import { ensureAgentRuntimeCurrent, HttpFailure } from './service.js'
+import { ensureAgentRuntimeCurrent, HttpFailure, refuseClosedClient } from './service.js'
 import type { Session } from './session.js'
 import type { SessionOwnership } from './store.js'
 import { compressionRecoveryPayload } from './session.js'
@@ -120,7 +120,7 @@ export async function expandPromptBuiltin(deps: AppDeps, s: Session, msg: string
   return expanded.message
 }
 
-export async function startSessionChat(deps: AppDeps, body: Record<string, unknown>, settle: Pick<StartTurnOptions, 'onDone' | 'onFailed' | 'talariaActivity'> = {}, timing?: StartupTiming, fence?: QueueAdmissionFence, serverOwner = true): Promise<Record<string, unknown>> {
+export async function startSessionChat(deps: AppDeps, body: Record<string, unknown>, settle: Pick<StartTurnOptions, 'onDone' | 'onFailed' | 'talariaActivity' | 'signal'> = {}, timing?: StartupTiming, fence?: QueueAdmissionFence, serverOwner = true): Promise<Record<string, unknown>> {
   const measure = <T>(name: Parameters<NonNullable<typeof timing>['measure']>[0], fn: () => Promise<T> | T): Promise<T> => timing ? timing.measure(name, fn) : Promise.resolve(fn())
   requireField(body, 'session_id')
   timing?.identify(str(body.session_id))
@@ -134,10 +134,13 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
   const owner = deps.sessions.owner
   // TAL-3092: one ownership read answers routing and every admission check; the turn rechecks it fresh before dispatch.
   const reads = deps.sessions.sessionGateReads(sid)
-  if (owner && (await measure('owner_routing', () => owner.isOwned(sid, reads)))) {
+  // TAL-3094: routing can wait long past the client's timeout; a client gone by then gets no turn.
+  const owned = owner && (await measure('owner_routing', () => owner.isOwned(sid, reads)))
+  refuseClosedClient(settle.signal)
+  if (owner && owned) {
     if (!(await deps.sessions.sessionIdVisible(sid))) throw new HttpFailure(404, 'Session not found')
     if (fence?.backend === 'direct') throw new HttpFailure(409, 'Queue target authority changed')
-    const response = (await owner.submit(sid, settle.talariaActivity ? { ...body, submission_id: `talaria-${settle.talariaActivity.id}` } : body, timing, fence, settle.talariaActivity))!
+    const response = (await owner.submit(sid, settle.talariaActivity ? { ...body, submission_id: `talaria-${settle.talariaActivity.id}` } : body, timing, fence, settle.talariaActivity, settle.signal))!
     timing?.finish('ok')
     return response
   }
@@ -154,6 +157,7 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
   } catch {
     // Python `_claim_or_synthesize_cli_session` on the POST path: a claimable foreign (CLI/TUI/Desktop) session is
     // materialised as a WebUI sidecar before its first turn; an owned foreign store answers 403, nothing → 404.
+    refuseClosedClient(settle.signal)
     const synth = (await deps.sessions.claimOrSynthesizeCliSession(sid))
     if (!synth.session) throw new HttpFailure(404, 'Session not found')
     if (synth.reason === 'not_claimable') throw new HttpFailure(403, 'session is read-only in its foreign store; cannot be claimed writeable in WebUI')
@@ -180,6 +184,7 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
   }
   const prompt = await measure('prompt_preparation', () => expandPromptBuiltin(deps, s, msg, body.workspace, serverOwner))
   // TAL-460: a new user message gets its own turn. Spoken results survive a question the user was already saying.
+  refuseClosedClient(settle.signal)
   const yielded = fence ? false : await measure('background_yield', () => deps.turns.yieldBackgroundTurn(sid, body.voice_turn === true))
   if (prompt !== null || yielded) {
     s = (await deps.sessionStore.get(sid))

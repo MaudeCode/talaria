@@ -147,7 +147,7 @@ async function startChat(ctx: RequestContext, body: Record<string, unknown>, set
   try {
     // TAL-1881: Retry showed the client a masked prompt; the turn runs the one the server held, whatever text came back.
     if (typeof body.retry_token === 'string') held = ctx.deps.sessions.claimRetryPrompt(str(body.session_id), body.retry_token)
-    const response = await startSessionChat(ctx.deps, held ? { ...body, message: held.prompt } : body, settle, timing ?? undefined, undefined, await requestCanManageServer(ctx))
+    const response = await startSessionChat(ctx.deps, held ? { ...body, message: held.prompt } : body, { ...settle, signal: ctx.disconnectSignal }, timing ?? undefined, undefined, await requestCanManageServer(ctx))
     if (!response.stream_id) timing?.finish('noop')
     return response
   } catch (error) {

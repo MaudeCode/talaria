@@ -330,6 +330,7 @@ export class RequestContext {
   readonly cspExtras: CspExtras
   private cookieMap: Map<string, string> | null = null
   private finished = false
+  private disconnect: AbortController | null = null
 
   constructor(req: IncomingMessage, res: ServerResponse, deps: AppDeps) {
     this.req = req
@@ -354,6 +355,21 @@ export class RequestContext {
   }
 
   enterChatStart(): void { this.closeStartupGuards?.(); this.closeStartupGuards = undefined }
+
+  /**
+   * TAL-3094: aborts once the client goes away before the response ends. The request stream's own `close` says nothing
+   * here: Node emits it as soon as a POST body has been read.
+   */
+  get disconnectSignal(): AbortSignal {
+    if (this.disconnect) return this.disconnect.signal
+    const controller = this.disconnect = new AbortController()
+    const res = this.res
+    if (res.destroyed && !res.writableEnded) { controller.abort(); return controller.signal }
+    const closed = (): void => { if (!res.writableEnded) controller.abort() }
+    res.once('close', closed)
+    res.once('finish', () => { res.off('close', closed) })
+    return controller.signal
+  }
 
   get query(): URLSearchParams {
     this.queryParams ??= new URLSearchParams(this.search)

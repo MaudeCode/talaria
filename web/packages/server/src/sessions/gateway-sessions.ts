@@ -21,7 +21,7 @@ import { OWNER_IMAGE_MIMES, ownerImages } from './owner-images.js'
 import { wrapExportHtml, renderSessionHtml, renderSessionMarkdown } from './export.js'
 import { approvalAllows, clarifyReply } from './pending.js'
 import type { SessionGateReads, SessionService } from './service.js'
-import { HttpFailure } from './service.js'
+import { HttpFailure, refuseClosedClient } from './service.js'
 import type { SessionChannels, StreamRegistry } from './streams.js'
 import { SessionNotices } from './notices.js'
 import type { RunJournal, RunJournalWriter } from './journal.js'
@@ -1165,8 +1165,8 @@ export class GatewaySessions {
   }
 
   /** Called before the direct-chat admission path, including for an already materialized foreign session. */
-  async submit(sid: string, body: Row, timing?: StartupTiming, fence?: QueueAdmissionFence, activity?: TalariaActivity): Promise<Row | null> {
-    const admitted = await this.admit(sid, body, timing, fence, activity)
+  async submit(sid: string, body: Row, timing?: StartupTiming, fence?: QueueAdmissionFence, activity?: TalariaActivity, signal?: AbortSignal): Promise<Row | null> {
+    const admitted = await this.admit(sid, body, timing, fence, activity, signal)
     if (activity && admitted?.receipt && 'admission_id' in admitted.receipt && admitted.receipt.status === 'terminal' && admitted.receipt.outcome === 'failed') throw new HttpFailure(409, MESSAGE_REFUSED)
     return admitted?.row ?? null
   }
@@ -1191,7 +1191,7 @@ export class GatewaySessions {
     })
   }
 
-  private async admit(sid: string, body: Row, timing?: StartupTiming, fence?: QueueAdmissionFence, activity?: TalariaActivity): Promise<{ row: Row; receipt: GatewaySessionResult['receipt'] } | null> {
+  private async admit(sid: string, body: Row, timing?: StartupTiming, fence?: QueueAdmissionFence, activity?: TalariaActivity, signal?: AbortSignal): Promise<{ row: Row; receipt: GatewaySessionResult['receipt'] } | null> {
     const target = await this.target(sid)
     if (!target) return null
     const text = str(body.message).trim()
@@ -1211,6 +1211,8 @@ export class GatewaySessions {
     // TAL-1344: each file is read from this chat's own inbox and verified before the owner stages it; its bytes stay
     // reserved until the owner answers, and every exit before that call releases them.
     const staged = paths.length ? await ownerImages(this.deps.service.deps.blobs, sid, paths) : null
+    // TAL-3094: the last point before this input is recorded and sent to the owner.
+    try { refuseClosedClient(signal) } catch (error) { staged?.release(); throw error }
     const images = staged?.images
     const closeSubmit = timing?.begin('owner_submit')
     if (activity) await this.activityReceipts(target, before.snapshot ?? undefined, { input: str(body.submission_id), activity }).catch((error: unknown) => { staged?.release(); throw error })

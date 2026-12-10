@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A chat send that times out while Talaria Web is busy no longer starts a hidden turn later; the server drops it, and Retry still sends the retried prompt.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
