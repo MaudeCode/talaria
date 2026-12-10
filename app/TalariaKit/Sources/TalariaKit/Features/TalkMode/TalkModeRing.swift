@@ -18,6 +18,35 @@ public struct TalkModeRing: Equatable, Sendable {
     public static let easingPerFrame = 0.12
     /// The moment Reduce Motion holds the ring at, the mock's still frame.
     public static let stillTime = 1.3
+    /// The glow's colour leans this far toward the accent's shade.
+    public static let glowShade = 0.85
+    /// The glow's gradient stops from its inner to its outer radius. The mock's canvas gradient runs to transparent
+    /// black without premultiplying, so its colour darkens as it fades; each stop keeps `1 - location` of it.
+    public static let glowStops: [Double] = stride(from: 0.0, through: 1.0, by: 0.1).map(\.self)
+
+    /// How fast the ring moves, in radians a second: its bars' two waves, the Thinking comet's orbit and the two waves
+    /// of the envelope that stands in for an audio level.
+    public struct Motion: Equatable, Sendable {
+        public var wave: Double
+        public var drift: Double
+        public var orbit: Double
+        public var envelopeFast: Double
+        public var envelopeSlow: Double
+
+        /// The mock's speeds.
+        public static let live = Motion(wave: 4.2, drift: 2.3, orbit: 3.2, envelopeFast: 3.3, envelopeSlow: 1.7)
+
+        /// The live motion with each speed moved to the nearest whole number of turns, at least one, in `cycle`
+        /// seconds, so frames sampled over one cycle loop without a jump: CarPlay plays a pre-rendered cycle (TAL-3084).
+        public static func looping(over cycle: Double) -> Motion {
+            let turn = 2 * Double.pi / cycle
+            func loop(_ speed: Double) -> Double { max(1, (speed / turn).rounded()) * turn }
+            return Motion(
+                wave: loop(live.wave), drift: loop(live.drift), orbit: loop(live.orbit),
+                envelopeFast: loop(live.envelopeFast), envelopeSlow: loop(live.envelopeSlow)
+            )
+        }
+    }
 
     /// Each state's shape. Listening voiced is the mock's speaking-into-the-mic ring, unvoiced its quiet ring.
     public static func goal(for state: TalkModeState, isVoiced: Bool) -> TalkModeRing {
@@ -44,8 +73,8 @@ public struct TalkModeRing: Equatable, Sendable {
     }
 
     /// The mock's stand-in for an audio level, which shapes the quiet states.
-    public static func envelope(at time: Double) -> Double {
-        0.3 + 0.7 * abs(sin(time * 3.3) * sin(time * 1.7 + 1))
+    public static func envelope(at time: Double, motion: Motion = .live) -> Double {
+        0.3 + 0.7 * abs(sin(time * motion.envelopeFast) * sin(time * motion.envelopeSlow + 1))
     }
 
     public struct Bar: Equatable, Sendable {
@@ -59,12 +88,12 @@ public struct TalkModeRing: Equatable, Sendable {
     }
 
     /// The bars at `time` for an audio `level` from 0 to 1.
-    public func bars(at time: Double, level: Double) -> [Bar] {
+    public func bars(at time: Double, level: Double, motion: Motion = .live) -> [Bar] {
         (0..<Self.barCount).map { index in
             let i = Double(index)
             let angle = i / Double(Self.barCount) * .pi * 2 - .pi / 2
-            let n = 0.5 + 0.5 * sin(i * 0.9 + time * 4.2) * sin(i * 0.37 - time * 2.3)
-            let cometShare = pow(max(0, cos(angle - time * 3.2)), 6) * comet
+            let n = 0.5 + 0.5 * sin(i * 0.9 + time * motion.wave) * sin(i * 0.37 - time * motion.drift)
+            let cometShare = pow(max(0, cos(angle - time * motion.orbit)), 6) * comet
             let length = 6 + amp * level * n * 78 + cometShare * 26
             return Bar(
                 angle: angle,
@@ -84,6 +113,17 @@ public struct TalkModeRing: Equatable, Sendable {
     /// One colour channel, 0 to 255: the ink (white on dark, black on light) mixed toward the accent at `shade`.
     public static func channel(ink: Double, accent: Double, shade: Double, mix: Double) -> Double {
         (ink + (accent * shade - ink) * mix).rounded()
+    }
+
+    /// The ink channel: white on dark, black on light.
+    public static func ink(isDark: Bool) -> Double { isDark ? 255 : 0 }
+
+    /// A bar's or the glow's colour, each channel 0 to 1: `channel` mixed at this ring's `mix`, the whole colour kept
+    /// at `keep`, as a glow stop fades.
+    public func tone(ink: Double, accent: (red: Double, green: Double, blue: Double), shade: Double, opacity: Double,
+                     keep: Double = 1) -> (red: Double, green: Double, blue: Double, opacity: Double) {
+        func value(_ accent: Double) -> Double { Self.channel(ink: ink, accent: accent * 255, shade: shade, mix: mix) / 255 * keep }
+        return (value(accent.red), value(accent.green), value(accent.blue), opacity * keep)
     }
 }
 

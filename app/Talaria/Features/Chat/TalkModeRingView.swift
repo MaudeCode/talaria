@@ -54,22 +54,16 @@ struct TalkModeRingView: View {
     private func draw(_ ring: TalkModeRing, at time: Double, level: Double, in context: inout GraphicsContext, size: CGSize) {
         let scale = min(size.width, size.height) / TalkModeRing.canvasSide
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let ink: Double = colorScheme == .dark ? 255 : 0
+        let ink = TalkModeRing.ink(isDark: colorScheme == .dark)
         let accent = HeaderLogoColor.rgbComponents(for: accentHex) ?? (1, 0.843, 0)
         func tone(_ shade: Double, opacity: Double, keep: Double = 1) -> Color {
-            Color(
-                red: TalkModeRing.channel(ink: ink, accent: accent.red * 255, shade: shade, mix: ring.mix) / 255 * keep,
-                green: TalkModeRing.channel(ink: ink, accent: accent.green * 255, shade: shade, mix: ring.mix) / 255 * keep,
-                blue: TalkModeRing.channel(ink: ink, accent: accent.blue * 255, shade: shade, mix: ring.mix) / 255 * keep,
-                opacity: opacity * keep
-            )
+            let tone = ring.tone(ink: ink, accent: accent, shade: shade, opacity: opacity, keep: keep)
+            return Color(red: tone.red, green: tone.green, blue: tone.blue, opacity: tone.opacity)
         }
 
-        // The mock's canvas gradient runs to transparent black without premultiplying, so its colour darkens as it
-        // fades; the stops follow that curve.
         let glowOpacity = ring.glowOpacity(level: level)
-        let glow = Gradient(stops: stride(from: 0.0, through: 1.0, by: 0.1).map { position in
-            Gradient.Stop(color: tone(0.85, opacity: glowOpacity, keep: 1 - position), location: position)
+        let glow = Gradient(stops: TalkModeRing.glowStops.map { position in
+            Gradient.Stop(color: tone(TalkModeRing.glowShade, opacity: glowOpacity, keep: 1 - position), location: position)
         })
         context.fill(
             Path(CGRect(origin: .zero, size: size)),

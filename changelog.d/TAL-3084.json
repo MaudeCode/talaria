@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Tapping Mute, Resume, End, Chats or Dismiss on the CarPlay screen no longer closes Talaria.",
+      "highlight": false
+    },
+    {
+      "category": "Changed",
+      "summary": "Talk mode on CarPlay shows the same animated ring as on iPhone, in your accent colour, while it listens, thinks and speaks.",
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}
