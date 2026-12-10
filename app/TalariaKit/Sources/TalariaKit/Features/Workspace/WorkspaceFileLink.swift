@@ -13,17 +13,25 @@ import Foundation
 /// Bare relative destinations (`src/main.swift`) are not file links: a relative
 /// web URL looks the same, so they keep the ordinary link behaviour.
 public struct WorkspaceFileLink: Hashable, Identifiable, Sendable {
+    /// Where the server reads the file: inside the session workspace, or read-only via `source=local` (TAL-3093).
+    public enum Source: String, Hashable, Sendable {
+        case workspace
+        case local
+    }
+
     public let path: String
     /// One-based; nil when the destination named no line.
     public let line: Int?
+    public let source: Source
 
-    public var id: String { "\(path):\(line ?? 0)" }
+    public var id: String { "\(source.rawValue):\(path):\(line ?? 0)" }
 
-    /// A workspace path the server named, taken literally: no link parsing, so `#`, `%` and `:` stay in the name
+    /// A workspace or local path the server named, taken literally: no link parsing, so `#`, `%` and `:` stay in the name
     /// (TAL-1968).
-    public init(path: String, line: Int? = nil) {
+    public init(path: String, line: Int? = nil, source: Source = .workspace) {
         self.path = path
         self.line = line
+        self.source = source
     }
 
     public var name: String {
@@ -37,11 +45,15 @@ public struct WorkspaceFileLink: Hashable, Identifiable, Sendable {
     }
 
     /// Nil when the destination is not a file link, the workspace root is
-    /// unknown, or the path lexically resolves outside the workspace. A root of
+    /// unknown (for unprojected links), or the path lexically resolves outside the workspace. A root of
     /// `/` is a valid, if unusual, workspace.
     public static func parse(_ destination: String, workspaceRoot: String?) -> WorkspaceFileLink? {
+        let trimmed = destination.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let projected = parseProjectedServerLink(trimmed) {
+            return projected
+        }
         guard let rootComponents = components(ofAbsolutePath: workspaceRoot ?? ""),
-              let target = fileTarget(of: destination.trimmingCharacters(in: .whitespacesAndNewlines))
+              let target = fileTarget(of: trimmed)
         else { return nil }
 
         let position = splitPosition(path: target.path, fragment: target.fragment)
@@ -57,6 +69,44 @@ public struct WorkspaceFileLink: Hashable, Identifiable, Sendable {
     }
 
     // MARK: - Parsing
+
+    /// TAL-3093: server-projected `./api/file?...` and `/api/file?...` links carry the resolved path, optional line,
+    /// and `source` (`workspace` or `local`), so they work without requiring a local `workspaceRoot`.
+    private static func parseProjectedServerLink(_ destination: String) -> WorkspaceFileLink? {
+        guard destination.hasPrefix("./api/file?") || destination.hasPrefix("/api/file?"),
+              let components = URLComponents(string: destination),
+              components.scheme == nil,
+              components.host == nil,
+              components.path == "./api/file" || components.path == "/api/file",
+              let queryItems = components.percentEncodedQueryItems
+        else { return nil }
+
+        func queryValue(_ name: String) -> String? {
+            guard let raw = queryItems.first(where: { $0.name == name })?.value else { return nil }
+            let spaces = raw.replacingOccurrences(of: "+", with: "%20")
+            return spaces.removingPercentEncoding ?? spaces
+        }
+
+        guard let path = queryValue("path"),
+              !path.isEmpty
+        else { return nil }
+
+        let source: Source
+        switch queryValue("source") {
+        case nil, "workspace":
+            source = .workspace
+        case "local":
+            source = .local
+        default:
+            return nil
+        }
+
+        let line = queryValue("line").flatMap { raw -> Int? in
+            guard raw.allSatisfy(\.isNumber), let value = Int(raw), value > 0 else { return nil }
+            return value
+        }
+        return WorkspaceFileLink(path: path, line: line, source: source)
+    }
 
     private struct Target {
         let path: String
@@ -76,8 +126,9 @@ public struct WorkspaceFileLink: Hashable, Identifiable, Sendable {
             return Target(path: path, fragment: url.fragment(percentEncoded: false) ?? "")
         }
 
-        // `//host/path` is a protocol-relative web link, never a file.
+        // `//host/path` is a protocol-relative web link, never a file; `./api/...` and `/api/...` are server routes.
         guard !destination.hasPrefix("//"),
+              !isServerAPIRoute(destination),
               ["/", "./", "../", "~/"].contains(where: destination.hasPrefix)
         else { return nil }
 
@@ -96,14 +147,18 @@ public struct WorkspaceFileLink: Hashable, Identifiable, Sendable {
         )
     }
 
-    /// Strips `:line[:column]` from the path, or reads `L12[C3]` from the
+    private static func isServerAPIRoute(_ destination: String) -> Bool {
+        destination.firstMatch(of: /^\.?\/api(?:[\/?#]|$)/.ignoresCase()) != nil
+    }
+
+    /// Strips `:line[:column]` from the path, or reads `L12[C3]` / `L12-L20` from the
     /// fragment when the path carries no suffix. Zero and negative lines are
-    /// dropped; a column is accepted so the path parses, but not kept.
+    /// dropped; columns and range ends are accepted so the path parses, but only the start line is kept.
     private static func splitPosition(path: String, fragment: String) -> (path: String, line: Int?) {
         if let match = path.firstMatch(of: /:(\d+)(?::\d+)?$/) {
             return (String(path[..<match.range.lowerBound]), positiveInt(match.1))
         }
-        if let match = fragment.firstMatch(of: /^L(\d+)(?:C\d+)?$/.ignoresCase()) {
+        if let match = fragment.firstMatch(of: /^L(\d+)(?:C\d+)?(?:-L?\d+(?:C\d+)?)?$/.ignoresCase()) {
             return (path, positiveInt(match.1))
         }
         return (path, nil)

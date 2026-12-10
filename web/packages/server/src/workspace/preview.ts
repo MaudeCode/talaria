@@ -35,14 +35,14 @@ export function officeFilePreview(office: OfficePreview) {
   return { ...office, ...mediaPreviewFields('document', mimeFor(office.path), office.size) }
 }
 
-export function readFilePreview(workspace: string, rel: string, opts: { revision?: boolean } = {}): FilePreview {
+export function readFilePreview(workspace: string, rel: string, opts: { revision?: boolean; denyHardLinks?: boolean } = {}): FilePreview {
   const mime = mimeFor(rel)
   const media = mediaKind(mime)
   if (media) {
     // TAL-262 extracts bounded Office text for Web. Larger packages carry metadata without being loaded.
     const file = media === 'document' && officeFormat(rel)
-      ? readFileSnapshot(workspace, rel, { metadataOnLimit: true })
-      : readFileContent(workspace, rel, { statOnly: true })
+      ? readFileSnapshot(workspace, rel, { metadataOnLimit: true, ...(opts.denyHardLinks ? { denyHardLinks: true } : {}) })
+      : readFileContent(workspace, rel, { statOnly: true, ...(opts.denyHardLinks ? { denyHardLinks: true } : {}) })
     if ('bytes' in file) {
       const office = officeFilePreview(previewOffice(rel, file.bytes))
       return { ...office, ...(opts.revision && office.editable ? { revision: file.revision } : {}) }

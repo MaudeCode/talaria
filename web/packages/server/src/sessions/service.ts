@@ -50,12 +50,13 @@ import { workspaceDisplayName, type WorkspaceEntry, type WorkspaceRegistry } fro
 import { buildShareSnapshot, SHARE_MATERIALIZE_MAX_BYTES, shareAllowedRoots, shareAttachmentDir, shareEmbeddable, shareMediaPaths, ShareOwnedElsewhere, type SameConversation, type ShareStore } from './shares.js'
 import { attachmentKey, attachmentPrefix, blobKeyForPath, type BlobStore } from './storage/blobs.js'
 import { mediaAccessFor, mediaAccessResolver, resolveMediaAccess, mediaRefTarget, type MediaAccessBase } from '../workspace/media.js'
-import { meshyDirectives, projectMediaRefs, type MediaProjection, type MeshyDirective } from '../workspace/media-refs.js'
+import { meshyDirectives, parseFileLinkDestination, projectMediaRefs, type MediaProjection, type MeshyDirective } from '../workspace/media-refs.js'
+import { isWithin } from '../workspace/paths.js'
 import { withSceneRowDiagramPreviews, withTranscriptDiagramPreviews } from './display-diagrams.js'
 import { projectBindings, type ProjectStore } from '../projects.js'
 import { loadGatewaySessionIdentityMap } from './list.js'
-import { basename, join } from 'node:path'
-import { statSync } from 'node:fs'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { realpathSync, statSync } from 'node:fs'
 import { previewUrl } from '../workspace/preview.js'
 import type { GatewaySessions } from './gateway-sessions.js'
 import { personMaySee as ownerVisibleTo } from '../auth/person.js'
@@ -422,6 +423,9 @@ export class SessionService {
     const previewWorkspace = !serverOwner && workspace && localIo
       ? await this.deps.workspaces.resolveTrusted(workspace, s.profile, serverOwner).catch(() => null)
       : workspace
+    const resolvedWorkspace = localIo && previewWorkspace && isAbsolute(previewWorkspace)
+      ? (() => { try { return realpathSync(previewWorkspace) } catch { return null } })()
+      : null
     const htmlPreviewUrl = (path: string): string | null => {
       if (!media || !anchor || !previewWorkspace) return null
       try {
@@ -432,10 +436,55 @@ export class SessionService {
         return previewUrl(media.signingKey(), previewWorkspace, target)
       } catch { return null }
     }
+    const fileLinks = new Map<string, string | null>()
+    const fileLinkUrl = (rawDestination: string): string | null => {
+      if (fileLinks.has(rawDestination)) return fileLinks.get(rawDestination) ?? null
+      let url: string | null = null
+      try {
+        const parsed = parseFileLinkDestination(rawDestination)
+        if (parsed && localIo) {
+          const candidate = parsed.path.startsWith('~/')
+            ? mediaRefTarget(parsed.path)
+            : isAbsolute(parsed.path)
+              ? resolve(parsed.path)
+              : resolvedWorkspace
+                ? resolve(resolvedWorkspace, parsed.path)
+                : null
+          if (candidate) {
+            let resolvedTarget: string | null = null
+            try { resolvedTarget = realpathSync(candidate) } catch { resolvedTarget = null }
+            if (
+              resolvedWorkspace &&
+              resolvedTarget &&
+              isWithin(resolvedTarget, resolvedWorkspace) &&
+              resolvedTarget !== resolvedWorkspace &&
+              !(this.deps.workspaces?.isInWebState?.(resolvedTarget) ?? false) &&
+              statSync(resolvedTarget).isFile()
+            ) {
+              const rel = relative(resolvedWorkspace, resolvedTarget).split(sep).join('/')
+              const params = new URLSearchParams({ session_id: s.session_id, path: rel })
+              if (parsed.line !== null) params.set('line', String(parsed.line))
+              url = `./api/file?${params.toString().replace(/\+/g, '%20')}`
+            } else if (access) {
+              const target = mediaRefTarget(candidate)
+              anchor ??= mediaAccessResolver(s, access)
+              const anchorRoot = anchor(target, target, false)
+              if (anchorRoot && isWithin(target, anchorRoot) && target !== anchorRoot && statSync(target).isFile()) {
+                const params = new URLSearchParams({ session_id: s.session_id, source: 'local', path: target })
+                if (parsed.line !== null) params.set('line', String(parsed.line))
+                url = `./api/file?${params.toString().replace(/\+/g, '%20')}`
+              }
+            }
+          }
+        }
+      } catch { /* an invalid, missing, or denied target stays unresolved */ }
+      fileLinks.set(rawDestination, url)
+      return url
+    }
     // A scene's final answer usually repeats its row's text: each distinct text is parsed once.
     const projected = new Map<string, MediaProjection | null>()
     return (text) => {
-      if (!projected.has(text)) projected.set(text, projectMediaRefs(text, { workspace, localUrl, htmlPreviewUrl }))
+      if (!projected.has(text)) projected.set(text, projectMediaRefs(text, { workspace, localUrl, htmlPreviewUrl, fileLinkUrl }))
       return projected.get(text) ?? null
     }
   }

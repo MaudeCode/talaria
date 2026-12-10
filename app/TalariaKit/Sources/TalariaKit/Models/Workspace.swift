@@ -131,5 +131,8 @@ public struct FileResponse: Decodable, Equatable, Sendable {
     public let language: String?
     public let size: Int?
     public let lines: Int?
+    public let source: String?
+    public let readOnly: Bool?
+    public let displayPath: String?
     let error: String?
 }

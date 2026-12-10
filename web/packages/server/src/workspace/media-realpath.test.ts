@@ -170,4 +170,31 @@ describe('/api/media realpath cost (TAL-1696)', () => {
     expect(await mediaAnchorRoot(join(outside, 'assistant.png'), session, access())).toBe(outside)
     expect(await mediaAnchorRoot(join(outside, 'user.png'), session, access())).toBeNull()
   })
+
+  it('projects workspace and authorized local file:// Markdown links and strips denied ones (TAL-3093)', async () => {
+    mkdirSync(join(workspace, 'src'), { recursive: true })
+    const wsFile = join(workspace, 'src', 'app.ts')
+    const soulFile = join(hermesHome, 'SOUL.md')
+    const configFile = join(hermesHome, 'config.yaml')
+    writeFileSync(wsFile, 'export const ok = true\n')
+    writeFileSync(soulFile, '# Soul\n')
+    writeFileSync(configFile, 'api_key: secret\n')
+    const session = { session_id: 's-3093', profile: null, workspace, messages: [] } as unknown as Session
+    const workspaces = {
+      isInWebState: () => false,
+      resolveTrusted: (p: string) => Promise.resolve(p),
+    }
+    const service = new SessionService({
+      store: {},
+      workspaces,
+      media: { access: access(), localIo: () => true, serverOwner: () => Promise.resolve(true) },
+    } as unknown as SessionServiceDeps)
+    const project = await service.mediaProjector(session)
+    const input = `Check [app.ts](file://${wsFile}#L10-L20), [SOUL.md](file://${soulFile}), and [config.yaml](file://${configFile}).`
+    const projected = project(input)
+    expect(projected?.text).toBe(
+      `Check [app.ts](./api/file?session_id=s-3093&path=src%2Fapp.ts&line=10), [SOUL.md](./api/file?session_id=s-3093&source=local&path=${encodeURIComponent(soulFile)}), and config.yaml.`
+    )
+    expect(projected?.media).toEqual([])
+  })
 })

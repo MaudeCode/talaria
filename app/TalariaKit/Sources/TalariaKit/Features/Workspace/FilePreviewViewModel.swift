@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 public final class FilePreviewViewModel {
     private let session: SessionSummary
     private var path: String
+    public let source: WorkspaceFileLink.Source
     private let apiClient: APIClient
     private let imagePreparer: (Data, Int) async -> ImageFilePreview?
     private var loadGeneration = 0
@@ -24,11 +25,13 @@ public final class FilePreviewViewModel {
         session: SessionSummary,
         server: URL,
         path: String,
+        source: WorkspaceFileLink.Source = .workspace,
         apiClient: APIClient? = nil,
         imagePreparer: @escaping (Data, Int) async -> ImageFilePreview? = ImageFilePreview.prepare
     ) {
         self.session = session
         self.path = path
+        self.source = source
         self.apiClient = apiClient ?? APIClient(baseURL: server)
         self.imagePreparer = imagePreparer
     }
@@ -74,7 +77,9 @@ public final class FilePreviewViewModel {
 
         do {
             if isRasterImagePath {
-                let data = try await apiClient.rawFileData(sessionID: sessionID, path: loadingPath)
+                let data = source == .local
+                    ? try await apiClient.mediaData(sessionID: sessionID, path: loadingPath)
+                    : try await apiClient.rawFileData(sessionID: sessionID, path: loadingPath)
                 guard !Task.isCancelled, loadGeneration == generation, path == loadingPath else { return }
                 exportData = data
                 if let preparedImage = await imagePreparer(data, data.count) {
@@ -87,7 +92,7 @@ public final class FilePreviewViewModel {
             } else if isKnownUnsupportedBinaryPath {
                 preview = .unavailable(String(localized: "Preview is not available for this file type."))
             } else {
-                let file = try await apiClient.file(sessionID: sessionID, path: loadingPath)
+                let file = try await apiClient.file(sessionID: sessionID, path: loadingPath, source: source)
                 guard !Task.isCancelled, loadGeneration == generation, path == loadingPath else { return }
                 exportData = file.content.map { Data($0.utf8) }
                 markdownChunks = isMarkdownPath ? MarkdownPreviewChunk.chunks(for: file.content ?? "") : []
@@ -123,7 +128,9 @@ public final class FilePreviewViewModel {
         }
 
         do {
-            let data = try await apiClient.rawFileData(sessionID: sessionID, path: exportPath)
+            let data = source == .local
+                ? try await apiClient.mediaData(sessionID: sessionID, path: exportPath)
+                : try await apiClient.rawFileData(sessionID: sessionID, path: exportPath)
             guard !Task.isCancelled, loadGeneration == generation, path == exportPath else {
                 throw FileExportError.selectionChanged
             }

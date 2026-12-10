@@ -38,6 +38,39 @@ final class WorkspaceFileLinkTests: XCTestCase {
             parse("file:///Users/hermes/projects/app/README.md#l8"),
             WorkspaceFileLink(path: "README.md", line: 8)
         )
+        XCTAssertEqual(
+            parse("file:///Users/hermes/projects/app/README.md#L10-L20"),
+            WorkspaceFileLink(path: "README.md", line: 10)
+        )
+        XCTAssertEqual(
+            parse("file:///Users/hermes/projects/app/README.md#L10C3-L20C5"),
+            WorkspaceFileLink(path: "README.md", line: 10)
+        )
+    }
+
+    func testProjectedServerFileURLsParseWithoutWorkspaceRoot() {
+        XCTAssertEqual(
+            WorkspaceFileLink.parse("./api/file?session_id=s1&path=Sources%2FMain.swift&line=12", workspaceRoot: nil),
+            WorkspaceFileLink(path: "Sources/Main.swift", line: 12, source: .workspace)
+        )
+        XCTAssertEqual(
+            WorkspaceFileLink.parse("/api/file?session_id=s1&path=README.md", workspaceRoot: nil),
+            WorkspaceFileLink(path: "README.md", line: nil, source: .workspace)
+        )
+        XCTAssertEqual(
+            WorkspaceFileLink.parse("./api/file?session_id=s1&source=local&path=%2FVolumes%2FData%2Fhermes%2FSOUL.md&line=4", workspaceRoot: nil),
+            WorkspaceFileLink(path: "/Volumes/Data/hermes/SOUL.md", line: 4, source: .local)
+        )
+        // Both form-encoded `+` spaces and `%20` spaces decode accurately while keeping literal `%2B` plus signs.
+        XCTAssertEqual(
+            WorkspaceFileLink.parse("./api/file?session_id=s1&path=docs%2Fmy+notes+c%2B%2B.md&line=3", workspaceRoot: nil),
+            WorkspaceFileLink(path: "docs/my notes c++.md", line: 3, source: .workspace)
+        )
+        // Non-file API routes and unknown sources are never mistaken for workspace paths.
+        XCTAssertNil(parse("./api/media?path=%2Ftmp%2Fa.png"))
+        XCTAssertNil(parse("./api/file/raw?session_id=s1&path=a.txt"))
+        XCTAssertNil(parse("./api/file?session_id=s1&source=managed&path=buf.txt"))
+        XCTAssertNil(parse("./api/file?session_id=s1"))
     }
 
     func testAbsolutePathUnderWorkspace() {
@@ -223,5 +256,43 @@ final class WorkspaceFileLinkPreviewTests: APIClientTestCase {
         XCTAssertNil(viewModel.preview)
         XCTAssertEqual(viewModel.errorMessage, viewModel.lastError?.localizedDescription)
         XCTAssertTrue(viewModel.errorMessage?.contains("forbidden") == true)
+    }
+
+    @MainActor
+    func testLocalSourceRequestsSourceLocalAndDecodesReadOnlyFields() async throws {
+        let link = try XCTUnwrap(
+            WorkspaceFileLink.parse(
+                "./api/file?session_id=s1&source=local&path=%2Fhome%2F.hermes%2FSOUL.md&line=3",
+                workspaceRoot: nil
+            )
+        )
+        let client = makeClient { request in
+            XCTAssertEqual(request.url?.path, "/api/file")
+            let components = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)
+            XCTAssertEqual(components?.queryItems?.first(where: { $0.name == "source" })?.value, "local")
+            XCTAssertEqual(components?.queryItems?.first(where: { $0.name == "path" })?.value, "/home/.hermes/SOUL.md")
+            return apiTestJSONResponse(
+                ##"{"source":"local","read_only":true,"path":"/home/.hermes/SOUL.md","display_path":"~/.hermes/SOUL.md","name":"SOUL.md","content":"# Soul\nline 2\nline 3","preview":"markdown","preview_too_large":false}"##,
+                statusCode: 200,
+                for: request
+            )
+        }
+        let viewModel = try FilePreviewViewModel(
+            session: makeFilePreviewSession(),
+            server: XCTUnwrap(URL(string: "https://example.test")),
+            path: link.path,
+            source: link.source,
+            apiClient: client
+        )
+
+        await viewModel.load()
+
+        guard case let .text(file)? = viewModel.preview else {
+            return XCTFail("Expected text preview, got \(String(describing: viewModel.preview))")
+        }
+        XCTAssertEqual(file.source, "local")
+        XCTAssertEqual(file.readOnly, true)
+        XCTAssertEqual(file.displayPath, "~/.hermes/SOUL.md")
+        XCTAssertEqual(file.content, "# Soul\nline 2\nline 3")
     }
 }

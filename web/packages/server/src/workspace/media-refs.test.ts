@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { projectMediaRefs, type MediaRefResolver } from './media-refs.js'
+import { parseFileLinkDestination, projectMediaRefs, stripFileLinks, type MediaRefResolver } from './media-refs.js'
 
 const url = (path: string): string => `api/media?path=${encodeURIComponent(path)}`
 /** Serves every absolute path under `/tmp` or `/srv`, as the allow-list would; anything else is refused. */
@@ -116,7 +116,7 @@ describe('projectMediaRefs (TAL-186)', () => {
       'Hidden <!-- ![x](/tmp/inline-comment.png) MEDIA:/tmp/c.png --> tail',
       '<!--\n![z](/tmp/block-comment.png) file:///tmp/commented.png\n-->',
       '\\![escaped](/tmp/escaped.png)',
-      'prefixfile:///tmp/hidden.txt and [report](file:///tmp/report.csv)',
+      'prefixfile:///tmp/hidden.txt',
       '![x](/tmp/a.png garbage) ![unterminated](/tmp/open.png ![no destination]()',
     ]
     for (const text of literal) expect(display(text, r), text).toBeNull()
@@ -155,6 +155,69 @@ describe('projectMediaRefs (TAL-186)', () => {
     const projected = projectMediaRefs('MEDIA:/etc/x.png and MEDIA:/tmp/a.png', resolver())
     expect(projected?.text).toBe(`MEDIA:/etc/x.png and ![a.png](${A})`)
     expect(projected?.media.map((m) => m.url)).toEqual([A])
+  })
+
+  it('rewrites authorized workspace/local Markdown links, parses anchors, and strips denied file: links (TAL-3093)', () => {
+    const allowed = new Map<string, string>([
+      ['/ws/src/app.ts', './api/file?session_id=s1&path=src%2Fapp.ts'],
+      ['/ws/docs/my notes.md', './api/file?session_id=s1&path=docs%2Fmy+notes.md'],
+      ['/ws/docs/übersicht.md', './api/file?session_id=s1&path=docs%2F%C3%BCbersicht.md'],
+      ['/home/.hermes/SOUL.md', './api/file?session_id=s1&source=local&path=%2Fhome%2F.hermes%2FSOUL.md'],
+    ])
+    const r: MediaRefResolver = {
+      workspace: '/ws',
+      localUrl: (p) => (p.startsWith('/tmp/') ? url(p) : null),
+      fileLinkUrl: (raw) => {
+        const parsed = parseFileLinkDestination(raw)
+        if (!parsed) return null
+        const resolved = parsed.path.startsWith('./')
+          ? `/ws/${parsed.path.slice(2)}`
+          : parsed.path.startsWith('../ws/')
+            ? `/ws/${parsed.path.slice(6)}`
+            : parsed.path.startsWith('~/')
+              ? `/home/${parsed.path.slice(2)}`
+              : parsed.path
+        const base = allowed.get(resolved)
+        if (!base) return null
+        return parsed.line !== null ? `${base}&line=${String(parsed.line)}` : base
+      },
+    }
+    expect(display('[app](file:///ws/src/app.ts#L10-L20)', r)).toBe('[app](./api/file?session_id=s1&path=src%2Fapp.ts&line=10)')
+    expect(display('[app](file://localhost/ws/src/app.ts#L12C3)', r)).toBe('[app](./api/file?session_id=s1&path=src%2Fapp.ts&line=12)')
+    expect(display('[app](./src/app.ts:15:4)', r)).toBe('[app](./api/file?session_id=s1&path=src%2Fapp.ts&line=15)')
+    expect(display('[app](../ws/src/app.ts:0)', r)).toBe('[app](./api/file?session_id=s1&path=src%2Fapp.ts)')
+    expect(display('[notes](file:///ws/docs/my%20notes.md#L3)', r)).toBe('[notes](./api/file?session_id=s1&path=docs%2Fmy+notes.md&line=3)')
+    expect(display('[de](file:///ws/docs/%C3%BCbersicht.md:4)', r)).toBe('[de](./api/file?session_id=s1&path=docs%2F%C3%BCbersicht.md&line=4)')
+    expect(display('[`SOUL.md`](~/.hermes/SOUL.md)', r)).toBe('[`SOUL.md`](./api/file?session_id=s1&source=local&path=%2Fhome%2F.hermes%2FSOUL.md)')
+    // Reference-style links: authorized rewrites, denied file: strips to label and drops definition.
+    expect(display('See [SOUL.md][s] and [config.yaml][c].\n\n[s]: file:///home/.hermes/SOUL.md\n[c]: file:///home/.hermes/config.yaml', r)).toBe(
+      'See [SOUL.md](./api/file?session_id=s1&source=local&path=%2Fhome%2F.hermes%2FSOUL.md) and config.yaml.\n\n'
+    )
+    // Denied / remote-host file: links degrade to plain label text without leaking the URL.
+    expect(display('Denied [config.yaml](file:///home/.hermes/config.yaml), [passwd](file:///etc/passwd), [remote](file://otherhost/ws/src/app.ts).', r)).toBe(
+      'Denied config.yaml, passwd, remote.'
+    )
+    // Non-file: links that do not resolve, app API links, anchors, web links, bare relative paths, and code stay untouched.
+    for (const untouched of [
+      '[missing](./does-not-exist.ts)',
+      '[guide](docs/guide.md)',
+      '[media](./api/media?path=%2Ftmp%2Fa.png)',
+      '[raw](/api/file/raw?session_id=s1&path=a.txt)',
+      '[jump](#section)',
+      '[web](https://example.com/a)',
+      '[mail](mailto:a@example.com)',
+      '`[SOUL.md](file:///home/.hermes/SOUL.md)`',
+      '```\n[SOUL.md](file:///home/.hermes/SOUL.md)\n```',
+      '<!-- [SOUL.md](file:///home/.hermes/SOUL.md) -->',
+    ]) {
+      expect(display(untouched, r), untouched).toBeNull()
+    }
+    // Images and MEDIA: directives keep their existing behavior alongside file links.
+    expect(display('![pic](file:///tmp/a.png) and [app](./src/app.ts)', r)).toBe(`![pic](${A}) and [app](./api/file?session_id=s1&path=src%2Fapp.ts)`)
+    // stripFileLinks strips inline and reference file: links without touching code or https links.
+    expect(stripFileLinks('Read [SOUL.md](file:///a/SOUL.md), `[x](file:///a/x)`, and [docs](https://example.com).')).toBe(
+      'Read SOUL.md, `[x](file:///a/x)`, and [docs](https://example.com).'
+    )
   })
 })
 

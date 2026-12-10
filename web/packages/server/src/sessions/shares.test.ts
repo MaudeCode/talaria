@@ -382,4 +382,22 @@ describe('public share root acquisition', () => {
       chmodSync(locked, 0o755)
     }
   })
+
+  it('strips Markdown file: links to plain label text without leaking host paths (TAL-3093)', () => {
+    const home = realpathSync(tempDir('share-file-links-'))
+    const session = new Session({ session_id: 's-share-files', title: 'File Links', messages: [] }, { workspace: join(home, 'ws'), model: null })
+    const snapshot = buildShareSnapshot(
+      session,
+      [{
+        role: 'assistant',
+        content: 'Read [SOUL.md](file:///Volumes/Data/hermes/home/SOUL.md#L4), [config.yaml][cfg], `[code](file:///secret/a.txt)`, and [docs](https://example.com).\n\n[cfg]: file:///Volumes/Data/hermes/home/config.yaml',
+      }],
+      { hermesHome: join(home, '.hermes'), attachmentRoot: join(home, 'attach'), home },
+    )
+    const rawContent = snapshot.messages[0]?.content
+    const content = typeof rawContent === 'string' ? rawContent : ''
+    expect(content).toContain('Read SOUL.md, config.yaml, `[code](file:///secret/a.txt)`, and [docs](https://example.com).')
+    expect(content).not.toContain('Volumes/Data/hermes/home')
+    expect(content).not.toContain('[blocked]')
+  })
 })

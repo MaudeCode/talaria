@@ -17,7 +17,7 @@ import { openAnchoredFd, readFdUpTo } from '../workspace/fs.js'
 import { isSafeSessionId, type Session } from './session.js'
 import { attachmentSessionName } from './storage/blobs.js'
 import { normalizeAssistantDisplay } from './merge.js'
-import { linkRemoteImages } from '../workspace/media-refs.js'
+import { linkRemoteImages, stripFileLinks } from '../workspace/media-refs.js'
 
 const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{8,64}$/
 const SHARE_MEDIA_RE = /MEDIA:(?!https?:\/\/)([^\s)\]>]+)/g
@@ -164,9 +164,9 @@ function omitInlineData(text: string): string {
   return out.replace(DATA_URI_RE, PLACEHOLDER)
 }
 
-/** The share-only pipeline every published string passes through: credentials, inline data, remote images (TAL-2199), then local paths. */
+/** The share-only pipeline every published string passes through: credentials, inline data, remote images (TAL-2199), `file:` links (TAL-3093), then local paths. */
 function sanitizeShareText(text: string, redactPaths: string[], embed: (text: string) => string = (t) => t): string {
-  return redactSharePaths(embed(linkRemoteImages(omitInlineData(redactSensitive(text)))), redactPaths)
+  return redactSharePaths(embed(stripFileLinks(linkRemoteImages(omitInlineData(redactSensitive(text))))), redactPaths)
 }
 
 /** Roots are already trusted: resolving them again would let a later symlink move the boundary. */

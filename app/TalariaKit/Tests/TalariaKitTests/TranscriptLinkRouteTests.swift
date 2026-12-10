@@ -39,6 +39,20 @@ final class TranscriptLinkRouteTests: XCTestCase {
             try route("./README.md#L8"),
             .workspaceFile(WorkspaceFileLink(path: "README.md", line: 8))
         )
+        XCTAssertEqual(
+            TranscriptLinkRoute.route(
+                try XCTUnwrap(URL(string: "./api/file?session_id=s1&path=Sources%2FMain.swift&line=12")),
+                workspaceRoot: nil
+            ),
+            .workspaceFile(WorkspaceFileLink(path: "Sources/Main.swift", line: 12, source: .workspace))
+        )
+        XCTAssertEqual(
+            TranscriptLinkRoute.route(
+                try XCTUnwrap(URL(string: "./api/file?session_id=s1&source=local&path=%2Fhome%2F.hermes%2FSOUL.md&line=4")),
+                workspaceRoot: nil
+            ),
+            .workspaceFile(WorkspaceFileLink(path: "/home/.hermes/SOUL.md", line: 4, source: .local))
+        )
     }
 
     func testFileLinksOutsideTheWorkspaceKeepTheSystemBehaviour() throws {

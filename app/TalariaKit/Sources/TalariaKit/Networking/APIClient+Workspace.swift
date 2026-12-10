@@ -52,12 +52,16 @@ extension APIClient {
         )
     }
 
-    public func file(sessionID: String, path: String) async throws -> FileResponse {
-        try await send(endpoint: .file(sessionID: sessionID, path: path), method: "GET")
+    public func file(sessionID: String, path: String, source: WorkspaceFileLink.Source = .workspace) async throws -> FileResponse {
+        try await send(endpoint: .file(sessionID: sessionID, path: path, source: source), method: "GET")
     }
 
     public func rawFileData(sessionID: String, path: String) async throws -> Data {
         try await sendData(endpoint: .rawFile(sessionID: sessionID, path: path), method: "GET")
+    }
+
+    public func mediaData(sessionID: String, path: String) async throws -> Data {
+        try await sendData(endpoint: .media(sessionID: sessionID, path: path), method: "GET")
     }
 
     public func remoteTranscriptMediaData(from url: URL) async throws -> Data {

@@ -652,6 +652,7 @@ export function dirSignature(workspace: string, rel = '.', entries?: DirEntry[])
 export interface FileContent { path: string; size: number; content?: string; lines?: number; binary?: true; revision?: string }
 
 export class FileTooLargeError extends Error {}
+export class HardLinkError extends Error {}
 
 /** Whether `raw` is binary: a NUL byte, or bytes that are not valid UTF-8 (so would not round-trip through a decode). */
 export function isBinary(raw: Buffer): boolean {
@@ -664,25 +665,25 @@ export function decodeText(raw: Buffer): string | null {
 }
 
 /** Python `read_file_content`; an Office preview reads its package with `readFileSnapshot`. */
-export function readFileContent(workspace: string, rel: string, opts: { statOnly?: boolean; revision?: boolean } = {}): FileContent {
-  if (opts.statOnly) return { path: rel, size: readAnchoredFile(workspace, rel, false).size }
-  const { raw, stat } = readAnchoredFile(workspace, rel, true)
+export function readFileContent(workspace: string, rel: string, opts: { statOnly?: boolean; revision?: boolean; denyHardLinks?: boolean } = {}): FileContent {
+  if (opts.statOnly) return { path: rel, size: readAnchoredFile(workspace, rel, false, false, opts.denyHardLinks ?? false).size }
+  const { raw, stat } = readAnchoredFile(workspace, rel, true, false, opts.denyHardLinks ?? false)
   const file = decodedContent(rel, raw)
   return opts.revision && !file.binary ? { ...file, revision: fileRevision(stat, raw) } : file
 }
 
 /** The file's bytes and their revision come from the same anchored descriptor. */
-export function readFileSnapshot(workspace: string, rel: string): { bytes: Buffer; revision: string }
-export function readFileSnapshot(workspace: string, rel: string, options: { metadataOnLimit: true }): { bytes: Buffer; revision: string } | { size: number }
-export function readFileSnapshot(workspace: string, rel: string, options?: { metadataOnLimit: true }): { bytes: Buffer; revision: string } | { size: number } {
-  const file = readAnchoredFile(workspace, rel, true, options?.metadataOnLimit ?? false)
+export function readFileSnapshot(workspace: string, rel: string, options?: { denyHardLinks?: boolean }): { bytes: Buffer; revision: string }
+export function readFileSnapshot(workspace: string, rel: string, options: { metadataOnLimit: true; denyHardLinks?: boolean }): { bytes: Buffer; revision: string } | { size: number }
+export function readFileSnapshot(workspace: string, rel: string, options?: { metadataOnLimit?: true; denyHardLinks?: boolean }): { bytes: Buffer; revision: string } | { size: number } {
+  const file = readAnchoredFile(workspace, rel, true, options?.metadataOnLimit ?? false, options?.denyHardLinks ?? false)
   return 'raw' in file ? { bytes: file.raw, revision: fileRevision(file.stat, file.raw) } : file
 }
 
-function readAnchoredFile(workspace: string, rel: string, read: false): { size: number }
-function readAnchoredFile(workspace: string, rel: string, read: true): { raw: Buffer; stat: Stats }
-function readAnchoredFile(workspace: string, rel: string, read: true, metadataOnLimit: boolean): { size: number } | { raw: Buffer; stat: Stats }
-function readAnchoredFile(workspace: string, rel: string, read: boolean, metadataOnLimit = false): { size: number } | { raw: Buffer; stat: Stats } {
+function readAnchoredFile(workspace: string, rel: string, read: false, metadataOnLimit?: boolean, denyHardLinks?: boolean): { size: number }
+function readAnchoredFile(workspace: string, rel: string, read: true, metadataOnLimit?: false, denyHardLinks?: boolean): { raw: Buffer; stat: Stats }
+function readAnchoredFile(workspace: string, rel: string, read: true, metadataOnLimit: boolean, denyHardLinks?: boolean): { size: number } | { raw: Buffer; stat: Stats }
+function readAnchoredFile(workspace: string, rel: string, read: boolean, metadataOnLimit = false, denyHardLinks = false): { size: number } | { raw: Buffer; stat: Stats } {
   const target = safeResolveWs(workspace, rel)
   let st
   try {
@@ -695,6 +696,7 @@ function readAnchoredFile(workspace: string, rel: string, read: boolean, metadat
   try {
     const fst = fstatSync(fd)
     if (!fst.isFile()) throw new NotFoundError(`Not a file: ${rel}`)
+    if (denyHardLinks && fst.nlink > 1) throw new HardLinkError('Path not in allowed location')
     if (!read) return { size: fst.size }
     if (fst.size > MAX_FILE_BYTES) {
       if (metadataOnLimit) return { size: fst.size }

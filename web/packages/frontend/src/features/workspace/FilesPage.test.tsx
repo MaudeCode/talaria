@@ -6,7 +6,7 @@ import { ApiError } from '../../schemas/common'
 
 vi.mock(import('../../api/endpoints'), () => ({
   listDir: vi.fn(), fetchGitInfo: vi.fn(), readFile: vi.fn(), saveFile: vi.fn(), createFile: vi.fn(), createDir: vi.fn(), renameEntry: vi.fn(),
-  deleteEntry: vi.fn(), moveEntry: vi.fn(), revealEntry: vi.fn(), openInVsCode: vi.fn(), rawFileUrl: vi.fn(() => '/raw'), folderDownloadUrl: vi.fn(() => '/zip'),
+  deleteEntry: vi.fn(), moveEntry: vi.fn(), revealEntry: vi.fn(), openInVsCode: vi.fn(), rawFileUrl: vi.fn(() => '/raw'), mediaFileUrl: vi.fn((sid: string, path: string, inline?: boolean) => `api/media?path=${encodeURIComponent(path)}&session_id=${encodeURIComponent(sid)}${inline ? '&inline=1' : ''}`), folderDownloadUrl: vi.fn(() => '/zip'),
 }))
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('../toast/toast', () => ({ showToast: toast }))
@@ -729,5 +729,61 @@ describe('file tree keyboard navigation and row names (TAL-1606)', () => {
     await focusRow('one.txt')
     await userEvent.keyboard('{ArrowDown}')
     expect(focused()).toBe('two.txt, file, 9 B')
+  })
+
+  it('opens source=local previews read-only with line reveal, media download URL, and clean Back return even without a workspace (TAL-3093)', async () => {
+    vi.mocked(api.readFile).mockResolvedValue(contractOutput('files.read', {
+      source: 'local',
+      read_only: true,
+      path: '/home/.hermes/SOUL.md',
+      name: 'SOUL.md',
+      display_path: '~/.hermes/SOUL.md',
+      content: 'line one\nline two\nline three',
+      size: 28,
+      preview: 'markdown',
+      preview_too_large: false,
+    }))
+    const client = testQueryClient()
+    render(<QueryClientProvider client={client}><FilesPage workspace={null} sessionId="no-ws" active /></QueryClientProvider>)
+    expect(screen.getByRole('status')).toHaveTextContent('This chat has no workspace.')
+
+    act(() => requestOpenFile({ sessionId: 'no-ws', path: '/home/.hermes/SOUL.md', line: 2, source: 'local' }))
+    const preview = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Preview' })
+    expect(api.readFile).toHaveBeenCalledWith('no-ws', '/home/.hermes/SOUL.md', 'local')
+    expect(preview).toHaveValue('line one\nline two\nline three')
+    expect(preview).toHaveAttribute('readonly')
+    expect(preview.value.slice(preview.selectionStart, preview.selectionEnd)).toBe('line two')
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    expect(screen.getByText('Read-only')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Download SOUL.md' })).toHaveAttribute('href', expect.stringContaining('/api/media?path=%2Fhome%2F.hermes%2FSOUL.md&session_id=no-ws'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByRole('status')).toHaveTextContent('This chat has no workspace.')
+  })
+
+  it('opens source=local from managed source without altering the workspace tree and switches back for workspace links (TAL-3093)', async () => {
+    vi.mocked(api.listDir).mockImplementation((_sid, _path, _hidden, source) => Promise.resolve(source === 'managed' ? { source: 'managed' as const, entries: [{ name: 'buf.txt', path: 'buf.txt', size: 4 }] } : tree))
+    vi.mocked(api.readFile).mockImplementation((_sid, path, source) => Promise.resolve(
+      source === 'local'
+        ? contractOutput('files.read', { source: 'local', read_only: true, path, name: 'SOUL.md', display_path: '~/.hermes/SOUL.md', content: '# Soul', size: 6, preview: 'markdown', preview_too_large: false })
+        : text('ws line 1\nws line 2'),
+    ))
+    renderFiles()
+    await userEvent.click(screen.getByRole('combobox', { name: 'File source' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Session buffers' }))
+    await screen.findByRole('treeitem', { name: row('buf.txt') })
+
+    act(() => requestOpenFile({ sessionId: 's1', path: '/home/.hermes/SOUL.md', source: 'local' }))
+    expect(await screen.findByRole('heading', { name: 'Soul' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+
+    // Clicking a workspace file link clears the local preview, switches to workspace, and opens at its line.
+    act(() => requestOpenFile({ sessionId: 's1', path: 'a.txt', line: 2 }))
+    const preview = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Preview' })
+    expect(preview).toHaveValue('ws line 1\nws line 2')
+    expect(preview.value.slice(preview.selectionStart, preview.selectionEnd)).toBe('ws line 2')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
   })
 })

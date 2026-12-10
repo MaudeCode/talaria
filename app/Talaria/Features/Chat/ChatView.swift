@@ -2695,7 +2695,7 @@ struct ChatView: View {
     /// the file preview a file link opens. TAL-2323: a read or search result's line opens in that preview, like a
     /// transcript link to a line.
     private func openWorkspaceFile(_ link: WorkspaceFileLink) {
-        if companionPageIsBeside, link.line == nil {
+        if companionPageIsBeside, link.line == nil, link.source == .workspace {
             viewModel.pinCompanionFile(link.path)
         } else {
             openedFileLink = link
@@ -2735,6 +2735,7 @@ struct ChatView: View {
                 session: session,
                 server: server,
                 entry: WorkspaceEntry(name: link.name, path: link.path),
+                source: link.source,
                 initialLine: link.line,
                 onAPIError: onAPIError
             )

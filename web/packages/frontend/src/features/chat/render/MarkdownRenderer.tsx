@@ -16,6 +16,8 @@ import { code, HIGHLIGHTED_LANGUAGES } from './codeHighlight'
 import { JsonCodeBlock } from './JsonCodeBlock'
 import { SvgCodeBlock } from './SvgCodeBlock'
 import { LinkCheckContext, type LinkCheck } from './LinkCheckContext'
+import { OpenFileContext } from './OpenFileContext'
+import type { OpenFileRequest } from '../../workspace/openFileRequest'
 import type { MarkdownProps } from './Markdown'
 import { createIncrementalMarkdownParser } from './incrementalMarkdown'
 import 'streamdown/styles.css'
@@ -66,12 +68,56 @@ const REHYPE_PLUGINS = Object.entries(defaultRehypePlugins).map(([name, plugin])
  */
 const ALLOWED_TAGS = new Set((sanitizeSchema as { tagNames: string[] }).tagNames)
 const keepsWords = (html: string) => !/<[!?]/.test(html) && [...html.matchAll(/<\/?([a-z][a-z0-9-]*)/gi)].every(([, tag = '']) => ALLOWED_TAGS.has(tag.toLowerCase()))
-interface MdNode { type: string, value?: string, children?: MdNode[] }
+interface MdNode { type: string, value?: string, url?: string, identifier?: string, children?: MdNode[] }
 const showDroppedHtmlAsText = () => function visit(node: MdNode): void {
   if (node.type === 'html' && !keepsWords(node.value ?? '')) node.type = 'text'
   node.children?.forEach(visit)
 }
-const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), showDroppedHtmlAsText]
+const isFileScheme = (url: string | undefined): boolean => !!url && /^file:/i.test(url.replace(/[\u0000-\u0020\u007f]/g, ''))
+/**
+ * TAL-3093: unwrap raw `file:` Markdown links to their label before `rehype-harden` runs so `[blocked]` never flashes
+ * during live streaming or in non-projected renders. Authorization stays server-owned on settled messages.
+ */
+const unwrapFileLinks = () => (tree: MdNode): void => {
+  const definitions = new Map<string, string>()
+  const collect = (node: MdNode): void => {
+    if (node.type === 'definition' && node.identifier && node.url && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url)
+    node.children?.forEach(collect)
+  }
+  collect(tree)
+  const visit = (node: MdNode): void => {
+    if (!node.children) return
+    const next: MdNode[] = []
+    for (const child of node.children) {
+      visit(child)
+      const url = child.type === 'link' ? child.url : child.type === 'linkReference' && child.identifier ? definitions.get(child.identifier) : undefined
+      if ((child.type === 'link' || child.type === 'linkReference') && isFileScheme(url)) {
+        if (child.children) next.push(...child.children)
+      } else next.push(child)
+    }
+    node.children = next
+  }
+  visit(tree)
+}
+const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), showDroppedHtmlAsText, unwrapFileLinks]
+
+/** TAL-3093: matches a server-projected `./api/file?...` link resolved under this app's mount root. */
+function parseProjectedFileLink(rawUrl: string): OpenFileRequest | null {
+  const base = appUrl('/api/file')
+  let parsed: URL
+  try { parsed = new URL(rawUrl, window.location.href) } catch { return null }
+  if (parsed.origin !== base.origin || parsed.pathname !== base.pathname) return null
+  const sessionId = parsed.searchParams.get('session_id')?.trim() ?? ''
+  const path = parsed.searchParams.get('path') ?? ''
+  if (!sessionId || !path) return null
+  const rawSource = parsed.searchParams.get('source')
+  if (rawSource !== null && rawSource !== 'workspace' && rawSource !== 'local') return null
+  const source = rawSource === 'local' ? 'local' : rawSource === 'workspace' ? 'workspace' : undefined
+  const rawLine = parsed.searchParams.get('line')
+  const parsedLine = rawLine && /^\d+$/.test(rawLine) ? Number.parseInt(rawLine, 10) : 0
+  const line = parsedLine > 0 ? parsedLine : undefined
+  return { sessionId, path, ...(line !== undefined ? { line } : {}), ...(source ? { source } : {}) }
+}
 
 /** An in-document link (`#heading`, a footnote) scrolls to its prefixed target within the same reply. */
 function jumpWithin(reply: HTMLElement | null, fragment: string): void {
@@ -96,6 +142,7 @@ function askServer(check: (url: string) => Promise<LinkCheck>, url: string): Pro
 
 export default function MarkdownRenderer({ text, streaming = false, fade = false, className, dir = 'auto', liveTurn = false }: MarkdownProps) {
   const check = use(LinkCheckContext)
+  const openFile = use(OpenFileContext)
   const animated = streaming && fade && !prefersReducedMotion()
   const heightRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -119,6 +166,13 @@ export default function MarkdownRenderer({ text, streaming = false, fade = false
         jumpWithin(heightRef.current, url)
         // Streamdown opens a tab when the check passes and the warning when it fails; a jump needs neither, so this check never settles.
         return new Promise<boolean>(() => undefined)
+      }
+      if (openFile) {
+        const fileRequest = parseProjectedFileLink(url)
+        if (fileRequest) {
+          openFile(fileRequest)
+          return new Promise<boolean>(() => undefined)
+        }
       }
       if (!check) return false
       const answer = await askServer(check, url)

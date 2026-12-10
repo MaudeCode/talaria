@@ -326,9 +326,19 @@ that `workspace/media.ts` `mediaAccessFor` derives from authority:
   wrote it as a `MEDIA:` reference (`sessionMediaGrant`).
 - Deny lists and hard-link checks always apply, and bytes are opened anchored
   at the authorizing root (`mediaPolicyDecider`, `serveFileBytes`).
+- Read-only local file previews (`GET /api/file?source=local`, `api/sessions-router.ts`)
+  require a visible session on a local-I/O profile, authorize through the same
+  `mediaAccessFor` + `mediaAccessResolver(..., allowSessionToken = false)` +
+  `mediaPolicyDecider` policy (never minting session-token grants), open the
+  target via anchored `readFilePreview` with hard-link refusal on the opened
+  descriptor, always return `read_only: true`, and omit signed inline HTML
+  preview URLs outside the session's trusted workspace. All mutating file routes
+  (`save`, `officeSave`, `create`, `createDir`, `rename`, `move`, `delete`)
+  reject `source=local`.
 - A share embeds `MEDIA:` images only from its own session's workspace and
   attachment folder: PNG, JPEG, GIF or WebP up to 512 KiB, checked by magic
-  bytes (`sessions/shares.ts` `shareAllowedRoots`, `embedShareMedia`).
+  bytes (`sessions/shares.ts` `shareAllowedRoots`, `embedShareMedia`), and
+  strips Markdown `file:` links to their plain label text (`stripFileLinks`).
 
 **Job scripts.** `GET /api/crons/scripts` (`tools/cron-scripts.ts`
 `listCronScripts`) lists only the caller's active profile's `scripts/` folder,
