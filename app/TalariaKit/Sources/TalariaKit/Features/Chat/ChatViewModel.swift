@@ -7909,6 +7909,8 @@ extension ChatViewModel: TalkConversation {
 
     public func refreshTalkReply() async { await refreshSession() }
 
+    public func syncTalkRun(_ change: SessionsChange) async { await handleSessionsChange(change) }
+
     public var talkTurnIsRunning: Bool {
         if let spokenRun, spokenRun.automatic { return activeStreamID == spokenRun.streamID }
         return activeStreamID != nil || isStartingChat

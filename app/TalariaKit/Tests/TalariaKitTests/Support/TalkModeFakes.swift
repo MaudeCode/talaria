@@ -30,7 +30,18 @@ final class FakeTalkConversation: TalkConversation {
 
     var talkSpeech: any TalkSpeechProviding { speech }
 
-    func adoptSpokenWakeup(streamID: String, turnID: String) { talkTurnID = turnID }
+    /// The chat's syncs with server-started runs and its wakeup adoptions, in order.
+    @ObservationIgnored private(set) var runEvents: [String] = []
+
+    func adoptSpokenWakeup(streamID: String, turnID: String) {
+        runEvents.append("adopt \(turnID)")
+        talkTurnID = turnID
+    }
+
+    func syncTalkRun(_ change: SessionsChange) async {
+        guard case .changed(let reason, _, _) = change else { return runEvents.append("sync resync") }
+        runEvents.append("sync \(reason ?? "")")
+    }
 
     @ObservationIgnored private(set) var prepareCount = 0
     func prepareSpokenTurn() { prepareCount += 1 }

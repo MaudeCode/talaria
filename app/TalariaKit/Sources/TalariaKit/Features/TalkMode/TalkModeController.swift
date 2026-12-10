@@ -637,8 +637,12 @@ public final class TalkModeController {
         let client = makeEventStream()
         checkinFeed = Task { [weak self] in
             // The feed runs with no chat screen too, so CarPlay and a locked phone hear wakeups; the chat screen's
-            // own announcement of the same turn is dropped by `receiveSpokenWakeup`.
-            await SessionEventsMonitor.run(url: url, client: client, onChange: { _ in }, onSpokenTurn: { sessionID, streamID, turnID in
+            // own announcement of the same turn is dropped by `receiveSpokenWakeup`. A run's announcement arrives
+            // before its wakeup and attaches the chat to it first, so the turn reads as running until its reply is done.
+            await SessionEventsMonitor.run(url: url, client: client, onChange: { change in
+                guard case .changed(reason: "server_turn_started", _, _) = change, let conversation = self?.conversation else { return }
+                await conversation.syncTalkRun(change)
+            }, onSpokenTurn: { sessionID, streamID, turnID in
                 guard let self, let conversation = self.conversation else { return }
                 self.receiveSpokenWakeup(sessionID: sessionID, streamID: streamID, turnID: turnID, in: conversation)
             }, onTalkCheckin: { sessionID, text in

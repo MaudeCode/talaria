@@ -314,6 +314,8 @@ final class TalkModeControllerTests: XCTestCase {
         controller.start(in: conversation, recognizer: recognizer)
         try await waitUntil { self.eventStream.stopCount == 1 }
         XCTAssertEqual(controller.state, .thinking, "the feed's wakeup starts its reply")
+        XCTAssertEqual(conversation.runEvents, ["sync server_turn_started", "adopt wake-1"],
+                       "the chat attaches to the run first, so its turn reads as running until the reply has finished")
 
         receiveWakeup()
         try await waitUntil { self.streamPlayers.count == 1 }
