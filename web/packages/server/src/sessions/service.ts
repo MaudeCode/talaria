@@ -22,7 +22,7 @@ import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
 import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, normalizeAnchorSceneMessageRef, readAnchorSceneRows, storeAnchorScene, withTurnIds } from './anchor.js'
-import { contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, type Message } from './session.js'
+import { activeSubmissionId, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
 import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
 import { DraftDeleteFailed, SessionBusy, SessionNotFound, type SessionOwnership, type SessionStore } from './store.js'
@@ -1427,6 +1427,7 @@ export class SessionService {
       pending_attachments: loadMessages ? attachmentViews(s.pending_attachments) : [],
       pending_started_at: s.pending_started_at,
       pending_user_source: s.pending_user_source,
+      active_submission_id: activeSubmissionId(s),
       context_length: Number(s.context_length ?? 0) || this.deps.contextLengthFor(s.model, s.model_provider) || 0,
       threshold_tokens: Number(s.threshold_tokens ?? 0) || 0,
       last_prompt_tokens: Number(s.last_prompt_tokens ?? 0) || 0,

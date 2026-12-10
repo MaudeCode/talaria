@@ -799,6 +799,7 @@ export const SessionSchema = z.looseObject({
   decision_review: DecisionReviewRefSchema.nullable().optional().describe('TAL-1964: the session\'s newest open decision review; null when none is open.'),
   automatic_turns_held: z.boolean().optional().describe('TAL-899: the user pressed Stop, so no automatic turn (background wakeup or goal continuation) starts until their next message.'), has_pending_user_message: z.boolean().optional(),
   pending_user_message: NullableString.optional(), pending_attachments: z.array(AttachmentSchema).optional(), pending_started_at: NullableNumber.optional(), pending_user_source: NullableString.optional(),
+  active_submission_id: NullableString.optional().describe('TAL-3095: the `submission_id` of the chat start that admitted `active_stream_id`; null when that turn came without one. A client that lost its start response proves its own admission by it.'),
   context_length: NullableNumber.optional(), threshold_tokens: NullableNumber.optional(), last_prompt_tokens: NullableNumber.optional(), post_compression_context_tokens_estimate: NullableNumber.optional(), ...ContextUsageFields,
   execution_mode: ExecutionModeSchema.optional().describe('TAL-1040: the Agent execution policy frozen when the session was created; absent from older servers.'),
   enabled_toolsets: z.array(z.string()).nullable().optional(), composer_draft: ComposerDraftSchema.optional(), is_cli_session: z.boolean().optional(), source_kind: SourceKindSchema, is_messaging_session: IsMessagingSessionSchema, sort_ts: SortTsSchema, read_only: ReadOnlySchema, read_only_reason: ReadOnlyReasonSchema, owner_attachment: OwnerAttachmentSchema.optional(), can_branch: CanBranchSchema, can_pin: CanPinSchema, can_archive: CanArchiveSchema, can_delete: CanDeleteSchema, can_duplicate: CanDuplicateSchema, can_share: CanShareSchema, source_tag: NullableString.optional(),
@@ -899,7 +900,7 @@ export const SessionDeleteResultSchema = z.looseObject({ ok: z.literal(true), st
 
 /** `voice_turn` (TAL-801): the turn was spoken (an App voice note), so the Agent runs it on `auxiliary.voice_chat`. */
 export const ChatStartRequestSchema = z.looseObject({
-  submission_id: z.string().min(1).max(128).optional().describe('Stable native-owner admission identity. Reuse only for an exact retry of the same submission.'),
+  submission_id: z.string().min(1).max(128).optional().describe('Stable admission identity: a native owner deduplicates by it, and the server reports it as the session\'s `active_submission_id` while the turn it started runs (TAL-3095). Reuse only for an exact retry of the same submission.'),
   session_id: SessionIdSchema, message: z.string().optional(), model: z.string().nullable().optional(), model_provider: z.string().nullable().optional(), workspace: z.string().nullable().optional(), profile: z.string().nullable().optional(),
   explicit_model_pick: z.boolean().optional(), attachments: z.array(z.union([AttachmentSchema, z.string()])).optional(), moa_config: z.boolean().optional(), regenerate: z.boolean().optional(), regeneration_revision: z.string().optional(),
   voice_turn: z.boolean().optional(),

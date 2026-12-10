@@ -455,6 +455,24 @@ describe('chat turns through the sidecar', () => {
     expect(marks).toEqual([true, undefined])
   })
 
+  it('reports the running turn\'s start identity, and none once a start without one takes over (TAL-3095)', async () => {
+    const sid = await newSession(s)
+    const releases: (() => void)[] = []
+    sidecar.respond('chat.start', (params, emit) => new Promise((resolve) => {
+      releases.push(() => { resolve(completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'ok' }])) })
+      emit({ event: 'token', data: { text: 'working' } })
+    }))
+    const detail = async () => (await json(await s.get(`/api/session?session_id=${sid}`))).session as Json
+    for (const [body, reported] of [[{ submission_id: 'tab-a' }, 'tab-a'], [{}, null]] as const) {
+      const streamId = String((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Same', ...body }))).stream_id)
+      await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'token')
+      expect(await detail()).toMatchObject({ active_stream_id: streamId, active_submission_id: reported })
+      releases.at(-1)!()
+      await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end')
+      expect(await detail()).toMatchObject({ active_stream_id: null, active_submission_id: null })
+    }
+  })
+
   // TAL-3087: fast tools finish between model steps; the turn's check-in stays armed until its reply streams.
   it('publishes a live talk check-in five seconds into a spoken multi-tool turn and stops it once the reply streams', async () => {
     const sid = await newSession(s)

@@ -605,9 +605,9 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     } finally { timeout.mockRestore() }
   })
 
-  it('follows the turn without a lock when the session shows this prompt admitted on a new stream (TAL-3095)', async () => {
+  it('follows the turn without a lock when the session reports this start admitted it (TAL-3095)', async () => {
     vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
-    vi.mocked(api.fetchSession).mockResolvedValue({ session: sessionFixture({ session_id: SID, messages: [], active_stream_id: 'run-new', pending_user_message: 'Same ' }) })
+    vi.mocked(api.fetchSession).mockImplementation(() => Promise.resolve({ session: sessionFixture({ session_id: SID, messages: [], active_stream_id: 'run-new', pending_user_message: 'Same', active_submission_id: vi.mocked(api.startChat).mock.calls[0]![0].submission_id }) }))
     vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, stream_id: 'run-new', blocking_stream_id: 'run-new' })
     await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).resolves.toMatchObject({ stream_id: 'run-new' })
     expect(getTurnIntent(SID).send).toBeUndefined()
@@ -615,9 +615,9 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     expect(api.startChat).toHaveBeenCalledOnce()
   })
 
-  it('keeps the lock but follows a stream running a different prompt (TAL-3095)', async () => {
+  it('keeps the lock but follows a stream another start admitted with the same text (TAL-3095)', async () => {
     vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'network', path: '/api/chat/start', message: 'Connection lost' }))
-    vi.mocked(api.fetchSession).mockResolvedValue({ session: sessionFixture({ session_id: SID, messages: [], active_stream_id: 'run-a', pending_user_message: 'Another prompt' }) })
+    vi.mocked(api.fetchSession).mockResolvedValue({ session: sessionFixture({ session_id: SID, messages: [], active_stream_id: 'run-a', pending_user_message: 'Same', active_submission_id: 'another-tab' }) })
     await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).rejects.toThrow('Connection lost')
     expect(getTurnIntent(SID).send).toMatchObject({ text: 'Same', uncertain: true })
     expect(opened.map((s) => s.streamId)).toEqual(['run-a'])
@@ -657,7 +657,10 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     vi.mocked(api.startChat).mockResolvedValueOnce({ ok: false, reason: 'Refused' }).mockResolvedValueOnce({ status: 'suppressed' })
     await expect(startTurn({ sessionId: SID, message: 'Original prompt', request, recover: true })).rejects.toThrow('Refused')
     await retryPendingTurn(SID)
-    expect(api.startChat).toHaveBeenNthCalledWith(2, { session_id: SID, message: 'Original prompt', ...request })
+    // The exact retry keeps the refused start's identity (TAL-3095).
+    const first = vi.mocked(api.startChat).mock.calls[0]![0]
+    expect(first.submission_id).toEqual(expect.any(String))
+    expect(api.startChat).toHaveBeenNthCalledWith(2, { session_id: SID, message: 'Original prompt', ...request, submission_id: first.submission_id })
     expect(getTurnIntent(SID).send).toBeUndefined()
   })
 
