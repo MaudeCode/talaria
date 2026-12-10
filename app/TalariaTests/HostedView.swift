@@ -104,6 +104,7 @@ enum HostedScene {
     /// would otherwise inherit and lay its bars out against.
     static func window(size: CGSize? = nil, file: StaticString = #filePath, line: UInt = #line) throws -> UIWindow {
         _ = silencesHinge
+        _ = usesLocalKeyboard
         let scene = try current(file: file, line: line)
         let window = UIWindow(windowScene: scene)
         windows.add(window)
@@ -152,6 +153,39 @@ enum HostedScene {
             return initialized
         }
         method_setImplementation(method, imp_implementationWithBlock(replacement))
+    }()
+
+    /// Lets hosted text views connect to the simulator's remote software keyboard service when a test explicitly
+    /// checks keyboard presentation or geometry (`ComposerDropHostedTests`, `ChatStreamTickPerformanceTests`).
+    static var usesSystemKeyboard = false
+
+    nonisolated(unsafe) private static var localInputViewKey: UInt8 = 0
+
+    /// Hosted text views and text fields default to a per-instance zero-frame local `inputView` unless
+    /// `usesSystemKeyboard` is set (TAL-3073). Ordinary typing, search, and send tests keep full first-responder and
+    /// text-input semantics without waking `_UIRemoteKeyboards` XPC, `UIKBDynamicRenderFactory`, or
+    /// `UIKBFeedbackGenerator` on loaded runners.
+    private static let usesLocalKeyboard: Void = {
+        let selector = #selector(getter: UIResponder.inputView)
+        typealias Getter = @convention(c) (AnyObject, Selector) -> UIView?
+        for targetClass in [UITextView.self, UITextField.self] as [AnyClass] {
+            guard let method = class_getInstanceMethod(targetClass, selector) else { continue }
+            let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
+            let replacement: @convention(block) (AnyObject) -> UIView? = { input in
+                if let explicit = original(input, selector) { return explicit }
+                guard !MainActor.assumeIsolated({ usesSystemKeyboard }) else { return nil }
+                if let local = objc_getAssociatedObject(input, &localInputViewKey) as? UIView {
+                    return local
+                }
+                let local = MainActor.assumeIsolated { UIView(frame: .zero) }
+                objc_setAssociatedObject(input, &localInputViewKey, local, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                return local
+            }
+            let implementation = imp_implementationWithBlock(replacement)
+            if !class_addMethod(targetClass, selector, implementation, method_getTypeEncoding(method)) {
+                method_setImplementation(method, implementation)
+            }
+        }
     }()
 
     /// UIKit derives the public `verticalBarEdge` from private traits and offers no public override; this sets the
