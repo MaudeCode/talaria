@@ -302,16 +302,19 @@ describe('state.db handle and schema reuse', () => {
         meta.run('gateway.local_policy.v1:a-owner', receipt('a-owner', 'a-tip', { lineage: ['pruned-alias', 'a-tip'], policy: { source: 'tui' } }))
         meta.run('gateway.local_policy.v1:legacy-owner', receipt('legacy-owner', 'legacy-tip', { legacy_session_id: 'reset-alias', policy: { source: 'telegram', safe_mode: true } }))
         meta.run('gateway.local_policy.v1:entry-owner', receipt('entry-owner', 'entry-alias', { policy: { source: 'discord' } }))
+        // JSON.parse decodes an escaped key; SQLite's json_tree paths keep its spelling.
+        meta.run('gateway.local_policy.v1:escaped-owner', '{"session_id":"escaped-owner","entry":{"session_id":"escaped-tip"},"lin\\u0065age":["escaped-alias","escaped-tip"],"policy":{"source":"slack"}}')
       })
-      const result = stateDbSessionSources(path, ['pruned-alias', 'reset-alias', 'entry-alias', 'cli-a'])
+      const result = stateDbSessionSources(path, ['pruned-alias', 'reset-alias', 'entry-alias', 'escaped-alias', 'cli-a'])
       expect(result).toEqual(new Map<string, unknown>([
         ['pruned-alias', { source: 'tui', canonical: true, execution_mode: 'normal' }],
         ['reset-alias', { source: 'telegram', canonical: true, execution_mode: 'safe' }],
         ['entry-alias', { source: 'discord', canonical: true, execution_mode: 'normal' }],
+        ['escaped-alias', { source: 'slack', canonical: true, execution_mode: 'normal' }],
         ['cli-a', 'cli'],
       ]))
       expect(scans()).toHaveLength(1)
-      expect(observed.rowCounts.get(scans()[0]!), 'only matching receipts cross into JavaScript').toBe(4)
+      expect(observed.rowCounts.get(scans()[0]!), 'only matching receipts cross into JavaScript').toBe(5)
     })
 
     it.each([
@@ -328,6 +331,8 @@ describe('state.db handle and schema reuse', () => {
       ['a null lineage', 'gateway.local_policy.v1:broken', receipt('broken', 'x', { lineage: null })],
       ['a duplicate session_id', 'gateway.local_policy.v1:broken', '{"session_id":"broken","entry":{"session_id":"x"},"session_id":1}'],
       ['a duplicate entry.session_id', 'gateway.local_policy.v1:broken', '{"session_id":"broken","entry":{"session_id":"x","session_id":2}}'],
+      ['an escaped duplicate session_id', 'gateway.local_policy.v1:broken', '{"session_id":"broken","entry":{"session_id":"x"},"session\\u005fid":1}'],
+      ['an escaped non-string lineage', 'gateway.local_policy.v1:broken', '{"session_id":"broken","entry":{"session_id":"x"},"lin\\u0065age":["broken",3]}'],
     ] as const)('fails closed on %s written after a cached clean read', (_case, key, value) => {
       expect(stateDbSessionSources(path, ['cli-a'])).toEqual(new Map([['cli-a', 'cli']]))
       expect(stateDbSessionSources(path, ['cli-a'])).toEqual(new Map([['cli-a', 'cli']]))

@@ -376,7 +376,9 @@ const LOCAL_POLICY_PREFIX = 'gateway.local_policy.v1:'
  * TAL-3092: the receipts `sessionSources`' fallback must see, filtered in SQLite so unrelated receipts (megabytes of
  * embedded config) never reach JavaScript: every one JavaScript would refuse, then every one naming a segment of ?3. CASE
  * keeps malformed JSON away from the JSON functions. SQLite reads the first of duplicate keys and JSON.parse the last,
- * so those pass too. The scalar calls share SQLite's parse cache; the one json_tree walk is the only reparse.
+ * and json_tree paths keep an escaped key's spelling (`lin\u0065age`) where JSON.parse decodes it, so a receipt with
+ * either at the top level or in `entry` passes too. The scalar calls share SQLite's parse cache; the one json_tree walk
+ * is the only reparse.
  */
 const RECEIPT_SCAN = `SELECT key, value FROM state_meta WHERE key GLOB ?1 AND CASE
   WHEN key = ?2 OR typeof(value) != 'text' OR NOT json_valid(value) THEN 1
@@ -387,6 +389,7 @@ const RECEIPT_SCAN = `SELECT key, value FROM state_meta WHERE key GLOB ?1 AND CA
     OR json_extract(value, '$.legacy_session_id') IN (SELECT value FROM json_each(?3))
     OR json_extract(value, '$.entry.session_id') IN (SELECT value FROM json_each(?3))
     OR (SELECT count(*) FILTER (WHERE path != '$.lineage') != count(DISTINCT fullkey) FILTER (WHERE path != '$.lineage')
+        OR max(path IN ('$', '$.entry') AND instr(fullkey, char(92)) > 0)
         OR max(path = '$.lineage' AND (type != 'text' OR value IN (SELECT value FROM json_each(?3))))
       FROM json_tree(state_meta.value) WHERE path IN ('$', '$.entry', '$.lineage'))
   END ORDER BY key`
