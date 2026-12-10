@@ -267,6 +267,8 @@ interface ReadonlyStateDb {
   indexes: Map<string, Set<string>>
   /** Ownership receipts matching a sorted segment set, valid only for `dataVersion` (TAL-3092). */
   receiptScans: Map<string, { key: string; value: unknown }[]>
+  /** `stateDbWebDiagnosticIds`' answer, valid only for `dataVersion` (TAL-3096). */
+  webDiagnosticIds: string[] | null
 }
 
 /** Bound descriptors and page caches even when deleted profiles are never read again. */
@@ -296,7 +298,7 @@ function openStateDbReadonly(dbPath: string, busyTimeoutMs = STATE_DB_BUSY_TIMEO
   if (!cached) {
     if (readonlyStateDbs.size >= STATE_DB_HANDLE_CACHE_MAX) closeStateDbs([readonlyStateDbs.keys().next().value!])
     const db = new DatabaseSync(dbPath, { readOnly: true, timeout: busyTimeoutMs })
-    cached = { db, ino, dev, mtimeNs, schemaVersion: null, dataVersion: null, columns: new Map(), indexes: new Map(), receiptScans: new Map() }
+    cached = { db, ino, dev, mtimeNs, schemaVersion: null, dataVersion: null, columns: new Map(), indexes: new Map(), receiptScans: new Map(), webDiagnosticIds: null }
     schemaCaches.set(db, cached)
   }
   readonlyStateDbs.delete(dbPath)
@@ -308,7 +310,10 @@ function openStateDbReadonly(dbPath: string, busyTimeoutMs = STATE_DB_BUSY_TIMEO
     db.exec('BEGIN')
     const version = (db.prepare('PRAGMA schema_version').get() as { schema_version: number }).schema_version
     const dataVersion = (db.prepare('PRAGMA data_version').get() as { data_version: number }).data_version
-    if (cached.schemaVersion !== version || cached.dataVersion !== dataVersion) cached.receiptScans.clear()
+    if (cached.schemaVersion !== version || cached.dataVersion !== dataVersion) {
+      cached.receiptScans.clear()
+      cached.webDiagnosticIds = null
+    }
     if (cached.schemaVersion !== version) {
       cached.columns.clear()
       cached.indexes.clear()
@@ -927,9 +932,11 @@ export function stateDbWebDiagnosticIds(dbPath: string): string[] {
   if (!existsSync(dbPath)) return []
   return withStateDb(dbPath, () => [], (db) => {
     if (!tableColumns(db, 'state_meta').has('value')) return []
-    const rows = db.prepare("SELECT key FROM state_meta WHERE key GLOB ? AND json_valid(value) AND json_extract(value, '$.request_id') GLOB ?")
-      .all(`${LOCAL_POLICY_PREFIX}*`, `${WEB_DIAGNOSTIC_REQUEST_PREFIX}*`) as { key: string }[]
-    return rows.map((row) => row.key.slice(LOCAL_POLICY_PREFIX.length))
+    // Every unfiltered listing asks; the scan parses every receipt, so one snapshot answers it once (TAL-3096).
+    const cache = schemaCaches.get(db)!
+    cache.webDiagnosticIds ??= (db.prepare("SELECT key FROM state_meta WHERE key GLOB ? AND json_valid(value) AND json_extract(value, '$.request_id') GLOB ?")
+      .all(`${LOCAL_POLICY_PREFIX}*`, `${WEB_DIAGNOSTIC_REQUEST_PREFIX}*`) as { key: string }[]).map((row) => row.key.slice(LOCAL_POLICY_PREFIX.length))
+    return [...cache.webDiagnosticIds]
   })
 }
 

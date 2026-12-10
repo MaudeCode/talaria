@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The chat list loads faster on servers with large Agent histories, because Talaria Web stops rescanning every gateway receipt for its own diagnostic chats until the history changes.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

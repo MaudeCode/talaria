@@ -353,6 +353,23 @@ describe('state.db handle and schema reuse', () => {
       expect(scans()).toHaveLength(2)
       expect(observed.handles.filter((db) => db.isOpen)).toHaveLength(1)
     })
+
+    it('scans for Web diagnostic owners once per snapshot and hands out copies (TAL-3096)', () => {
+      const diagnosticScans = (): string[] => observed.executions.filter((sql) => sql.startsWith('SELECT key FROM state_meta WHERE key GLOB'))
+      const diagnostic = (owner: string): void => {
+        write((db) => { db.prepare('INSERT INTO state_meta VALUES (?, ?)').run(`gateway.local_policy.v1:${owner}`, receipt(owner, `${owner}-tip`, { request_id: `talaria-web:${owner}` })) })
+      }
+      diagnostic('diag-a')
+      const first = stateDbWebDiagnosticIds(path)
+      expect(first).toEqual(['diag-a'])
+      first.push('caller-mutation')
+      expect(stateDbWebDiagnosticIds(path)).toEqual(['diag-a'])
+      expect(diagnosticScans(), 'the unchanged snapshot answers from the cache').toHaveLength(1)
+      diagnostic('diag-b')
+      expect(stateDbWebDiagnosticIds(path)).toEqual(['diag-a', 'diag-b'])
+      expect(stateDbWebDiagnosticIds(path)).toEqual(['diag-a', 'diag-b'])
+      expect(diagnosticScans()).toHaveLength(2)
+    })
   })
 
   it.each([
