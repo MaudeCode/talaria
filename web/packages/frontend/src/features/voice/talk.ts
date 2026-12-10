@@ -466,7 +466,8 @@ export class TalkSession {
     }
     const playing = sessionId ? this.deps.playStream(sessionId, reply.turnId, activity) : Promise.reject(new Error('no session'))
     // A stream that fails after its first audio was cut off mid-reply, with `speech_failed`'s condition when it came.
-    playing.then(() => { if (ownsReply()) { this.stopCheckin(); reply.audio = reply.cutOff ? 'failed' : 'ended'; if (reply.turnId) reply.done = true; this.afterReply(reply) } },
+    // Only a stream that played whole says a wakeup's turn is done; a cut-off one waits for the turn's own end.
+    playing.then(() => { if (ownsReply()) { this.stopCheckin(); reply.audio = reply.cutOff ? 'failed' : 'ended'; if (reply.turnId && !reply.cutOff) reply.done = true; this.afterReply(reply) } },
       () => { if (ownsReply()) { this.stopCheckin(); if (heardAudio) reply.cutOff ??= 'tts_failed'; reply.audio = 'failed'; this.afterReply(reply) } })
   }
 

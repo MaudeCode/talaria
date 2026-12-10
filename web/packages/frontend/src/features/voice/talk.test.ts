@@ -293,6 +293,22 @@ describe('Talk mode loop (TAL-2855)', () => {
     expect(session.state.phase).toBe('listening')
   })
 
+  it('finishes a spoken wakeup the server cut off only once its turn ends, with the whole reply', async () => {
+    const { session, calls, streams, turn, flush, playback } = harness()
+    turn({ streamId: 'wake-1', turnId: 'wake-1', voiceTurn: true })
+    playback[0]!('playing')
+    session.speechFailed({ session_id: 's1', turn_id: 'wake-1', condition: 'tts_failed' })
+    turn({ streamId: 'wake-1', text: 'Your build' })
+    streams[0]!.resolve()
+    await flush()
+    expect(calls.some((c) => c.startsWith('browser:'))).toBe(false)
+
+    turn({ streamId: 'wake-1', text: 'Your build finished.', done: true })
+    await flush()
+    expect(calls).toContain('browser:Your build finished.')
+    expect(session.state.phase).toBe('speaking')
+  })
+
   it('finishes a reply whose stream dropped after its first audio in the browser voice', async () => {
     const { session, calls, streams, turn, flush, ask, playback } = harness()
     await ask('Hi')

@@ -66,9 +66,11 @@ final class APIClientTTSTests: APIClientTestCase {
         let unsupported = #"{"error": "no", "code": "speech_stream_unsupported"}"#
         let refused = #"{"error": "The speech provider's quota is used up", "condition": "tts_quota_exceeded"}"#
         let failed = #"{"error": "Text-to-speech generation failed", "condition": "tts_failed"}"#
+        let newer = #"{"error": "A condition this app predates", "condition": "tts_rate_limited"}"#
         let cases = [(204, unsupported, "empty"), (409, unsupported, "unsupported"), (503, unsupported, "unsupported"),
                      (429, unsupported, "unsupported"), (404, unsupported, "unsupported"),
-                     (503, refused, "failed tts_quota_exceeded"), (502, failed, "failed tts_failed")]
+                     (503, refused, "failed tts_quota_exceeded"), (502, failed, "failed tts_failed"),
+                     (503, newer, "failed tts_failed")]
         for (status, body, expected) in cases {
             let client = makeClient { request in apiTestJSONResponse(body, statusCode: status, for: request) }
             let outcome = switch try await client.openSpeechStream(sessionID: "session-1", turnID: "spoken-turn") {

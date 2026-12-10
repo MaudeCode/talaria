@@ -145,10 +145,12 @@ public enum TalkSpeechStream: Sendable {
 
 /// TAL-3085: why the server's voice failed, from a refused speech request or `speech_failed`. Quota and key refusals are
 /// permanent: every retry fails the same way until the account is fixed. `failed` may pass on a retry.
-public enum TalkVoiceFailure: String, Decodable, Hashable, Sendable {
+public enum TalkVoiceFailure: String, Hashable, Sendable, DecodingFallback {
     case quotaExceeded = "tts_quota_exceeded"
     case authFailed = "tts_auth_failed"
     case failed = "tts_failed"
+    /// A condition a newer server added reads as a failure that may pass on a retry.
+    public static var fallback: Self { .failed }
 
     public var isPermanent: Bool { self != .failed }
 
