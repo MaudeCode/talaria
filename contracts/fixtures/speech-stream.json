@@ -10,5 +10,22 @@
   "speech_stream_limit": {
     "error": "Too many speech streams for this client; end one first",
     "code": "speech_stream_limit"
+  },
+  "tts_quota_exceeded": {
+    "error": "The speech provider's quota is used up",
+    "condition": "tts_quota_exceeded"
+  },
+  "tts_auth_failed": {
+    "error": "The speech provider refused its credentials",
+    "condition": "tts_auth_failed"
+  },
+  "tts_failed": {
+    "error": "Text-to-speech generation failed",
+    "condition": "tts_failed"
+  },
+  "speech_failed": {
+    "session_id": "session-abc",
+    "turn_id": "turn-abc",
+    "condition": "tts_quota_exceeded"
   }
 }

@@ -45,6 +45,7 @@ const save = async (s: TestServer, body: Json): Promise<Response> => {
 }
 /** TAL-886: the shared refusal bodies the native and Web clients render. */
 const refusals = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/memory-write-refusals.json'), 'utf8')) as Record<'char_limit' | 'mask_ambiguous' | 'mask_edited' | 'conflict', Json>
+const speechFailures = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/speech-stream.json'), 'utf8')) as Record<'tts_quota_exceeded' | 'tts_auth_failed' | 'tts_failed', Json>
 
 describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics', () => {
   let s: TestServer
@@ -2612,7 +2613,10 @@ describe('TTS validation, limits, and engines', () => {
 
   it.each([
     [new SidecarError("TTS engine bogus is not this profile's configured engine edge", { code: RPC_ERROR_CODES.invalidParams, condition: 'invalid_params' }), 400, { error: "TTS engine bogus is not this profile's configured engine edge" }],
-    [new SidecarError('private provider detail', { condition: 'tts_failed' }), 502, { error: 'Text-to-speech generation failed' }],
+    [new SidecarError('private provider detail', { condition: 'tts_failed' }), 502, speechFailures.tts_failed],
+    // TAL-3085: a provider refusal no retry fixes is named, still without the provider's own message.
+    [new SidecarError('private provider detail', { condition: 'tts_quota_exceeded' }), 503, speechFailures.tts_quota_exceeded],
+    [new SidecarError('private provider detail', { condition: 'tts_auth_failed' }), 503, speechFailures.tts_auth_failed],
     [new SidecarError('sidecar restarting', { condition: 'sidecar_unavailable' }), 503, { condition: 'sidecar_unavailable' }],
     [new SidecarError('stale Agent', { condition: 'agent_runtime_stale' }), 503, { condition: 'agent_runtime_stale' }],
   ])('maps sidecar errors without disclosing provider failures', async (error, status, body) => {
@@ -2621,7 +2625,9 @@ describe('TTS validation, limits, and engines', () => {
     sidecar.respond('tts.synthesize', () => { throw error })
     const res = await post(s, '/api/tts', { text: 'Hello', engine: 'bogus' })
     expect(res.status).toBe(status)
-    expect(await json(res)).toMatchObject(body)
+    const answer = await json(res)
+    expect(answer).toMatchObject(body)
+    expect(JSON.stringify(answer)).not.toContain('private provider detail')
     expect(requests).toEqual([])
   })
 
@@ -2634,7 +2640,7 @@ describe('TTS validation, limits, and engines', () => {
     sidecar.respond('tts.synthesize', () => result)
     const res = await post(s, '/api/tts', { text: 'Hello', engine: 'piper' })
     expect(res.status).toBe(502)
-    expect(await json(res)).toEqual({ error: 'Text-to-speech generation failed' })
+    expect(await json(res)).toEqual(speechFailures.tts_failed)
     expect(requests).toEqual([])
   })
 

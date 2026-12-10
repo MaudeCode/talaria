@@ -1216,6 +1216,11 @@ listeners. It has no replay cursor and never enters the transcript, journal or
 Agent state.db. Talk clients use their read-aloud path while it is free and
 drop check-ins during user speech or a reply.
 
+TAL-3085: when a turn's speech stream fails after its audio began, Talk
+listeners receive `speech_failed` with `session_id`, `turn_id` and `condition`
+(`tts_quota_exceeded`, `tts_auth_failed` or `tts_failed`), live and unreplayed
+like `talk_checkin`. The speech response itself is aborted rather than ended.
+
 A spoken turn whose whole text, lowercased with surrounding punctuation and
 whitespace stripped, is one of the profile's `voice.stop_phrases` (Agent default
 `["stop"]`; `[]` disables) starts nothing. The direct path answers

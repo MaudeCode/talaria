@@ -7,6 +7,9 @@
  *
  * TAL-2907: an ElevenLabs v3 or v4 voice speaks the reply over one sidecar `tts.dialogue_stream` instead (ElevenLabs'
  * Text to Dialogue websocket): every sentence is pushed as it ends, and audio is written as ElevenLabs produces it.
+ *
+ * TAL-3085: a final answer the provider never streamed arrives as `done`'s `speech_text` and is spoken then. A synthesis
+ * failure before any audio answers with its condition; one after it aborts the response and tells Talk mode why.
  */
 import type { RequestContext } from '../http/context.js'
 import { parseRunJournalEventId, validateId, TERMINAL_SSE_EVENTS } from '../sessions/journal.js'
@@ -15,7 +18,8 @@ import type { SidecarLike } from '../sidecar/client.js'
 import { speechStreamsDialogue } from '../tools/speech-voice.js'
 import { str } from '../util.js'
 import { clientStreamKey } from './sse-routes.js'
-import { spokenText, synthesizeAudio, ttsEngine, ttsFailure } from './tools-raw.js'
+import { PERMANENT_TTS_FAILURES, type SpeechFailed } from '@maudecode/talaria-web-contracts'
+import { spokenText, synthesizeAudio, ttsEngine, ttsFailure, ttsFailureCondition } from './tools-raw.js'
 
 /** Later segments group whole sentences up to this many characters, so synthesis requests stay few. */
 export const SPEECH_GROUP_CHARS = 250
@@ -95,20 +99,32 @@ function fences(text: string): number {
   return text.split('```').length - 1
 }
 
-/** What one run frame contributes to the spoken reply: the transcript's reply text, a boundary, or the run's end. */
-export function speechFrame(event: string, data: unknown, segmenter: SpeechSegmenter): 'more' | 'done' | 'stop' {
+/** TAL-3085: whether reply text streamed as tokens since the last tool call or interim update. */
+export interface SpeechReply { streamed: boolean }
+
+/**
+ * What one run frame contributes to the spoken reply: the transcript's reply text, a boundary, or the run's end. TAL-3085:
+ * `done` carries the final answer as `speech_text`, spoken only when no token since the last boundary already said it.
+ */
+export function speechFrame(event: string, data: unknown, segmenter: SpeechSegmenter, reply: SpeechReply): 'more' | 'done' | 'stop' {
   const frame = data && typeof data === 'object' ? data as Record<string, unknown> : {}
   // TAL-2903: the reply as written, audio tags included, which clients see without them.
   const written = str(frame.speech_text ?? frame.text)
-  if (event === 'token') { if (!frame.already_streamed) segmenter.push(written); return 'more' }
+  if (event === 'token') {
+    if (written.trim()) reply.streamed = true
+    if (!frame.already_streamed) segmenter.push(written)
+    return 'more'
+  }
   if (event === 'interim_assistant') {
+    reply.streamed = false
     const text = written.trim()
     if (text && !frame.already_streamed && !frame.reasoning_echo) { segmenter.seal(); segmenter.push(text); segmenter.seal() }
     return 'more'
   }
   // Prose written before a tool call is spoken before the prose after it.
-  if (event === 'tool') { segmenter.seal(); return 'more' }
+  if (event === 'tool') { reply.streamed = false; segmenter.seal(); return 'more' }
   if (event === 'cancel') return 'stop'
+  if (event === 'done' && !reply.streamed) { segmenter.seal(); segmenter.push(str(frame.speech_text)) }
   if (TERMINAL_SSE_EVENTS.has(event)) { segmenter.seal(); return 'done' }
   return 'more'
 }
@@ -302,6 +318,7 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
         return { format, audio }
       }, attempt.signal)
     const segmenter = new SpeechSegmenter((text) => { sink.add(text) }, dialogue ? 0 : SPEECH_GROUP_CHARS)
+    const reply: SpeechReply = { streamed: false }
     // A fallback after the run ended reads its whole reply from the journal.
     const live = channel && registry.peek(streamId) === channel ? channel : undefined
     /**
@@ -312,7 +329,7 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
       found = true
       // A Stop marks the run cancelled before its terminal frame is published.
       if (live && registry.cancelled.has(streamId)) { controller.abort(); return true }
-      const outcome = speechFrame(event, data, segmenter)
+      const outcome = speechFrame(event, data, segmenter, reply)
       if (outcome === 'stop' && live) controller.abort()
       else if (outcome !== 'more') { segmenter.seal(); sink.end() }
       return outcome !== 'more'
@@ -404,14 +421,24 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   try {
     const dialogue = speechStreamsDialogue(target.config, target.engine)
     let { played, started } = await play(dialogue)
-    // A dialogue stream that failed before any audio: the same turn, per segment, from its start.
-    if (dialogue && played.status === 'rejected' && !started && !signal.aborted && !res.headersSent && !ctx.isFinished) {
+    // A dialogue stream that failed before any audio: the same turn, per segment, from its start. TAL-3085: not after a
+    // permanent refusal (used-up quota, rejected key), which per-segment synthesis meets again.
+    if (dialogue && played.status === 'rejected' && !started && !signal.aborted && !res.headersSent && !ctx.isFinished
+      && !PERMANENT_TTS_FAILURES.has(ttsFailureCondition(played.reason))) {
       ctx.deps.log(`[tts] dialogue stream unavailable, speaking per segment: ${str((played.reason as Error).message)}`);
       ({ played, started } = await play(false))
     }
     if (played.status === 'rejected') {
       if (!res.headersSent && !ctx.isFinished) { await ttsFailure(ctx, played.reason); return }
-      ctx.deps.log(`[tts] speech stream ended early: ${str((played.reason as Error).message)}`)
+      const condition = ttsFailureCondition(played.reason)
+      ctx.deps.log(`[tts] speech stream ended early (${condition}): ${str((played.reason as Error).message)}`)
+      // TAL-3085: the audio stopped mid-reply. Aborting the response (no clean end) tells the client so; Talk mode hears why.
+      if (!signal.aborted) {
+        const failed: SpeechFailed = { session_id: sessionId, turn_id: streamId, condition }
+        ctx.deps.channels.emit(sessionId, 'speech_failed', failed, profile)
+      }
+      res.destroy()
+      return
     }
     if (res.headersSent || ctx.isFinished) return
     if (!found) { (await ctx.json({ error: 'Turn not found', code: 'turn_not_found' }, { status: 404 })); return }
@@ -422,6 +449,6 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
     if (streams.get(sessionId) === controller) streams.delete(sessionId)
     if (!streams.size && principals.get(principal) === streams) principals.delete(principal)
     controller.abort()
-    if (res.headersSent && !res.writableEnded) res.end()
+    if (res.headersSent && !res.writableEnded && !res.destroyed) res.end()
   }
 }

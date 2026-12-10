@@ -1182,6 +1182,18 @@ export const TranscribeCapabilitySchema = z.looseObject({ ok: z.literal(true), a
 /** TAL-906: what read-aloud speaks for a message; clients play it as is. */
 export const SpeechPrepareSchema = z.object({ spoken_text: z.string() })
 /**
+ * TAL-3085: why speech synthesis failed. `tts_quota_exceeded` and `tts_auth_failed` are the provider's permanent refusals
+ * (its credits are used up, or it rejects the key): retrying fails the same way until the operator fixes the account.
+ * `tts_failed` is any other failure, which may pass on a retry. The provider's own message is never sent.
+ */
+export const TtsFailureConditionSchema = z.enum(['tts_quota_exceeded', 'tts_auth_failed', 'tts_failed'])
+export type TtsFailureCondition = z.infer<typeof TtsFailureConditionSchema>
+/** The failure conditions no retry fixes. */
+export const PERMANENT_TTS_FAILURES: ReadonlySet<TtsFailureCondition> = new Set(['tts_quota_exceeded', 'tts_auth_failed'])
+/** TAL-3085: the JSON body of a failed `POST /api/tts` or a speech stream that failed before its first audio. */
+export const TtsFailureSchema = z.object({ error: z.string(), condition: TtsFailureConditionSchema })
+export type TtsFailure = z.infer<typeof TtsFailureSchema>
+/**
  * TAL-2854: the profile's speaking voice (Settings › Speech). `providers` are the engines this profile can speak with, with
  * the Agent's labels. `key_supported`: the engine takes an API key the server can save; `key_set`: the Agent resolves one
  * (the key itself is never sent). `voice_supported`: the engine's voice and model are chosen here (ElevenLabs), with

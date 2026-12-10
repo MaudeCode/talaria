@@ -188666,7 +188666,7 @@
     },
     "/api/session/stream": {
       "get": {
-        "summary": "Persistent per-session channel (`initial`, `server_turn_started`, `session-updated`, `bg_task_complete`, `talk_checkin`). Spoken wakeups set `voice_turn: true` and include the `turn_id` to play.",
+        "summary": "Persistent per-session channel (`initial`, `server_turn_started`, `session-updated`, `bg_task_complete`, `talk_checkin`, `speech_failed`). Spoken wakeups set `voice_turn: true` and include the `turn_id` to play.",
         "tags": [
           "chat"
         ],
@@ -188693,7 +188693,7 @@
             "name": "talk",
             "in": "query",
             "required": false,
-            "description": "`1` registers Talk mode presence for this connection and receives live, non-replayed `talk_checkin` events.",
+            "description": "`1` registers Talk mode presence for this connection and receives live, non-replayed `talk_checkin` events and `speech_failed` events (`SpeechFailedSchema`: `{session_id, turn_id, condition}`, TAL-3085) when a turn's speech stream is cut off after its audio began.",
             "schema": {
               "type": "string"
             }
@@ -189763,13 +189763,13 @@
             }
           },
           "502": {
-            "description": "Speech synthesis failed or returned unsupported audio.",
+            "description": "`TtsFailureSchema` with `condition: tts_failed`: speech synthesis failed or returned unsupported audio; a retry may pass.",
             "content": {
               "application/json": {}
             }
           },
           "503": {
-            "description": "Engine not configured; `code: tts_unconfigured` when no engine is named and no `tts.provider` is set.",
+            "description": "Engine not configured; `code: tts_unconfigured` when no engine is named and no `tts.provider` is set. TAL-3085: `TtsFailureSchema` with `condition: tts_quota_exceeded` or `tts_auth_failed` when the provider refuses for good (its quota is used up, or it rejects the key); retrying fails the same way.",
             "content": {
               "application/json": {}
             }
@@ -189786,7 +189786,7 @@
     },
     "/api/sessions/{session_id}/speech": {
       "get": {
-        "summary": "TAL-2853: the turn's reply spoken while it is written, through the profile's configured `tts.provider`. The server cuts the visible reply prose (no reasoning, no tool arguments or output) at sentence ends and writes each synthesized MP3 part in text order, so playback starts after the first sentence. One stream per session and client: a newer request ends the older one. A client holds at most two streams across its sessions. Stopping the turn ends the stream. The `/api/tts` rate limit does not apply.",
+        "summary": "TAL-2853: the turn's reply spoken while it is written, through the profile's configured `tts.provider`. The server cuts the visible reply prose (no reasoning, no tool arguments or output) at sentence ends and writes each synthesized MP3 part in text order, so playback starts after the first sentence. A final answer the provider never streamed, sent only when the turn ends, is spoken then, once (TAL-3085). One stream per session and client: a newer request ends the older one. A client holds at most two streams across its sessions. Stopping the turn ends the stream. The `/api/tts` rate limit does not apply.",
         "tags": [
           "tools"
         ],
@@ -189803,7 +189803,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Chunked MP3 audio; ends with the turn, or early when synthesis fails (the cause is logged privately).",
+            "description": "Chunked MP3 audio; ends with the turn. TAL-3085: when synthesis fails after the audio began, the response is aborted (no clean end of the chunked body), and Talk mode connections to `/api/session/stream` receive `speech_failed` with the condition; the provider's message is logged privately.",
             "content": {
               "audio/mpeg": {}
             }
@@ -189836,13 +189836,13 @@
             }
           },
           "502": {
-            "description": "Speech synthesis failed before any audio.",
+            "description": "`TtsFailureSchema` with `condition: tts_failed`: speech synthesis failed before any audio.",
             "content": {
               "application/json": {}
             }
           },
           "503": {
-            "description": "Speech synthesis unavailable; `code: tts_unconfigured` when no `tts.provider` is set.",
+            "description": "Speech synthesis unavailable; `code: tts_unconfigured` when no `tts.provider` is set. TAL-3085: `TtsFailureSchema` with `condition: tts_quota_exceeded` or `tts_auth_failed` when the provider refused for good before any audio; an ElevenLabs dialogue stream refused that way is not retried per segment.",
             "content": {
               "application/json": {}
             }

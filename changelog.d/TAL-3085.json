@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "When the speech provider's quota is used up or it rejects its key, Talaria Web now says so instead of a generic speech error, and a reply's spoken audio that stops partway is reported as cut off rather than ending as if finished.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    },
+    {
+      "category": "Fixed",
+      "summary": "Talk mode now speaks a reply the model sends all at once at the end of its turn, instead of staying silent or stopping after its progress updates.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

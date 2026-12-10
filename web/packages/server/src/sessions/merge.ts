@@ -1671,10 +1671,12 @@ export function hasToolUseBlocks(message: Record<string, unknown>): boolean {
  * The final answer rule: the turn's last assistant row, with visible content, no tool calls, not interim or partial.
  * A Stop row is no answer: its outcome is the status (TAL-364; older rows still carry English copy).
  */
-export function finalAnswerOf(last: Record<string, unknown>): string {
+export function finalAnswerOf(last: Record<string, unknown>, opts: { spoken?: boolean } = {}): string {
   if ((Array.isArray(last.tool_calls) && last.tool_calls.length > 0) || hasToolUseBlocks(last) || last._interim === true || last._partial === true) return ''
   if (last._error === true && (last._terminal_state === 'cancelled' || last.provider_details_label === 'Cancellation details')) return ''
-  return splitDisplayText(messageText(last.content))[0]
+  // TAL-3085: `spoken` keeps the audio tags (TAL-2903) the voice performs and display text drops.
+  const text = messageText(last.content)
+  return opts.spoken ? splitInlineThinking(text)[0] : splitDisplayText(text)[0]
 }
 
 /** Conversation classification shared by the indexed selector and the hydrated projection. */

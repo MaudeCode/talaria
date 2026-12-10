@@ -336,7 +336,11 @@ export const CONNECTORS_METHODS = {
 } as const
 
 // ── tts ────────────────────────────────────────────────────────────────
-/** The Agent owns speech providers, credentials and output encoding, as with STT. */
+/**
+ * The Agent owns speech providers, credentials and output encoding, as with STT. TAL-3085: `tts.synthesize` and
+ * `tts.dialogue_stream` fail as `tts_quota_exceeded` or `tts_auth_failed` when the provider refuses for good (with a fixed
+ * message, never the provider's), else as `tts_failed`.
+ */
 export const TTS_METHODS = {
   'tts.synthesize': {
     params: ProfileHomeParams.extend({ text: z.string().min(1).max(5000), provider: z.string().min(1), speed: z.number().min(0.5).max(2).optional() }),

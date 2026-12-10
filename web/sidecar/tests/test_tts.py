@@ -129,6 +129,26 @@ def test_agent_failures_remove_tempdir(tts_call, reply):
     assert outputs and all(not path.exists() for path in outputs)
 
 
+# TAL-3085: ElevenLabs answers an used-up quota with HTTP 401 too, so the quota is read before the status.
+QUOTA = ("TTS generation failed (elevenlabs): status_code: 401, body: {'detail': {'status': 'quota_exceeded', 'message': "
+         "'This request exceeds your quota of 10000. You have 8 credits remaining, while 22 credits are required.'}}")
+BAD_KEY = ("TTS generation failed (elevenlabs): status_code: 401, body: {'detail': {'status': 'invalid_api_key', "
+           "'message': 'Invalid API key'}}")
+
+
+@pytest.mark.parametrize('detail, condition, message', [
+    (QUOTA, 'tts_quota_exceeded', 'Speech provider quota exceeded'),
+    (BAD_KEY, 'tts_auth_failed', 'Speech provider rejected the credentials'),
+    ('TTS generation failed (openai): Connection reset by peer', 'tts_failed', 'TTS generation failed (openai): Connection reset by peer'),
+])
+def test_a_provider_refusal_no_retry_fixes_is_named_without_the_providers_message(tts_call, detail, condition, message):
+    call, _, _ = tts_call
+    with pytest.raises(RpcError) as error:
+        call(lambda *args: json.dumps({'success': False, 'error': detail}))
+    assert error.value.data['condition'] == condition
+    assert str(error.value) == message
+
+
 def test_generator_exception_removes_tempdir(tts_call):
     call, _, outputs = tts_call
     def broken(*args):
