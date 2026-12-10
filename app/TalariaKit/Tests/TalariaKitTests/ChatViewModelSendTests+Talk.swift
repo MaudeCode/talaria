@@ -196,4 +196,18 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(finished, 1, "Stopping never reports a natural finish.")
         XCTAssertEqual(viewModel.listenPlaybackPhase, .idle)
     }
+
+    /// A reply whose engine would not start is stopped, so its engine and level tap are released (TAL-3088).
+    func testATalkReplyThatCannotStartIsStopped() throws {
+        let viewModel = try makeViewModel { request in
+            XCTFail("Unexpected request \(request.url?.path ?? "")")
+            throw URLError(.badURL)
+        }
+        let player = SpyListenAudioPlayer()
+        player.playResult = false
+
+        XCTAssertFalse(viewModel.playTalkAudio(player) {})
+        XCTAssertEqual(player.stopCount, 1)
+        XCTAssertEqual(viewModel.listenPlaybackPhase, .idle)
+    }
 }

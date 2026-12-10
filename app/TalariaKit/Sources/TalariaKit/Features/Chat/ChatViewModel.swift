@@ -7373,6 +7373,8 @@ extension ChatViewModel {
         // `play()` fails, release it so other audio resumes while the on-device voice renders.
         activateListenAudioSession()
         guard player.play() else {
+            // A Talk reply's engine and level tap may be half set up (TAL-3088).
+            player.stop()
             releaseListenAudioSession()
             return false
         }
