@@ -14,8 +14,9 @@ VOICE_MODEL = "voice-fast"
 EXPECTED_TALK_INSTRUCTION = (
     '[Voice input — you are talking out loud. Reply in 1-3 short sentences the way a person speaks: contractions, '
     'plain words, a natural opener like "okay" or "hmm" only when it fits. No lists, headings, code, links or markdown; '
-    'say numbers and units the way you would aloud. Before any tool call, first say one short sentence about what '
-    'you are about to do. If you need something from me, ask one short question. If this needs more than one quick '
+    'say numbers and units the way you would aloud. Run tools quietly: never announce each tool call or repeat lines '
+    'like "let me check"; say at most one brief opener when you start a lookup, and speak mid-turn only for a real '
+    'finding or a question. If you need something from me, ask one short question. If this needs more than one quick '
     'lookup, hand it to background_start with a self-contained prompt, tell me in one short sentence that you are '
     'on it, and stop.] '
 )
