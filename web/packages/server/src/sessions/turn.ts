@@ -41,11 +41,11 @@ import type { UpdateNotificationStore } from '../tools/update-notifications.js'
 import type { ContinuationRun } from '../tools/update-continuation.js'
 import { SessionNotices } from './notices.js'
 import { SessionGoals } from './goals.js'
-import { turnTerminalState } from './anchor.js'
+import { turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
 import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
-import { isAutomaticSource, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
+import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
 import { CHECKPOINT_STORE_BUSY_MESSAGE } from '../workspace/rollback.js'
@@ -1644,10 +1644,16 @@ export class TurnRunner {
       if (firstTokenAt !== null) doneUsage.ttft_ms = Math.max(0, Math.round((firstTokenAt - previousStartedAt(s, activeRun)) * 1000))
       const usedModel = str(result.model) || str(opts.model) || str(s.model)
       if (usedModel) doneUsage.used_model = usedModel
+      const terminalState = turnTerminalState(s.messages, streamId)
+      // TAL-3085: the final answer as written, for the speech stream when the provider never streamed it. Display SSE
+      // strips `speech_text`, as from a token. A background turn's silence marker, held back from the stream, stays unsaid.
+      const finalAnswer = terminalState === 'completed' || terminalState === 'tool_limit_reached' ? turnSpokenAnswer(s.messages, streamId) : ''
+      const spokenAnswer = holdSilence && isSilentReply(finalAnswer) ? '' : finalAnswer
       const donePayload: Record<string, unknown> = {
         session: doneSession,
         usage: doneUsage,
-        terminal_state: turnTerminalState(s.messages, streamId),
+        terminal_state: terminalState,
+        ...(spokenAnswer ? { speech_text: spokenAnswer } : {}),
       }
       if (result.tool_limit_reached) donePayload.terminal_reason = 'max_iterations'
       // TAL-397: the live meter ends on the persisted counters and turn rate.

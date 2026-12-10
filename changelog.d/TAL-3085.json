@@ -7,6 +7,14 @@
       "components": [
         "web"
       ]
+    },
+    {
+      "category": "Fixed",
+      "summary": "Talk mode now speaks a reply the model sends all at once at the end of its turn, instead of staying silent or stopping after its progress updates.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
     }
   ]
 }

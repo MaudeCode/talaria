@@ -503,12 +503,24 @@ export function buildTurnScene(turn: [Record<string, unknown>, number][], opts: 
  * that depends only on the turn's reply row, so it is read from that row alone (the rows `turnsOf` and `replyRows` keep).
  */
 export function turnTerminalState(messages: unknown[], turnId: string): string {
+  const reply = turnReplyRow(messages, turnId)
+  return reply ? terminalStateOf(reply, finalAnswerOf(reply)) : 'no_response'
+}
+
+/** TAL-3085: a settled turn's final answer as the voice speaks it (audio tags kept); '' when it ended without one. */
+export function turnSpokenAnswer(messages: unknown[], turnId: string): string {
+  const reply = turnReplyRow(messages, turnId)
+  return reply ? finalAnswerOf(reply, { spoken: true }).trim() : ''
+}
+
+/** The turn's reply row: its last assistant row that is no Agent, compaction or marker row. */
+function turnReplyRow(messages: unknown[], turnId: string): Record<string, unknown> | null {
   for (let i = turnId ? messages.length - 1 : -1; i >= 0; i -= 1) {
     const m = messages[i]
     if (!isDict(m) || m.role !== 'assistant' || str(m._turn_id) !== turnId || agentRowKind(m) || isCompactionRow(m) || markerKind(m)) continue
-    return terminalStateOf(m, finalAnswerOf(m))
+    return m
   }
-  return 'no_response'
+  return null
 }
 
 /**

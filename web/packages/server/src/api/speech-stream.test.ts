@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { SessionStreamEventSchema } from '@maudecode/talaria-web-contracts'
 import { SidecarError } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, chatResult, type TestServer } from '../test/harness.js'
+import { runTurn } from '../test/turns.js'
 import type { StreamChannel } from '../sessions/streams.js'
 import { AudioTagStream } from '../sessions/audio-tags.js'
 import { SpeechSegmenter } from './speech-stream.js'
@@ -546,6 +547,49 @@ it('a request past the two-stream limit opens no dialogue stream (TAL-2907)', as
   for (const run of runs.slice(0, 2)) await run.emit('done', { session: {} })
   expect((await Promise.all(open)).map((res) => res.status)).toEqual([204, 204])
   await Promise.all(runs.map((run) => run.close()))
+})
+
+const TOOL_CALL = { id: 'look', type: 'function', function: { name: 'skill_view', arguments: '{}' } }
+it.each([
+  ['a reply the provider never streamed, with no tool call', [], [{ role: 'assistant', content: 'I hear you loud and clear. What are we working on?' }], '<I hear you loud and clear.><What are we working on?>'],
+  ['a reply never streamed after an interim update and a tool call, each said once', [['interim_assistant', { text: 'Let me check.' }], ['tool', { name: 'skill_view', args: {}, tid: 'look' }]], [
+    { role: 'assistant', content: 'Let me check.', tool_calls: [TOOL_CALL] }, { role: 'tool', tool_call_id: 'look', content: 'A skill.' },
+    { role: 'assistant', content: 'Found it. You have three meetings.' },
+  ], '<Let me check.><Found it. You have three meetings.>'],
+  ['a streamed reply, said once', [['token', { text: 'Streamed ' }], ['token', { text: 'once.' }]], [{ role: 'assistant', content: 'Streamed once.' }], '<Streamed once.>'],
+] as const)('speaks %s when the turn ends (TAL-3085)', async (_case, frames, reply, spoken) => {
+  const { s, sid, sidecar } = await boot({ autoAnswer: true })
+  sidecar.respond('chat.start', (params, emit) => {
+    for (const [event, data] of frames) emit({ event, data })
+    return chatResult([...params.conversation_history, { role: 'user', content: String(params.user_message) }, ...reply])
+  })
+  const { streamId } = await runTurn(s, sid, 'Hello?')
+  const res = await s.get(`/api/sessions/${sid}/speech?turn=${streamId}`)
+  expect(res.status).toBe(200)
+  expect(await audioReader(res).rest()).toBe(spoken)
+})
+
+it('leaves a background wakeup that answers with its silence marker unsaid (TAL-3085)', async () => {
+  const { s, sid, sidecar, held } = await boot({ autoAnswer: true })
+  sidecar.respond('chat.start', (params, emit) => {
+    emit({ event: 'token', data: { text: '[SILENT]' } })
+    return chatResult([...params.conversation_history, { role: 'user', content: String(params.user_message) }, { role: 'assistant', content: '[SILENT]' }])
+  })
+  const wakeup = await s.deps.turns.startServerTurn(await s.deps.sessionStore.get(sid), { msg: 'A task finished.', source: 'process_wakeup', voiceTurn: true })
+  const streamId = String(wakeup.stream_id)
+  await s.deps.turns.finished(streamId)
+  expect((await s.get(`/api/sessions/${sid}/speech?turn=${streamId}`)).status).toBe(204)
+  expect(held).toEqual([])
+})
+
+it('speaks a never-streamed reply with its audio tags, which no client sees (TAL-2903, TAL-3085)', async () => {
+  const { s, sid, sidecar } = await boot({ tts: { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_v3' } }, dialogue: 'echo' })
+  sidecar.respond('chat.start', (params) => chatResult([...params.conversation_history, { role: 'user', content: String(params.user_message) }, { role: 'assistant', content: '[laughs] Got it.' }]))
+  const { streamId, frames } = await runTurn(s, sid, 'Joke?', { body: { voice_turn: true } })
+  expect(frames.find((frame) => frame.event === 'done')?.data).not.toHaveProperty('speech_text')
+  const res = await s.get(`/api/sessions/${sid}/speech?turn=${streamId}`)
+  expect(res.status).toBe(200)
+  expect(await audioReader(res).rest()).toBe('{[laughs] Got it.}')
 })
 
 it('starts speaking at the first long enough clause, outside code, then keeps whole sentences (TAL-2921)', () => {
