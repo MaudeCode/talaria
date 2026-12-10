@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A send that times out no longer sits on Sending: Talaria Web checks whether it arrived, follows the reply when it did, and offers Reload when it cannot tell.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

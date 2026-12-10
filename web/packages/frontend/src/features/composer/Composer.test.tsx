@@ -1334,6 +1334,21 @@ describe('Composer', () => {
     expect(api.startChat).toHaveBeenCalledOnce()
   })
 
+  it('offers Reload on an unconfirmed send and drops the lock from the fresh session (TAL-3095)', async () => {
+    vi.mocked(api.startChat).mockClear().mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
+    vi.mocked(api.fetchSession).mockReset().mockRejectedValueOnce(new ApiError({ kind: 'timeout', path: '/api/session', message: 'Timed out' })).mockResolvedValue({ session: { ...writable, is_streaming: false } })
+    renderComposer({ ...writable, is_streaming: false })
+    const box = screen.getByRole('textbox')
+    fireEvent.change(box, { target: { value: 'Ship it' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(await screen.findByText('Send not confirmed')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
+    await waitFor(() => expect(getTurnIntent('s1').send).toBeUndefined())
+    expect(screen.queryByText('Send not confirmed')).toBeNull()
+    expect(api.fetchSession).toHaveBeenCalledTimes(2)
+    expect(api.startChat).toHaveBeenCalledOnce()
+  })
+
   it('names a busy send by the server\'s decision for the draft (TAL-1927)', async () => {
     decide({ '/aside how big is it?': client('btw', 'how big is it?') })
     renderComposer(writable, running())
