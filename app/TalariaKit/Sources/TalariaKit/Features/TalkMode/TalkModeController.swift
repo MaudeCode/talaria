@@ -454,6 +454,7 @@ public final class TalkModeController {
     /// The stream's audio has played. A stream the server cut off mid-reply finishes the reply on the device: the
     /// whole reply, since no sentence boundary says what the audio covered (TAL-3086).
     private func finishStreamedTurn(_ generation: Int, playerFailed: Bool = false) async {
+        guard self.generation == generation else { return }
         let turn = streamedTurn
         streamedTurn = nil
         guard let turn, turn.cutOff else {
