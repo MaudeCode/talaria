@@ -68,6 +68,14 @@ export class HttpFailure extends Error {
 }
 
 /**
+ * TAL-3094: refuses a chat start whose client disconnected before admission persisted anything, so no ghost turn runs.
+ * Nobody reads the answer; the caller's refusal path releases what it held.
+ */
+export function refuseClosedClient(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new HttpFailure(499, 'The client closed the request before the turn was admitted.', { code: 'client_closed' })
+}
+
+/**
  * Python `_agent_runtime_barrier_response`: a stale local Agent checkout is refused with a typed 409 before the caller
  * mutates anything. An unavailable connection is refused before dispatch; other check failures are not a verdict
  * and let the caller proceed.

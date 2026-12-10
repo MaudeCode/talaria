@@ -11,9 +11,9 @@ type Stage = 'acknowledgement' | 'dispatch' | 'first_visible' | 'terminal'
 interface Span { start_ms: number; duration_ms: number | null; outcome: TimingOutcome | null }
 
 export function timingOutcome(error: unknown): TimingOutcome {
-  const e = error as { condition?: unknown; status?: unknown; extra?: { outcome_unknown?: unknown } } | null
+  const e = error as { condition?: unknown; status?: unknown; extra?: { outcome_unknown?: unknown; code?: unknown } } | null
   if (e?.extra?.outcome_unknown === true) return 'unknown'
-  if (e?.condition === 'cancelled') return 'cancelled'
+  if (e?.condition === 'cancelled' || e?.extra?.code === 'client_closed') return 'cancelled'
   if (e?.condition === 'sidecar_timeout' || e?.condition === 'timeout') return 'timeout'
   if (e?.condition === 'sidecar_unavailable') return 'unknown'
   if (typeof e?.status === 'number' && e.status >= 400 && e.status < 500) return 'refused'

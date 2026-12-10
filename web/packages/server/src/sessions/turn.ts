@@ -19,7 +19,7 @@ import type { SessionStore } from './store.js'
 import type { TalkCheckins } from './talk-checkins.js'
 import type { SessionGateReads, SessionService, TitleProvenance } from './service.js'
 import type { StateDbRead, StateDbSettlementRead } from './state-db.js'
-import { HttpFailure, markSessionTitleGenerated, UNSAVED_REPLY } from './service.js'
+import { HttpFailure, markSessionTitleGenerated, refuseClosedClient, UNSAVED_REPLY } from './service.js'
 import type { SessionEventBus } from './events.js'
 import { CONTENT_EVENTS, StreamRegistry, SessionChannels, type StreamChannel } from './streams.js'
 import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationSnapshotSchema, type ProviderPhase, type RateLimitWait, type RunStatus, type ApprovalAnswerer, type ApprovalInstructionOutcome, type ClarifyAnswers, type VaultPrompt, type PendingSteer, type SessionGoal, type SessionNotice, type SidecarResult, type SteerWithdrawn, type SteerWithdrawRequest, type SteerSendNowResponse } from '@maudecode/talaria-web-contracts'
@@ -200,6 +200,8 @@ export interface StartTurnOptions {
   admissionCheck?: ((session: Session) => void) | undefined
   /** The caller's admission reads, so the read-only check reuses its ownership read; dispatch still rechecks it fresh. */
   gateReads?: SessionGateReads | undefined
+  /** TAL-3094: the starting request's disconnect; once admission persists, the turn runs whatever the client does. */
+  signal?: AbortSignal | undefined
   /** The settled turn's answer: its last non-error assistant reply, or `` when it produced none. */
   onDone?: (answer: string) => void | Promise<void>
   onToolProgress?: (text: string) => void
@@ -734,6 +736,7 @@ export class TurnRunner {
     // TAL-1629: so does an update that started meanwhile, so the runs a confirmed update interrupts are exactly those it saw.
     if (this.deps.updateInProgress?.()) return { error: UPDATING_MESSAGE, _status: 503 }
     if (this.deps.restoreInProgress?.()) return { error: 'Agent-home restore is in progress.', _status: 503 }
+    refuseClosedClient(opts.signal)
     closeChecks()
     const streamId = randomUUID().replace(/-/g, '')
     timing.identify(s.session_id, streamId)

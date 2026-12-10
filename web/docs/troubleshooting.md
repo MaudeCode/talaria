@@ -467,7 +467,9 @@ and terminal outcome. Spans that have not closed have null duration/outcome.
 Each span closes once. Outcomes distinguish success, no-op, cache hit, timeout,
 refusal, cancellation, error, and an unknown result. A transport exit or sidecar
 shutdown cannot prove whether the Agent performed work, so it records unknown.
-Diagnostics never retry admission. A canonical-owner start instead records its
+Diagnostics never retry admission. A start whose client disconnected before its
+admission was saved records cancellation and starts no turn; a disconnect after
+that leaves the admitted turn running. A canonical-owner start instead records its
 snapshot, detail load and submit; a lost submit acknowledgement remains unknown.
 Its terminal diagnostic ends admission observation, not the owner's conversation.
 
