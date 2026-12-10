@@ -152,6 +152,20 @@ final class TalkModeControllerTests: XCTestCase {
         XCTAssertEqual(dataPlayers.map(\.audio), ["check-in"])
     }
 
+    /// Once the turn has finished, its reply is being prepared to speak, so a late check-in stays silent.
+    func testACheckinAfterTheTurnFinishedStaysSilent() async throws {
+        conversation.talkReplyText = "Answer"
+        try await startListening()
+        try await say("hi")
+        try await waitUntil { self.conversation.sentTurns.count == 1 }
+        conversation.talkTurnIsRunning = false
+
+        controller.receiveCheckin(sessionID: "session-1", text: "Still checking.")
+        try await pass(100)
+        try await waitUntil { self.controller.state == .speaking }
+        XCTAssertEqual(speech.readAloudTexts, ["Answer"])
+    }
+
     func testCheckinSpeaksInALiveReplyGapAndYieldsToMoreAudio() async throws {
         speech.serverAudio = Data("check-in".utf8)
         let reply = try await speakStreamedReply()

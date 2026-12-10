@@ -41,9 +41,14 @@ final class TalkInputMonitor {
             input.removeTap(onBus: 0)
             throw error
         }
-        // A route change stops the engine and may change the input's format, which the kept audio and any clip being
-        // written cannot follow: the microphone closes and reads silent, so a turn it carries ends on its pause.
-        routeWatch = AudioEngineConfigurationWatch(engine) { [weak self] in self?.stop() }
+        routeWatch = AudioEngineConfigurationWatch(engine) { [weak self] in self?.routeChanged() }
+    }
+
+    /// A route change stops the engine. On the same input format the microphone carries on; a new one, which the kept
+    /// audio and any clip being written cannot follow, closes it, reading silent, so a turn it carries ends on its pause.
+    private func routeChanged() {
+        guard !engine.isRunning else { return }
+        guard engine.inputNode.outputFormat(forBus: 0) == format, (try? engine.start()) != nil else { return stop() }
     }
 
     /// Keeps the last `duration` of audio, and everything after it, for `handOff(to:)`.

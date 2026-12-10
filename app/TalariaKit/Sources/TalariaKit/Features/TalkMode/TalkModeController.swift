@@ -653,8 +653,10 @@ public final class TalkModeController {
             guard let stream = activePlayer as? any TalkStreamingAudioPlaying,
                   !stream.hasBufferedAudio, conversation?.talkTurnIsRunning == true else { return false }
         } else if state == .muted { return false }
-        // A heads-up written before tools run leaves the turn thinking with no reply audio, so a check-in still plays.
         if state == .listening, heardSpeech || !recognizer.talkTranscript.isEmpty { return false }
+        // A heads-up written before tools run leaves the turn running with no reply audio, so a check-in still plays;
+        // once the turn has finished, its reply is being prepared to speak.
+        if state == .thinking, conversation?.talkTurnIsRunning != true { return false }
         return !listeningFloor.isVoice(recognizer.talkInputLevel)
     }
 
