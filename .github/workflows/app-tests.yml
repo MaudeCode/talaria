@@ -479,22 +479,28 @@ jobs:
           # after the boot, and starves every test it overlaps (TAL-696): two tests that take 3-15 s took 39-40 s inside
           # one (run 45068210315), since the runtime deletion before the boot (TAL-2385) lets the tests start sooner
           # after it. So the tests start once the burst came and went, or 450 s after the boot, past the latest onset
-          # seen in 21 shards of seven runs (407 s) (TAL-2705). The shard's test time leaves this wait out.
-          # The native Duo shard waits out the Duo's second burst instead, which only one seen by the wait ends: it
+          # seen in 21 shards of seven runs (407 s) (TAL-2705). A recovery reboot starts a fresh render server that
+          # bursts on the same post-boot schedule (run 48629200991, TAL-3097), so both launches settle through one
+          # helper and leave the wait out of the shard's test time.
+          # The native Duo shard waits out the Duo's second burst too, which only one seen by the wait ends: it
           # stalled the host 7 to 15.3 minutes after the boot in four of six Duo shards, and the first burst had
           # already come before each of them launched (main runs 45084666213 to 45113702525, TAL-2708).
+          # shellcheck disable=SC2329 # xctest_ready and xctest_recover call it.
+          settle_render_server() {
+            local now settle
+            now=$(date +%s)
+            settle=$(( SIMULATOR_BOOTED_AT + 450 - now ))
+            ci/memory-sampler settle $(( settle > 0 ? settle : 0 ))
+            if [[ "$(jq -r '.duo // false' "${RUNNER_TEMP}/shard.json")" == true ]]; then
+              settle=$(( SIMULATOR_BOOTED_AT + 960 - $(date +%s) ))
+              ci/memory-sampler settle $(( settle > 0 ? settle : 0 )) fresh
+            fi
+            start_seconds=$(( start_seconds + $(date +%s) - now ))
+          }
           # shellcheck disable=SC2329 # scripts/xctest-launch calls it.
           xctest_ready() {
             ci/background wait simulator-prepare || return
-            local now settle after=450 fresh=""
-            if [[ "$(jq -r '.duo // false' "${RUNNER_TEMP}/shard.json")" == true ]]; then
-              after=960 fresh=fresh
-            fi
-            now=$(date +%s)
-            settle=$(( SIMULATOR_BOOTED_AT + after - now ))
-            # shellcheck disable=SC2086 # fresh is one word or none.
-            ci/memory-sampler settle $(( settle > 0 ? settle : 0 )) ${fresh}
-            start_seconds=$(( start_seconds + $(date +%s) - now ))
+            settle_render_server
           }
           # shellcheck disable=SC2329 # scripts/xctest-launch calls it.
           xctest_recover() {
@@ -504,9 +510,11 @@ jobs:
             cp "${HOME}/Library/Logs/CoreSimulator/CoreSimulator.log" launch-fault/ || true
             xcrun simctl shutdown all > /dev/null 2>&1 || true
             pkill -9 -f com.apple.CoreSimulator.CoreSimulatorService || true
-            xcrun simctl bootstatus "${simulator_id}" -b > /dev/null
+            xcrun simctl bootstatus "${simulator_id}" -b > /dev/null || return
+            SIMULATOR_BOOTED_AT=$(date +%s)
             # shellcheck disable=SC2046 # One-word options, as in "Prepare the simulator".
-            scripts/prepare-ui-simulator $(ci/hosted-test-shard prepare-options "${RUNNER_TEMP}/shard.json") "${simulator_id}"
+            scripts/prepare-ui-simulator $(ci/hosted-test-shard prepare-options "${RUNNER_TEMP}/shard.json") "${simulator_id}" || return
+            settle_render_server
           }
           status=0
           xctest_launch "${RESULT_BUNDLE_PATH}" "${XCODEBUILD_LOG}" \
