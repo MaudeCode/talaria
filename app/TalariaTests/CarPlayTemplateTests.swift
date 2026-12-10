@@ -145,7 +145,7 @@ final class CarPlayTemplateTests: XCTestCase {
     private static func states(_ style: CarPlayRingStyle) throws -> [CarPlayVoiceState: CPVoiceControlState] {
         let voice = try XCTUnwrap(CarPlayTemplates.make(.voiceControl, ring: style) { _ in } as? CPVoiceControlTemplate)
         return Dictionary(uniqueKeysWithValues: voice.voiceControlStates.map {
-            (CarPlayVoiceState(rawValue: $0.identifier ?? "")!, $0)
+            (CarPlayVoiceState(rawValue: $0.identifier)!, $0)
         })
     }
 
