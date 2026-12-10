@@ -7,6 +7,7 @@ import { SidecarError } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, chatResult, type TestServer } from '../test/harness.js'
 import { runTurn } from '../test/turns.js'
+import { str } from '../util.js'
 import type { StreamChannel } from '../sessions/streams.js'
 import { AudioTagStream } from '../sessions/audio-tags.js'
 import { SpeechSegmenter } from './speech-stream.js'
@@ -561,7 +562,7 @@ it.each([
   const { s, sid, sidecar } = await boot({ autoAnswer: true })
   sidecar.respond('chat.start', (params, emit) => {
     for (const [event, data] of frames) emit({ event, data })
-    return chatResult([...params.conversation_history, { role: 'user', content: String(params.user_message) }, ...reply])
+    return chatResult([...params.conversation_history, { role: 'user', content: str(params.user_message) }, ...reply])
   })
   const { streamId } = await runTurn(s, sid, 'Hello?')
   const res = await s.get(`/api/sessions/${sid}/speech?turn=${streamId}`)
@@ -573,7 +574,7 @@ it('leaves a background wakeup that answers with its silence marker unsaid (TAL-
   const { s, sid, sidecar, held } = await boot({ autoAnswer: true })
   sidecar.respond('chat.start', (params, emit) => {
     emit({ event: 'token', data: { text: '[SILENT]' } })
-    return chatResult([...params.conversation_history, { role: 'user', content: String(params.user_message) }, { role: 'assistant', content: '[SILENT]' }])
+    return chatResult([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: '[SILENT]' }])
   })
   const wakeup = await s.deps.turns.startServerTurn(await s.deps.sessionStore.get(sid), { msg: 'A task finished.', source: 'process_wakeup', voiceTurn: true })
   const streamId = String(wakeup.stream_id)
@@ -584,7 +585,7 @@ it('leaves a background wakeup that answers with its silence marker unsaid (TAL-
 
 it('speaks a never-streamed reply with its audio tags, which no client sees (TAL-2903, TAL-3085)', async () => {
   const { s, sid, sidecar } = await boot({ tts: { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_v3' } }, dialogue: 'echo' })
-  sidecar.respond('chat.start', (params) => chatResult([...params.conversation_history, { role: 'user', content: String(params.user_message) }, { role: 'assistant', content: '[laughs] Got it.' }]))
+  sidecar.respond('chat.start', (params) => chatResult([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: '[laughs] Got it.' }]))
   const { streamId, frames } = await runTurn(s, sid, 'Joke?', { body: { voice_turn: true } })
   expect(frames.find((frame) => frame.event === 'done')?.data).not.toHaveProperty('speech_text')
   const res = await s.get(`/api/sessions/${sid}/speech?turn=${streamId}`)
