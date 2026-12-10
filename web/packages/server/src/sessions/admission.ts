@@ -132,7 +132,9 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
   await measure('runtime_barrier', () => ensureAgentRuntimeCurrent(deps.sidecar()))
   await requireSupportedChatCommand(deps, str(body.message).trim())
   const owner = deps.sessions.owner
-  if (owner && (await measure('owner_routing', () => owner.isOwned(sid)))) {
+  // TAL-3092: one ownership read answers routing and every admission check; the turn rechecks it fresh before dispatch.
+  const reads = deps.sessions.sessionGateReads(sid)
+  if (owner && (await measure('owner_routing', () => owner.isOwned(sid, reads)))) {
     if (!(await deps.sessions.sessionIdVisible(sid))) throw new HttpFailure(404, 'Session not found')
     if (fence?.backend === 'direct') throw new HttpFailure(409, 'Queue target authority changed')
     const response = (await owner.submit(sid, settle.talariaActivity ? { ...body, submission_id: `talaria-${settle.talariaActivity.id}` } : body, timing, fence, settle.talariaActivity))!
@@ -162,7 +164,7 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
   const closeOwnership = timing?.begin('ownership_checks')
   // Python `_get_or_materialize_session` raised PermissionError for both: a read-only import and a delegated
   // subagent child (by sidecar tag or state.db row), which chat start answered with the same 403.
-  if ((await deps.sessions.isReadOnly(s)) || s.branchSourceReadonly || (await deps.sessions.isSubagentViewOnly(sid))) throw new HttpFailure(403, 'Read-only imported sessions cannot be continued from WebUI')
+  if ((await deps.sessions.isReadOnly(s, reads)) || s.branchSourceReadonly || (await deps.sessions.isSubagentViewOnly(sid, reads))) throw new HttpFailure(403, 'Read-only imported sessions cannot be continued from WebUI')
   if (requestedProfile && requestedProfile !== 'default' && !PROFILE_ID_RE.test(requestedProfile)) throw new HttpFailure(400, 'invalid profile')
   visibleOrRetag(deps, s, requestedProfile)
   closeOwnership?.()
@@ -193,7 +195,7 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
   const admissionCheck = fence ? (target: Session) => {
     if (!deps.profilesMatch(target.profile, fence.profile) || target.project_id !== fence.project_id || target.archived) throw new HttpFailure(409, 'Queue target profile or project changed')
   } : undefined
-  const response = (await deps.turns.start(s, { timing, admissionCheck, msg, ...(prompt === null ? {} : { prompt }), attachments, workspace, workspaceServerOwner: serverOwner, model, modelProvider: provider, normalizedModel: normalized, source: 'webui', voiceTurn: body.voice_turn === true, connectCard: body.connect_card === true, skillSecret: body.skill_secret === true, ...settle }))
+  const response = (await deps.turns.start(s, { timing, admissionCheck, gateReads: reads, msg, ...(prompt === null ? {} : { prompt }), attachments, workspace, workspaceServerOwner: serverOwner, model, modelProvider: provider, normalizedModel: normalized, source: 'webui', voiceTurn: body.voice_turn === true, connectCard: body.connect_card === true, skillSecret: body.skill_secret === true, ...settle }))
   if (response._status !== undefined && response._status >= 400) throw new HttpFailure(response._status, response.error ?? 'chat start failed', response.active_stream_id ? { active_stream_id: response.active_stream_id } : {})
   return startPayload(response)
 }

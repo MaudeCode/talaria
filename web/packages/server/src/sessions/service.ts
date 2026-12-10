@@ -145,8 +145,11 @@ function staleRuntimeFailure(error: SidecarError): HttpFailure {
   return new HttpFailure(409, message ?? error.message, details)
 }
 
-/** Lazy reads shared by one gate sequence, never across a lock wait or sidecar dispatch. */
-interface SessionGateReads {
+/**
+ * Lazy reads shared by one gate sequence, never across a lock wait or a turn's dispatch. Chat start shares one across its
+ * admission (TAL-3092); the turn's pre-dispatch `assertWritable` reads ownership afresh.
+ */
+export interface SessionGateReads {
   sid: string
   owners: (profile?: string) => Promise<Map<string, StateDbSessionSource> | null>
   row: () => Promise<ReturnType<typeof stateDbSessionRow>>
@@ -665,7 +668,7 @@ export class SessionService {
     return sid
   }
 
-  async isReadOnly(s: Session): Promise<boolean> { return (await this.readOnlyReason(s)) !== null }
+  async isReadOnly(s: Session, reads?: SessionGateReads): Promise<boolean> { return (await this.readOnlyReason(s, undefined, reads?.sid === s.session_id ? reads : undefined)) !== null }
 
   /** Recheck after the mutex wait; legacy local metadata/handoff actions keep their existing read-only allowance. */
   private withMutationLock<T>(sid: string, fn: () => Promise<T> | T, opts: { timeoutMs?: number; allowReadOnly?: boolean } = {}): Promise<T> {
@@ -904,7 +907,7 @@ export class SessionService {
     return meta !== null && isMessagingSessionRecord(meta)
   }
 
-  private sessionGateReads(sid: string): SessionGateReads {
+  sessionGateReads(sid: string): SessionGateReads {
     const profile = this.deps.activeProfile()
     const dbPath = this.stateDbPath(profile)
     const owners = new Map<string, Promise<Map<string, StateDbSessionSource> | null>>()

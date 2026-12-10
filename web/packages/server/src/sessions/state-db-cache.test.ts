@@ -274,6 +274,82 @@ describe('state.db handle and schema reuse', () => {
     expect(result?.get('pruned-alias')).toEqual({ source: 'cli', canonical: true, execution_mode: 'normal' })
   })
 
+  describe('receipt fallback scan (TAL-3092)', () => {
+    const SCAN = (sql: string): boolean => sql.startsWith('SELECT key, value FROM state_meta WHERE key GLOB')
+    const receipt = (owner: string, target: string, extra: Record<string, unknown> = {}): string => JSON.stringify({ session_id: owner, entry: { session_id: target }, ...extra })
+    const write = (statements: (db: DatabaseSync) => void): void => {
+      const db = new DatabaseSync(path)
+      try { statements(db) } finally { db.close() }
+    }
+    beforeEach(() => {
+      write((db) => {
+        db.exec('CREATE TABLE state_meta (key TEXT PRIMARY KEY, value TEXT)')
+        const meta = db.prepare('INSERT INTO state_meta VALUES (?, ?)')
+        const blob = 'x'.repeat(10_000)
+        db.exec('BEGIN')
+        for (let i = 0; i < 100; i += 1) meta.run(`gateway.local_policy.v1:unrelated-${String(i)}`, receipt(`unrelated-${String(i)}`, `unrelated-tip-${String(i)}`, { lineage: [`unrelated-${String(i)}`, `unrelated-tip-${String(i)}`], kanban_json: blob }))
+        db.exec('COMMIT')
+      })
+      observed.executions.length = 0
+      observed.rowCounts.clear()
+    })
+    const scans = (): string[] => observed.executions.filter(SCAN)
+
+    it('returns only receipts naming a requested segment, in key order', () => {
+      write((db) => {
+        const meta = db.prepare('INSERT INTO state_meta VALUES (?, ?)')
+        meta.run('gateway.local_policy.v1:z-owner', receipt('z-owner', 'z-tip', { lineage: ['pruned-alias', 'z-tip'], policy: { source: 'cli' } }))
+        meta.run('gateway.local_policy.v1:a-owner', receipt('a-owner', 'a-tip', { lineage: ['pruned-alias', 'a-tip'], policy: { source: 'tui' } }))
+        meta.run('gateway.local_policy.v1:legacy-owner', receipt('legacy-owner', 'legacy-tip', { legacy_session_id: 'reset-alias', policy: { source: 'telegram', safe_mode: true } }))
+        meta.run('gateway.local_policy.v1:entry-owner', receipt('entry-owner', 'entry-alias', { policy: { source: 'discord' } }))
+      })
+      const result = stateDbSessionSources(path, ['pruned-alias', 'reset-alias', 'entry-alias', 'cli-a'])
+      expect(result).toEqual(new Map<string, unknown>([
+        ['pruned-alias', { source: 'tui', canonical: true, execution_mode: 'normal' }],
+        ['reset-alias', { source: 'telegram', canonical: true, execution_mode: 'safe' }],
+        ['entry-alias', { source: 'discord', canonical: true, execution_mode: 'normal' }],
+        ['cli-a', 'cli'],
+      ]))
+      expect(scans()).toHaveLength(1)
+      expect(observed.rowCounts.get(scans()[0]!), 'only matching receipts cross into JavaScript').toBe(4)
+    })
+
+    it.each([
+      ['an empty owner', 'gateway.local_policy.v1:', receipt('', 'cli-b')],
+      ['invalid JSON', 'gateway.local_policy.v1:broken', '{broken'],
+      ['a non-object', 'gateway.local_policy.v1:broken', '["broken"]'],
+      ['a non-text value', 'gateway.local_policy.v1:broken', 7],
+      ['a missing session_id', 'gateway.local_policy.v1:broken', JSON.stringify({ entry: { session_id: 'x' } })],
+      ['a non-string session_id', 'gateway.local_policy.v1:broken', JSON.stringify({ session_id: 1, entry: { session_id: 'x' } })],
+      ['a missing entry', 'gateway.local_policy.v1:broken', JSON.stringify({ session_id: 'broken' })],
+      ['a non-string entry.session_id', 'gateway.local_policy.v1:broken', JSON.stringify({ session_id: 'broken', entry: { session_id: 2 } })],
+      ['an empty lineage', 'gateway.local_policy.v1:broken', receipt('broken', 'x', { lineage: [] })],
+      ['a non-string lineage', 'gateway.local_policy.v1:broken', receipt('broken', 'x', { lineage: ['broken', 3] })],
+      ['a null lineage', 'gateway.local_policy.v1:broken', receipt('broken', 'x', { lineage: null })],
+      ['a duplicate session_id', 'gateway.local_policy.v1:broken', '{"session_id":"broken","entry":{"session_id":"x"},"session_id":1}'],
+      ['a duplicate entry.session_id', 'gateway.local_policy.v1:broken', '{"session_id":"broken","entry":{"session_id":"x","session_id":2}}'],
+    ] as const)('fails closed on %s written after a cached clean read', (_case, key, value) => {
+      expect(stateDbSessionSources(path, ['cli-a'])).toEqual(new Map([['cli-a', 'cli']]))
+      expect(stateDbSessionSources(path, ['cli-a'])).toEqual(new Map([['cli-a', 'cli']]))
+      expect(scans(), 'the unchanged snapshot answers from the cache').toHaveLength(1)
+      expect(observed.rowCounts.get(scans()[0]!) ?? 0).toBe(0)
+      write((db) => { db.prepare('INSERT INTO state_meta VALUES (?, ?)').run(key, value) })
+      expect(stateDbSessionSources(path, ['cli-a'])).toBeNull()
+      expect(scans()).toHaveLength(2)
+    })
+
+    it('rescans after any external write and reuses the scan until then', () => {
+      stateDbSessionSources(path, ['cli-a'])
+      stateDbSessionSources(path, ['cli-a'])
+      expect(scans()).toHaveLength(1)
+      write((db) => { db.prepare('INSERT INTO state_meta VALUES (?, ?)').run('gateway.local_policy.v1:late-owner', receipt('late-owner', 'late-tip', { lineage: ['cli-a', 'late-tip'], policy: { source: 'tui' } })) })
+      expect(stateDbSessionSources(path, ['cli-a'])).toEqual(new Map([['cli-a', { source: 'tui', canonical: true, execution_mode: 'normal' }]]))
+      expect(stateDbSessionSources(path, ['cli-a'])).toEqual(new Map([['cli-a', { source: 'tui', canonical: true, execution_mode: 'normal' }]]))
+      expect(scans()).toHaveLength(2)
+      expect(observed.handles.filter((db) => db.isOpen)).toHaveLength(1)
+    })
+  })
+
   it.each([
     ['target', '[1]', true], ['other', '{broken', true],
     ['other', '["target", 1]', true], ['other', '{"segment":"target"}', true],
