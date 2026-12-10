@@ -202,15 +202,13 @@ class TestIOSRunnerTest < Minitest::Test
                  shard["steps"][boot + 1, 4].map { |step| step["name"] })
     # The guarded launch collects the preparation, so a simulator it could not ready gets the launch's one recovery
     # and, failing that, the runner-fault status, never a test failure (TAL-2469).
-    # It also waits out the render server's post-boot burst, at most until 450 s after the boot (TAL-2705), and on
-    # the native Duo shard a burst the wait sees itself, at most until 960 s after the boot (TAL-2708).
-    ready = shard["steps"][boot + 4]["run"][/^ *xctest_ready\(\) \{\n.*?^ *\}$/m].lines.map(&:strip).reject { |line| line.start_with?("#") }
-    assert_equal(["xctest_ready() {", "ci/background wait simulator-prepare || return", 'local now settle after=450 fresh=""',
-                  %q(if [[ "$(jq -r '.duo // false' "${RUNNER_TEMP}/shard.json")" == true ]]; then), "after=960 fresh=fresh", "fi",
-                  "now=$(date +%s)", "settle=$(( SIMULATOR_BOOTED_AT + after - now ))",
-                  "ci/memory-sampler settle $(( settle > 0 ? settle : 0 )) ${fresh}",
-                  "start_seconds=$(( start_seconds + $(date +%s) - now ))", "}"],
-                 ready)
+    # Both the initial launch and a recovery reboot wait out the render server's post-boot burst, at most until 450 s
+    # after that boot (TAL-2705, TAL-3097), and on the native Duo shard a fresh second burst too, at most until 960 s
+    # after that boot (TAL-2708).
+    suite_run = shard["steps"][boot + 4]["run"]
+    helpers = suite_run[/^ *(?:settle_render_server|xctest_ready)\(\) \{\n.*?^ *xctest_recover\(\) \{\n.*?^ *\}/m]
+    refute_nil(helpers, "Missing xctest_ready/xctest_recover helpers in Test without building")
+    assert_hosted_render_server_settle(helpers)
     assert_equal("true", shard["steps"][boot]["with"]["wait_for_boot"].to_s)
     refute(shard["steps"].any? { |step| step["name"] == "Build for testing" }, "test jobs never build")
     steps = shard["steps"].map { |step| [step["name"] || step["uses"], step] }.to_h
@@ -461,5 +459,93 @@ class TestIOSRunnerTest < Minitest::Test
     assert_includes(workflow, "scripts/report-performance-metrics")
     reporter = File.read(File.expand_path("../scripts/report-performance-metrics", __dir__), encoding: "UTF-8")
     assert_includes(reporter, '"xcresulttool", "get", "test-results", "metrics"')
+  end
+
+  private
+
+  def assert_hosted_render_server_settle(helpers)
+    Dir.mktmpdir("hosted-settle-test") do |root|
+      bin, ci_dir, scripts_dir, temp_dir, home_dir = %w[bin ci scripts temp home].map { |name| File.join(root, name) }
+      [bin, ci_dir, scripts_dir, temp_dir, home_dir].each { |dir| Dir.mkdir(dir) }
+      clock, log = File.join(root, "clock"), File.join(root, "events.log")
+      File.write(File.join(bin, "date"), <<~'SH')
+        #!/bin/sh
+        if [ "$1" = "+%s" ]; then cat "$CLOCK"; else /bin/date "$@"; fi
+      SH
+      File.write(File.join(bin, "pkill"), "#!/bin/sh\necho \"pkill $*\" >> \"$LOG\"\n")
+      File.write(File.join(bin, "xcrun"), <<~'SH')
+        #!/bin/sh
+        echo "xcrun $*" >> "$LOG"
+        if [ "$1" = "simctl" ] && [ "$2" = "bootstatus" ]; then
+          echo 1600 > "$CLOCK"
+        fi
+      SH
+      File.write(File.join(ci_dir, "background"), "#!/bin/sh\necho \"background $*\" >> \"$LOG\"\n")
+      File.write(File.join(ci_dir, "hosted-test-shard"), "#!/bin/sh\necho --no-notifications\n")
+      File.write(File.join(ci_dir, "memory-sampler"), <<~'SH')
+        #!/bin/sh
+        echo "memory-sampler $*" >> "$LOG"
+        now=$(cat "$CLOCK")
+        echo $((now + 50)) > "$CLOCK"
+      SH
+      File.write(File.join(scripts_dir, "prepare-ui-simulator"), <<~'SH')
+        #!/bin/sh
+        echo "prepare $*" >> "$LOG"
+        if [ "${PREPARE_FAIL:-0}" = 1 ]; then exit 17; fi
+        now=$(cat "$CLOCK")
+        echo $((now + 40)) > "$CLOCK"
+      SH
+      [File.join(bin, "date"), File.join(bin, "pkill"), File.join(bin, "xcrun"),
+       File.join(ci_dir, "background"), File.join(ci_dir, "hosted-test-shard"),
+       File.join(ci_dir, "memory-sampler"), File.join(scripts_dir, "prepare-ui-simulator")].each { |p| File.chmod(0o755, p) }
+
+      run = lambda do |duo:, initial_clock:, command:, env: {}, expect_success: true|
+        File.write(File.join(temp_dir, "shard.json"), JSON.generate("duo" => duo))
+        File.write(clock, "#{initial_clock}\n")
+        File.write(log, "")
+        script = <<~SH
+          set -euo pipefail
+          SIMULATOR_BOOTED_AT=1000
+          simulator_id=SIM-1
+          start_seconds=10
+          #{helpers}
+          #{command}
+          printf 'BOOTED_AT=%s START_SECONDS=%s\n' "$SIMULATOR_BOOTED_AT" "$start_seconds"
+        SH
+        output, errors, status = Open3.capture3(
+          { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "HOME" => home_dir, "RUNNER_TEMP" => temp_dir,
+            "CLOCK" => clock, "LOG" => log }.merge(env),
+          "bash", "-c", script, chdir: root
+        )
+        assert_equal(expect_success, status.success?, "#{command} (duo=#{duo}) status=#{status.exitstatus}:\n#{output}\n#{errors}")
+        [File.read(log).lines.map(&:strip), output.strip]
+      end
+
+      events, state = run.call(duo: false, initial_clock: 1100, command: "xctest_ready")
+      assert_equal(["background wait simulator-prepare", "memory-sampler settle 350"], events)
+      assert_equal("BOOTED_AT=1000 START_SECONDS=60", state)
+
+      # Recovery reboots the simulator long after the initial boot (1500 > 1000 + 450); it must anchor the settle
+      # deadline to the recovery boot (1600) after prepare finishes (1640) and exclude the wait from start_seconds.
+      events, state = run.call(duo: false, initial_clock: 1500, command: "xctest_recover")
+      assert_includes(events, "prepare --no-notifications SIM-1")
+      assert_equal(["memory-sampler settle 410"], events.select { |line| line.start_with?("memory-sampler ") })
+      assert_operator(events.index("prepare --no-notifications SIM-1"), :<, events.index("memory-sampler settle 410"))
+      assert_equal("BOOTED_AT=1600 START_SECONDS=60", state)
+
+      events, state = run.call(duo: true, initial_clock: 1100, command: "xctest_ready")
+      assert_equal(["background wait simulator-prepare", "memory-sampler settle 350", "memory-sampler settle 810 fresh"], events)
+      assert_equal("BOOTED_AT=1000 START_SECONDS=110", state)
+
+      events, state = run.call(duo: true, initial_clock: 1500, command: "xctest_recover")
+      assert_equal(["memory-sampler settle 410", "memory-sampler settle 870 fresh"],
+                   events.select { |line| line.start_with?("memory-sampler ") })
+      assert_equal("BOOTED_AT=1600 START_SECONDS=110", state)
+
+      # xctest-launch calls xctest_recover inside `||`, where `set -e` is disabled; a failed prepare must still fail recovery.
+      events, _ = run.call(duo: false, initial_clock: 1500, command: "xctest_recover || exit $?",
+                           env: { "PREPARE_FAIL" => "1" }, expect_success: false)
+      assert_empty(events.select { |line| line.start_with?("memory-sampler ") })
+    end
   end
 end
