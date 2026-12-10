@@ -10,6 +10,8 @@ public enum SessionEventFrame: Equatable, Sendable {
     case changed(SessionsChange)
     case spokenTurnStarted(sessionID: String, streamID: String, turnID: String, source: String?)
     case talkCheckin(sessionID: String, text: String, workID: String)
+    /// TAL-3085: the turn's speech stream failed after its audio began and was cut off mid-reply.
+    case speechFailed(sessionID: String, turnID: String, failure: TalkVoiceFailure)
     /// TAL-1965: a decision review of the session changed; the chat rereads it and the session detail.
     case decisionReview(DecisionReviewEvent)
     /// TAL-1967: a proposal of the session changed; its card rereads it.
@@ -25,6 +27,11 @@ enum SessionEventFrameDecoder {
             guard let event = try? decoder.decode(Checkin.self, from: bytes),
                   !event.sessionId.isEmpty, !event.text.isEmpty, !event.workId.isEmpty else { return .ignored }
             return .talkCheckin(sessionID: event.sessionId, text: event.text, workID: event.workId)
+        }
+        if eventType == "speech_failed" {
+            guard let event = try? decoder.decode(SpeechFailed.self, from: bytes),
+                  !event.sessionId.isEmpty, !event.turnId.isEmpty else { return .ignored }
+            return .speechFailed(sessionID: event.sessionId, turnID: event.turnId, failure: event.condition)
         }
         guard let payload = try? decoder.decode(Payload.self, from: bytes) else {
             return .ignored
@@ -67,6 +74,12 @@ enum SessionEventFrameDecoder {
         let sessionId: String
         let text: String
         let workId: String
+    }
+
+    private struct SpeechFailed: Decodable {
+        let sessionId: String
+        let turnId: String
+        let condition: TalkVoiceFailure
     }
 }
 
@@ -188,6 +201,7 @@ public enum SessionEventsMonitor {
         onChange: @escaping @MainActor (SessionsChange) async -> Void,
         onSpokenTurn: @MainActor (String, String, String) -> Void = { _, _, _ in },
         onTalkCheckin: @MainActor (String, String) -> Void = { _, _ in },
+        onSpeechFailed: @MainActor (String, String, TalkVoiceFailure) -> Void = { _, _, _ in },
         onDecisionReview: @MainActor (DecisionReviewEvent) async -> Void = { _ in },
         onProposal: @MainActor (ProposalEvent) async -> Void = { _ in },
         onLiveChange: @MainActor (Bool) -> Void = { _ in },
@@ -221,6 +235,8 @@ public enum SessionEventsMonitor {
                     if !Task.isCancelled { onSpokenTurn(sessionID, streamID, turnID) }
                 case .talkCheckin(let sessionID, let text, _):
                     if !Task.isCancelled { onTalkCheckin(sessionID, text) }
+                case .speechFailed(let sessionID, let turnID, let failure):
+                    if !Task.isCancelled { onSpeechFailed(sessionID, turnID, failure) }
                 case .decisionReview(let event):
                     await onDecisionReview(event)
                 case .proposal(let event):

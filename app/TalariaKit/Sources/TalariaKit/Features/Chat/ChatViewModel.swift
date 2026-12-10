@@ -6001,7 +6001,7 @@ extension ChatViewModel {
                 // would be dropped anyway.
                 return
             }
-            let (spokenText, audioData) = await client.readAloudAudio(listenText)
+            let (spokenText, audioData, _) = await client.readAloudAudio(listenText)
 
             guard let self, !Task.isCancelled, self.activeListenRequestID == requestID else {
                 // Stopped or superseded while the fetch was in flight — the user no

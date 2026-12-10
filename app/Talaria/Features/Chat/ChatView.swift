@@ -1725,7 +1725,8 @@ struct ChatView: View {
     private var talkFullScreen: some View {
         if talkFullPresented {
             TalkModeFullScreen(talk: talk, title: displayTitle, subtitle: headerSubtitle, accentHex: talkAccentHex,
-                               hinge: windowHingeStatus, barEdge: talkBarEdge)
+                               hinge: windowHingeStatus, barEdge: talkBarEdge, notice: viewModel.currentNotice,
+                               dismissNotice: viewModel.dismissNotice)
                 .environment(\.talkModeIsShown, talkFullShown)
                 // ponytail: a short wait for the first layout; SwiftUI has no "laid out" hook to fade in on instead.
                 .task { try? await Task.sleep(for: .milliseconds(50)); talkFullShown = true }
@@ -1739,6 +1740,10 @@ struct ChatView: View {
             }
             .onChange(of: talkFullPresented) { _, presented in talk.fullScreenIsOnScreen = presented }
             .onChange(of: isTalkHere) { wasHere, isHere in talkActivityChanged(wasHere: wasHere, isHere: isHere) }
+            // TAL-3086: why Talk mode now speaks with the device voice.
+            .onChange(of: talk.notice) { _, notice in
+                if let notice, isTalkHere { viewModel.showNotice(notice.text, level: .warn) }
+            }
             .task {
                 guard voiceStart == .talkMode, !didAutoStartTalk else { return }
                 didAutoStartTalk = true

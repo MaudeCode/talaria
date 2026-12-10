@@ -123,8 +123,9 @@ public enum TalkCaptureError: Error, Equatable {
 @MainActor
 public protocol TalkSpeechProviding {
     func openSpeechStream(sessionID: String, turnID: String) async throws -> TalkSpeechStream
-    /// The read-aloud script of `text`, and its audio from `POST /api/tts` when the server's engine speaks it.
-    func readAloud(_ text: String) async -> (script: String, audio: Data?)
+    /// The read-aloud script of `text`, and its audio from `POST /api/tts` when `serverVoice` allows it and the server's
+    /// engine speaks it; `failure` is the condition the server named when it refused (TAL-3086).
+    func readAloud(_ text: String, serverVoice: Bool) async -> (script: String, audio: Data?, failure: TalkVoiceFailure?)
     func renderOnDevice(_ text: String) async throws -> Data
     func warmTranscription() async
     func timing() async -> TalkTiming
@@ -136,8 +137,35 @@ public enum TalkSpeechStream: Sendable {
     /// The provider cannot stream (`409 speech_stream_unsupported`), or the stream is otherwise unavailable: speak the
     /// finished reply.
     case unsupported
+    /// The server's voice failed before any audio and named why (TAL-3085): the finished reply speaks on the device.
+    case failed(TalkVoiceFailure)
     /// Nothing to speak (`204`).
     case empty
+}
+
+/// TAL-3085: why the server's voice failed, from a refused speech request or `speech_failed`. Quota and key refusals are
+/// permanent: every retry fails the same way until the account is fixed. `failed` may pass on a retry.
+public enum TalkVoiceFailure: String, Decodable, Hashable, Sendable {
+    case quotaExceeded = "tts_quota_exceeded"
+    case authFailed = "tts_auth_failed"
+    case failed = "tts_failed"
+
+    public var isPermanent: Bool { self != .failed }
+
+    /// What Talk mode shows, once per condition, when it falls back to the device voice (TAL-3086).
+    public var notice: String {
+        switch self {
+        case .quotaExceeded: String(localized: "Voice quota used up. Using the iPhone voice.")
+        case .authFailed: String(localized: "Voice key refused. Using the iPhone voice.")
+        case .failed: String(localized: "Server voice failed. Using the iPhone voice.")
+        }
+    }
+}
+
+/// A notice Talk mode shows; each one has its own `id`, so the same text shown again still counts as new.
+public struct TalkModeNotice: Equatable, Sendable {
+    public let id: Int
+    public let text: String
 }
 
 /// A player fed audio while it plays: the speech stream's MP3 parts.

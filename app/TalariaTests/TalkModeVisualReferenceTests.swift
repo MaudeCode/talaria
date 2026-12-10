@@ -28,9 +28,9 @@ final class TalkModeVisualReferenceTests: XCTestCase {
     }
 
     private func fullScreen(accent: String = HeaderLogoColor.defaultHex, hinge: SessionRunMonitor.HingeStatus? = nil,
-                            bar: HorizontalEdge? = nil) -> some View {
+                            bar: HorizontalEdge? = nil, notice: ChatNotice? = nil) -> some View {
         TalkModeFullScreen(talk: talk, title: "Tomorrow's schedule", subtitle: "Home", accentHex: accent, hinge: hinge,
-                           barEdge: bar)
+                           barEdge: bar, notice: notice)
             .environment(\.talkModeHoldsStill, true)
     }
 
@@ -62,6 +62,19 @@ final class TalkModeVisualReferenceTests: XCTestCase {
                 size: CGSize(width: 402, height: 76), colorScheme: scheme
             )
         }
+    }
+
+    /// TAL-3086: why the device voice now speaks, above the controls on the iPhone and beside the Duo's bar.
+    func testDeviceVoiceNoticeReferences() throws {
+        stage(.speaking)
+        let notice = ChatNotice(id: UUID(), text: TalkVoiceFailure.quotaExceeded.notice, level: .warn)
+        try VisualReference.assertMatchesReference(
+            fullScreen(notice: notice), named: "talk-full-notice", size: TalkModeLayout.phoneScreen, colorScheme: .dark
+        )
+        try VisualReference.assertMatchesReference(
+            fullScreen(hinge: .closed, bar: .trailing, notice: notice), named: "talk-duo-outer-portrait-notice",
+            size: HostedSize.duoOuter, colorScheme: .dark
+        )
     }
 
     /// The Duo mock's `MODES`, one arrangement per test, each from window size, bar side and hinge alone.

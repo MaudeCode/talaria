@@ -1,0 +1,12 @@
+## speech_failed
+SessionEventFrame.speechFailed
+  (sessionID: String, turnID: String, failure: TalkVoiceFailure)
+    sessionID: "session-abc"
+    turnID: "turn-abc"
+    failure: TalariaKit.TalkVoiceFailure.quotaExceeded
+## tts_auth_failed
+TalariaKit.TalkVoiceFailure.authFailed
+## tts_failed
+TalariaKit.TalkVoiceFailure.failed
+## tts_quota_exceeded
+TalariaKit.TalkVoiceFailure.quotaExceeded

@@ -27,6 +27,8 @@ public final class TalkModeController {
     /// other bar items step aside exactly that long and the bar has one owner (TAL-2919).
     public var fullScreenIsOnScreen = false
     public private(set) var endReason: TalkModeEndReason?
+    /// Why Talk mode now speaks with the device voice, once per condition each session (TAL-3086).
+    public private(set) var notice: TalkModeNotice?
     /// The chat the session belongs to, so only that chat presents it.
     public private(set) var conversationID: ObjectIdentifier?
 
@@ -88,6 +90,13 @@ public final class TalkModeController {
     /// Time on the barge-in watch's clock, counted in its ticks.
     @ObservationIgnored private var bargeInTime = Duration.zero
     @ObservationIgnored private var mutedByInterruption = false
+    /// The provider refused the server's voice for good this session, so `POST /api/tts` is not tried again (TAL-3086).
+    @ObservationIgnored private var voiceRefused = false
+    @ObservationIgnored private var noticedFailures: Set<TalkVoiceFailure> = []
+    @ObservationIgnored private var noticeCount = 0
+    /// The turn whose reply the speech stream plays, and whether the server cut it off mid-reply, and why when
+    /// `speech_failed` said (TAL-3086).
+    @ObservationIgnored private var streamedTurn: (id: String, cutOff: Bool, failure: TalkVoiceFailure?)?
     @ObservationIgnored private var spokeAttentionNotice = false
     /// What the pause for an approval or a clarification says; CarPlay's asks to finish on the iPhone (TAL-2269).
     @ObservationIgnored private var attentionNotice = TalkModeController.chatAttentionNotice
@@ -131,6 +140,10 @@ public final class TalkModeController {
         isPausedForAttention = false
         spokeAttentionNotice = false
         mutedByInterruption = false
+        voiceRefused = false
+        noticedFailures = []
+        notice = nil
+        streamedTurn = nil
         listeningFloor = TalkListeningFloor(voiceLevel: Self.voiceThreshold)
         listeningTime = .zero
         size = defaults.string(forKey: TalkModeSize.storageKey).flatMap(TalkModeSize.init) ?? .full
@@ -353,7 +366,8 @@ public final class TalkModeController {
     }
 
     /// Speaks the reply from the server's stream as soon as its first part arrives. A provider that cannot stream
-    /// speaks the finished reply through `POST /api/tts`, then the on-device voice.
+    /// speaks the finished reply through `POST /api/tts`, then the on-device voice; a server voice that failed speaks it
+    /// on the device, as does a stream the server cut off mid-reply once what arrived has played (TAL-3086).
     private func speakReply(_ generation: Int) async {
         guard let conversation, let sessionID = conversation.talkSessionID, let turnID = conversation.talkTurnID else {
             return await listenAfterTurn(generation)
@@ -363,6 +377,7 @@ public final class TalkModeController {
         switch stream {
         case .audio(let parts):
             let player = makeStreamPlayer()
+            streamedTurn = (turnID, false, nil)
             speechFeed = Task { [weak self] in
                 var started = false
                 do {
@@ -373,28 +388,29 @@ public final class TalkModeController {
                         if !started {
                             started = true
                             self.activePlayer = player
-                            self.beginSpeaking(player, generation)
+                            self.beginSpeaking(player, generation, streamed: true)
                         }
                     }
                 } catch {
                     guard let self, self.generation == generation, !(error is CancellationError) else { return }
-                    return self.end(.failed(Self.playbackFailure))
+                    self.streamedTurn?.cutOff = true
                 }
                 guard let self, self.generation == generation else { return }
                 player.finishInput()
-                if !started {
-                    // The stream ended before any audio: nothing was spoken.
-                    await self.listenAfterTurn(generation)
-                }
+                // The stream ended before any audio: nothing was spoken.
+                if !started { await self.finishStreamedTurn(generation) }
             }
         case .unsupported:
             await speakFinishedReply(generation)
+        case .failed(let failure):
+            noteVoiceFailure(failure)
+            await speakFinishedReply(generation, serverVoice: false)
         case .empty:
             await listenAfterTurn(generation)
         }
     }
 
-    private func speakFinishedReply(_ generation: Int) async {
+    private func speakFinishedReply(_ generation: Int, serverVoice: Bool = true) async {
         guard await turnFinished(generation) else { return }
         // CarPlay and a locked phone have no chat screen syncing the transcript, so a wakeup's reply is read afresh.
         if Self.replyText(conversation) == nil {
@@ -403,7 +419,7 @@ public final class TalkModeController {
         }
         guard let speech = conversation?.talkSpeech, let text = Self.replyText(conversation) else { return await listen(generation) }
         stopCheckin()
-        let player = await readAloud(text, speech: speech)
+        let player = await readAloud(text, speech: speech, serverVoice: serverVoice)
         guard self.generation == generation else { return }
         guard let player else { return end(.failed(Self.playbackFailure)) }
         activePlayer = player
@@ -415,14 +431,17 @@ public final class TalkModeController {
         return text
     }
 
-    private func beginSpeaking(_ player: any ListenAudioPlaying, _ generation: Int) {
+    /// `streamed`: the speech stream's player, whose reply may still finish on the device.
+    private func beginSpeaking(_ player: any ListenAudioPlaying, _ generation: Int, streamed: Bool = false) {
         guard let conversation else { return }
         thinkingTone.stop()
         let started = conversation.playTalkAudio(player) { [weak self] in
             guard let self, self.generation == generation else { return }
             self.stopCheckin()
             self.activePlayer = nil
-            guard !player.didFail else { return self.end(.failed(Self.playbackFailure)) }
+            let failed = player.didFail
+            if streamed { Task { await self.finishStreamedTurn(generation, playerFailed: failed) }; return }
+            guard !failed else { return self.end(.failed(Self.playbackFailure)) }
             Task { await self.listenAfterTurn(generation) }
         }
         guard started else { return end(.failed(Self.playbackFailure)) }
@@ -430,6 +449,27 @@ public final class TalkModeController {
         state = .speaking
         captionIsDimmed = false
         caption = conversation.talkReplyText ?? ""
+    }
+
+    /// The stream's audio has played. A stream the server cut off mid-reply finishes the reply on the device: the
+    /// whole reply, since no sentence boundary says what the audio covered (TAL-3086).
+    private func finishStreamedTurn(_ generation: Int, playerFailed: Bool = false) async {
+        let turn = streamedTurn
+        streamedTurn = nil
+        guard let turn, turn.cutOff else {
+            if playerFailed { return end(.failed(Self.playbackFailure)) }
+            return await listenAfterTurn(generation)
+        }
+        noteVoiceFailure(turn.failure ?? .failed)
+        await speakFinishedReply(generation, serverVoice: false)
+    }
+
+    /// Remembers a permanent refusal and shows each condition's notice once a session (TAL-3086).
+    private func noteVoiceFailure(_ failure: TalkVoiceFailure) {
+        if failure.isPermanent { voiceRefused = true }
+        guard noticedFailures.insert(failure).inserted else { return }
+        noticeCount += 1
+        notice = TalkModeNotice(id: noticeCount, text: failure.notice)
     }
 
     /// The next recording starts only once the reply has played and the turn has finished.
@@ -647,6 +687,8 @@ public final class TalkModeController {
                 self.receiveSpokenWakeup(sessionID: sessionID, streamID: streamID, turnID: turnID, in: conversation)
             }, onTalkCheckin: { sessionID, text in
                 self?.receiveCheckin(sessionID: sessionID, text: text)
+            }, onSpeechFailed: { sessionID, turnID, failure in
+                self?.receiveSpeechFailure(sessionID: sessionID, turnID: turnID, failure: failure)
             })
         }
     }
@@ -662,6 +704,16 @@ public final class TalkModeController {
         // once the turn has finished, its reply is being prepared to speak.
         if state == .thinking, conversation?.talkTurnIsRunning != true { return false }
         return !listeningFloor.isVoice(recognizer.talkInputLevel)
+    }
+
+    /// TAL-3085: the server cut a turn's speech stream off mid-reply. A permanent refusal also stops `POST /api/tts`
+    /// for the rest of the session; the stream's own end finishes the reply on the device.
+    func receiveSpeechFailure(sessionID: String, turnID: String, failure: TalkVoiceFailure) {
+        guard isActive, conversation?.talkSessionID == sessionID else { return }
+        if failure.isPermanent { voiceRefused = true }
+        guard streamedTurn?.id == turnID else { return }
+        streamedTurn?.cutOff = true
+        streamedTurn?.failure = failure
     }
 
     func receiveCheckin(sessionID: String, text: String) {
@@ -740,9 +792,11 @@ public final class TalkModeController {
         if resume == .thinking, timing.thinkingSound { thinkingTone.start() }
     }
 
-    private func readAloud(_ text: String, speech: any TalkSpeechProviding) async -> (any ListenAudioPlaying)? {
-        let (script, served) = await speech.readAloud(text)
+    /// `serverVoice` false speaks on the device without trying `POST /api/tts`, as does a provider that refused for good.
+    private func readAloud(_ text: String, speech: any TalkSpeechProviding, serverVoice: Bool = true) async -> (any ListenAudioPlaying)? {
+        let (script, served, failure) = await speech.readAloud(text, serverVoice: serverVoice && !voiceRefused)
         guard !Task.isCancelled else { return nil }
+        if let failure { noteVoiceFailure(failure) }
         if let served, let player = try? makeDataPlayer(served) { return player }
         // Audio the player cannot decode falls back to the on-device voice, as Listen does.
         guard let device = try? await speech.renderOnDevice(script), !Task.isCancelled else { return nil }

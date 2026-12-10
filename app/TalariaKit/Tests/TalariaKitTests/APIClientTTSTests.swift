@@ -60,17 +60,24 @@ final class APIClientTTSTests: APIClientTestCase {
         XCTAssertEqual(received, audio)
     }
 
-    /// Nothing to speak is `.empty`; every refusal falls back to speaking the finished reply.
+    /// Nothing to speak is `.empty`; a failure that names its condition is `.failed` (TAL-3085); every other refusal
+    /// falls back to speaking the finished reply.
     func testSpeechStreamRefusalsFallBackAndNothingToSpeakIsEmpty() async throws {
-        for (status, expectsEmpty) in [(204, true), (409, false), (503, false), (429, false), (404, false)] {
-            let client = makeClient { request in
-                return apiTestJSONResponse(#"{"error": "no", "code": "speech_stream_unsupported"}"#, statusCode: status, for: request)
+        let unsupported = #"{"error": "no", "code": "speech_stream_unsupported"}"#
+        let refused = #"{"error": "The speech provider's quota is used up", "condition": "tts_quota_exceeded"}"#
+        let failed = #"{"error": "Text-to-speech generation failed", "condition": "tts_failed"}"#
+        let cases = [(204, unsupported, "empty"), (409, unsupported, "unsupported"), (503, unsupported, "unsupported"),
+                     (429, unsupported, "unsupported"), (404, unsupported, "unsupported"),
+                     (503, refused, "failed tts_quota_exceeded"), (502, failed, "failed tts_failed")]
+        for (status, body, expected) in cases {
+            let client = makeClient { request in apiTestJSONResponse(body, statusCode: status, for: request) }
+            let outcome = switch try await client.openSpeechStream(sessionID: "session-1", turnID: "spoken-turn") {
+            case .empty: "empty"
+            case .unsupported: "unsupported"
+            case .failed(let failure): "failed \(failure.rawValue)"
+            case .audio: "audio"
             }
-            switch try await client.openSpeechStream(sessionID: "session-1", turnID: "spoken-turn") {
-            case .empty: XCTAssertTrue(expectsEmpty, "\(status)")
-            case .unsupported: XCTAssertFalse(expectsEmpty, "\(status)")
-            case .audio: XCTFail("\(status) is not audio")
-            }
+            XCTAssertEqual(outcome, expected, "\(status) \(body)")
         }
     }
 
