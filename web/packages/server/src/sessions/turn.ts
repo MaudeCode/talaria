@@ -1276,7 +1276,6 @@ export class TurnRunner {
                   Object.assign(tc, { done: true, progress: null, snippet: complete.preview, is_error: complete.is_error, duration: complete.duration ?? null, ...(complete.result_view ? { result_view: complete.result_view } : {}), ...(editDiff ? { edit_diff: editDiff } : {}), ...(processId ? { process_id: processId } : {}) })
                 }
                 this.registry.noteToolEvent(streamId, receivedAt, false, tc)
-                if (opts.voiceTurn && liveToolCalls.every((call) => call.done)) deps.talkCheckins.stop(sessionId, talkProfile, streamId)
                 if (startsBackgroundWork(data.name, rawResult)) deps.onBackgroundWork?.(sessionId, s.profile ?? null)
                 const id = (tc && toolIds.get(tc)) || str(data.tid) || mintToolId()
                 this.lastCompletedTool.set(streamId, id)
