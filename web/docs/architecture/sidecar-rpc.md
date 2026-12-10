@@ -439,7 +439,9 @@ and at most 8 MiB of MP3, WAV or FLAC audio; only MP3 parts may be concatenated.
 Every synthesis exit removes temporary files. `/api/tts` keeps the spoken-text
 normalizer, validation, per-client limiter and `tts_unconfigured` fallback, maps
 rate percentages to speed [0.5, 2], and validates but ignores pitch. Provider errors
-are logged privately and returned as a generic 502. Node sends no provider request.
+are logged privately and returned as a generic 502 `tts_failed`, or 503 with
+`tts_quota_exceeded` or `tts_auth_failed` when the provider refuses for good
+(TAL-3085). Node sends no provider request.
 
 `GET /api/sessions/{session_id}/speech` (TAL-2853) speaks a turn's reply while it
 is written, as one chunked `audio/mpeg` response. It is a session read. Without
@@ -447,15 +449,21 @@ is written, as one chunked `audio/mpeg` response. It is a session read. Without
 then the run's live frames. With `turn=<stream_id>` it reads that run's journal.
 Only the transcript's reply prose is spoken: `token` text and non-echo
 `interim_assistant` text, never reasoning or tool frames. A `tool` frame ends the
-current text, so prose on each side of a call is spoken in order. The prose is
+current text, so prose on each side of a call is spoken in order. A final
+answer the provider never streamed reaches the speech stream as the `done` frame's
+`speech_text` (audio tags kept; display streams strip it), and is spoken when no
+`token` since the last `tool` or `interim_assistant` frame already said it
+(TAL-3085). A background turn's silence marker is never spoken. The prose is
 cut at sentence ends outside code fences: the first segment at the first
 sentence end, later segments grouping sentences up to 250 characters. Each
 segment goes through the spoken-text normalizer, then `tts.synthesize` with the
 profile's `tts.provider`; an empty result is skipped. At most two segments are
 in flight, and parts are written in text order. A first part other than MP3
 answers `409 speech_stream_unsupported` before any audio, and clients fall back
-to `/api/tts` on the finished reply. A later synthesis failure ends the response
-and is logged privately. The `/api/tts` limiter does not apply. Each principal
+to `/api/tts` on the finished reply. A synthesis failure before any audio answers
+like `/api/tts`. A later one aborts the response, so the chunked body never ends
+cleanly, logs the cause privately, and sends `speech_failed` (`{session_id,
+turn_id, condition}`) to the session's Talk listeners (TAL-3085). The `/api/tts` limiter does not apply. Each principal
 holds one stream per session: a newer request ends the older one and takes its
 slot. A principal holds at most two streams across its sessions, so at most four
 syntheses, and a request for a third session answers `429 speech_stream_limit`.
@@ -471,7 +479,8 @@ a time in text order. The run's end pushes `end`. ElevenLabs' MP3 chunks are
 written to the response as they arrive, and its delivery carries across sentences.
 A failure before the first chunk (refused, unreachable, rejected key, an older
 sidecar) is logged privately, and the same turn is spoken per segment from its
-start. A failure after it ends the response like a synthesis failure. A Stop,
+start, unless the provider refused for good (`tts_quota_exceeded`,
+`tts_auth_failed`), which answers at once. A failure after it ends the response like a synthesis failure. A Stop,
 disconnect or newer request cancels the dialogue call, and the cancel closes the
 socket. A request past the stream limit never opens one. `?turn=` replays use the
 same path.
