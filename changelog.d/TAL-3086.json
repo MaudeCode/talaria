@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "When the server's voice is out of quota, has its key refused or fails, Talk mode now says why and switches to the device or browser voice at once, instead of retrying in vain on every reply.",
+      "highlight": false,
+      "components": [
+        "app",
+        "web"
+      ]
+    },
+    {
+      "category": "Fixed",
+      "summary": "A Talk mode reply whose spoken audio is cut off partway is now finished in the device or browser voice, and the conversation carries on instead of ending.",
+      "highlight": false,
+      "components": [
+        "app",
+        "web"
+      ]
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type
 import { Mic, Square, ArrowUp, ListPlus, Layers, CornerUpRight, SkipForward, Send } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
-import type { CommandDecision, Session, Settings } from '@maudecode/talaria-web-contracts'
+import type { CommandDecision, Session, Settings, TtsFailureCondition } from '@maudecode/talaria-web-contracts'
 import type { ExecutionMode, OwnerActionRequest } from '@maudecode/talaria-web-contracts'
 import { adoptTurn, cancelTurn, getStreamContext, retryPendingTurn, startTurn } from '../../stream/connection'
 import { forgetOwnSteer, onReturnToComposer, rememberOwnSteer, returnToComposer } from './composerReturn'
@@ -650,6 +650,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const { run: runCommand, notice: commandNotice } = useCommandOutput(sessionId)
   const commandDecision = useCommandDecision(text, sessionId, !room && !readOnly)
 
+  // TAL-3086: why Talk mode now speaks in the browser voice, once per condition.
+  const talkVoiceNotice = (condition: TtsFailureCondition) => { showToast(condition === 'tts_quota_exceeded' ? m.talk_voice_quota() : condition === 'tts_auth_failed' ? m.talk_voice_auth() : m.talk_voice_failed(), 6000) }
   const dictationError = (kind: DictationErrorKind, detail: string) => { showToast(kind === 'denied' ? m.mic_denied() : kind === 'no_speech' ? m.mic_no_speech() : kind === 'network' ? m.mic_network() : m.mic_error() + detail, 3000, 'error') }
 
   // TAL-2855: Talk mode. Offered where the microphone button is (live dictation or browser recognition), hidden by
@@ -707,7 +709,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     const talkTiming = { endOfSpeechMs: t.end_of_speech_ms, thinkingSound: t.thinking_sound, bargeIn: t.barge_in ? { graceMs: t.barge_in_grace_ms, multiplier: t.barge_in_threshold_multiplier } : null }
     const media = createTalkMedia({ live: liveOffered, warm: !!transcribe?.warm_supported, lang: document.documentElement.lang || 'en-US', endOfSpeechMs: talkTiming.endOfSpeechMs, notice: m.talk_needs_you(), onLost: () => getTalkSession()?.mute(), onError: dictationError })
     talkSender.send = sendSpoken
-    startTalk({ ...media, send: sendThroughOwner, stopTurn: (id, streamId) => { void cancelTurn(id, streamId) }, now: () => performance.now(), timer: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id) } },
+    startTalk({ ...media, voiceNotice: talkVoiceNotice, send: sendThroughOwner, stopTurn: (id, streamId) => { void cancelTurn(id, streamId) }, now: () => performance.now(), timer: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id) } },
       talkTiming, sessionId)
   }
   // The live turn feeds the reply's text and end; an approval or clarification pauses listening until it is answered.
