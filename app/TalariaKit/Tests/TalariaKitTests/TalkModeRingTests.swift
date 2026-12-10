@@ -38,4 +38,26 @@ final class TalkModeRingTests: XCTestCase {
         XCTAssertEqual(frame.amp, 0.1 + (1 - 0.1) * 0.12, accuracy: 1e-9)
         XCTAssertEqual(from.eased(toward: goal, over: 30).amp, 1, accuracy: 1e-6)
     }
+
+    /// TAL-3084: CarPlay replays a pre-rendered cycle, so the bars and the envelope at the cycle's end are those at its
+    /// start, while the bars still move within it.
+    func testLoopingMotionRepeatsEachCycle() {
+        let cycle = 2.5
+        let motion = TalkModeRing.Motion.looping(over: cycle)
+        for state in [TalkModeState.listening, .thinking, .speaking] {
+            let ring = TalkModeRing.goal(for: state, isVoiced: false)
+            for start in [0.0, 0.7] {
+                let first = ring.bars(at: start, level: 1, motion: motion)
+                let looped = ring.bars(at: start + cycle, level: 1, motion: motion)
+                for (bar, again) in zip(first, looped) {
+                    XCTAssertEqual(bar.length, again.length, accuracy: 1e-9, "\(state)")
+                    XCTAssertEqual(bar.opacity, again.opacity, accuracy: 1e-9, "\(state)")
+                }
+                let halfway = ring.bars(at: start + cycle / 2, level: 1, motion: motion)
+                XCTAssertGreaterThan(zip(first, halfway).map { abs($0.length - $1.length) }.max() ?? 0, 1, "\(state) moves")
+            }
+        }
+        XCTAssertEqual(TalkModeRing.envelope(at: 0.4, motion: motion), TalkModeRing.envelope(at: 0.4 + cycle, motion: motion),
+                       accuracy: 1e-9)
+    }
 }
