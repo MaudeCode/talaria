@@ -356,6 +356,23 @@ def _backend_identity(row, homes, identity):
     return home, profiles.pop()
 
 
+def _systemd_backend_owner(ancestors, dashboard):
+    owner_for_pid = getattr(dashboard, '_systemd_owner_for_pid', None)
+    if callable(owner_for_pid):
+        for pid in ancestors:
+            owner = owner_for_pid(pid)
+            if owner:
+                unit, scope = owner
+                if unit:
+                    return pid, unit, scope
+        return None
+    for pid in ancestors:
+        unit = dashboard._get_systemd_service_for_pid(pid)
+        if unit:
+            return pid, unit, None
+    return None
+
+
 def backend_entry(row, homes, pause, identity):
     from hermes_cli import main_dashboard as dashboard
     from hermes_cli import update_inventory
@@ -376,12 +393,13 @@ def backend_entry(row, homes, pause, identity):
         entry.update(kind='launchd', domain=domain, label=label, service_pid=service_pid,
                      plist=_plist(domain, label, argv, dashboard))
     else:
-        service_pid = next((p for p in ancestors if dashboard._get_systemd_service_for_pid(p)), None)
-        if service_pid is None:
+        systemd_owner = _systemd_backend_owner(ancestors, dashboard)
+        if systemd_owner is None:
             raise RuntimeError(f"Agent backend PID {row['pid']} has no manageable supervised service; stop it through its owner.")
-        unit = dashboard._get_systemd_service_for_pid(service_pid)
+        service_pid, unit, scope = systemd_owner
         cgroup = dashboard._get_pid_cgroup_path(service_pid)
-        scope = dashboard._extract_scope_from_cgroup(cgroup or '')
+        if scope is None:
+            scope = dashboard._extract_scope_from_cgroup(cgroup or '')
         if scope not in {'user', 'system'} or pause._manage_cmd(scope) is None:
             raise RuntimeError(f'{unit} scope/management authority is unverified.')
         from hermes_cli.update_fleet_scope import systemd_unit_hermes_home

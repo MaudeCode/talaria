@@ -3953,3 +3953,89 @@ def test_marker_unlink_failure_preserves_operation_until_runtime_completion(muta
     assert completed['update_operation']['operation_id'] == operation['operation_id']
     assert completed['update_operation']['recovered_revision'] == model['target']
     assert 'transaction' not in completed
+
+
+def _systemd_backend_case(supervised_inventory, monkeypatch, *, cgroup, manage_cmd, owner_for_pid=None):
+    _, home, pause, identity, _, _, modules = supervised_inventory
+    pause._manage_cmd = manage_cmd
+    dash = modules['hermes_cli.main_dashboard']
+    dash._loaded_launchd_backend_jobs = lambda: []
+    if owner_for_pid is not None:
+        dash._systemd_owner_for_pid = owner_for_pid
+    dash._get_systemd_service_for_pid = lambda pid: 'hermes-dashboard.service' if pid == 41003 else None
+    dash._get_pid_cgroup_path = lambda pid: cgroup
+    dash._extract_scope_from_cgroup = lambda group: 'user' if '/user.slice/' in group else None
+    modules['hermes_cli.update_inventory']._serve_unit_matches_profile = (
+        lambda profile, unit: profile == 'default' and unit == 'hermes-dashboard.service'
+    )
+    observed_cmds = []
+    fake_module(
+        monkeypatch,
+        'hermes_cli.update_fleet_scope',
+        systemd_unit_hermes_home=lambda command, unit: (observed_cmds.append(command), str(home))[1],
+    )
+    row = dict(purpose='dashboard', pid=41004, create_time=1, hermes_home=str(home),
+               profile='default', host='127.0.0.1', port=9417, argv='hermes dashboard')
+    return row, home, pause, identity, observed_cmds
+
+
+@pytest.mark.parametrize('manager,expected_cmd', [
+    ('system', ['systemctl']),
+    ('user', ['systemctl', '--user']),
+], ids=['system', 'user'])
+def test_systemd_backend_resolves_custom_slice_scope_via_systemd_owner_for_pid(
+    supervised_inventory, monkeypatch, manager, expected_cmd
+):
+    from talaria_sidecar import agent_services as services
+    row, home, pause, identity, observed_cmds = _systemd_backend_case(
+        supervised_inventory,
+        monkeypatch,
+        cgroup='/custom.slice/hermes-dashboard.service',
+        manage_cmd=lambda scope: expected_cmd if scope == manager else None,
+        owner_for_pid=lambda pid: ('hermes-dashboard.service', manager) if pid == 41003 else None,
+    )
+    entry = services.backend_entry(row, {home}, pause, identity)
+    assert (entry['kind'], entry['unit'], entry['scope'], entry['cgroup'], entry['service_pid'], entry['pid']) == (
+        'systemd', 'hermes-dashboard.service', manager, '/custom.slice/hermes-dashboard.service', 41003, 41004
+    )
+    assert observed_cmds == [expected_cmd]
+
+
+@pytest.mark.parametrize('case', [
+    'older-standard-cgroup',
+    'older-custom-slice',
+    'owner-unknown-scope',
+    'owner-invalid-scope',
+    'unmanageable-scope',
+])
+def test_systemd_backend_scope_fallback_and_fail_closed(supervised_inventory, monkeypatch, case):
+    from talaria_sidecar import agent_services as services
+    owner_for_pid = {
+        'owner-unknown-scope': lambda pid: ('hermes-dashboard.service', None) if pid == 41003 else None,
+        'owner-invalid-scope': lambda pid: ('hermes-dashboard.service', 'unknown') if pid == 41003 else None,
+        'unmanageable-scope': lambda pid: ('hermes-dashboard.service', 'system') if pid == 41003 else None,
+    }.get(case)
+    row, home, pause, identity, observed_cmds = _systemd_backend_case(
+        supervised_inventory,
+        monkeypatch,
+        cgroup=(
+            '/user.slice/user@1000.service/hermes-dashboard.service'
+            if case == 'older-standard-cgroup'
+            else '/custom.slice/hermes-dashboard.service'
+        ),
+        manage_cmd=(
+            lambda scope: None if case == 'unmanageable-scope'
+            else (['systemctl', '--user'] if scope == 'user' else ['systemctl'])
+        ),
+        owner_for_pid=owner_for_pid,
+    )
+    if case == 'older-standard-cgroup':
+        entry = services.backend_entry(row, {home}, pause, identity)
+        assert (entry['kind'], entry['unit'], entry['scope'], entry['service_pid'], entry['pid']) == (
+            'systemd', 'hermes-dashboard.service', 'user', 41003, 41004
+        )
+        assert observed_cmds == [['systemctl', '--user']]
+    else:
+        with pytest.raises(RuntimeError, match=r'hermes-dashboard\.service scope/management authority is unverified\.'):
+            services.backend_entry(row, {home}, pause, identity)
+        assert observed_cmds == []
