@@ -361,8 +361,9 @@ export const TTS_METHODS = {
     result: z.object({ voices: z.array(z.object({ voice_id: z.string(), name: z.string(), detail: z.string().nullable(), preview_url: z.string().nullable() })), next_page: z.string().nullable() }),
   },
   /**
-   * TAL-2907: one ElevenLabs Text to Dialogue websocket for a spoken reply, refused (`tts_dialogue_unavailable`) unless the
-   * profile speaks ElevenLabs v3 or v4 with a key. Emits `ready` with the `stream_id` that `tts.dialogue_push` feeds, then
+   * TAL-2907: one ElevenLabs websocket for a spoken reply, refused (`tts_dialogue_unavailable`) unless the profile speaks
+   * ElevenLabs with a key and a v3 or v4 model (Text to Dialogue) or, TAL-3139, Flash or Turbo v2.5 (Text to Speech, which
+   * takes the reply word by word). Emits `ready` with the `stream_id` that `tts.dialogue_push` feeds, then
    * each MP3 chunk as `audio` while ElevenLabs produces it, and returns once ElevenLabs finishes after `end`. The sidecar
    * keeps the socket alive while no text arrives; cancelling the call closes it.
    */
@@ -374,8 +375,12 @@ export const TTS_METHODS = {
       z.object({ event: z.literal('audio'), data: z.object({ audio_b64: z.string() }) }),
     ]),
   },
-  /** TAL-2907: speak `text` now on an open `tts.dialogue_stream`, in order; `end` closes the reply. */
-  'tts.dialogue_push': { params: z.object({ stream_id: z.string().min(1), text: z.string().max(5000).optional(), end: z.boolean().optional() }), result: z.object({ ok: z.literal(true) }) },
+  /**
+   * TAL-2907: speak `text` on an open `tts.dialogue_stream`, in order; `end` closes the reply. TAL-3139: `text` is the reply
+   * as written, which the sidecar turns into the Agent's read-aloud script (`text.spoken`'s) before ElevenLabs hears it; a
+   * Text to Speech stream speaks what waits when `flush` asks (a tool call) or ElevenLabs has enough.
+   */
+  'tts.dialogue_push': { params: z.object({ stream_id: z.string().min(1), text: z.string().max(5000).optional(), flush: z.boolean().optional(), end: z.boolean().optional() }), result: z.object({ ok: z.literal(true) }) },
 } as const
 
 // ── stt ────────────────────────────────────────────────────────────────

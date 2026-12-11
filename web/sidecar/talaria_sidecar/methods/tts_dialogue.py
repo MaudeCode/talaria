@@ -1,9 +1,11 @@
-"""``tts.dialogue_stream`` / ``tts.dialogue_push``: one ElevenLabs Text to Dialogue websocket per spoken reply (TAL-2907).
+"""``tts.dialogue_stream`` / ``tts.dialogue_push``: one ElevenLabs websocket per spoken reply (TAL-2907, TAL-3139).
 
 Approved exception to the Agent-only speech policy, the second after TAL-2262's Edge voice: the Agent has no
 ElevenLabs websocket, so the sidecar opens one with the profile's Agent config, the Agent's key resolver and TLS
 context, and the Agent's ``websockets`` client. The key never leaves this process. ``tts.dialogue_stream`` owns the
-socket and relays its audio as ``audio`` frames; ``tts.dialogue_push`` feeds it the reply sentence by sentence.
+socket and relays its audio as ``audio`` frames; ``tts.dialogue_push`` feeds it the reply, as the Agent's read-aloud
+script. A v3 or v4 model speaks over Text to Dialogue, sentence by sentence; Flash and Turbo v2.5 over Text to Speech,
+word by word, ElevenLabs choosing when to speak.
 """
 from __future__ import annotations
 
@@ -12,18 +14,23 @@ import re
 import secrets
 import threading
 import time
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
+from .text import spoken
 from .tts import failure
 
 DIALOGUE_PATH = '/v1/text-to-dialogue/stream-input'
+WORDS_PATH = '/v1/text-to-speech/{voice}/stream-input'
 DEFAULT_WSS = 'wss://api.elevenlabs.io'
 OUTPUT_FORMAT = 'mp3_44100_128'
 # Text to Dialogue takes only models whose id starts with eleven_v3 or eleven_v4.
 DIALOGUE_MODEL = re.compile(r'eleven_v[34](?:_|$)')
+# TAL-3139: Text to Speech streams these word by word, ElevenLabs speaking once this many characters wait.
+WORDS_MODEL = re.compile(r'eleven_(?:flash|turbo)_v2_5$')
+CHUNK_LENGTH_SCHEDULE = [50, 90, 120, 150]
 # ElevenLabs closes a socket after 20 s without a client message; a tool call can be silent for longer.
 KEEP_ALIVE_SECONDS = 10.0
 OPEN_TIMEOUT_SECONDS = 10.0
@@ -32,6 +39,8 @@ FINAL_TIMEOUT_SECONDS = 60.0
 # One ElevenLabs message: a base64 audio chunk is far smaller.
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 MAX_PUSH_CHARS = 5000
+# The Agent's ``prepare_spoken_text`` cap, which the server's ``text.spoken`` caller applies too.
+SPOKEN_MAX_CHARS = 4000
 _POLL_SECONDS = 0.25
 
 
@@ -89,8 +98,9 @@ def _default_voice() -> str:
     return ''
 
 
-def target() -> tuple[str, str, str]:
-    """The profile's dialogue socket URL, voice and key; refused unless it speaks ElevenLabs v3/v4 with a key."""
+def target() -> tuple[str, str, str, bool]:
+    """The profile's socket URL, voice, key and whether it takes words; refused unless it speaks ElevenLabs v3/v4 or
+    Flash/Turbo v2.5 with a key."""
     from tools import tts_tool
 
     from .tts import elevenlabs_key
@@ -101,8 +111,10 @@ def target() -> tuple[str, str, str]:
     eleven = config.get('elevenlabs')
     eleven = eleven if isinstance(eleven, dict) else {}
     model = str(eleven.get('model_id') or '').strip()
-    if not DIALOGUE_MODEL.match(model):
-        raise RpcError('The dialogue stream needs an ElevenLabs v3 or v4 model', condition='tts_dialogue_unavailable')
+    words = bool(WORDS_MODEL.match(model))
+    if not words and not DIALOGUE_MODEL.match(model):
+        raise RpcError('The dialogue stream needs an ElevenLabs v3, v4, Flash v2.5 or Turbo v2.5 model',
+                       condition='tts_dialogue_unavailable')
     voice = str(eleven.get('voice_id') or '').strip() or _default_voice()
     key = elevenlabs_key(tts_tool)
     if not voice or not key:
@@ -112,15 +124,27 @@ def target() -> tuple[str, str, str]:
     host = str(eleven.get('wss_url') or '').strip().rstrip('/') or re.sub(r'^http', 'ws', base_url) or DEFAULT_WSS
     if not host.startswith(('wss://', 'ws://')):
         raise RpcError('tts.elevenlabs.wss_url must be a ws:// or wss:// URL', condition='tts_dialogue_unavailable')
-    return f'{host}{DIALOGUE_PATH}?{urlencode({"model_id": model, "output_format": OUTPUT_FORMAT})}', voice, key
+    path = WORDS_PATH.format(voice=quote(voice, safe='')) if words else DIALOGUE_PATH
+    return f'{host}{path}?{urlencode({"model_id": model, "output_format": OUTPUT_FORMAT})}', voice, key, words
+
+
+def spoken_text(text: str) -> str:
+    """TAL-3139: the Agent's read-aloud script for ``text``, as ``text.spoken`` gives it; the text as written without it."""
+    try:
+        text = spoken(text)['spoken_text']
+    except Exception:  # noqa: BLE001 - an Agent without it speaks the text as written, as the server did
+        pass
+    return text[:SPOKEN_MAX_CHARS].rstrip()
 
 
 class Dialogue:
-    """One open socket: pushes from ``tts.dialogue_push`` and the owner's keep-alives share its send lock."""
+    """One open socket: pushes from ``tts.dialogue_push`` and the owner's keep-alives share its send lock. ``words``:
+    the Text to Speech socket, which takes text as it is written and speaks once enough waits or a flush asks."""
 
-    def __init__(self, socket: Socket, voice: str):
+    def __init__(self, socket: Socket, voice: str, words: bool = False):
         self.socket = socket
         self.voice = voice
+        self.words = words
         self.ended_at: float | None = None
         self.last_sent = self.last_heard = time.monotonic()
         self._lock = threading.Lock()
@@ -130,15 +154,34 @@ class Dialogue:
             self.socket.send(json.dumps(message))
             self.last_sent = time.monotonic()
 
-    def push(self, text: str, end: bool) -> None:
+    def open(self) -> None:
+        if self.words:
+            self.send({'text': ' ', 'generation_config': {'chunk_length_schedule': CHUNK_LENGTH_SCHEDULE}})
+        else:
+            self.send({'voices': [self.voice]})
+
+    def keep_alive(self) -> None:
+        self.send({'text': ' '} if self.words else {'keep_alive': True})
+
+    def push(self, text: str, flush: bool, end: bool) -> None:
         if self.ended_at is not None:
             raise RpcError('The dialogue stream already ended', condition='tts_dialogue_closed')
-        if text:
-            self.send({'inputs': [{'text': text, 'voice_id': self.voice}]})
-            # Each sentence is spoken now, not when ElevenLabs' buffer fills.
-            self.send({'flush': True})
+        if self.words:
+            if text:
+                self.send({'text': f'{text} ', 'try_trigger_generation': True})
+            # Words written before a tool call are spoken now, not after it.
+            if flush and not end:
+                self.send({'text': ' ', 'flush': True})
+            if end:
+                self.send({'text': ''})
+        else:
+            if text:
+                self.send({'inputs': [{'text': text, 'voice_id': self.voice}]})
+                # Each sentence is spoken now, not when ElevenLabs' buffer fills.
+                self.send({'flush': True})
+            if end:
+                self.send({'close_socket': True})
         if end:
-            self.send({'close_socket': True})
             self.ended_at = time.monotonic()
 
 
@@ -154,14 +197,14 @@ def run(ctx: CallContext, dialogue: Dialogue) -> dict:
         _STREAMS[stream_id] = dialogue
     chunks = 0
     try:
-        dialogue.send({'voices': [dialogue.voice]})
+        dialogue.open()
         ctx.emit('ready', {'stream_id': stream_id})
         while True:
             ctx.check_cancelled()
             now = time.monotonic()
             if dialogue.ended_at is None:
                 if now - dialogue.last_sent >= KEEP_ALIVE_SECONDS:
-                    dialogue.send({'keep_alive': True})
+                    dialogue.keep_alive()
             elif now - max(dialogue.ended_at, dialogue.last_heard) > FINAL_TIMEOUT_SECONDS:
                 raise RpcError('ElevenLabs did not finish the dialogue stream', condition='tts_failed')
             raw = dialogue.socket.recv(_POLL_SECONDS)
@@ -181,7 +224,8 @@ def run(ctx: CallContext, dialogue: Dialogue) -> dict:
             if isinstance(audio, str) and audio:
                 ctx.emit('audio', {'audio_b64': audio})
                 chunks += 1
-            if message.get('is_final') is True:
+            # Text to Dialogue answers ``is_final``, Text to Speech ``isFinal``.
+            if message.get('is_final') is True or message.get('isFinal') is True:
                 return {'audio_chunks': chunks}
     except Closed as error:
         # The close reason may name the refusal (a used-up quota).
@@ -195,13 +239,13 @@ def run(ctx: CallContext, dialogue: Dialogue) -> dict:
             pass
 
 
-def push(stream_id: str, text: str, end: bool) -> dict:
+def push(stream_id: str, text: str, flush: bool, end: bool) -> dict:
     with _STREAMS_LOCK:
         dialogue = _STREAMS.get(stream_id)
     if dialogue is None:
         raise RpcError('The dialogue stream is closed', condition='tts_dialogue_closed')
     try:
-        dialogue.push(text, end)
+        dialogue.push(spoken_text(text) if text.strip() else '', flush, end)
     except Closed as error:
         raise RpcError('The dialogue stream is closed', condition='tts_dialogue_closed') from error
     return {'ok': True}
@@ -212,20 +256,21 @@ def register(registry) -> None:
     def dialogue_stream_(ctx: CallContext, params: dict) -> dict:
         # Resolve under the profile's home, then hold the socket outside it, as ``stt.stream`` does.
         with scoped_home(profile_home_param(params)):
-            url, voice, key = target()
+            url, voice, key, words = target()
         try:
             socket = connect(url, key)
         except Exception as error:  # noqa: BLE001 - refused, unreachable or a bad URL: the server falls back unless refused for good
             raise failure(str(error), f'ElevenLabs dialogue stream did not open: {type(error).__name__}') from error
-        return run(ctx, Dialogue(socket, voice))
+        return run(ctx, Dialogue(socket, voice, words))
 
     @registry.method('tts.dialogue_push')
     def dialogue_push_(ctx: CallContext, params: dict) -> dict:
-        stream_id, text, end = params.get('stream_id'), params.get('text', ''), params.get('end', False)
+        stream_id, text = params.get('stream_id'), params.get('text', '')
+        flush, end = params.get('flush', False), params.get('end', False)
         if not isinstance(stream_id, str) or not stream_id:
             raise InvalidParams('stream_id is required')
         if not isinstance(text, str) or len(text) > MAX_PUSH_CHARS:
             raise InvalidParams(f'text must be at most {MAX_PUSH_CHARS} characters')
-        if not isinstance(end, bool):
-            raise InvalidParams('end must be a boolean')
-        return push(stream_id, text.strip(), end)
+        if not isinstance(end, bool) or not isinstance(flush, bool):
+            raise InvalidParams('flush and end must be booleans')
+        return push(stream_id, text, flush, end)

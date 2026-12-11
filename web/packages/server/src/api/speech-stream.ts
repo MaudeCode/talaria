@@ -7,15 +7,20 @@
  *
  * TAL-2907: an ElevenLabs v3 or v4 voice speaks the reply over one sidecar `tts.dialogue_stream` instead (ElevenLabs'
  * Text to Dialogue websocket): every sentence is pushed as it ends, and audio is written as ElevenLabs produces it.
+ * TAL-3139: Flash or Turbo v2.5 speaks over ElevenLabs' Text to Speech websocket, its words pushed as they are written.
+ * The sidecar prepares each pushed text's read-aloud script itself, and a voice turn's socket opens at its admission
+ * (`prewarmSessionSpeech`), so its speech request finds it open.
  *
  * TAL-3085: a final answer the provider never streamed arrives as `done`'s `speech_text` and is spoken then. A synthesis
  * failure before any audio answers with its condition; one after it aborts the response and tells Talk mode why.
  */
 import type { RequestContext } from '../http/context.js'
+import { activeProfileName } from '../auth/gate.js'
+import { stripAudioTags } from '../sessions/audio-tags.js'
 import { parseRunJournalEventId, validateId, TERMINAL_SSE_EVENTS } from '../sessions/journal.js'
 import { nextItem } from '../sessions/streams.js'
 import type { SidecarLike } from '../sidecar/client.js'
-import { speechStreamsDialogue } from '../tools/speech-voice.js'
+import { speechSocket, speechSupportsAudioTags } from '../tools/speech-voice.js'
 import { str } from '../util.js'
 import { clientStreamKey } from './sse-routes.js'
 import { PERMANENT_TTS_FAILURES, type SpeechFailed } from '@maudecode/talaria-web-contracts'
@@ -38,17 +43,26 @@ export const FIRST_CLAUSE_MIN_CHARS = 24
 /**
  * Cuts streamed prose into speech segments: the first at its first sentence end, later ones grouping sentences up to
  * `groupChars` (0: every sentence alone). `seal()` ends the current text (a tool call or the turn's end), so nothing
- * waits past it.
+ * waits past it. TAL-3139: with `words`, every complete word is a segment as soon as it is written, and a seal after any
+ * segment is emitted with `flush`, even with no text of its own.
  */
 export class SpeechSegmenter {
   private buffer = ''
   private group = ''
   private first = true
+  /** Words emitted since the last seal: a seal must flush them. */
+  private unflushed = false
 
-  constructor(private readonly emit: (text: string) => void, private readonly groupChars = SPEECH_GROUP_CHARS) {}
+  constructor(private readonly emit: (text: string, flush: boolean) => void, private readonly groupChars = SPEECH_GROUP_CHARS, private readonly words = false) {}
 
   push(text: string): void {
     this.buffer += text
+    const words = this.words ? wordsEnd(this.buffer) : 0
+    if (words > 0) {
+      this.group += this.buffer.slice(0, words)
+      this.buffer = this.buffer.slice(words)
+      this.flush()
+    }
     for (let end = this.cut(); end > 0; end = this.cut()) {
       const sentence = this.buffer.slice(0, end)
       this.buffer = this.buffer.slice(end)
@@ -61,7 +75,7 @@ export class SpeechSegmenter {
   seal(): void {
     this.group += this.buffer
     this.buffer = ''
-    this.flush()
+    this.flush(true)
   }
 
   /**
@@ -86,17 +100,57 @@ export class SpeechSegmenter {
     return 0
   }
 
-  private flush(): void {
+  private flush(seal = false): void {
     const text = this.group.trim()
     this.group = ''
-    if (!text) return
-    this.first = false
-    this.emit(text)
+    const flush = seal && this.words && (this.unflushed || !!text)
+    if (!text && !flush) return
+    if (text) this.first = false
+    this.unflushed = !flush && (this.unflushed || !!text)
+    this.emit(text, flush)
   }
 }
 
 function fences(text: string): number {
   return text.split('```').length - 1
+}
+
+/**
+ * TAL-3139: where `text`'s last whole word ends that the Agent's read-aloud script can prepare alone: outside code,
+ * emphasis, strikethrough and brackets (links, audio tags), and never after a line's first word, which may be a heading,
+ * list or quote marker. 0 when there is none.
+ */
+export function wordsEnd(text: string): number {
+  let end = 0
+  let code = false
+  let bold = false
+  let italic = false
+  let strike = false
+  let brackets = 0
+  let lineWords = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]!
+    if (char === '`') { code = !code; continue }
+    if (code) continue
+    if (char === '*' || char === '~') {
+      let run = 1
+      while (text[i + run] === char) run += 1
+      const bullet = char === '*' && run === 1 && /\s/.test(text[i + 1] ?? '') && /(?:^|\n)[ \t]*$/.test(text.slice(0, i))
+      if (char === '~' && run >= 2) strike = !strike
+      if (char === '*' && !bullet) {
+        if (run >= 2) bold = !bold
+        if (run % 2) italic = !italic
+      }
+      i += run - 1
+    } else if (char === '[') brackets += 1
+    else if (char === ']') brackets = Math.max(0, brackets - 1)
+    else if (/\s/.test(char)) {
+      if (i > 0 && !/\s/.test(text[i - 1]!)) lineWords += 1
+      if (lineWords >= 2 && !bold && !italic && !strike && !brackets) end = i + 1
+      if (char === '\n') lineWords = 0
+    }
+  }
+  return end
 }
 
 /** TAL-3085: whether reply text streamed as tokens since the last tool call or interim update. */
@@ -132,7 +186,7 @@ export function speechFrame(event: string, data: unknown, segmenter: SpeechSegme
 interface Part { format: string; audio: Buffer }
 type Settled = { part: Part | null } | { error: unknown }
 /** Where the segmenter's text goes: `run` speaks it and hands the audio to `write` in text order. */
-interface SpeechSink { add(text: string): void; end(): void; run(write: (part: Part) => Promise<void>): Promise<void> }
+interface SpeechSink { add(text: string, flush: boolean): void; end(): void; run(write: (part: Part) => Promise<void>): Promise<void> }
 
 /** Synthesizes queued segments `SPEECH_IN_FLIGHT` at a time and hands each part to `write` in queue order. */
 class SpeechQueue implements SpeechSink {
@@ -180,12 +234,46 @@ class SpeechQueue implements SpeechSink {
 }
 
 /**
- * TAL-2907: the reply over one sidecar `tts.dialogue_stream`. Each text goes through `spoken` then `tts.dialogue_push`,
- * one at a time in text order; `end()` pushes `end` once every text is pushed. Audio chunks are written as they arrive.
- * `run` returns once the stream finishes, or quietly when the attempt is aborted from outside; any failure aborts it.
+ * TAL-2907: one sidecar `tts.dialogue_stream` call. `ready` resolves with its stream id, or rejects when the call settles
+ * first; audio chunks go to the listener, held until there is one. Aborting `controller` cancels the call.
+ */
+interface DialogueCall { stream: Promise<unknown>; ready: Promise<string>; controller: AbortController; listen(listener: (audio: Buffer) => void): void }
+
+function openDialogue(sidecar: SidecarLike, home: string): DialogueCall {
+  const controller = new AbortController()
+  let opened!: (streamId: string) => void
+  let refused!: (error: unknown) => void
+  const ready = new Promise<string>((resolve, reject) => { opened = resolve; refused = reject })
+  const held: Buffer[] = []
+  let listener: ((audio: Buffer) => void) | null = null
+  const stream = sidecar.call('tts.dialogue_stream', { profile_home: home }, {
+    signal: controller.signal,
+    // The turn bounds it: its end pushes `end`, and a Stop, disconnect or replacement aborts it.
+    timeoutMs: 0,
+    onStream: (frame) => {
+      const data = frame.data as { stream_id?: unknown; audio_b64?: unknown }
+      if (frame.event === 'ready' && typeof data.stream_id === 'string') opened(data.stream_id)
+      if (frame.event !== 'audio' || typeof data.audio_b64 !== 'string') return
+      const audio = Buffer.from(data.audio_b64, 'base64')
+      if (!audio.length) return
+      if (listener) listener(audio)
+      else held.push(audio)
+    },
+  })
+  // A stream that settles before `ready` was refused or failed to open. Nobody may be waiting on it yet.
+  stream.then(() => { refused(new Error('the dialogue stream ended before it opened')) }, refused)
+  ready.catch(() => undefined)
+  return { stream, ready, controller, listen: (next) => { listener = next; for (const audio of held.splice(0)) next(audio) } }
+}
+
+/**
+ * TAL-2907: the reply over one sidecar `tts.dialogue_stream`. Each text goes to `tts.dialogue_push` as written (the
+ * sidecar prepares its read-aloud script; TAL-3139), audio tags kept only when `tags`, one at a time in text order; `end()`
+ * pushes `end` once every text is pushed. Audio chunks are written as they arrive. `run` returns once the stream
+ * finishes, or quietly when the attempt is aborted from outside; any failure aborts it.
  */
 class DialogueSpeech implements SpeechSink {
-  private readonly texts: string[] = []
+  private readonly texts: { text: string; flush: boolean }[] = []
   private ended = false
   private wake: (() => void) | null = null
   /** The sidecar call settled, so nothing more can be pushed. */
@@ -193,35 +281,25 @@ class DialogueSpeech implements SpeechSink {
   /** Whether any audio arrived: before it, a failure can still fall back to per-segment synthesis. */
   started = false
 
-  constructor(private readonly sidecar: SidecarLike, private readonly home: string, private readonly spoken: (text: string) => Promise<string>, private readonly attempt: AbortController) {
-    attempt.signal.addEventListener('abort', () => { this.notify() }, { once: true })
+  constructor(private readonly sidecar: SidecarLike, private readonly call: DialogueCall, private readonly tags: boolean, private readonly attempt: AbortController) {
+    const cancel = (): void => { call.controller.abort() }
+    if (attempt.signal.aborted) cancel()
+    attempt.signal.addEventListener('abort', () => { cancel(); this.notify() }, { once: true })
   }
 
-  add(text: string): void { this.texts.push(text); this.notify() }
+  add(text: string, flush: boolean): void { this.texts.push({ text, flush }); this.notify() }
   end(): void { this.ended = true; this.notify() }
 
   async run(write: (part: Part) => Promise<void>): Promise<void> {
     const { signal } = this.attempt
+    const { stream, ready } = this.call
     let writing = Promise.resolve()
-    let opened!: (streamId: string) => void
-    let refused!: (error: unknown) => void
-    const ready = new Promise<string>((resolve, reject) => { opened = resolve; refused = reject })
-    const stream = this.sidecar.call('tts.dialogue_stream', { profile_home: this.home }, {
-      signal,
-      // The turn bounds it: its end pushes `end`, and a Stop, disconnect or replacement aborts it.
-      timeoutMs: 0,
-      onStream: (frame) => {
-        const data = frame.data as { stream_id?: unknown; audio_b64?: unknown }
-        if (frame.event === 'ready' && typeof data.stream_id === 'string') opened(data.stream_id)
-        if (frame.event !== 'audio' || typeof data.audio_b64 !== 'string') return
-        const audio = Buffer.from(data.audio_b64, 'base64')
-        if (!audio.length) return
-        this.started = true
-        writing = writing.then(() => signal.aborted ? undefined : write({ format: 'mp3', audio }))
-      },
+    this.call.listen((audio) => {
+      this.started = true
+      writing = writing.then(() => signal.aborted ? undefined : write({ format: 'mp3', audio }))
     })
-    // A stream that settles before `ready` was refused or failed to open; one that settles later stops the pushes.
-    void stream.then(() => { refused(new Error('the dialogue stream ended before it opened')) }, refused).finally(() => { this.closed = true; this.notify() })
+    // A stream that settles stops the pushes.
+    void stream.catch(() => undefined).finally(() => { this.closed = true; this.notify() })
     try {
       await Promise.all([stream, ready.then((streamId) => this.push(streamId))])
     } catch (error) {
@@ -238,10 +316,10 @@ class DialogueSpeech implements SpeechSink {
     for (;;) {
       signal.throwIfAborted()
       if (this.closed) throw new Error('the dialogue stream ended before the reply did')
-      const text = this.texts.shift()
-      if (text !== undefined) {
-        const spoken = await this.spoken(text)
-        if (spoken) await this.sidecar.call('tts.dialogue_push', { stream_id: streamId, text: spoken }, { signal })
+      const next = this.texts.shift()
+      if (next !== undefined) {
+        const text = this.tags ? next.text : stripAudioTags(next.text)
+        if (text.trim() || next.flush) await this.sidecar.call('tts.dialogue_push', { stream_id: streamId, text, ...(next.flush ? { flush: true } : {}) }, { signal })
       } else if (this.ended) {
         await this.sidecar.call('tts.dialogue_push', { stream_id: streamId, end: true }, { signal })
         return
@@ -259,13 +337,93 @@ class DialogueSpeech implements SpeechSink {
   }
 }
 
-/** Speech streams one principal may hold across its sessions, so its syntheses cannot fill the sidecar's shared call slots. */
-export const SPEECH_STREAMS_PER_PRINCIPAL = 2
 /**
- * Each principal's open speech streams by session, per server. A newer request for a session supersedes the older one
- * and takes over its slot; a request for another session past the budget is refused.
+ * Speech streams one principal may hold across its sessions, so its syntheses cannot fill the sidecar's shared call slots.
+ * TAL-3139: a socket opened ahead of its speech request holds a slot too.
  */
-const openStreams = new WeakMap<object, Map<string, Map<string, AbortController>>>()
+export const SPEECH_STREAMS_PER_PRINCIPAL = 2
+/** TAL-3139: how long a socket opened at a voice turn's admission waits for that turn's speech request. */
+export const WARM_SPEECH_TTL_MS = 15_000
+
+/** TAL-3139: a voice turn's socket, opening or open, until its speech request adopts it or it is dropped. */
+interface WarmSpeech { streamId: string; home: string; call: Promise<DialogueCall | null>; adopt(): Promise<DialogueCall | null>; drop(): void }
+/**
+ * One principal's open speech streams by session, and its sockets opened ahead of their requests. A newer request for a
+ * session supersedes the older one and takes over its slot; a request for another session past the budget first drops
+ * other sessions' unclaimed sockets, and is refused only when open streams fill it.
+ */
+interface PrincipalSpeech { streams: Map<string, AbortController>; warm: Map<string, WarmSpeech> }
+/** Each principal's speech, per server; an entry is removed once it holds nothing. */
+const principalsByServer = new WeakMap<object, Map<string, PrincipalSpeech>>()
+
+/**
+ * The request's principal's speech. `tidy` forgets it once it holds nothing; a superseded or adopted socket tidies, so
+ * whatever then holds a slot goes through `hold`, which registers it again in the same synchronous step.
+ */
+function principalSpeech(ctx: RequestContext): { speech: PrincipalSpeech; tidy: () => void; hold: () => void } {
+  let principals = principalsByServer.get(ctx.deps)
+  if (!principals) principalsByServer.set(ctx.deps, principals = new Map<string, PrincipalSpeech>())
+  const principal = clientStreamKey(ctx)
+  let speech = principals.get(principal)
+  if (!speech) principals.set(principal, speech = { streams: new Map(), warm: new Map() })
+  const held = speech
+  const map = principals
+  return {
+    speech,
+    tidy: () => { if (!held.streams.size && !held.warm.size && map.get(principal) === held) map.delete(principal) },
+    hold: () => { map.set(principal, held) },
+  }
+}
+
+/** The slots a principal's other sessions hold. */
+function otherSlots(speech: PrincipalSpeech, sessionId: string): number {
+  return new Set([...speech.streams.keys(), ...speech.warm.keys()].filter((sid) => sid !== sessionId)).size
+}
+
+/**
+ * TAL-3139: at a voice turn's admission, open the profile's ElevenLabs socket for its speech request to adopt, when the
+ * profile speaks over one and the principal has a slot. The socket closes unclaimed when the turn ends (a Stop or a
+ * failure), another turn or speech request for the session supersedes it, or after `WARM_SPEECH_TTL_MS`.
+ */
+export function prewarmSessionSpeech(ctx: RequestContext, sessionId: string, streamId: string): void {
+  const sidecar = ctx.deps.sidecar()
+  if (!sidecar) return
+  const { speech, tidy, hold } = principalSpeech(ctx)
+  speech.warm.get(sessionId)?.drop()
+  if (otherSlots(speech, sessionId) >= SPEECH_STREAMS_PER_PRINCIPAL) { tidy(); return }
+  const home = ctx.deps.profileHome(activeProfileName(ctx))
+  // Claimed by its speech request, which then owns the socket, or dropped and closed.
+  let claimed = false
+  let dropped = false
+  let opened: DialogueCall | null = null
+  const release = (): void => {
+    clearTimeout(timer)
+    if (speech.warm.get(sessionId) === warm) speech.warm.delete(sessionId)
+    tidy()
+  }
+  const drop = (): void => {
+    if (claimed || dropped) return
+    dropped = true
+    opened?.controller.abort()
+    release()
+  }
+  const call = ctx.deps.agentConfig.read(home).then((config) => {
+    if (dropped || !speechSocket(config)) { drop(); return null }
+    opened = openDialogue(sidecar, home)
+    // A socket that fails before its request arrives frees its slot; the request opens its own.
+    void opened.stream.catch(() => undefined).finally(drop)
+    return opened
+  }, () => { drop(); return null })
+  const timer = setTimeout(drop, WARM_SPEECH_TTL_MS)
+  timer.unref()
+  const warm: WarmSpeech = {
+    streamId, home, call, drop,
+    adopt: () => { claimed = true; release(); return call },
+  }
+  speech.warm.set(sessionId, warm)
+  hold()
+  void ctx.deps.turns.finished(streamId).then(drop)
+}
 
 export async function handleSessionSpeech(ctx: RequestContext, sessionId: string): Promise<void> {
   if (!(await ctx.deps.sessions.sessionIdVisible(sessionId))) { (await ctx.json({ error: 'Session not found' }, { status: 404 })); return }
@@ -283,19 +441,27 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   const sidecar = ctx.deps.sidecar()
   if (!sidecar) { (await ctx.json({ error: 'Speech synthesis is unavailable on this server', condition: 'sidecar_unavailable' }, { status: 503 })); return }
 
-  let principals = openStreams.get(ctx.deps)
-  if (!principals) openStreams.set(ctx.deps, principals = new Map<string, Map<string, AbortController>>())
-  const principal = clientStreamKey(ctx)
-  let streams = principals.get(principal)
-  if (!streams) principals.set(principal, streams = new Map<string, AbortController>())
-  const older = streams.get(sessionId)
-  if (!older && streams.size >= SPEECH_STREAMS_PER_PRINCIPAL) {
+  const { speech, tidy, hold } = principalSpeech(ctx)
+  const { streams } = speech
+  const socket = speechSocket(target.config, target.engine)
+  // TAL-3139: this turn's socket, opened at its admission; any other the session holds is superseded.
+  const warm = speech.warm.get(sessionId)
+  let adopted = warm && socket && warm.streamId === streamId && warm.home === target.home ? warm.adopt() : null
+  if (!adopted) warm?.drop()
+  for (const [sid, other] of speech.warm) {
+    if (otherSlots(speech, sessionId) < SPEECH_STREAMS_PER_PRINCIPAL) break
+    if (!streams.has(sid)) other.drop()
+  }
+  if (otherSlots(speech, sessionId) >= SPEECH_STREAMS_PER_PRINCIPAL) {
+    tidy()
+    if (adopted) void adopted.then((call) => { call?.controller.abort() })
     await ctx.json({ error: 'Too many speech streams for this client; end one first', code: 'speech_stream_limit' }, { status: 429 }); return
   }
-  older?.abort()
+  streams.get(sessionId)?.abort()
   const controller = new AbortController()
   const { signal } = controller
   streams.set(sessionId, controller)
+  hold()
   const { res } = ctx
   const onClose = (): void => { controller.abort() }
   res.on('close', onClose)
@@ -307,17 +473,19 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
     const attempt = new AbortController()
     const endAttempt = (): void => { attempt.abort() }
     signal.addEventListener('abort', endAttempt, { once: true })
-    const speak = (text: string): Promise<string> => spokenText(ctx, text, { engine: target.engine, signal: attempt.signal })
+    // Only the first attempt may adopt the turn's warm socket.
+    const warmCall = dialogue ? await adopted : null
+    adopted = null
     const sink: SpeechSink & { started?: boolean } = dialogue
-      ? new DialogueSpeech(sidecar, target.home, speak, attempt)
+      ? new DialogueSpeech(sidecar, warmCall ?? openDialogue(sidecar, target.home), speechSupportsAudioTags(target.config, target.engine), attempt)
       : new SpeechQueue(async (text) => {
-        const spoken = await speak(text)
+        const spoken = await spokenText(ctx, text, { engine: target.engine, signal: attempt.signal, config: target.config })
         attempt.signal.throwIfAborted()
         if (!spoken) return null
         const { format, audio } = await synthesizeAudio(sidecar, { profile_home: target.home, text: spoken, provider: target.engine }, attempt.signal)
         return { format, audio }
       }, attempt.signal)
-    const segmenter = new SpeechSegmenter((text) => { sink.add(text) }, dialogue ? 0 : SPEECH_GROUP_CHARS)
+    const segmenter = new SpeechSegmenter((text, flush) => { sink.add(text, flush) }, dialogue ? 0 : SPEECH_GROUP_CHARS, dialogue && socket === 'words')
     const reply: SpeechReply = { streamed: false }
     // A fallback after the run ended reads its whole reply from the journal.
     const live = channel && registry.peek(streamId) === channel ? channel : undefined
@@ -419,7 +587,7 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   }
 
   try {
-    const dialogue = speechStreamsDialogue(target.config, target.engine)
+    const dialogue = socket !== null
     let { played, started } = await play(dialogue)
     // A dialogue stream that failed before any audio: the same turn, per segment, from its start. TAL-3085: not after a
     // permanent refusal (used-up quota, rejected key), which per-segment synthesis meets again.
@@ -447,7 +615,7 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   } finally {
     res.off('close', onClose)
     if (streams.get(sessionId) === controller) streams.delete(sessionId)
-    if (!streams.size && principals.get(principal) === streams) principals.delete(principal)
+    tidy()
     controller.abort()
     if (res.headersSent && !res.writableEnded && !res.destroyed) res.end()
   }

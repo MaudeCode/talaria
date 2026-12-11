@@ -11,8 +11,11 @@ const KEY = 'synthetic-eleven-key'
 /** The shared exchange the App decodes (TAL-2859): this server's view and one page of the recorded Agent search. */
 const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/speech-voice.json'), 'utf8')) as { voice: Json; voices: Json }
 const recordedSearch = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/tts.json'), 'utf8')) as Record<string, { result: Json }[]>)['tts.voices']?.[0]?.result
-/** TAL-2903: Talk mode's pick first, both models that perform audio tags, then the Agent's default. */
-const MODELS = [{ id: 'eleven_v4_turbo', label: 'v4 Turbo', fastest: true }, { id: 'eleven_v4', label: 'v4', fastest: false }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }]
+/**
+ * TAL-2903: Talk mode's pick first, both models that perform audio tags, then the Agent's default. TAL-3139: Flash v2.5,
+ * the fastest, is offered last and never picked.
+ */
+const MODELS = [{ id: 'eleven_v4_turbo', label: 'v4 Turbo', fastest: false }, { id: 'eleven_v4', label: 'v4', fastest: false }, { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false }, { id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true }]
 const PROVIDERS = [{ id: 'edge', label: 'Edge TTS' }, { id: 'elevenlabs', label: 'ElevenLabs' }, { id: 'piper', label: 'Piper (local)' }]
 
 describe('speaking voice', () => {
@@ -79,10 +82,10 @@ describe('speaking voice', () => {
   })
 
   it('keeps a configured model through an engine switch, listed and selected after the offered ones (TAL-2903)', async () => {
-    config = { tts: { provider: 'edge', elevenlabs: { model_id: 'eleven_flash_v2_5' } } }
+    config = { tts: { provider: 'edge', elevenlabs: { model_id: 'eleven_turbo_v2_5' } } }
     const view = (await read(await post('/api/speech/voice', { provider: 'elevenlabs' }))).body
-    expect(view).toMatchObject({ model_id: 'eleven_flash_v2_5', model_options: [...MODELS, { id: 'eleven_flash_v2_5', label: 'eleven_flash_v2_5', fastest: false }] })
-    expect(tts().elevenlabs).toEqual({ model_id: 'eleven_flash_v2_5' })
+    expect(view).toMatchObject({ model_id: 'eleven_turbo_v2_5', model_options: [...MODELS, { id: 'eleven_turbo_v2_5', label: 'eleven_turbo_v2_5', fastest: false }] })
+    expect(tts().elevenlabs).toEqual({ model_id: 'eleven_turbo_v2_5' })
     expect((await read(await post('/api/speech/voice', { model_id: 'eleven_v4_turbo' }))).body).toMatchObject({ model_id: 'eleven_v4_turbo', model_options: MODELS })
   })
 

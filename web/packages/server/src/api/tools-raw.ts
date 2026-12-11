@@ -67,10 +67,11 @@ function prosody(value: unknown, unit: string): string | null {
  * sidecar cannot prepare it. Either way it keeps the Agent's spoken-text cap. TAL-2903: ElevenLabs audio tags stay only
  * when the profile's speech with `engine` (default: its configured one) performs them; no other voice reads them aloud.
  */
-export async function spokenText(ctx: RequestContext, text: string, opts: { engine?: string; signal?: AbortSignal } = {}): Promise<string> {
+export async function spokenText(ctx: RequestContext, text: string, opts: { engine?: string; signal?: AbortSignal; config?: Record<string, unknown> } = {}): Promise<string> {
   const { signal } = opts
   const sidecar = ctx.deps.sidecar()
-  const config = await ctx.deps.agentConfig.read(ctx.deps.profileHome(activeProfileName(ctx))).catch(() => ({}))
+  // TAL-3139: a speech stream passes the config it read once, so its segments read none.
+  const config = opts.config ?? await ctx.deps.agentConfig.read(ctx.deps.profileHome(activeProfileName(ctx))).catch(() => ({}))
   let spoken = speechSupportsAudioTags(config, opts.engine) ? text : stripAudioTags(text)
   if (sidecar) {
     try {

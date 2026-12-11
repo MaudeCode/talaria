@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Talk mode starts speaking a reply sooner with an ElevenLabs voice, and ElevenLabs Flash v2.5 is offered as the fastest model.",
+      "highlight": false,
+      "components": [
+        "app",
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

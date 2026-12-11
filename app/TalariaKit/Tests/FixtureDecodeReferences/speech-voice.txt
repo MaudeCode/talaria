@@ -17,11 +17,11 @@ SpeechVoice
   voiceId: "synthetic-voice-1"
   voiceName: "Rachel"
   modelId: "eleven_v4_turbo"
-  modelOptions: Array<Model> (3)
+  modelOptions: Array<Model> (4)
     [0]: Model
       id: "eleven_v4_turbo"
       label: "v4 Turbo"
-      fastest: true
+      fastest: false
     [1]: Model
       id: "eleven_v4"
       label: "v4"
@@ -30,6 +30,10 @@ SpeechVoice
       id: "eleven_multilingual_v2"
       label: "Multilingual v2"
       fastest: false
+    [3]: Model
+      id: "eleven_flash_v2_5"
+      label: "Flash v2.5"
+      fastest: true
   voiceSearchAvailable: true
   voiceFilters: Filters
     gender: Array<String> (3)

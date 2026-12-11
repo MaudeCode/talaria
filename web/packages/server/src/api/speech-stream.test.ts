@@ -5,12 +5,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { SessionStreamEventSchema } from '@maudecode/talaria-web-contracts'
 import { SidecarError } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, chatResult, type TestServer } from '../test/harness.js'
+import { bootTestServer, chatResult, json, post, type TestServer } from '../test/harness.js'
 import { runTurn } from '../test/turns.js'
 import { str } from '../util.js'
 import type { StreamChannel } from '../sessions/streams.js'
 import { AudioTagStream } from '../sessions/audio-tags.js'
-import { SpeechSegmenter } from './speech-stream.js'
+import { SpeechSegmenter, WARM_SPEECH_TTL_MS } from './speech-stream.js'
 
 type Json = Record<string, unknown>
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/speech-stream.json'), 'utf8')) as Record<'speech_stream_unsupported' | 'no_live_turn' | 'speech_stream_limit' | 'tts_quota_exceeded' | 'tts_auth_failed' | 'tts_failed', Json>
@@ -18,11 +18,12 @@ const fixture = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../.
 /** One `tts.synthesize` call the test answers when it chooses: its text, its cancellation, and how to settle it. */
 interface HeldSynthesis { text: string; signal: AbortSignal | undefined; answer: (format?: string) => void; fail: (error: Error) => void }
 /**
- * TAL-2907: one `tts.dialogue_stream` call, as the sidecar relays ElevenLabs: the texts pushed to it, whether `end` came,
- * its cancellation, `audio` to emit a chunk, and `fail` to end it with an error.
+ * TAL-2907: one `tts.dialogue_stream` call, as the sidecar relays ElevenLabs: the texts pushed to it, how many were pushed
+ * at each flush (TAL-3139), whether `end` came, its cancellation, `audio` to emit a chunk, and `fail` to end it with an error.
  */
-interface FakeDialogue { pushed: string[]; ended: boolean; signal: AbortSignal | undefined; audio: (text: string) => void; fail: (error: Error) => void; finish: () => void }
+interface FakeDialogue { pushed: string[]; flushed: number[]; ended: boolean; signal: AbortSignal | undefined; audio: (text: string) => void; fail: (error: Error) => void; finish: () => void }
 const V4_TURBO = { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_v4_turbo', voice_id: 'voice-a' } }
+const FLASH = { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_flash_v2_5', voice_id: 'voice-a' } }
 
 let server: TestServer | undefined
 afterEach(async () => { await server?.close(); server = undefined })
@@ -49,7 +50,7 @@ async function boot(options: { autoAnswer?: boolean; tts?: Json; dialogue?: 'ech
     if (options.dialogue === 'refuse') { reject(new SidecarError('private provider detail', { condition: 'tts_dialogue_unavailable' })); return }
     let chunks = 0
     const dialogue: FakeDialogue = {
-      pushed: [], ended: false, signal: opts.signal,
+      pushed: [], flushed: [], ended: false, signal: opts.signal,
       audio: (text) => { chunks += 1; emit({ event: 'audio', data: { audio_b64: Buffer.from(`{${text}}`).toString('base64') } }) },
       fail: reject,
       finish: () => { resolve({ audio_chunks: chunks }) },
@@ -60,6 +61,7 @@ async function boot(options: { autoAnswer?: boolean; tts?: Json; dialogue?: 'ech
   sidecar.respond('tts.dialogue_push', (params) => {
     const dialogue = dialogues[Number(params.stream_id)]!
     if (params.text) { dialogue.pushed.push(params.text); if (options.dialogue === 'echo') dialogue.audio(params.text) }
+    if (params.flush) dialogue.flushed.push(dialogue.pushed.length)
     if (params.end) { dialogue.ended = true; dialogue.finish() }
     return { ok: true as const }
   })
@@ -437,7 +439,6 @@ it('streams an ElevenLabs v4 Turbo reply over one dialogue stream, each sentence
 it.each([
   ['OpenAI', { provider: 'openai' }],
   ['ElevenLabs Multilingual v2', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_multilingual_v2' } }],
-  ['ElevenLabs Flash v2.5', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_flash_v2_5' } }],
 ])('%s speaks per segment, never over a dialogue stream (TAL-2907)', async (_engine, tts) => {
   const { s, sid, sidecar } = await boot({ autoAnswer: true, tts, dialogue: 'echo' })
   const run = await liveRun(s, sid)
@@ -548,6 +549,138 @@ it('a request past the two-stream limit opens no dialogue stream (TAL-2907)', as
   for (const run of runs.slice(0, 2)) await run.emit('done', { session: {} })
   expect((await Promise.all(open)).map((res) => res.status)).toEqual([204, 204])
   await Promise.all(runs.map((run) => run.close()))
+})
+
+it('streams an ElevenLabs Flash v2.5 reply word by word, audio tags dropped, what waits flushed at a tool call (TAL-3139)', async () => {
+  const { s, sid, dialogues, sidecar } = await boot({ tts: FLASH, dialogue: 'hold' })
+  const run = await liveRun(s, sid)
+  const emit = proseRun(run)
+  const response = s.get(`/api/sessions/${sid}/speech`)
+  await subscribed(run.channel, 1)
+  await emit('token', { text: '[laughs] Sure, I can' })
+  await vi.waitFor(() => { expect(dialogues[0]?.pushed).toEqual(['Sure, I']) })
+  dialogues[0]!.audio('Sure, I')
+  const body = audioReader(await response)
+  expect(await body.until('{Sure, I}')).toBe('{Sure, I}')
+  // Emphasis is never cut open, and a line's first word waits for its second.
+  for (const text of [' check **the logs', '** now.\n- One', ' item']) await emit('token', { text })
+  await run.emit('tool', { id: 'call-1', name: 'search' })
+  await emit('token', { text: 'After the tool.' })
+  await run.emit('done', { session: {} })
+  await vi.waitFor(() => { expect(dialogues[0]!.ended).toBe(true) })
+  expect(dialogues[0]!.pushed).toEqual(['Sure, I', 'can check', '**the logs** now.', '- One', 'item', 'After the', 'tool.'])
+  expect(dialogues[0]!.flushed).toEqual([5, 7])
+  expect(await body.rest()).toBe('{Sure, I}')
+  expect(sidecar.calls.filter((call) => call.method === 'tts.synthesize' || call.method === 'text.spoken')).toEqual([])
+  await run.close()
+})
+
+/**
+ * A voice turn through `POST /api/chat/start` whose Agent writes `reply` as one token, then waits for `finish`, which
+ * fails the turn when given an error.
+ */
+async function voiceTurn(s: TestServer, sidecar: FakeSidecar, sid: string) {
+  let written!: () => void
+  const writing = new Promise<void>((resolve) => { written = resolve })
+  let finish!: (error?: Error) => void
+  const finished = new Promise<Error | undefined>((resolve) => { finish = resolve })
+  let reply = (_text: string): void => undefined
+  sidecar.respond('chat.start', async (params, emitFrame, opts) => {
+    reply = (text) => { emitFrame({ event: 'token', data: { text } }) }
+    written()
+    const error = await Promise.race([finished, new Promise<undefined>((resolve) => { opts.signal?.addEventListener('abort', () => { resolve(undefined) }, { once: true }) })])
+    if (error) throw error
+    return chatResult([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Warm already.' }])
+  })
+  sidecar.respond('chat.interrupt', () => ({ ok: true, pending_steer: '' }))
+  const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Hello?', voice_turn: true }))
+  await writing
+  return { streamId: String(start.stream_id), reply: (text: string) => { reply(text) }, finish }
+}
+
+it('opens a voice turn\'s socket at its admission, and the turn\'s speech request speaks over it (TAL-3139)', async () => {
+  const { s, sid, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
+  const turn = await voiceTurn(s, sidecar, sid)
+  // Open before the client asks for the reply's audio.
+  await vi.waitFor(() => { expect(dialogues).toHaveLength(1) })
+  const response = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}`)
+  turn.reply('Warm already. ')
+  const body = audioReader(await response)
+  expect(await body.until('{Warm already.}')).toBe('{Warm already.}')
+  turn.finish()
+  expect(await body.rest()).toBe('{Warm already.}')
+  expect(dialogues).toHaveLength(1)
+  expect(dialogues[0]!.ended).toBe(true)
+  expect(sidecar.calls.filter((call) => call.method === 'text.spoken')).toEqual([])
+})
+
+it('a newer speech request for the session still supersedes one that adopted the turn\'s socket (TAL-3139)', async () => {
+  const { s, sid, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
+  const turn = await voiceTurn(s, sidecar, sid)
+  await vi.waitFor(() => { expect(dialogues).toHaveLength(1) })
+  const first = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}`)
+  turn.reply('Adopted. ')
+  const older = audioReader(await first)
+  await older.until('{Adopted.}')
+  const newer = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}`)
+  // The newer request ends the older stream before it opens its own socket.
+  await vi.waitFor(() => { expect(dialogues).toHaveLength(2) })
+  expect(dialogues[0]!.signal?.aborted).toBe(true)
+  expect(await older.rest()).toBe('{Adopted.}')
+  turn.finish()
+  expect(await audioReader(await newer).rest()).toBe('{Adopted.}')
+})
+
+it.each(['a Stop', 'a failure', 'an end before its request'])('closes a voice turn\'s unclaimed socket on %s (TAL-3139)', async (exit) => {
+  const { s, sid, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
+  const turn = await voiceTurn(s, sidecar, sid)
+  await vi.waitFor(() => { expect(dialogues).toHaveLength(1) })
+  if (exit === 'a Stop') expect(await json(await s.get(`/api/chat/cancel?stream_id=${turn.streamId}`))).toMatchObject({ cancelled: true })
+  else turn.finish(exit === 'a failure' ? new SidecarError('the provider failed', { condition: 'agent_failed' }) : undefined)
+  await s.deps.turns.finished(turn.streamId)
+  await vi.waitFor(() => { expect(dialogues[0]!.signal?.aborted).toBe(true) })
+  expect(dialogues[0]!.ended).toBe(false)
+})
+
+it('closes a voice turn\'s socket its speech request never claims after 15 seconds, freeing its slot (TAL-3139)', async () => {
+  const { s, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'hold' })
+  const sessions = await Promise.all([0, 1, 2, 3].map(async () => (await s.deps.sessionStore.newSession()).session_id))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const turns = [await voiceTurn(s, sidecar, sessions[0]!), await voiceTurn(s, sidecar, sessions[1]!)]
+    // `vi.waitFor` would move the faked clock.
+    while (dialogues.length < 2) await new Promise((resolve) => setImmediate(resolve))
+    // Both slots are held, so a third voice turn opens nothing ahead of its request.
+    turns.push(await voiceTurn(s, sidecar, sessions[2]!))
+    expect(sidecar.calls.filter((call) => call.method === 'tts.dialogue_stream')).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(WARM_SPEECH_TTL_MS - 1)
+    expect(dialogues.map((dialogue) => dialogue.signal?.aborted)).toEqual([false, false])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(dialogues.map((dialogue) => dialogue.signal?.aborted)).toEqual([true, true])
+    turns.push(await voiceTurn(s, sidecar, sessions[3]!))
+    while (dialogues.length < 3) await new Promise((resolve) => setImmediate(resolve))
+    for (const turn of turns) turn.finish()
+    await Promise.all(turns.map((turn) => s.deps.turns.finished(turn.streamId)))
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('a speech request for another session takes an unclaimed socket\'s slot instead of being refused (TAL-3139)', async () => {
+  const { s, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'hold' })
+  const sessions = await Promise.all([0, 1, 2].map(async () => (await s.deps.sessionStore.newSession()).session_id))
+  const turns = [await voiceTurn(s, sidecar, sessions[0]!), await voiceTurn(s, sidecar, sessions[1]!)]
+  await vi.waitFor(() => { expect(dialogues).toHaveLength(2) })
+  const run = await liveRun(s, sessions[2]!, 'other')
+  const response = s.get(`/api/sessions/${sessions[2]!}/speech`)
+  await subscribed(run.channel, 1)
+  expect(dialogues.slice(0, 2).filter((dialogue) => dialogue.signal?.aborted)).toHaveLength(1)
+  expect(dialogues).toHaveLength(3)
+  await run.emit('done', { session: {} })
+  expect((await response).status).toBe(204)
+  for (const turn of turns) turn.finish()
+  await Promise.all(turns.map((turn) => s.deps.turns.finished(turn.streamId)))
+  await run.close()
 })
 
 const TOOL_CALL = { id: 'look', type: 'function', function: { name: 'skill_view', arguments: '{}' } }
