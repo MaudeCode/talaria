@@ -83,6 +83,14 @@ def open_stream(ctx: CallContext):
     return agent_speech("streaming").open_streaming_session(on_partial=lambda text: ctx.emit("partial", {"text": text}))
 
 
+def _park(ctx: CallContext, event: threading.Event) -> None:
+    """Wait until ``event`` is set or the call is cancelled, raising ``Cancelled`` for the latter. The cancel's waker
+    sets ``event`` too, so neither wakes on a timed tick (TAL-3137)."""
+    ctx.cancel_event.add_waker(event.set)
+    event.wait()
+    ctx.check_cancelled()
+
+
 def run_stream(ctx: CallContext, session, sample_rate: int) -> dict:
     """Announce the session's id, wait for ``stt.stream_audio`` to end the audio, and return its final transcript.
 
@@ -94,11 +102,11 @@ def run_stream(ctx: CallContext, session, sample_rate: int) -> dict:
     try:
         session.set_input_rate(sample_rate)
         ctx.emit("ready", {"stream_id": stream_id})
-        while not ended.wait(0.1):
-            ctx.check_cancelled()
+        _park(ctx, ended)
         # Finalize off this thread so a cancel still reaches the session while the provider flushes.
         result = None
         failure = None
+        finalized = threading.Event()
 
         def finalize():
             nonlocal result, failure
@@ -106,14 +114,11 @@ def run_stream(ctx: CallContext, session, sample_rate: int) -> dict:
                 result = session.finalize()
             except BaseException as exc:
                 failure = exc
+            finally:
+                finalized.set()
 
-        finalizer = threading.Thread(target=finalize, name="stt-stream-finalize", daemon=True)
-        finalizer.start()
-        while True:
-            finalizer.join(0.1)
-            ctx.check_cancelled()
-            if not finalizer.is_alive():
-                break
+        threading.Thread(target=finalize, name="stt-stream-finalize", daemon=True).start()
+        _park(ctx, finalized)
         if failure is not None:
             raise RpcError("Live transcription failed", condition="stt_failed") from failure
     except BaseException:

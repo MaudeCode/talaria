@@ -213,13 +213,30 @@ def _streaming(session: ScriptedSession):
     return ctx, ready[0], thread, outcome
 
 
+class _UntimedEvent(threading.Event):
+    def wait(self, timeout=None):
+        return super().wait()
+
+
+class _UntimedThread(threading.Thread):
+    def join(self, timeout=None):
+        super().join()
+
+
+@pytest.fixture
+def no_ticks(monkeypatch):
+    """TAL-3137: ``stt``'s waits and joins ignore their timeouts, so a stream that only noticed a cancel on its next
+    timed tick never notices it; one woken by the cancel itself returns."""
+    monkeypatch.setattr(stt, "threading", SimpleNamespace(Event=_UntimedEvent, Thread=_UntimedThread, Lock=threading.Lock))
+
+
 def _closed(stream_id: str) -> str:
     with pytest.raises(RpcError) as closed:
         stt.stream_audio(stream_id, "", True)
     return closed.value.data["condition"]
 
 
-def test_cancel_closes_the_session_without_finalizing():
+def test_cancel_closes_the_session_without_finalizing(no_ticks):
     session = ScriptedSession()
     ctx, stream_id, thread, outcome = _streaming(session)
     ctx.cancel_event.set()
@@ -230,7 +247,7 @@ def test_cancel_closes_the_session_without_finalizing():
     assert _closed(stream_id) == "stt_stream_closed"
 
 
-def test_cancel_during_a_slow_finalize_cancels_the_session():
+def test_cancel_during_a_slow_finalize_cancels_the_session(no_ticks):
     session = ScriptedSession()
     ctx, stream_id, thread, outcome = _streaming(session)
     assert stt.stream_audio(stream_id, "", True) == {"ok": True}
