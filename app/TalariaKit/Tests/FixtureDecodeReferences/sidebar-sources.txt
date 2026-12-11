@@ -1,0 +1,104 @@
+## (whole file)
+SettingsResponse
+  botName: nil
+  webuiVersion: nil
+  agentVersion: nil
+  theme: nil
+  checkForUpdates: nil
+  maxTokens: nil
+  maxTokensEffective: nil
+  authEnabled: nil
+  passwordAuthEnabled: nil
+  providerQuotaThresholds: nil
+  agentApprovals: nil
+  compressionPrepareAhead: nil
+  autoTitleTiming: nil
+  autoTitleRefreshEvery: nil
+  autoApplyUpdates: nil
+  summarizeUpdatesAutomatically: nil
+  updateChannel: nil
+  agentUpdateChannel: nil
+  ignoreAgentUpdates: nil
+  continueInterruptedChats: nil
+  toolCallSettings: Dictionary<ToolCallSetting, Bool> (0)
+  liveActivityCurrentTool: nil
+  activityCallDetails: nil
+  updateChannels: nil
+  hasMaxTokens: false
+  talk: nil
+  talkThinkingSound: nil
+  sidebarSources: Array<SidebarSourceSetting> (7)
+    [0]: SidebarSourceSetting
+      id: "cli"
+      label: "Terminal and desktop apps"
+      builtin: true
+      mode: TalariaKit.SidebarSourceDisplayMode.inline
+      sessionCount: 1
+      legacySetting: "show_cli_sessions"
+    [1]: SidebarSourceSetting
+      id: "claude_code"
+      label: "Claude Code"
+      builtin: true
+      mode: TalariaKit.SidebarSourceDisplayMode.inline
+      sessionCount: 0
+      legacySetting: "show_claude_code_sessions"
+    [2]: SidebarSourceSetting
+      id: "messaging"
+      label: "Messaging apps"
+      builtin: true
+      mode: TalariaKit.SidebarSourceDisplayMode.inline
+      sessionCount: 0
+      legacySetting: "show_messaging_sessions"
+    [3]: SidebarSourceSetting
+      id: "cron"
+      label: "Scheduled tasks"
+      builtin: true
+      mode: TalariaKit.SidebarSourceDisplayMode.hidden
+      sessionCount: 0
+      legacySetting: "show_cron_sessions"
+    [4]: SidebarSourceSetting
+      id: "webhook"
+      label: "Webhooks"
+      builtin: true
+      mode: TalariaKit.SidebarSourceDisplayMode.hidden
+      sessionCount: 0
+      legacySetting: "show_webhook_sessions"
+    [5]: SidebarSourceSetting
+      id: "kanban"
+      label: "Kanban"
+      builtin: true
+      mode: TalariaKit.SidebarSourceDisplayMode.hidden
+      sessionCount: 0
+      legacySetting: "show_kanban_sessions"
+    [6]: SidebarSourceSetting
+      id: "source:cowtail"
+      label: "Cowtail"
+      builtin: false
+      mode: TalariaKit.SidebarSourceDisplayMode.grouped
+      sessionCount: 2
+      legacySetting: nil
+## (whole file)
+SessionsResponse
+  sessions: nil
+  cliCount: nil
+  archivedCount: nil
+  automatedSessionCounts: nil
+  agentStorage: nil
+  sidebarGroups: Array<SessionSidebarGroup> (2)
+    [0]: SessionSidebarGroup
+      kind: "recent"
+      title: "Recents"
+      collapsible: nil
+      count: nil
+      truncated: nil
+      sourceId: nil
+    [1]: SessionSidebarGroup
+      kind: "source:cowtail"
+      title: "Cowtail"
+      collapsible: true
+      count: 2
+      truncated: false
+      sourceId: "source:cowtail"
+  drivesSourceDisplay: true
+  serverTime: nil
+  serverTz: nil

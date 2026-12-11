@@ -30,6 +30,8 @@ public struct ResponseCache: Sendable {
         public static let agentStorage = "agent-storage"
         /// The session list's scheduled and webhook group counts alone, painted with the cached rows.
         public static let automatedSessionCounts = "automated-session-counts"
+        /// The session list's `sidebar_groups` and whether the server drives source display (TAL-3122).
+        public static let sessionSidebarLayout = "session-sidebar-layout"
         public static let models = "models"
         public static let workspaces = "workspaces"
         public static let commands = "commands"

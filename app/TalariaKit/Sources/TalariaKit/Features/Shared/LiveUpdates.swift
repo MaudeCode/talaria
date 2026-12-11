@@ -19,6 +19,21 @@ extension Notification.Name {
     /// TAL-1967: a proposal changed on the server, from its session's `proposal` event. The object is the `ProposalEvent`;
     /// the proposal's transcript card rereads it.
     public static let talariaProposalChanged = Notification.Name("talariaProposalChanged")
+    /// TAL-3122: Settings › Navigation changed an outside source's sidebar display mode. The object is the server URL;
+    /// `userInfo[SidebarSourceDisplayChange.userInfoKey]` holds the `SidebarSourceDisplayChange`.
+    public static let talariaSidebarSourceDisplayChanged = Notification.Name("talariaSidebarSourceDisplayChanged")
+}
+
+/// TAL-3122: one sidebar display choice, posted when the user makes it and again once its write settles.
+public struct SidebarSourceDisplayChange: Equatable, Sendable {
+    public let sourceID: String
+    public let mode: SidebarSourceDisplayMode
+    /// The source's label, captioning a group the list shows before the server lists it.
+    public let title: String
+    /// The write finished, accepted or refused: the list's next read is the server's answer.
+    public let settled: Bool
+
+    public static let userInfoKey = "sidebarSourceDisplayChange"
 }
 
 /// A change the server announced, or a resync after the subscription reconnected and may have

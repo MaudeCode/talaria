@@ -80,6 +80,7 @@ SettingsResponse
   hasMaxTokens: false
   talk: nil
   talkThinkingSound: nil
+  sidebarSources: nil
 ## authenticated.shell.projects
 ProjectsResponse
   projects: Array<ProjectSummary> (1)

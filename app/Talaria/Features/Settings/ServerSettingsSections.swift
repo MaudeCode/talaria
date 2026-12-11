@@ -27,8 +27,8 @@ extension SettingsCategory {
     /// Whether this page displays fields owned by `ServerSettingsStore` and should trigger its initial load.
     var loadsServerSettings: Bool {
         switch self {
-        case .tools, .models, .system, .speech, .chats, .liveActivitiesAndWidgets, .providers: true
-        case .appearance, .notificationsAndHaptics, .navigation, .profiles, .workspaces, .logs,
+        case .tools, .models, .system, .speech, .chats, .liveActivitiesAndWidgets, .providers, .navigation: true
+        case .appearance, .notificationsAndHaptics, .profiles, .workspaces, .logs,
              .siriAndShortcuts, .servers, .dataAndStorage, .about, .developer: false
         }
     }

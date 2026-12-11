@@ -158,10 +158,6 @@ struct SessionListView: View {
     @AccessibilityFocusState private var archiveUndoIsFocused: Bool
     @State private var didCompleteInitialLoad = false
     @State private var immediateRefreshID: UUID?
-    @AppStorage(SessionSidebarDisclosureSettings.scheduledSessionsAreExpandedKey)
-    private var scheduledSessionsAreExpanded = SessionSidebarDisclosureSettings.defaultScheduledSessionsAreExpanded
-    @AppStorage(SessionSidebarDisclosureSettings.webhookSessionsAreExpandedKey)
-    private var webhookSessionsAreExpanded = SessionSidebarDisclosureSettings.defaultWebhookSessionsAreExpanded
     @AppStorage(SessionRowDisplaySettings.showCronSessionsKey) private var showsCronSessions = true
     @AppStorage(SessionRowDisplaySettings.showWebhookSessionsKey)
     private var showsWebhookSessions = SessionRowDisplaySettings.showsWebhookSessions()
@@ -280,6 +276,13 @@ struct SessionListView: View {
             .onReceive(NotificationCenter.default.publisher(for: .talariaSessionRemovalsChanged, object: viewModel)) { notification in
                 guard let ids = notification.userInfo?[SessionListViewModel.removalSessionIDsKey] as? Set<String> else { return }
                 reconcileRemovedSessionNavigation(ids)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .talariaSidebarSourceDisplayChanged)) { notification in
+                // TAL-3122: a Settings source display choice shows at once; once its write settles the list rereads.
+                guard (notification.object as? URL) == server,
+                      let change = notification.userInfo?[SidebarSourceDisplayChange.userInfoKey] as? SidebarSourceDisplayChange,
+                      viewModel.applySourceDisplayChange(change) else { return }
+                Task { await refreshSessionsAndActiveProfile() }
             }
             .onChange(of: retainedChatSessionIDs) { _, sessionIDs in
                 chats.keepOnly(sessionIDs: sessionIDs)
@@ -1569,30 +1572,30 @@ struct SessionListView: View {
                 )
                 .environment(\.openArchivedSession) { session in navigationState.pushSectionSession(session) }
             case .scheduled:
-                GroupedSessionsView(
-                    title: String(localized: "Scheduled sessions"),
-                    isEnabled: showsCronSessions,
-                    emptySystemImage: "calendar.badge.clock",
-                    includes: { $0.automatedSidebarGroup == "scheduled" },
-                    viewModel: viewModel,
-                    selectedSessionID: navigationState.selectedSectionSession?.sessionId,
-                    actions: sessionRowActions(in: .scheduled)
-                )
+                groupedSessionsPage(kind: "scheduled", title: section.title, legacyIsEnabled: showsCronSessions, list: section)
             case .webhook:
-                GroupedSessionsView(
-                    title: String(localized: "Webhook sessions"),
-                    isEnabled: showsWebhookSessions,
-                    emptySystemImage: "bolt.horizontal.circle",
-                    includes: { $0.automatedSidebarGroup == "webhook" },
-                    viewModel: viewModel,
-                    selectedSessionID: navigationState.selectedSectionSession?.sessionId,
-                    actions: sessionRowActions(in: .webhook)
-                )
+                groupedSessionsPage(kind: "webhook", title: section.title, legacyIsEnabled: showsWebhookSessions, list: section)
+            case .sessionGroup(let kind, let title):
+                groupedSessionsPage(kind: kind, title: title, legacyIsEnabled: true, list: section)
             }
         }
         // Each screen reads its profile's data; a switch rebuilds it for the new profile (TAL-553).
         .id(viewModel.activeProfileName)
         .adaptiveSecondaryNavigationTitle(title: section == .kanban ? nil : section.title)
+    }
+
+    /// A collapsible sidebar group's full list. The server filters a group it drives (TAL-3122); on an older server the
+    /// App's own switch for Scheduled or Webhook still decides.
+    private func groupedSessionsPage(kind: String, title: String, legacyIsEnabled: Bool, list: AppSection) -> some View {
+        GroupedSessionsView(
+            title: title,
+            isEnabled: viewModel.sourceDisplayIsServerDriven == true || legacyIsEnabled,
+            emptySystemImage: SidebarSourceIcon.systemImage(for: kind),
+            includes: { $0.sidebarGroup == kind },
+            viewModel: viewModel,
+            selectedSessionID: navigationState.selectedSectionSession?.sessionId,
+            actions: sessionRowActions(in: list)
+        )
     }
 
     /// A selected section item, pushed above its list at either width.
@@ -1720,9 +1723,7 @@ struct SessionListView: View {
     }
 
     private func content(sidebarHeader: some View, searchPull: SidebarSearchPull) -> some View {
-        let groups = scheduledSessionGroups
-        let showsScheduled = groups.showsDisclosure(isSearchActive: hasSearchQuery)
-        let showsWebhook = groups.showsWebhookDisclosure(isSearchActive: hasSearchQuery)
+        let groups = sidebarSections
         return SidebarList {
             if !searchPull.isSearchPresented {
                 sidebarHeader
@@ -1748,49 +1749,19 @@ struct SessionListView: View {
                 searchText: searchText,
                 selectedSessionID: navigationState.selectedSessionID,
                 actions: sessionRowActions(),
-                suppressEmptyState: !groups.scheduled.isEmpty
-                    || !groups.webhook.isEmpty,
+                suppressEmptyState: groups.groups.contains { !$0.sessions.isEmpty },
                 showsHeading: !searchPull.isSearchPresented
             )
 
-            if showsScheduled {
+            ForEach(groups.groups.filter { $0.showsDisclosure(isSearchActive: hasSearchQuery) }) { group in
                 GroupedSessionsDisclosure(
-                    title: String(localized: "Scheduled sessions"),
-                    assetImage: "LucideCalendarClock",
-                    systemImage: nil,
-                    expandAccessibilityLabel: String(localized: "Expand scheduled sessions"),
-                    collapseAccessibilityLabel: String(localized: "Collapse scheduled sessions"),
+                    group: group,
                     viewModel: viewModel,
-                    sessions: groups.scheduled,
-                    totalCount: groups.totalScheduledCount,
-                    countIsPartial: groups.scheduledCountIsPartial,
                     isSearchActive: searchPull.isSearchPresented || hasSearchQuery,
                     searchText: searchText,
                     selectedSessionID: navigationState.selectedSessionID,
-                    userIsExpanded: $scheduledSessionsAreExpanded,
                     actions: sessionRowActions(),
-                    viewAll: { openSection(.scheduled) },
-                    showsHeading: !searchPull.isSearchPresented
-                )
-            }
-
-            if showsWebhook {
-                GroupedSessionsDisclosure(
-                    title: String(localized: "Webhook sessions"),
-                    assetImage: nil,
-                    systemImage: "bolt.horizontal.circle",
-                    expandAccessibilityLabel: String(localized: "Expand webhook sessions"),
-                    collapseAccessibilityLabel: String(localized: "Collapse webhook sessions"),
-                    viewModel: viewModel,
-                    sessions: groups.webhook,
-                    totalCount: groups.totalWebhookCount,
-                    countIsPartial: groups.webhookCountIsPartial,
-                    isSearchActive: searchPull.isSearchPresented || hasSearchQuery,
-                    searchText: searchText,
-                    selectedSessionID: navigationState.selectedSessionID,
-                    userIsExpanded: $webhookSessionsAreExpanded,
-                    actions: sessionRowActions(),
-                    viewAll: { openSection(.webhook) },
+                    viewAll: { openSection(.groupedSessions(kind: group.kind, title: group.title)) },
                     showsHeading: !searchPull.isSearchPresented
                 )
             }
@@ -1842,8 +1813,6 @@ struct SessionListView: View {
                 searchPull.isSearchPresented = true
             }
         }
-        .animation(SessionListMotion.disclosureAnimation(reduceMotion: reduceMotion), value: scheduledSessionsAreExpanded)
-        .animation(SessionListMotion.disclosureAnimation(reduceMotion: reduceMotion), value: webhookSessionsAreExpanded)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if viewModel.isSelectingSessions {
                 SessionSelectionBar(
@@ -2068,8 +2037,8 @@ struct SessionListView: View {
         )
     }
 
-    private var scheduledSessionGroups: ScheduledSessionGroups {
-        viewModel.scheduledSessionGroups(
+    private var sidebarSections: SessionSidebarSections {
+        viewModel.sidebarSections(
             searchText: searchText,
             selectedProjectID: selectedProjectID,
             automatedVisibility: automatedSessionVisibility
@@ -2130,7 +2099,8 @@ struct SessionListView: View {
             query: normalizedSearchText,
             projectID: selectedProjectID,
             visibility: automatedSessionVisibility,
-            isViewingCachedData: viewModel.isViewingCachedData
+            isViewingCachedData: viewModel.isViewingCachedData,
+            answeredSourceDisplayChanges: viewModel.answeredSourceDisplayChanges
         )
     }
 
@@ -2859,6 +2829,7 @@ private struct SessionSearchTaskID: Hashable {
     let projectID: String?
     let visibility: AutomatedSessionVisibility
     let isViewingCachedData: Bool
+    let answeredSourceDisplayChanges: Int
 }
 
 /// A section root and its pushed pages share one load at both widths (TAL-643).

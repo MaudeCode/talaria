@@ -80,6 +80,8 @@ struct UITestFixtureEnvironment {
     nonisolated static let cronCompletionNotificationsArgument = "--ui-test-cron-completion-notifications"
     /// Lists two running chats and one waiting on an approval ahead of the idle ones, as the server orders them (TAL-1460).
     nonisolated static let runMonitorArgument = "--ui-test-run-monitor"
+    /// TAL-3122: a server that drives per-source display, with a Cowtail plugin source in its own collapsible group.
+    nonisolated static let sidebarSourcesArgument = "--ui-test-sidebar-sources"
     /// Reports the hinge partly open to the Chats list, which no simulator pose produces on the Duo's outer display
     /// (TAL-1460); the list then reads no hinge API.
     nonisolated static let tentHingeArgument = "--ui-test-tent-hinge"
@@ -227,6 +229,7 @@ struct UITestFixtureEnvironment {
         // than as an earlier test left them on this simulator.
         UserDefaults.standard.removeObject(forKey: SessionSidebarDisclosureSettings.scheduledSessionsAreExpandedKey)
         UserDefaults.standard.removeObject(forKey: SessionSidebarDisclosureSettings.webhookSessionsAreExpandedKey)
+        UserDefaults.standard.removeObject(forKey: SessionSidebarDisclosureSettings.groupIsExpandedKey(kind: "source:cowtail"))
         UserDefaults.standard.removeObject(forKey: TaskSidebarDisclosureSettings.recentCompletionsAreExpandedKey)
         UserDefaults.standard.removeObject(forKey: TaskSidebarDisclosureSettings.scheduledJobsAreExpandedKey)
 
@@ -1524,8 +1527,26 @@ final class UITestFixtureURLProtocol: URLProtocol {
                         "agent_update_channel": .string("stable"), "ignore_agent_updates": .bool(false)
                     ]
                 }
+                if settings["sidebar_sources"] == nil,
+                   ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.sidebarSourcesArgument) {
+                    settings["sidebar_sources"] = .array([
+                        sidebarSource("cli", "Terminal and desktop apps", builtin: true, mode: "inline"),
+                        sidebarSource("cron", "Scheduled tasks", builtin: true, mode: "grouped"),
+                        sidebarSource("source:cowtail", "Cowtail", builtin: false, mode: "grouped"),
+                    ])
+                }
                 if request.httpMethod == "POST",
-                   let patch = try? JSONDecoder().decode([String: JSONValue].self, from: json(requestJSON(request))) {
+                   var patch = try? JSONDecoder().decode([String: JSONValue].self, from: json(requestJSON(request))) {
+                    // The server merges a source's new mode into the list it returns.
+                    if case .object(let modes)? = patch.removeValue(forKey: "sidebar_source_display"),
+                       case .array(let sources)? = settings["sidebar_sources"] {
+                        settings["sidebar_sources"] = .array(sources.map { source in
+                            guard case .object(var fields) = source, case .string(let id)? = fields["id"],
+                                  let mode = modes[id] else { return source }
+                            fields["mode"] = mode
+                            return .object(fields)
+                        })
+                    }
                     settings.merge(patch) { _, saved in saved }
                 }
                 return try! JSONEncoder().encode(settings)
@@ -1547,6 +1568,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
             }
             return json([:])
         }
+    }
+
+    private static func sidebarSource(_ id: String, _ label: String, builtin: Bool, mode: String) -> JSONValue {
+        .object(["id": .string(id), "label": .string(label), "builtin": .bool(builtin), "mode": .string(mode),
+                 "session_count": .number(builtin ? 0 : 14)])
     }
 
     private static func sessionsResponse() -> Data {
@@ -1582,11 +1608,39 @@ final class UITestFixtureURLProtocol: URLProtocol {
             ? ["state": "corrupt", "reason": UITestFixtureEnvironment.corruptAgentStorageReason]
             : ["state": "ok", "reason": NSNull()]
         let scheduledCount = sessions.filter { $0["sidebar_group"] as? String == "scheduled" }.count
-        return json([
+        var response: [String: Any] = [
             "sessions": sessions, "archived_count": 0, "agent_storage": storage,
             "scheduled_session_count": scheduledCount, "scheduled_sessions_truncated": false,
             "webhook_session_count": 0, "webhook_sessions_truncated": false,
-        ])
+        ]
+        if ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.sidebarSourcesArgument) {
+            // TAL-3120: a server that applies its own per-source modes, with all but the first four chats from the
+            // Cowtail plugin, in a collapsible group of their own that fits on screen under Recents.
+            // The list follows the mode Settings saved for Cowtail, as the server applies it.
+            let cowtailMode = serverSettings.withLock { settings -> String in
+                guard case .array(let sources)? = settings["sidebar_sources"] else { return "grouped" }
+                for case .object(let fields) in sources where fields["id"] == .string("source:cowtail") {
+                    if case .string(let mode)? = fields["mode"] { return mode }
+                }
+                return "grouped"
+            }
+            let cowtailIDs = Set((4...17).map { "ui-fixture-session-\($0)" })
+            if cowtailMode == "hidden" { sessions.removeAll { cowtailIDs.contains($0["session_id"] as? String ?? "") } }
+            for index in sessions.indices {
+                let isCowtail = cowtailIDs.contains(sessions[index]["session_id"] as? String ?? "")
+                sessions[index]["source_display_id"] = isCowtail ? "source:cowtail" : NSNull()
+                if isCowtail {
+                    sessions[index]["source_kind"] = "cowtail"
+                    if cowtailMode == "grouped" { sessions[index]["sidebar_group"] = "source:cowtail" }
+                }
+            }
+            response["sessions"] = sessions
+            response["sidebar_groups"] = [["kind": "recent", "title": "Recents"]] + (cowtailMode == "grouped" ? [
+                ["kind": "source:cowtail", "title": "Cowtail", "collapsible": true, "count": cowtailIDs.count,
+                 "truncated": false, "source_id": "source:cowtail"],
+            ] : [])
+        }
+        return json(response)
     }
 
     /// The one archived row, which only the archived-sessions screen requests.

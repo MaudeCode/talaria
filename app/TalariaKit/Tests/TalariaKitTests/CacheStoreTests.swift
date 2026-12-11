@@ -559,7 +559,7 @@ final class CacheStoreTests: XCTestCase {
             "active_stream_id": "stream-1", "user_message_count": 3, "pending_started_at": 1_789_100_001, "worktree_path": "/srv/tree",
             "source_tag": "tag", "raw_source": "raw", "session_source": "source", "source_label": "Label", "parent_session_id": "parent",
             "relationship_type": "branch", "match_type": "content", "match_preview": "preview", "match_message_idx": 4,
-            "attention": ["kind": "approval", "count": 1],
+            "attention": ["kind": "approval", "count": 1], "source_display_id": "cli", "visibility_setting": "show_cli_sessions",
         ]) { _, new in new }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase

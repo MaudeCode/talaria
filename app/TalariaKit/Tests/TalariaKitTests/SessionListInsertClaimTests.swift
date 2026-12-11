@@ -148,9 +148,9 @@ extension SessionListMutationTests {
         _ = await viewModel.loadSessionForDeepLink(id: "cron-1")
         _ = await viewModel.loadSessionForDeepLink(id: "hook-1")
 
-        let groups = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
-        XCTAssertEqual(groups.scheduled.compactMap(\.sessionId), ["cron-1"])
-        XCTAssertEqual(groups.webhook.compactMap(\.sessionId), ["hook-1"])
+        let groups = viewModel.sidebarSections(searchText: "", selectedProjectID: nil)
+        XCTAssertEqual(groups["scheduled"].sessions.compactMap(\.sessionId), ["cron-1"])
+        XCTAssertEqual(groups["webhook"].sessions.compactMap(\.sessionId), ["hook-1"])
         XCTAssertEqual(groups.ordinary.compactMap(\.sessionId), [])
     }
 

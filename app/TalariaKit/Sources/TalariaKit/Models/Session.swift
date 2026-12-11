@@ -14,6 +14,10 @@ public struct SessionsResponse: Decodable, Sendable {
     public let agentStorage: AgentStorage?
     /// The groups the rows fill, in display order (`sidebar_groups`, TAL-1534); nil from older servers.
     public let sidebarGroups: [SessionSidebarGroup]?
+    /// TAL-3122: whether the server applied its own per-source display settings (TAL-3120): its rows carry
+    /// `source_display_id`, null for a Talaria chat, or its groups carry `collapsible`. nil when an empty list shows
+    /// neither.
+    public let drivesSourceDisplay: Bool?
     let serverTime: Double?
     let serverTz: String?
 
@@ -38,6 +42,7 @@ public struct SessionsResponse: Decodable, Sendable {
         self.automatedSessionCounts = automatedSessionCounts
         self.agentStorage = agentStorage
         self.sidebarGroups = sidebarGroups
+        drivesSourceDisplay = sidebarGroups?.contains { $0.collapsible != nil } == true ? true : nil
         self.serverTime = serverTime
         self.serverTz = serverTz
     }
@@ -61,8 +66,22 @@ public struct SessionsResponse: Decodable, Sendable {
         // A storage state this App does not know reads as none.
         agentStorage = try? container.decodeIfPresent(AgentStorage.self, forKey: .agentStorage)
         sidebarGroups = try container.decodeIfPresent([SessionSidebarGroup].self, forKey: .sidebarGroups)
+        let rowsCarrySourceDisplay = (try? container.decodeIfPresent([SourceDisplayProbe].self, forKey: .sessions))?
+            .map { rows in rows.isEmpty ? nil : rows.contains(where: \.carriesSourceDisplay) }
+        drivesSourceDisplay = sidebarGroups?.contains { $0.collapsible != nil } == true ? true : rowsCarrySourceDisplay ?? nil
         serverTime = try container.decodeIfPresent(Double.self, forKey: .serverTime)
         serverTz = try container.decodeIfPresent(String.self, forKey: .serverTz)
+    }
+}
+
+/// Whether a listed row carries the `source_display_id` key at all, which a server without TAL-3120 never sends.
+private struct SourceDisplayProbe: Decodable {
+    let carriesSourceDisplay: Bool
+
+    private enum CodingKeys: String, CodingKey { case sourceDisplayId }
+
+    init(from decoder: Decoder) throws {
+        carriesSourceDisplay = (try? decoder.container(keyedBy: CodingKeys.self))?.contains(.sourceDisplayId) ?? false
     }
 }
 
@@ -264,13 +283,24 @@ public struct SessionRetryResponse: Decodable, Equatable, Sendable {
 /// a kind this build does not know decodes as `.other`.
 /// One group the server's session list fills (`sidebar_groups`, TAL-1534), in display order. `kind` names the
 /// group its rows carry in `sidebar_group`; `title` is the server's English caption for a kind this build does not know.
-public struct SessionSidebarGroup: Decodable, Equatable, Sendable {
+///
+/// TAL-3120: a group with `collapsible` set renders as an expandable section; `count` and `truncated` are its server
+/// totals and `source_id` the outside source it lists. Older servers omit all four.
+public struct SessionSidebarGroup: Codable, Equatable, Sendable {
     public let kind: String
     public let title: String
+    public let collapsible: Bool?
+    public let count: Int?
+    public let truncated: Bool?
+    public let sourceId: String?
 
-    public init(kind: String, title: String) {
+    public init(kind: String, title: String, collapsible: Bool? = nil, count: Int? = nil, truncated: Bool? = nil, sourceId: String? = nil) {
         self.kind = kind
         self.title = title
+        self.collapsible = collapsible
+        self.count = count
+        self.truncated = truncated
+        self.sourceId = sourceId
     }
 }
 
@@ -340,8 +370,9 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
     public let sortTs: Double?
     public let pinned: Bool?
     public let archived: Bool?
-    /// The server's sidebar group (`sidebar_group`, TAL-1534); nil from older servers and detail payloads.
-    public let sidebarGroup: String?
+    /// The server's sidebar group (`sidebar_group`, TAL-1534); nil from older servers and detail payloads. Settable so a
+    /// source's new display mode regroups its rows before the server's next list (TAL-3122).
+    public internal(set) var sidebarGroup: String?
     public let projectId: String?
     /// The visible project's name from the server's session list.
     public internal(set) var projectName: String?
@@ -384,6 +415,11 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
     public let matchMessageIdx: Int?
     /// The approval or clarify prompt waiting on the user (TAL-1460); nil when none waits or the server is older.
     public internal(set) var attention: SessionAttention?
+    /// TAL-3120: the outside source whose display mode governs this row (`cli`, `cron`, `source:<raw>`, ...); nil for a
+    /// Talaria chat and from older servers.
+    public let sourceDisplayId: String?
+    /// TAL-2159: the legacy `show_*_sessions` switch that lists this row; nil for a Talaria chat and from older servers.
+    public let visibilitySetting: String?
 
     public init(
         sessionId: String? = nil,
@@ -433,7 +469,9 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
         matchType: String? = nil,
         matchPreview: String? = nil,
         matchMessageIdx: Int? = nil,
-        attention: SessionAttention? = nil
+        attention: SessionAttention? = nil,
+        sourceDisplayId: String? = nil,
+        visibilitySetting: String? = nil
     ) {
         self.sessionId = sessionId
         self.title = title
@@ -483,6 +521,8 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
         self.matchPreview = matchPreview
         self.matchMessageIdx = matchMessageIdx
         self.attention = attention
+        self.sourceDisplayId = sourceDisplayId
+        self.visibilitySetting = visibilitySetting
     }
 
     enum CodingKeys: String, CodingKey {
@@ -495,6 +535,7 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
         case userMessageCount, hasPendingUserMessage, pendingStartedAt, worktreePath
         case sourceTag, rawSource, sessionSource, sourceLabel, sourceKind
         case parentSessionId, relationshipType, readOnly, canBranch, accessProvisional, canPin, canArchive, canDelete, canDuplicate, matchType, matchPreview, matchMessageIdx, attention
+        case sourceDisplayId, visibilitySetting
     }
 
     /// The fields `SessionRowSchema` types read strictly. `message_count` is a plain number, and the keys the loose row
@@ -553,6 +594,8 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
         matchPreview = try container.decodeIfPresent(String.self, forKey: .matchPreview)
         matchMessageIdx = try container.decodeIfPresent(Int.self, forKey: .matchMessageIdx)
         attention = try container.decodeIfPresent(SessionAttention.self, forKey: .attention)
+        sourceDisplayId = try container.decodeIfPresent(String.self, forKey: .sourceDisplayId)
+        visibilitySetting = try container.decodeIfPresent(String.self, forKey: .visibilitySetting)
     }
 
     /// Decodes a session array a row at a time, so one unreadable row costs that
@@ -627,6 +670,8 @@ public struct SessionSummary: Codable, Equatable, Hashable, Identifiable, Sendab
         matchMessageIdx = nil
         // The full session carries no `attention`; the next list load brings it back.
         attention = nil
+        sourceDisplayId = nil
+        visibilitySetting = nil
     }
 
     public func replacingTitle(with title: String, searchTitle: String? = nil, updatedAt: Double? = nil) -> SessionSummary {
@@ -701,7 +746,9 @@ extension SessionSummary {
             matchType: matchType ?? row.matchType,
             matchPreview: matchPreview ?? row.matchPreview,
             matchMessageIdx: matchMessageIdx ?? row.matchMessageIdx,
-            attention: attention ?? row.attention
+            attention: attention ?? row.attention,
+            sourceDisplayId: sourceDisplayId ?? row.sourceDisplayId,
+            visibilitySetting: visibilitySetting ?? row.visibilitySetting
         )
     }
 
@@ -716,12 +763,6 @@ extension SessionSummary {
     /// server, or one the list adds before the server lists it, falls back to its pin until the server floor ships the field.
     public var sidebarGroupKind: String? {
         sidebarGroup ?? (archived == true ? nil : pinned == true ? "pinned" : "recent")
-    }
-
-    /// The automated group (`scheduled` or `webhook`) the row files under: the server's `sidebar_group`
-    /// (TAL-1534), which session detail also carries for a row the list adds before serving it (TAL-2518).
-    public var automatedSidebarGroup: String? {
-        sidebarGroup == "scheduled" || sidebarGroup == "webhook" ? sidebarGroup : nil
     }
 
     public var isCronSession: Bool { sourceKind == .cron }
@@ -777,7 +818,15 @@ public struct AutomatedSessionVisibility: Hashable, Sendable {
         if session.isCronSession, !showsCron { return false }
         if session.isCliSession == true, !showsCli { return false }
         if session.isClaudeCodeSession, !showsClaudeCode { return false }
-        return true
+        // TAL-3122: the server lists API and plugin sources (Cowtail) under the CLI switch without `is_cli_session`.
+        if session.sourceKind == .api || session.sourceKind == .other, !showsCli { return false }
+        switch session.visibilitySetting {
+        case "show_cli_sessions": return showsCli
+        case "show_claude_code_sessions": return showsClaudeCode
+        case "show_cron_sessions": return showsCron
+        case "show_webhook_sessions": return showsWebhook
+        default: return true
+        }
     }
 }
 

@@ -216,37 +216,15 @@ final class SessionIdentityTests: XCTestCase {
 }
 
 final class SessionSidebarDisclosureSettingsTests: XCTestCase {
-    private var defaults: UserDefaults!
-
-    override func setUp() {
-        super.setUp()
-        defaults = .ephemeral("SessionSidebarDisclosureSettingsTests")
-    }
-
-    override func tearDown() {
-        defaults = nil
-        super.tearDown()
-    }
-
-    func testDisclosureStatesDefaultToCollapsedWhenUnset() {
-        XCTAssertNil(defaults.object(forKey: SessionSidebarDisclosureSettings.scheduledSessionsAreExpandedKey))
-        XCTAssertNil(defaults.object(forKey: SessionSidebarDisclosureSettings.webhookSessionsAreExpandedKey))
-        XCTAssertFalse(SessionSidebarDisclosureSettings.scheduledSessionsAreExpanded(in: defaults))
-        XCTAssertFalse(SessionSidebarDisclosureSettings.webhookSessionsAreExpanded(in: defaults))
-    }
-
-    func testDisclosureStatesRoundTripThroughUserDefaults() {
-        defaults.set(true, forKey: SessionSidebarDisclosureSettings.scheduledSessionsAreExpandedKey)
-        defaults.set(true, forKey: SessionSidebarDisclosureSettings.webhookSessionsAreExpandedKey)
-
-        XCTAssertTrue(SessionSidebarDisclosureSettings.scheduledSessionsAreExpanded(in: defaults))
-        XCTAssertTrue(SessionSidebarDisclosureSettings.webhookSessionsAreExpanded(in: defaults))
-
-        defaults.set(false, forKey: SessionSidebarDisclosureSettings.scheduledSessionsAreExpandedKey)
-        defaults.set(false, forKey: SessionSidebarDisclosureSettings.webhookSessionsAreExpandedKey)
-
-        XCTAssertFalse(SessionSidebarDisclosureSettings.scheduledSessionsAreExpanded(in: defaults))
-        XCTAssertFalse(SessionSidebarDisclosureSettings.webhookSessionsAreExpanded(in: defaults))
+    /// TAL-3122: every collapsible group remembers its own state, and Scheduled and Webhook keep the keys their stored
+    /// state already lives under.
+    func testGroupDisclosureKeysKeepScheduledAndWebhookKeysAndSeparateEachSource() {
+        XCTAssertEqual(SessionSidebarDisclosureSettings.groupIsExpandedKey(kind: "scheduled"), "sessionSidebar.scheduledSessionsAreExpanded")
+        XCTAssertEqual(SessionSidebarDisclosureSettings.groupIsExpandedKey(kind: "webhook"), "sessionSidebar.webhookSessionsAreExpanded")
+        XCTAssertNotEqual(
+            SessionSidebarDisclosureSettings.groupIsExpandedKey(kind: "source:cowtail"),
+            SessionSidebarDisclosureSettings.groupIsExpandedKey(kind: "source:other")
+        )
     }
 }
 
