@@ -40,17 +40,26 @@ def _native():
     from hermes_constants import get_default_hermes_root
     from hermes_cli.backup_restore import _safe_restore_db
 
-    # Agent v1.0.0 and older classify a member without the root, have no archived-record helper and no restore context.
+    # Agent v1.0.0 and older have no archived-record helper and no restore context.
     # agent-shim: pre-retired-profile-restore
+    record_name = getattr(hermes_constants, "archived_tombstone_name", None) or (
+        lambda parts: parts[2] if len(parts) == 3 and parts[:2] == ("profiles", ".deleted") else None)
+    restoring = getattr(hermes_constants, "restoring_profile_homes", contextlib.nullcontext)
+    # Agent v1.0.1 alone classifies a member with the root, and v1.0.1 and older import members without an external plan.
+    # agent-shim: pre-external-plan-restore
     rel = backup._import_member_rel
-    rooted = "hermes_root" in inspect.signature(rel).parameters
+    member_rel = rel if "hermes_root" in inspect.signature(rel).parameters else lambda member, prefix, _root: rel(member, prefix)
+    import_members = backup._import_members
+    if "external" in inspect.signature(import_members).parameters:
+        from hermes_cli.backup_restore import external_restore_roots
+
+        # _members refuses every _external/ entry, so the plan is empty and loads no memory provider.
+        planless = import_members
+        import_members = lambda *args: planless(*args, external=external_restore_roots(False).plan([], "_external/"))
     return SimpleNamespace(backup=backup, root=get_default_hermes_root, normalize=normalize_archive_parts, sqlite_restore=_safe_restore_db,
                            sqlite_check=backup.verify_sqlite_integrity, conflict=OwnershipConflict, maintenance=exclusive_maintenance,
-                           member_rel=rel if rooted else lambda member, prefix, _root: rel(member, prefix),
-                           record_name=getattr(hermes_constants, "archived_tombstone_name", None) or (
-                               lambda parts: parts[2] if len(parts) == 3 and parts[:2] == ("profiles", ".deleted") else None),
-                           profile_is_live=hermes_constants.named_profile_is_live,
-                           restoring=getattr(hermes_constants, "restoring_profile_homes", contextlib.nullcontext))
+                           member_rel=member_rel, import_members=import_members, record_name=record_name,
+                           profile_is_live=hermes_constants.named_profile_is_live, restoring=restoring)
 
 
 def supported() -> bool:
@@ -202,7 +211,7 @@ def _restore(home: Path, incoming: Path, output: Path, state_dir: Path) -> dict:
             stage = Path(scratch)
             with zipfile.ZipFile(incoming) as archive:
                 prefix, members, paths = _members(native, archive, home, state_parts)
-                if native.backup._import_members(archive, members, prefix, stage, len(members))[2]:
+                if native.import_members(archive, members, prefix, stage, len(members))[2]:
                     return {"status": "invalid_archive"}
             for path in paths:
                 if path.suffix == ".db" and not native.sqlite_check(stage / path)["valid"]:

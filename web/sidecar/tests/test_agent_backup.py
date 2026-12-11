@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SidecarProcess, requires_agent
+from conftest import SidecarProcess, fake_module, requires_agent
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import backup
@@ -212,6 +212,35 @@ def test_restore_reports_unavailable_without_the_native_contract(root, monkeypat
     registry = types.SimpleNamespace(method=lambda name, **_: lambda func: methods.setdefault(name, func))
     backup.register(registry)
     assert methods["backup.restore"](_Ctx(), {"profile_home": str(root), "scope": "agent_home"}) == {"status": "unavailable"}
+
+
+# agent-shim: pre-external-plan-restore
+def test_restore_passes_an_empty_external_plan_and_is_unavailable_without_the_planner(monkeypatch) -> None:
+    """Agent v1.0.2+ imports members only with an external-memory plan: the worker passes an empty one, built without
+    loading memory providers, and restore is unavailable on an Agent that requires the plan but has no planner."""
+    planned, imported = [], []
+
+    def import_members(zf, members, prefix, hermes_root, file_count, keep_host=None, *, unchecked_records=frozenset(), external):
+        imported.append(external)
+        return 1, 0, [], [], [], []
+
+    def roots(has_external):
+        return types.SimpleNamespace(plan=lambda members, prefix: planned.append((has_external, members, prefix)) or "empty plan")
+
+    fake_module(monkeypatch, "gateway.runtime_ownership", OwnershipConflict=RuntimeError, exclusive_maintenance=None)
+    fake_module(monkeypatch, "hermes_cli.backup", _import_member_rel=lambda member, prefix: (member, False),
+                _import_members=import_members, verify_sqlite_integrity=None)
+    fake_module(monkeypatch, "hermes_cli.archive_safe", normalize_archive_parts=None)
+    fake_module(monkeypatch, "hermes_constants", get_default_hermes_root=None, named_profile_is_live=None)
+    planner = fake_module(monkeypatch, "hermes_cli.backup_restore", _safe_restore_db=None, external_restore_roots=roots)
+
+    assert backup.backup_restore._native().import_members("zip", ["config.yaml"], "", Path("stage"), 1)[0] == 1
+    assert planned == [(False, [], "_external/")] and imported == ["empty plan"]
+
+    del planner.external_restore_roots
+    with pytest.raises(ImportError):
+        backup.backup_restore._native()
+    assert not backup.backup_restore.supported()
 
 
 @requires_agent
