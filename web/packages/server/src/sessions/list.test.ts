@@ -239,7 +239,7 @@ describe('one switch per outside source (TAL-2159)', () => {
 
   it.each([
     'feishu', 'dingtalk', 'bluebubbles', 'qqbot', 'yuanbao', 'whatsapp_cloud', 'imsg', 'photon',
-    'google_chat', 'simplex', 'buzz', 'raft', 'ntfy', 'a2a', 'homeassistant',
+    'google_chat', 'googlechat', 'simplex', 'buzz', 'raft', 'ntfy', 'a2a', 'homeassistant',
   ])('keeps one %s chat per contact, all of them with previous chats shown (TAL-939, TAL-945)', async (source) => {
     const chats = [agent('old', source, 20, { session_source: 'messaging', chat_id: 'same' }), agent('new', source, 21, { session_source: 'messaging', chat_id: 'same' }), agent('other', source, 20, { session_source: 'messaging', chat_id: 'different' })]
     expect(await listed({}, { agent: chats, showPrevious: false })).toEqual(['new', 'other', 'web'])

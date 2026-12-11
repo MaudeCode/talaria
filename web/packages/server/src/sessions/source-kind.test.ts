@@ -13,6 +13,8 @@ describe('sourceKind (TAL-310)', () => {
     [{ source_tag: 'whatsapp' }, 'messaging'],
     [{ raw_source: 'weixin' }, 'messaging'],
     [{ raw_source: 'wecom_callback' }, 'messaging'],
+    [{ raw_source: 'google_chat' }, 'messaging'],
+    [{ raw_source: 'googlechat' }, 'messaging'],
     [{ session_source: 'messaging', raw_source: 'gateway' }, 'messaging'],
     [{ session_id: 'cron_job_1' }, 'cron'],
     [{ source_label: 'Cron' }, 'cron'],
@@ -59,7 +61,7 @@ describe('withSessionWireFlags source fields (TAL-310)', () => {
 describe('Agent messaging platforms (TAL-939, TAL-945)', () => {
   it.each([
     'feishu', 'dingtalk', 'bluebubbles', 'qqbot', 'yuanbao', 'whatsapp_cloud',
-    'imsg', 'photon', 'google_chat', 'simplex', 'buzz', 'raft', 'ntfy', 'a2a', 'homeassistant',
+    'imsg', 'photon', 'google_chat', 'googlechat', 'simplex', 'buzz', 'raft', 'ntfy', 'a2a', 'homeassistant',
   ])('classifies and locks %s even with stale CLI metadata', (source) => {
     for (const marker of ['raw_source', 'source_tag']) {
       const row = { [marker]: ` ${source.toUpperCase()} `, is_cli_session: true }
