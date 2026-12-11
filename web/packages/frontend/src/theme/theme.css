@@ -4,8 +4,6 @@
   font-family: var(--font-ui);
   font-size: var(--root-font-size);
   line-height: var(--root-line-height);
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 :root[data-font-size="small"] { --message-body-font-size: 12px; --message-code-font-size: 10.5px; --message-pre-code-font-size: 11px; --message-table-font-size: 11px; font-size: 12px; }
 :root[data-font-size="large"] { --message-body-font-size: 16px; --message-code-font-size: 14.5px; --message-pre-code-font-size: 15px; --message-table-font-size: 14px; font-size: 16px; }
