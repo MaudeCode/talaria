@@ -609,24 +609,29 @@ describe('canonical owner attachment', () => {
     } finally { await locked.close() }
   })
 
-  it('projects only owner controls and never groups the active turn under a steering row', async () => {
+  it('hides internal queued inputs but keeps unknown work recoverable and the active turn separate from steering', async () => {
     const pending = [
       { ...admission(), admission_id: 'steering', steering: true, text: 'Correction' },
       { ...admission(), admission_id: 'running', steering: false, text: 'Original task' },
-      { ...admission('queued'), admission_id: 'editable', controls: ['steer', 'replace', 'future-control'] },
+      { ...admission('queued'), admission_id: 'editable', display_kind: null, controls: ['steer', 'replace', 'future-control'] },
+      { ...admission('queued'), admission_id: 'internal', display_kind: 'hidden' },
       { ...admission('queued'), admission_id: 'legacy' },
+      { ...admission('unknown'), admission_id: 'unresolved', display_kind: 'hidden' },
     ]
     const snap = snapshot({ running: true, messages: [], message_count: 0, pending })
     sidecar.respond('gateway.session', (params, _emit, opts) => params.action === 'watch'
       ? new Promise((resolve) => { opts.signal!.addEventListener('abort', () => { resolve(attached(snap)) }, { once: true }) }) : attached(snap))
     const result = SessionEnvelopeSchema.parse(await (await s.get(`/api/session?session_id=${sid}`)).json()).session
-    expect(result.owner_attachment?.admissions).toMatchObject([
-      { admission_id: 'editable', actions: ['cancel', 'steer', 'edit'] },
-      { admission_id: 'legacy', actions: ['cancel'] },
-    ])
+    expect(result.owner_attachment).toMatchObject({
+      admissions: [
+        { admission_id: 'editable', actions: ['cancel', 'steer', 'edit'] },
+        { admission_id: 'legacy', actions: ['cancel'] },
+        { admission_id: 'unresolved', actions: ['retry', 'discard'] },
+      ],
+      queued_input_count: 3,
+      can_submit: false,
+    })
     expect(result.owner_attachment?.active_admission).toMatchObject({ admission_id: 'running', steering: false })
-    // TAL-1531: the shown inputs are counted; active ones are not.
-    expect(result.owner_attachment?.queued_input_count).toBe(2)
     expect(result.messages).toEqual([expect.objectContaining({ content: 'Original task', message_id: 'running' })])
   })
 

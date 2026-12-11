@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Internal prompts no longer appear as queued messages or inflate the queue count in gateway chats.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

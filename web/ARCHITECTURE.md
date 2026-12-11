@@ -396,7 +396,9 @@ and `useTranscript` observation lifecycle, with no separate task cache or Agent 
 Direct chats ship the running turn's live list in session detail ahead of the settled one; a
 history cut (clear, truncate, retry, undo) that removes the turn behind a kept failed-turn list
 ends that list. A live `todo_state` cancels and rereads any detail read already in flight.
-Unknown admissions require an explicit recovery decision. On Agents with `clarify.lock` (v0.22.3+), the
+The server omits queued inputs marked `display_kind: "hidden"` from the displayed queue and its count.
+Unknown admissions stay visible even with that marker because they require an explicit recovery decision.
+On Agents with `clarify.lock` (v0.22.3+), the
 owner's native CLI clarify batch reaches the attached watch once, as a `clarify_batch` stream event; the
 server shows it as one clarify card, locks each answer, and clears it on the owner's `request.cancel`.
 Older Agents keep batch turns locked without answering or cancelling them. Ordinary native secure-input
