@@ -4,6 +4,7 @@ import TalariaKit
 struct ComposerVoiceControlButton: View {
     let isListening: Bool
     let isDisabled: Bool
+    let canRecordVoiceNote: Bool
     let color: Color
     let isRecordingVoiceNote: Bool
     let onTap: () -> Void
@@ -11,8 +12,7 @@ struct ComposerVoiceControlButton: View {
     let onRecordingDragChanged: (CGFloat) -> Void
     let onRecordingEnd: (CGFloat) -> Void
 
-    @State private var isPressing = false
-    @State private var didTriggerRecording = false
+    @State private var press = ComposerVoiceNoteGesture.Press()
     @State private var holdWorkItem: DispatchWorkItem?
 
     var body: some View {
@@ -35,10 +35,12 @@ struct ComposerVoiceControlButton: View {
                 // dictation toggle is unreachable for VoiceOver users.
                 if !isDisabled { onTap() }
             }
-            .accessibilityAction(named: Text("Record voice note")) {
-                // VoiceOver can't hold-to-talk, so this starts recording; the
-                // recording bar then exposes "Stop and send" / "Cancel" actions.
-                onRecordingStart()
+            .accessibilityActions {
+                if canRecordVoiceNote {
+                    // VoiceOver can't hold-to-talk, so this starts recording; the
+                    // recording bar then exposes "Stop and send" / "Cancel" actions.
+                    Button("Record voice note", action: onRecordingStart)
+                }
             }
     }
 
@@ -58,11 +60,11 @@ struct ComposerVoiceControlButton: View {
     /// never wins). Touch-down schedules a delayed "start recording"; a release
     /// before the delay cancels it and counts as a tap → dictation. A perfectly
     /// still hold still records because the delay is timer-driven, not movement-driven.
+    /// `ComposerVoiceNoteGesture.Press` owns the decisions.
     private var pressGesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                if !isPressing {
-                    isPressing = true
+                if press.begin(canRecordVoiceNote: canRecordVoiceNote) {
                     scheduleRecordingStart()
                 }
                 if isRecordingVoiceNote {
@@ -71,23 +73,17 @@ struct ComposerVoiceControlButton: View {
             }
             .onEnded { value in
                 cancelScheduledRecordingStart()
-                let triggered = didTriggerRecording
-                isPressing = false
-                didTriggerRecording = false
-
-                if triggered {
-                    onRecordingEnd(value.translation.height)
-                } else if !isDisabled {
-                    onTap()
+                switch press.end(isDictationDisabled: isDisabled) {
+                case .recordingEnd: onRecordingEnd(value.translation.height)
+                case .tap: onTap()
+                case nil: break
                 }
             }
     }
 
     private func scheduleRecordingStart() {
-        didTriggerRecording = false
         let item = DispatchWorkItem {
-            didTriggerRecording = true
-            onRecordingStart()
+            if press.holdElapsed() { onRecordingStart() }
         }
         holdWorkItem = item
         DispatchQueue.main.asyncAfter(

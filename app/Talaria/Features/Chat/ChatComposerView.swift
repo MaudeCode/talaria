@@ -841,6 +841,7 @@ struct MessageComposerView: View {
         ComposerVoiceControlButton(
             isListening: viewModel.voiceInput.isListening,
             isDisabled: isVoiceInputDisabled,
+            canRecordVoiceNote: !isVoiceNoteRecordingDisabled,
             color: metaControlColor,
             isRecordingVoiceNote: voiceNoteRecorder.isRecording,
             onTap: toggleVoiceInput,

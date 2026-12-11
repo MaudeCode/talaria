@@ -253,4 +253,47 @@ public enum ComposerVoiceNoteGesture {
     public static func isCancelArmed(dragTranslationHeight: CGFloat) -> Bool {
         dragTranslationHeight <= -cancelTranslationThreshold
     }
+
+    /// What one press on the mic does. The view calls `begin` on every touch
+    /// change, `holdElapsed` when `holdActivationDelay` passes, and `end` on
+    /// release.
+    public struct Press {
+        public enum Release: Equatable {
+            case tap
+            case recordingEnd
+        }
+
+        private var isPressing = false
+        private var isHoldArmed = false
+        private var didStartRecording = false
+
+        public init() {}
+
+        /// Returns true when this touch starts a press that should schedule the hold.
+        /// A press that can't record a voice note never holds, so its release is a
+        /// tap however long it lasts (TAL-2359).
+        public mutating func begin(canRecordVoiceNote: Bool) -> Bool {
+            guard !isPressing else { return false }
+            isPressing = true
+            isHoldArmed = canRecordVoiceNote
+            didStartRecording = false
+            return isHoldArmed
+        }
+
+        /// Returns true when the hold should start recording now.
+        public mutating func holdElapsed() -> Bool {
+            guard isPressing, isHoldArmed, !didStartRecording else { return false }
+            didStartRecording = true
+            return true
+        }
+
+        /// A press that started recording ends it; any other press is a tap,
+        /// unless dictation is disabled.
+        public mutating func end(isDictationDisabled: Bool) -> Release? {
+            let started = didStartRecording
+            self = Press()
+            if started { return .recordingEnd }
+            return isDictationDisabled ? nil : .tap
+        }
+    }
 }

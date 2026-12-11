@@ -24,6 +24,26 @@ final class ComposerVoiceNoteRecorderTests: XCTestCase {
         XCTAssertTrue(ComposerVoiceNoteGesture.isCancelArmed(dragTranslationHeight: -200))
     }
 
+    func testSlowTapIsATapWhenAVoiceNoteCannotBeRecorded() {
+        var press = ComposerVoiceNoteGesture.Press()
+
+        XCTAssertFalse(press.begin(canRecordVoiceNote: false))
+        // Held past `holdActivationDelay`: the hold must not start recording.
+        XCTAssertFalse(press.holdElapsed())
+        XCTAssertEqual(press.end(isDictationDisabled: false), .tap)
+    }
+
+    func testHoldRecordsWhenAVoiceNoteCanBeRecorded() {
+        var press = ComposerVoiceNoteGesture.Press()
+
+        XCTAssertTrue(press.begin(canRecordVoiceNote: true))
+        XCTAssertFalse(press.begin(canRecordVoiceNote: true))
+        XCTAssertTrue(press.holdElapsed())
+        // Voice notes become unavailable mid-recording; release still ends it.
+        XCTAssertFalse(press.begin(canRecordVoiceNote: false))
+        XCTAssertEqual(press.end(isDictationDisabled: true), .recordingEnd)
+    }
+
     // MARK: - Policy
 
     func testMaximumDurationStaysWellUnderUploadCap() {
