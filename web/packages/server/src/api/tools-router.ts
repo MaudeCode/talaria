@@ -82,6 +82,11 @@ function runningSidecar(ctx: RequestContext): NonNullable<ReturnType<RequestCont
   return sidecar
 }
 
+/** A plugin install, update or switch; Web's own change on disk is checked at once instead of at the next poll (TAL-3134). */
+function pluginWrite<M extends 'plugins.install' | 'plugins.update' | 'plugins.update_all' | 'plugins.set_enabled'>(ctx: RequestContext, method: M, params: Omit<SidecarParams<M>, 'profile_home'>): Promise<SidecarResult<M>> {
+  return runningSidecar(ctx).call(method, { ...params, profile_home: home(ctx) } as SidecarParams<M>, { timeoutMs: 0 }).finally(() => { ctx.deps.pluginWatch?.check() })
+}
+
 /** The Agent registry rows the command catalog lists; null without the Agent, where the client commands still list. */
 async function agentCommands(ctx: RequestContext): Promise<Parameters<typeof commandCatalog>[0] | null> {
   const sidecar = ctx.deps.sidecar()
@@ -987,7 +992,7 @@ export const toolsRouter = os.router({
   }),
   pluginInstall: os.pluginInstall.handler(async ({ input, context: { ctx } }) => {
     try {
-      return await runningSidecar(ctx).call('plugins.install', { profile_home: home(ctx), ...input }, { timeoutMs: 0 })
+      return await pluginWrite(ctx, 'plugins.install', input)
     } catch (error) {
       if (error instanceof SidecarError && error.condition === 'plugin_install_consent_changed') throw new HttpError(409, error.message, { condition: error.condition })
       if (error instanceof SidecarError && error.condition === 'plugin_install_refused') throw new HttpError(409, error.message, { condition: error.condition })
@@ -998,17 +1003,17 @@ export const toolsRouter = os.router({
   }),
   pluginUpdate: os.pluginUpdate.handler(async ({ input, context: { ctx } }) => {
     try {
-      return await runningSidecar(ctx).call('plugins.update', { profile_home: home(ctx), key: input.key, accept_caution: input.accept_caution, ...(input.consent_token ? { consent_token: input.consent_token } : {}) }, { timeoutMs: 0 })
+      return await pluginWrite(ctx, 'plugins.update', { key: input.key, accept_caution: input.accept_caution, ...(input.consent_token ? { consent_token: input.consent_token } : {}) })
     } catch (error) {
       throwPluginUpdateError(error)
     }
   }),
-  pluginUpdateAll: os.pluginUpdateAll.handler(({ context: { ctx } }) => runningSidecar(ctx).call('plugins.update_all', { profile_home: home(ctx) }, { timeoutMs: 0 }).catch(throwPluginUpdateError)),
+  pluginUpdateAll: os.pluginUpdateAll.handler(({ context: { ctx } }) => pluginWrite(ctx, 'plugins.update_all', {}).catch(throwPluginUpdateError)),
   pluginAutoUpdate: os.pluginAutoUpdate.handler(async ({ input, context: { ctx } }) => pluginAutoUpdateView(ctx, await runningSidecar(ctx).call('plugins.auto_update_set', { profile_home: home(ctx), enabled: input.enabled }).catch(throwPluginUpdateError))),
   pluginEnabled: os.pluginEnabled.handler(async ({ input, context: { ctx } }) => {
     let result
     try {
-      result = await runningSidecar(ctx).call('plugins.set_enabled', { profile_home: home(ctx), key: input.key, enabled: input.enabled }, { timeoutMs: 0 })
+      result = await pluginWrite(ctx, 'plugins.set_enabled', { key: input.key, enabled: input.enabled })
     } catch (error) {
       if (error instanceof SidecarError && error.condition === 'plugin_enable_managed') throw new HttpError(403, error.message, { condition: error.condition })
       throw error

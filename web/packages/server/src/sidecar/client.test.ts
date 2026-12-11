@@ -30,6 +30,78 @@ const python = process.env.TALARIA_WEB_PYTHON ?? resolve(agentDir, 'venv/bin/pyt
 const sidecarDir = resolve(import.meta.dirname, '../../../../sidecar')
 const agentAvailable = existsSync(resolve(agentDir, 'run_agent.py')) && existsSync(python)
 
+const handshake = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json'), 'utf8')) as Record<string, { result: Record<string, unknown> }[]>)['runtime.handshake']![0]!.result
+
+/**
+ * An in-process child that answers the handshake with the fixture plus `overrides`; no process starts. It exits 0 when
+ * its stdin ends, unless `drainsForever`, and records each signal it is killed with.
+ */
+const fakeChild = (overrides: Record<string, unknown>, { drainsForever = false } = {}) => {
+  const signals: unknown[] = []
+  const child = Object.assign(new EventEmitter(), { signals, stdout: new PassThrough(), stderr: new PassThrough(), kill: (signal: unknown) => { signals.push(signal); child.emit('exit', null, signal); return true } })
+  const stdin = new Writable({
+    write(chunk, _encoding, callback) {
+      const req = JSON.parse(String(chunk)) as { id: number; method: string }
+      if (req.method === 'runtime.handshake') child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { ...handshake, ...overrides } }) + '\n')
+      callback()
+    },
+    final(callback) { callback(); if (!drainsForever) { child.stdout.end(); child.emit('exit', 0, null) } },
+  })
+  return Object.assign(child, { stdin }) as unknown as ChildProcess & { signals: unknown[] }
+}
+
+describe('SidecarClient graceful recycle (TAL-3134)', () => {
+  let client: SidecarClient | null = null
+  afterEach(async () => { vi.useRealTimers(); spawnBoundary.next = null; await client?.close(); client = null })
+
+  /** A ready client whose crash backoff is a minute, so only a graceful recycle's immediate restart spawns at once. */
+  const readyClient = async (first: ChildProcess) => {
+    const spawned: ChildProcess[] = []
+    spawnBoundary.next = () => { spawned.push(first); return first }
+    client = new SidecarClient({ python: 'fake-python', agentDir: '', sidecarDir: '', hermesHome: '', log: () => undefined, backoffMs: [60_000] })
+    await client.start()
+    const next = fakeChild({})
+    spawnBoundary.next = () => { spawned.push(next); return next }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    return { spawned, next }
+  }
+
+  it('ends stdin so the sidecar drains and exits, then starts its replacement without the crash backoff', async () => {
+    const first = fakeChild({})
+    const { spawned, next } = await readyClient(first)
+    client!.recycle('synthetic plugin change', { graceful: true })
+    expect(first.stdin!.writableEnded).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(spawned).toEqual([first, next])
+    expect(first.signals).toEqual([])
+    vi.useRealTimers()
+    await vi.waitFor(() => { expect(client?.status).toBe('ready') })
+  })
+
+  it('kills a sidecar that is still draining after the grace period, then starts its replacement at once', async () => {
+    const first = fakeChild({}, { drainsForever: true })
+    const { spawned, next } = await readyClient(first)
+    client!.recycle('synthetic plugin change', { graceful: true })
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(first.signals).toEqual([])
+    expect(spawned).toEqual([first])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(first.signals).toEqual(['SIGKILL'])
+    // The fake clock runs a 0 ms timer created inside a firing timer 1 ms later; the crash backoff is a minute.
+    await vi.advanceTimersByTimeAsync(1)
+    expect(spawned).toEqual([first, next])
+  })
+
+  it('a plain recycle still kills at once and restarts on the crash backoff', async () => {
+    const first = fakeChild({})
+    const { spawned } = await readyClient(first)
+    client!.recycle('synthetic environment change')
+    expect(first.signals).toEqual(['SIGKILL'])
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(spawned).toEqual([first])
+  })
+})
+
 describe('SidecarClient handshake recovery', () => {
   let client: SidecarClient | null = null
   afterEach(async () => { await client?.close(); client = null })
@@ -303,24 +375,8 @@ describe('SidecarClient support warning against the verified Agent window (TAL-9
   const UNSUPPORTED = '[sidecar] This Agent version is not officially supported by Talaria and may cause issues.'
   const PIN = 'a'.repeat(40)
   const WINDOW_REVISION = 'b'.repeat(40)
-  const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
-  const handshake = (JSON.parse(readFileSync(fixture, 'utf8')) as Record<string, { result: Record<string, unknown> }[]>)['runtime.handshake']![0]!.result
   let client: SidecarClient | null = null
   afterEach(async () => { spawnBoundary.next = null; await client?.close(); client = null })
-
-  /** An in-process child that answers the handshake with the fixture plus `overrides`; no process starts. */
-  const fakeChild = (overrides: Record<string, unknown>) => {
-    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => { child.emit('exit', null, 'SIGKILL'); return true } })
-    const stdin = new Writable({
-      write(chunk, _encoding, callback) {
-        const req = JSON.parse(String(chunk)) as { id: number; method: string }
-        if (req.method === 'runtime.handshake') child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { ...handshake, ...overrides } }) + '\n')
-        callback()
-      },
-      final(callback) { callback(); child.stdout.end(); child.emit('exit', 0, null) },
-    })
-    return Object.assign(child, { stdin }) as unknown as ChildProcess
-  }
 
   /** A test-owned web root whose `sidecar/agent_support.json` lists `releases`. */
   const webRoot = (releases: unknown[]) => {

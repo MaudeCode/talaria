@@ -106,6 +106,7 @@ import { agentHealth, dashboardStatus, gatewayRestartBlockers, liveGateways } fr
 import { gatewayLifecycle } from './tools/gateway-lifecycle.js'
 import { GatewayRestartQueue, restartGateway } from './tools/gateway-restart.js'
 import { TerminalRegistry } from './tools/terminal.js'
+import { PluginWatch } from './sidecar/plugin-watch.js'
 import { terminalOpen, terminalRead } from './tools/agent-terminal.js'
 import { personIdentity, personIsolationActive, personIsolationEnabled } from './auth/person.js'
 import { sessionCanManageServer } from './auth/gate.js'
@@ -1207,6 +1208,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     ),
     agentBackups: new AgentBackups({ dir: join(config.stateDir, 'agent-backups'), sidecar: () => sidecar, log, redact: (text) => redactString(text) }),
     gatewayRestarts: null as unknown as GatewayRestartQueue,
+    pluginWatch: null,
     gatewayLifecycle: (home: string) => gatewayLifecycle({
       env, stateDir: config.stateDir, sidecar: () => sidecar, log,
       answering: async (profileHome) => (await agentHealth({ env, hermesHome: config.hermesHome, profileHome: () => profileHome, fetch: () => lazyFetch, now })).alive === true,
@@ -1441,6 +1443,13 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       return runtime.compatible && !runtime.stale
     },
     log,
+  })
+  // TAL-3134: a browser terminal runs in Node, so it never holds back a sidecar-only restart.
+  deps.pluginWatch = sidecar && new PluginWatch({
+    // `agentProfiles` leaves out a named home that escapes the profiles root; `agentHomes` would throw on it.
+    sidecar, homes: () => agentProfiles().map((p) => p.home), log,
+    busy: () => { const b = restartBlockers(); return b.active_streams + b.active_runs + (b.active_cron_jobs ?? 0) > 0 || profileOps.size > 0 },
+    pluginsReloaded: () => { catalog.invalidate(undefined, undefined, { preserveConfirmed: true }) },
   })
   await sidecar?.addReadyGate?.(async (call) => { applyRedactionPolicy(await call('redaction.policy', {})) })
   // TAL-1254: every (re)started sidecar owns the worktree chats' locks before it reports ready, so the Agent's sweep keeps them.

@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { RPC_ERROR_CODES, SIDECAR_METHODS, SIDECAR_RPC_VERSION, type RuntimeDescribe, type SidecarMethodName, type SidecarParams, type SidecarResult, type SidecarResultInput } from '@maudecode/talaria-web-contracts'
-import { SidecarError, type CallOptions, type ReadyGate, type SidecarLike, type SidecarStatus, type StreamFrame } from './client.js'
+import { SidecarError, type CallOptions, type ReadyGate, type RecycleOptions, type SidecarLike, type SidecarStatus, type StreamFrame } from './client.js'
 import { writeEnvFile } from '../test/env-file.js'
 import { answerSidecarRequest, type SidecarReply, type SidecarServerHandlers } from './server-methods.js'
 
@@ -35,6 +35,8 @@ export class FakeSidecar implements SidecarLike {
   status: SidecarStatus
   describe: RuntimeDescribe | null = null
   readonly calls: { method: SidecarMethodName; params: unknown }[] = []
+  /** Calls whose responder has not settled, as `SidecarClient` counts its unanswered requests. */
+  pendingCount = 0
   private readonly responders = new Map<SidecarMethodName, Responder<SidecarMethodName>>()
   private readonly fixtures = new Map<string, FixtureEntry[]>()
   private readonly readyGates = new Set<ReadyGate>()
@@ -120,7 +122,8 @@ export class FakeSidecar implements SidecarLike {
     const responder = this.responders.get(method)
     let raw: unknown
     if (responder) {
-      raw = await responder(parsedParams, emit, opts)
+      this.pendingCount += 1
+      try { raw = await responder(parsedParams, emit, opts) } finally { this.pendingCount -= 1 }
     } else {
       const fixture = this.fixtures.get(method)?.[0]
       if (!fixture) throw new SidecarError(`no fixture or responder for ${method}`, { condition: 'sidecar_error' })
@@ -136,8 +139,10 @@ export class FakeSidecar implements SidecarLike {
   }
 
   readonly recycled: string[] = []
-  recycle(reason: string): void {
+  readonly recycleOptions: RecycleOptions[] = []
+  recycle(reason: string, opts: RecycleOptions = {}): void {
     this.recycled.push(reason)
+    this.recycleOptions.push(opts)
     this.status = 'restarting'
   }
 }

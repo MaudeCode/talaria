@@ -774,6 +774,16 @@ application errors in `-32000..-32099`, one per error condition
    checkout revision or update markers changed since import, the call fails
    with `agent_runtime_stale` and the sidecar refuses further chat calls until
    restarted.
+7. Installed plugins are watched from the server (TAL-3134): every 30 s, and at
+   once after Web's own plugin install, update or switch, it stats each Agent
+   home's `plugins` directory, `.install-metadata.json`, each plugin directory
+   and its `plugin.yaml`, `plugin.json` and `__init__.py`. A change from what the
+   running sidecar loaded (after a 2 s debounce) restarts the sidecar once no
+   stream, run, cron job, profile operation or sidecar request is active; turns
+   are never refused while it waits, and a browser terminal, which runs in Node,
+   does not hold it back. The restart closes stdin so the sidecar drains as on
+   shutdown (SIGKILL after 5 s) and its replacement starts at once, without the
+   crash backoff. The replacement's handshake refreshes the model catalog.
 
 Recovery admission checks fixed markers and discovered receipt presence on every
 call. Each runtime caches only the native-claim and pending-autostash directory
