@@ -638,3 +638,19 @@ it('pins sidebar source settings and collapsible groups (TAL-3120)', async () =>
     sidebar_group: 'source:cowtail', source_display_id: 'source:cowtail', visibility_setting: null,
   }).success).toBe(true)
 })
+
+it('pins x_search_provider settings contract values and rejects invalid inputs (TAL-3128)', async () => {
+  const { SettingsSchema, XSearchProviderSchema, settingsContract } = await import('./index.js')
+  for (const valid of ['auto', 'xai', 'xai-oauth'] as const) {
+    expect(XSearchProviderSchema.parse(valid)).toBe(valid)
+    expect(SettingsSchema.parse({ x_search_provider: valid }).x_search_provider).toBe(valid)
+    expect(settingsContract.settings.save['~orpc'].inputSchema!.safeParse({ x_search_provider: valid }).success).toBe(true)
+  }
+  expect(SettingsSchema.parse({ x_search_provider: null }).x_search_provider).toBeNull()
+  expect(SettingsSchema.parse({}).x_search_provider).toBeUndefined()
+  for (const invalid of ['openai', '', null, 123, true]) {
+    expect(XSearchProviderSchema.safeParse(invalid).success).toBe(false)
+    expect(settingsContract.settings.save['~orpc'].inputSchema!.safeParse({ x_search_provider: invalid }).success).toBe(false)
+  }
+  expect(SettingsSchema.safeParse({ x_search_provider: 'openai' }).success).toBe(false)
+})

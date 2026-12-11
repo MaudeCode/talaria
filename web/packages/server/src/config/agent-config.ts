@@ -8,7 +8,7 @@
  */
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
-import type { SidecarResult, DelegationSettings, DelegationWrite, TalkTiming } from '@maudecode/talaria-web-contracts'
+import type { SidecarResult, DelegationSettings, DelegationWrite, TalkTiming, XSearchProvider } from '@maudecode/talaria-web-contracts'
 import type { SidecarLike } from '../sidecar/client.js'
 import { LOCAL_RUNTIME_PROVIDER, OAUTH_PROVIDERS, PORTAL_PROVIDERS, PROVIDER_ALIASES, PROVIDER_DISPLAY, PROVIDER_ENV_VAR, PROVIDER_MODELS, VALID_REASONING_EFFORTS, AUXILIARY_TASK_CATALOG, RETIRED_AUX_TASK_SLOTS } from '../providers/tables.js'
 import { isDict, str } from '../util.js'
@@ -717,6 +717,42 @@ export async function compressionPrepareAhead(store: AgentConfig, home: string):
   } catch {
     return null
   }
+}
+
+// ── x_search credential provider ──────────────────────────────────────
+
+export const X_SEARCH_PROVIDER_KEY = 'x_search.provider'
+
+/**
+ * TAL-3128: `x_search.provider` as the Agent reads it (`plugins/web/xai/x_search.py`): `null`/unset/empty is `auto`
+ * (prefers `XAI_API_KEY`, falls back to OAuth), `"xai"` selects the API key, and `"xai-oauth"` selects xAI OAuth.
+ */
+export function normalizeXSearchProvider(value: unknown): XSearchProvider {
+  const raw = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  if (raw === 'xai' || raw === 'xai-oauth') return raw
+  return 'auto'
+}
+
+/** TAL-3128: an administrator's pin of `x_search.provider`, when the managed config sets it. */
+export function managedXSearchProvider(managed: Config): XSearchProvider | undefined {
+  const xSearch = dict(managed.x_search)
+  return 'provider' in xSearch ? normalizeXSearchProvider(xSearch.provider) : undefined
+}
+
+/** TAL-3128: the active profile's `x_search.provider`; null when the Agent does not declare it or the config is unavailable. */
+export async function xSearchProvider(store: AgentConfig, home: string): Promise<XSearchProvider | null> {
+  if (!(await store.declaresKey(X_SEARCH_PROVIDER_KEY))) return null
+  try {
+    return normalizeXSearchProvider(dict((await store.read(home)).x_search).provider)
+  } catch {
+    return null
+  }
+}
+
+/** TAL-3128: persist `x_search.provider` (`null` for `auto`, `'xai'`, or `'xai-oauth'`) while keeping sibling `x_search` keys. */
+export async function setXSearchProvider(store: AgentConfig, home: string, value: XSearchProvider): Promise<void> {
+  const stored = value === 'auto' ? null : value
+  await store.update(home, (c) => { c.x_search = { ...dict(c.x_search), provider: stored } })
 }
 
 // ── chat phone numbers ────────────────────────────────────────────────

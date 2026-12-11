@@ -100,6 +100,17 @@ def test_declares_key_walks_the_agent_defaults(monkeypatch, key, declared):
     assert config_methods.declares_key(key) is declared
 
 
+@pytest.mark.parametrize(('defaults', 'declared'), [
+    ({'x_search': {'provider': None, 'model': 'grok-4.5'}}, True),
+    ({'x_search': {'model': 'grok-4.5'}}, False),
+    ({}, False),
+])
+def test_declares_key_gates_x_search_provider_on_agent_defaults(monkeypatch, defaults, declared):
+    """TAL-3128: `x_search.provider` exists in v1.0.1+ DEFAULT_CONFIG (default None), not in v1.0.0 or v0.23.6."""
+    fake_module(monkeypatch, 'hermes_cli.config', DEFAULT_CONFIG=defaults)
+    assert config_methods.declares_key('x_search.provider') is declared
+
+
 def _discussion_limits_module(monkeypatch, *fields):
     """TAL-1828: an Agent's ``gateway.hosted_room_discussion``; no fields means the module predates the limits."""
     module = fake_module(monkeypatch, 'gateway.hosted_room_discussion')

@@ -3,7 +3,7 @@ import { feedbackDiagnostics, feedbackOptions, submitFeedback } from '../feedbac
 import { dashboardScope } from '../tools/dashboard-plugins.js'
 import { implement } from '@orpc/server'
 import { RuntimeCredentialError, writeRuntimeCredential } from '../providers/runtime-env.js'
-import { QuotaChipWindowSchema, settingsContract } from '@maudecode/talaria-web-contracts'
+import { QuotaChipWindowSchema, settingsContract, XSearchProviderSchema } from '@maudecode/talaria-web-contracts'
 import { cachedUpdateCheck, updatePending, WEB_UPDATE_CHANNELS } from '../tools/updates.js'
 import { gatewayRecordedAt, type GatewayProcess } from '../tools/health.js'
 import { home, HttpError, httpError, type ApiContext } from './router.js'
@@ -16,7 +16,7 @@ import { isPrivateLan } from '../http/addresses.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { ModelFavorite, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
-import { agentApprovals, configBoolean, managedAgentApprovals, managedPhoneRedaction, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PREPARE_AHEAD_KEY, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
+import { agentApprovals, configBoolean, managedAgentApprovals, managedPhoneRedaction, managedXSearchProvider, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, setXSearchProvider, X_SEARCH_PROVIDER_KEY, xSearchProvider, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PREPARE_AHEAD_KEY, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
 import { validateProfileName } from '../profiles/profiles.js'
 import { EnvWriteError } from '../providers/env-file.js'
 import { deleteEnvKey, listEnvKeys, setEnvKey } from '../providers/env-keys.js'
@@ -171,6 +171,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   Reflect.deleteProperty(into, TTS_VOICE_NAMES_KEY)
   into.provider_quota_thresholds = (await deps.settings.quotaThresholds(activeProfileName(ctx)))
   into.compression_prepare_ahead = await compressionPrepareAhead(deps.agentConfig, home(ctx))
+  into.x_search_provider = (await canManageServer(ctx)) ? await xSearchProvider(deps.agentConfig, home(ctx)) : null
   into.redact_phone_numbers = await phoneRedaction(deps.agentConfig, home(ctx))
   const talkConfig = await deps.agentConfig.read(home(ctx)).catch(() => ({}))
   into.talk = { ...talkTiming(talkConfig, into.talk_thinking_sound !== false), speech_format: speechSocket(talkConfig) ? 'pcm' : 'mp3' }
@@ -191,7 +192,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
 
 const DISCUSSION_LIMIT_FIELDS = { group_discussion_max_rounds: 'max_rounds', group_discussion_max_messages: 'max_messages' } as const
 const ROOT_PROFILE = 'default'
-const PROFILE_MANAGED_FIELDS = ['max_tokens', 'compression_prepare_ahead', 'agent_approvals', 'redact_phone_numbers'] as const
+const PROFILE_MANAGED_FIELDS = ['max_tokens', 'compression_prepare_ahead', 'agent_approvals', 'redact_phone_numbers', 'x_search_provider'] as const
 
 interface ManagedSetting { key: string; value: unknown }
 
@@ -213,6 +214,8 @@ async function managedSettings(ctx: RequestContext, includeDiscussion: boolean, 
     if (approvals !== undefined) fields.agent_approvals = { key: 'talaria.agent_approvals', value: approvals }
     const phones = managedPhoneRedaction(managed)
     if (phones !== undefined) fields.redact_phone_numbers = { key: REDACT_PHONE_NUMBERS_KEY, value: phones }
+    const xSearch = managedXSearchProvider(managed)
+    if (xSearch !== undefined && projection?.x_search_provider !== null) fields.x_search_provider = { key: X_SEARCH_PROVIDER_KEY, value: xSearch }
   }
   if (includeDiscussion) {
     const { config, managed } = await store.readWithManaged(ctx.deps.profileHome(ROOT_PROFILE), { profileFile: true })
@@ -301,7 +304,13 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
   if ('sync_to_insights' in body && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage the insights sync')
   // The Agent reads Group Chat limits from the root config, for every profile.
   if (Object.keys(DISCUSSION_LIMIT_FIELDS).some((key) => key in body) && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage Group Chat limits')
+  // TAL-3128: choosing which xAI credential source x_search uses applies to every user of the profile.
+  if ('x_search_provider' in body && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage X search credentials')
   Reflect.deleteProperty(body, 'managed_fields')
+  if ('x_search_provider' in body) {
+    if (!XSearchProviderSchema.safeParse(body.x_search_provider).success) throw new HttpError(400, 'x_search_provider must be auto, xai, or xai-oauth')
+    if (!(await deps.agentConfig.declaresKey(X_SEARCH_PROVIDER_KEY))) throw new HttpError(409, 'This Agent does not offer choosing the X search credential source.', { condition: 'setting_unavailable' })
+  }
   const hasProfilePatch = PROFILE_MANAGED_FIELDS.some((key) => key in body)
   const hasDiscussionPatch = Object.keys(DISCUSSION_LIMIT_FIELDS).some((key) => key in body)
   const pins = hasProfilePatch || hasDiscussionPatch ? await managedSettings(ctx, hasDiscussionPatch, hasProfilePatch) : {}
@@ -334,6 +343,9 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
   const prepareAheadProvided = 'compression_prepare_ahead' in body
   const prepareAhead = body.compression_prepare_ahead
   Reflect.deleteProperty(body, 'compression_prepare_ahead')
+  const xSearchProviderProvided = 'x_search_provider' in body
+  const xSearchProviderValue = body.x_search_provider
+  Reflect.deleteProperty(body, 'x_search_provider')
   const agentApprovalsProvided = 'agent_approvals' in body
   const agentApprovalsValue = body.agent_approvals
   Reflect.deleteProperty(body, 'agent_approvals')
@@ -370,6 +382,7 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
     if (!(await deps.agentConfig.declaresKey(PREPARE_AHEAD_KEY))) throw new HttpError(409, 'This Agent does not offer prepared compaction.', { condition: 'setting_unavailable' })
     await deps.agentConfig.update(cfgHome, (c) => { c.compression = { ...dict(c.compression), prepare_ahead: prepareAhead } })
   }
+  if (xSearchProviderProvided) await setXSearchProvider(deps.agentConfig, cfgHome, XSearchProviderSchema.parse(xSearchProviderValue))
   if (agentApprovalsProvided) await setAgentApprovals(deps.agentConfig, cfgHome, agentApprovalsValue as boolean)
   if (phonesProvided) {
     if (!(await deps.agentConfig.declaresKey(REDACT_PHONE_NUMBERS_KEY))) throw new HttpError(409, 'This Agent does not offer keeping phone numbers in chat.', { condition: 'setting_unavailable' })

@@ -39,10 +39,10 @@ export function SettingToggle({ label, hint, settingKey, id: givenId, fallback =
 /** One string server setting picked from a fixed list. */
 export function SettingSelect({ label, hint, settingKey, id: givenId, fallback, options, disabled, icon }: SettingProps & { fallback: string; options: readonly { value: string; label: string }[] }) {
   const id = rowId(givenId, settingKey)
-  const { str, set } = useSettingField([settingKey])
+  const { str, managed, set } = useSettingField([settingKey])
   return (
     <FieldRow label={label} htmlFor={id} hint={hint} icon={icon} inline>
-      <Select id={id} disabled={!!disabled} value={str(settingKey, fallback)} onValueChange={(v) => set({ [settingKey]: v })}>
+      <Select id={id} disabled={!!disabled || managed(settingKey)} value={str(settingKey, fallback)} onValueChange={(v) => set({ [settingKey]: v })}>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </Select>
     </FieldRow>
@@ -57,13 +57,13 @@ export function SettingSelect({ label, hint, settingKey, id: givenId, fallback, 
  */
 export function SettingSegmented({ label, hint, settingKey, field, id: givenId, fallback, options, disabled, icon, value }: SettingProps & { field?: string; fallback: string; options: readonly { value: string; label: string }[]; value?: string }) {
   const id = rowId(givenId, settingKey)
-  const { settings, str, set } = useSettingField([settingKey])
+  const { settings, str, managed, set } = useSettingField([settingKey])
   const stored = settings.data?.[settingKey]
   const nested = field && typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>)[field] : undefined
   const current = field ? (typeof nested === 'string' ? nested : fallback) : str(settingKey, fallback)
   return (
     <FieldRow label={label} htmlFor={id} hint={hint} icon={icon} inline wrap>
-      <Segmented id={id} label={label} disabled={disabled} options={options} value={value ?? current} onChange={(v) => set({ [settingKey]: field ? partialSetting({ [field]: v }) : v })} />
+      <Segmented id={id} label={label} disabled={disabled || managed(settingKey)} options={options} value={value ?? current} onChange={(v) => set({ [settingKey]: field ? partialSetting({ [field]: v }) : v })} />
     </FieldRow>
   )
 }

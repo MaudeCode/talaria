@@ -1077,6 +1077,22 @@
                               ],
                               "description": "TAL-1825: the profile's `compression.prepare_ahead`; null when the Agent does not offer it."
                             },
+                            "x_search_provider": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "auto",
+                                    "xai",
+                                    "xai-oauth"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the session cannot manage the server or the Agent does not offer it. Changing it needs an owner session."
+                            },
                             "redact_phone_numbers": {
                               "anyOf": [
                                 {
@@ -127939,6 +127955,22 @@
                       ],
                       "description": "TAL-1825: the profile's `compression.prepare_ahead`; null when the Agent does not offer it."
                     },
+                    "x_search_provider": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "auto",
+                            "xai",
+                            "xai-oauth"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the session cannot manage the server or the Agent does not offer it. Changing it needs an owner session."
+                    },
                     "redact_phone_numbers": {
                       "anyOf": [
                         {
@@ -128047,6 +128079,14 @@
                       ],
                       "type": "string"
                     }
+                  },
+                  "x_search_provider": {
+                    "enum": [
+                      "auto",
+                      "xai",
+                      "xai-oauth"
+                    ],
+                    "type": "string"
                   }
                 },
                 "additionalProperties": {}
@@ -128651,6 +128691,22 @@
                         }
                       ],
                       "description": "TAL-1825: the profile's `compression.prepare_ahead`; null when the Agent does not offer it."
+                    },
+                    "x_search_provider": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "auto",
+                            "xai",
+                            "xai-oauth"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the session cannot manage the server or the Agent does not offer it. Changing it needs an owner session."
                     },
                     "redact_phone_numbers": {
                       "anyOf": [

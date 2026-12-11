@@ -231,3 +231,14 @@ it('disables the managed settings control and displays its effective value', () 
   expect(toggle).toBeChecked()
   expect(toggle).toHaveAttribute('aria-disabled', 'true')
 })
+
+it('disables managed segmented controls and displays their effective value (TAL-3128)', () => {
+  setup(<SettingSegmented label="Credential source" settingKey="x_search_provider" fallback="auto" options={[{ value: 'auto', label: 'Auto' }, { value: 'xai', label: 'xAI API key' }, { value: 'xai-oauth', label: 'xAI OAuth' }]} />, {
+    x_search_provider: 'xai-oauth',
+    managed_fields: { x_search_provider: { managed: true } },
+  })
+  const group = screen.getByRole('radiogroup', { name: 'Credential source' })
+  expect(group).toHaveAttribute('aria-disabled', 'true')
+  expect(screen.getByRole('radio', { name: 'xAI OAuth' })).toHaveAttribute('aria-checked', 'true')
+  for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled()
+})

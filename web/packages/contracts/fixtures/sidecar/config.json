@@ -38,6 +38,14 @@
       "result": {
         "declared": true
       }
+    },
+    {
+      "params": {
+        "key": "x_search.provider"
+      },
+      "result": {
+        "declared": true
+      }
     }
   ],
   "config.env_catalog": [

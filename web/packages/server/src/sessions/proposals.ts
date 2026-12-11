@@ -17,7 +17,7 @@ import { sessionDocumentStore, type SessionDocumentStore } from './storage/docum
 import { HttpFailure } from './service.js'
 import { AGENT_PROMPT_DEFAULT_TIMEOUT_SECONDS } from './pending.js'
 import { sendTalariaMessage } from './admission.js'
-import { agentApprovals, compressionPrepareAhead, maxTokensStatus } from '../config/agent-config.js'
+import { agentApprovals, compressionPrepareAhead, maxTokensStatus, xSearchProvider } from '../config/agent-config.js'
 import { loadEnvFile } from '../providers/env-file.js'
 import { MASK, MCP_HOST_BOUND_KEYS } from '../tools/mcp.js'
 import { oneLine } from '../util.js'
@@ -29,6 +29,7 @@ const SETTING_DENIED = new Set(['password_hash', 'default_model', 'simplified_to
 /** `config.yaml` settings the settings route writes, with how the server reads each one's current value. */
 const CONFIG_SETTINGS: Record<string, (deps: AppDeps, home: string) => Promise<unknown>> = {
   compression_prepare_ahead: (deps, home) => compressionPrepareAhead(deps.agentConfig, home),
+  x_search_provider: (deps, home) => xSearchProvider(deps.agentConfig, home),
   agent_approvals: (deps, home) => agentApprovals(deps.agentConfig, home),
   max_tokens: async (deps, home) => maxTokensStatus(await deps.agentConfig.read(home)).max_tokens,
 }

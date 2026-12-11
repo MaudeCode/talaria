@@ -839,6 +839,12 @@ null on Agents whose `DEFAULT_CONFIG` lacks the key (before v0.22.6), where a wr
 `setting_unavailable`. The Agent reads it once, at construction, so it is part of the cached chat
 Agent identity and a change replaces the Agent on the next turn.
 
+`x_search_provider` in `/api/settings` (`auto`, `xai`, or `xai-oauth`) is the profile's
+`x_search.provider` (`null` for `auto`, `xai`, or `xai-oauth`). It is null for a session that
+cannot manage the server and on Agents whose `DEFAULT_CONFIG` lacks `x_search.provider`
+(v0.23.6, v1.0.0); a write then answers 403 or 409 `setting_unavailable`. The Agent reads
+`x_search.provider` dynamically per `x_search` tool call.
+
 `group_discussion_max_rounds` and `group_discussion_max_messages` in `/api/settings` are
 `hosted_rooms.discussion.max_rounds` and `max_messages` in the root `config.yaml`, as a gateway
 loads them: one malformed value drops both to the defaults (3 and 10), and a save writes both.
