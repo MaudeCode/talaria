@@ -91,6 +91,7 @@ class RoutingTests(unittest.TestCase):
             (["web/sidecar/talaria_sidecar/x.py"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
             (["web/sidecar/talaria_sidecar/agent_services.py"], {"web_sidecar"}),
             (["web/sidecar/talaria_sidecar/methods/oauth.py"], {"web_sidecar"}),
+            (["web/sidecar/talaria_sidecar/methods/plugin_catalog.py"], {"web_sidecar"}),
             (["web/sidecar/talaria_sidecar/methods/config.py"], {"web_server", "web_sidecar"}),
             (["web/sidecar/talaria_sidecar/runtime.py"], {"web_server", "web_sidecar"}),
             (["web/sidecar/talaria_sidecar/methods/commands.py"], {"web_server", "web_sidecar"}),

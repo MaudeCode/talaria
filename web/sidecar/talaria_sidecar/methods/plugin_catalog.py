@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -140,6 +141,21 @@ def _tree_digest(tree):
     return digest.hexdigest()
 
 
+def _staged_plugin_active(workspace, tree, target):
+    staged_active = getattr(workspace, 'staged_plugin_active', None)
+    if callable(staged_active):
+        return bool(staged_active(tree, target))
+    # agent-shim: staged-plugin-active
+    enabled_dirs = workspace.enabled_plugin_dirs
+    try:
+        params = inspect.signature(enabled_dirs).parameters
+    except (ValueError, TypeError):
+        params = {}
+    accepts_staged = 'staged' in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+    dirs = enabled_dirs(installing=target, staged=tree) if accepts_staged else enabled_dirs(installing=target)
+    return target.resolve() in {Path(p).resolve() for p in dirs}
+
+
 def install(name, consent_token=None):
     if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9_-]{1,64}', name) or consent_token is not None and not isinstance(consent_token, str):
         raise InvalidParams('Choose a catalog name, without a URL or ref override')
@@ -148,8 +164,8 @@ def install(name, consent_token=None):
         raise RpcError('This Agent cannot install reviewed catalog plugins', condition='plugin_catalog_unsupported')
     source, pc, native = agent
     from hermes_constants import get_hermes_home
+    from pm import workspace
     from pm.plugin_declarations import read_python_declaration
-    from pm.workspace import enabled_plugin_dirs
     from hermes_cli.plugin_capabilities import VALID_CAPABILITY_IDS
 
     with _lock:
@@ -186,8 +202,11 @@ def install(name, consent_token=None):
         target = pc._sanitize_plugin_name(key, pc._plugins_dir())
         if target.exists() or target.is_symlink():
             raise pc.PluginOperationError('This plugin is already installed; use its existing controls.')
-        if target.resolve() in enabled_plugin_dirs(installing=target):
-            raise pc.PluginOperationError('This plugin is already selected in the profile. Review that selection before installing.')
+        if _staged_plugin_active(workspace, tree, target):
+            raise pc.PluginOperationError(
+                'This plugin would activate immediately in the profile (already selected or enabled by default). '
+                'Review or disable it in the profile before installing.'
+            )
         from hermes_cli.plugins_manifest import requires_hermes_error
         reason = requires_hermes_error(manifest)
         if reason:
