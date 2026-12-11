@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Security",
+      "summary": "Automatic workspace Git status and diff reads now block repository hooks, submodule diff drivers, lazy partial-clone fetches, empty-name filters, and submodule filters.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

@@ -8,9 +8,9 @@
  */
 import { execFile } from 'node:child_process'
 import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { mkdir, mkdtemp, open, readdir, rm, symlink, writeFile, type FileHandle } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, stat, symlink, writeFile, type FileHandle } from 'node:fs/promises'
+import { devNull, homedir, tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { expandHome, isWithin, resolvePathLikePython } from './paths.js'
 import { decodeText, FileTooLargeError, isBinary, readFileUpToAsync, rmtreeAnchored, safeResolveWs, unlinkAnchored } from './fs.js'
 import { str } from '../util.js'
@@ -34,14 +34,28 @@ const GIT_ENV_SCRUB_PREFIXES = ['GIT_CONFIG_KEY_', 'GIT_CONFIG_VALUE_']
 const BRANCH_SWITCH_STASH_PREFIX = 'hermes-webui branch switch'
 const GIT_HARDENED_CONFIG: [string, string][] = [
   ['core.fsmonitor', 'false'],
+  ['core.hooksPath', devNull],
   ['core.sshCommand', 'ssh'],
   ['core.askPass', ''],
   ['credential.helper', ''],
   ['protocol.ext.allow', 'never'],
   ['core.gitProxy', ''],
+  ['diff.submodule', 'short'],
   ['submodule.recurse', 'false'],
   ['fetch.recurseSubmodules', 'false'],
 ]
+const GIT_HARDENED_ARGS = GIT_HARDENED_CONFIG.flatMap(([key, value]) => ['-c', `${key}=${value}`])
+const REPO_PROGRAM_PATTERN = String.raw`^(filter\..*\.(clean|smudge|process|required)|hook\..*\.[^.]+|includeif\..*\.path)$`
+const INCLUDE_FILE_PROGRAM_PATTERN = String.raw`^(filter\..*\.(clean|smudge|process|required)|hook\..*\.[^.]+|include(\..*|if\..*)\.path)$`
+const FILTER_KEY_RE = /^filter\.(.*)\.(?:clean|smudge|process|required)$/
+const HOOK_KEY_RE = /^hook\.(.*)\.[^.]+$/
+const INCLUDE_IF_KEY_RE = /^includeif\..*\.path$/
+const INCLUDE_KEY_RE = /^include(?:if\..*)?\.path$/
+const BYTE_LOCALE_ENV = { LANG: 'C', LC_ALL: 'C' }
+const MAX_SUBMODULE_REPOS = 64
+const MAX_GITLINKS = 4096
+const MAX_INCLUDE_TARGETS = 16
+const MAX_PINNED_KEYS = 256
 const GIT_DESTRUCTIVE_HARDENED_CONFIG: [string, string][] = [
   ['commit.gpgSign', 'false'],
   ['push.gpgSign', 'false'],
@@ -142,6 +156,11 @@ export interface GitRunnerDeps {
   activeRunIn?: (path: string) => boolean
 }
 
+interface RepoPrograms {
+  filters: Set<string>
+  hooks: Set<string>
+}
+
 interface RunOptions {
   timeoutMs?: number
   check?: boolean
@@ -151,8 +170,8 @@ interface RunOptions {
   disableFilterAttributes?: boolean
   neutralizeFilterPrograms?: boolean
   neutralizeRemoteHelpers?: boolean
-  /** The repository's filter names already looked up for this command, so the reads of one status share one lookup. */
-  filterNames?: Set<string>
+  /** The repository's filter and configured-hook names already discovered for this read, shared across sibling commands. */
+  repoPrograms?: RepoPrograms
   /** Trusted private config directory, also inherited by Git's own worktree-removal status subprocess. */
   commonDir?: string
 }
@@ -355,6 +374,8 @@ export class GitRunner {
     env.GIT_TERMINAL_PROMPT = '0'
     // Every pathspec here is a resolved file path; a glob reading would let `a\b.txt` also match `ab.txt`.
     env.GIT_LITERAL_PATHSPECS = '1'
+    // Never trigger on-demand promisor fetches from untrusted partial-clone repositories.
+    env.GIT_NO_LAZY_FETCH = '1'
     return env
   }
 
@@ -364,40 +385,218 @@ export class GitRunner {
 
   // ── subprocess ───────────────────────────────────────────────────────────
 
+  private static assertLegalConfigName(name: string, kind: string): void {
+    if (name.includes('\n') || name.includes('\0') || name.includes('\uFFFD')) {
+      throw new GitWorkspaceError(`Unsupported ${kind} name in repository Git configuration`, 'git_failed')
+    }
+  }
+
+  private static isMissingPath(error: unknown): boolean {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code
+    return code === 'ENOENT' || code === 'ENOTDIR'
+  }
+
+  private static resolveIncludeTarget(configFile: string, value: string, home: string): string {
+    if (!value || value.startsWith('%(') || (value.startsWith('~') && !value.startsWith('~/'))) {
+      throw new GitWorkspaceError('Unsupported conditional include path in repository Git configuration', 'git_failed')
+    }
+    if (value.startsWith('~/')) return `${home}${value.slice(1)}`
+    if (isAbsolute(value)) return value
+    const slash = Math.max(configFile.lastIndexOf('/'), process.platform === 'win32' ? configFile.lastIndexOf('\\') : -1)
+    return `${configFile.slice(0, slash + 1)}${value}`
+  }
+
+  private async spawnHardenedProbe(cwd: string, args: string[], env: Record<string, string>): Promise<GitSpawn> {
+    return await spawnGit(cwd, [...GIT_HARDENED_ARGS, ...args], GIT_TIMEOUT_MS, { ...env, ...BYTE_LOCALE_ENV })
+  }
+
   /**
    * Names from the repository's own config (`local` and `worktree` scopes, includes resolved within them) matching
    * `pattern`, in one lookup: Git reads `config.worktree` only when `extensions.worktreeConfig` enables it.
    */
   private async namesLocalAndWorktree(cwd: string, env: Record<string, string>, pattern: string, nameRe: RegExp): Promise<Set<string>> {
-    const result = await spawnGit(cwd, ['config', '--includes', '--show-scope', '--name-only', '--get-regexp', pattern], GIT_TIMEOUT_MS, env)
-    if (result.status !== 0 && result.status !== 1) {
-      const message = (result.stderr || result.stdout || 'Git command failed').trim()
+    const result = await this.spawnHardenedProbe(cwd, ['config', '--includes', '--show-scope', '--name-only', '-z', '--get-regexp', pattern], env)
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+      const message = (result.stderr || result.stdout || result.error?.message || 'Git command failed').trim()
       throw new GitWorkspaceError(message, classifyGitError(message, ['config']), { cause: result.error })
     }
     const names = new Set<string>()
-    for (const line of (result.stdout || '').split('\n')) {
-      const tab = line.indexOf('\t')
-      if (!['local', 'worktree'].includes(line.slice(0, tab))) continue
-      const m = nameRe.exec(line.slice(tab + 1).trim())
-      if (m?.[1]) names.add(m[1])
+    const fields = result.stdout.split('\0')
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      const scope = fields[i] ?? ''
+      const key = fields[i + 1] ?? ''
+      if (scope !== 'local' && scope !== 'worktree') continue
+      if (key.includes('\uFFFD')) throw new GitWorkspaceError('Repository Git configuration contains undecodable key names', 'git_failed')
+      const m = nameRe.exec(key)
+      if (m?.[1] !== undefined) names.add(m[1])
     }
     return names
   }
 
+  private static collectProgramKey(key: string, filters: Set<string>, hooks: Set<string>): void {
+    const filterMatch = FILTER_KEY_RE.exec(key)
+    if (filterMatch?.[1] !== undefined) {
+      GitRunner.assertLegalConfigName(filterMatch[1], 'filter')
+      filters.add(filterMatch[1])
+      return
+    }
+    const hookMatch = HOOK_KEY_RE.exec(key)
+    if (hookMatch?.[1] !== undefined) {
+      GitRunner.assertLegalConfigName(hookMatch[1], 'hook')
+      hooks.add(hookMatch[1])
+    }
+  }
+
+  private async inspectIncludeIfTarget(
+    target: string,
+    env: Record<string, string>,
+    seenIncludes: Set<string>,
+    filters: Set<string>,
+    hooks: Set<string>,
+  ): Promise<void> {
+    let real: string
+    let isFile: boolean
+    try {
+      real = await realpath(target)
+      isFile = (await stat(real)).isFile()
+    } catch (error) {
+      if (GitRunner.isMissingPath(error)) return
+      throw new GitWorkspaceError('Conditional include target could not be inspected', 'git_failed', { cause: error })
+    }
+    if (seenIncludes.has(real)) return
+    if (!isFile || seenIncludes.size >= MAX_INCLUDE_TARGETS) {
+      throw new GitWorkspaceError('Conditional include target cannot be inspected safely', 'git_failed')
+    }
+    seenIncludes.add(real)
+    const result = await this.spawnHardenedProbe(dirname(real), ['config', '--file', real, '--name-only', '-z', '--get-regexp', INCLUDE_FILE_PROGRAM_PATTERN], env)
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+      const message = (result.stderr || result.stdout || result.error?.message || 'Git command failed').trim()
+      throw new GitWorkspaceError(message, classifyGitError(message, ['config']), { cause: result.error })
+    }
+    if (result.stdout.includes('\uFFFD')) throw new GitWorkspaceError('Conditional include contains undecodable key names', 'git_failed')
+    for (const key of result.stdout.split('\0')) {
+      if (!key) continue
+      if (INCLUDE_KEY_RE.test(key)) throw new GitWorkspaceError('Nested includes inside conditional Git config are not supported', 'git_failed')
+      GitRunner.collectProgramKey(key, filters, hooks)
+    }
+  }
+
+  private async repoConfigPrograms(
+    repo: string,
+    env: Record<string, string>,
+    seenIncludes: Set<string>,
+    filters: Set<string>,
+    hooks: Set<string>,
+  ): Promise<void> {
+    const result = await this.spawnHardenedProbe(repo, ['config', '--includes', '--show-scope', '--show-origin', '-z', '--get-regexp', REPO_PROGRAM_PATTERN], env)
+    if (result.error || (result.status !== 0 && result.status !== 1)) {
+      const message = (result.stderr || result.stdout || result.error?.message || 'Git command failed').trim()
+      throw new GitWorkspaceError(message, classifyGitError(message, ['config']), { cause: result.error })
+    }
+    const home = env.HOME || homedir()
+    let topPromise: Promise<string> | undefined
+    const toplevel = (): Promise<string> => (topPromise ??= this.spawnHardenedProbe(repo, ['rev-parse', '--show-toplevel'], env).then((res) => {
+      if (res.error || res.status !== 0 || res.stdout.includes('\uFFFD')) {
+        throw new GitWorkspaceError('Repository root could not be resolved for conditional include inspection', 'git_failed', { cause: res.error })
+      }
+      return res.stdout.replace(/\r?\n$/, '')
+    }))
+    const fields = result.stdout.split('\0')
+    for (let i = 0; i + 2 < fields.length; i += 3) {
+      const scope = fields[i] ?? ''
+      const origin = fields[i + 1] ?? ''
+      const entry = fields[i + 2] ?? ''
+      if (scope !== 'local' && scope !== 'worktree') continue
+      const newline = entry.indexOf('\n')
+      const key = newline < 0 ? entry : entry.slice(0, newline)
+      if (key.includes('\uFFFD')) throw new GitWorkspaceError('Repository Git configuration contains undecodable key names', 'git_failed')
+      if (!INCLUDE_IF_KEY_RE.test(key)) {
+        GitRunner.collectProgramKey(key, filters, hooks)
+        continue
+      }
+      if (!origin.startsWith('file:') || origin.includes('\uFFFD') || entry.includes('\uFFFD')) {
+        throw new GitWorkspaceError('Unsupported conditional include origin in repository Git configuration', 'git_failed')
+      }
+      const originPath = origin.slice('file:'.length)
+      const configFile = isAbsolute(originPath) ? originPath : `${await toplevel()}${sep}${originPath}`
+      const target = GitRunner.resolveIncludeTarget(configFile, newline < 0 ? '' : entry.slice(newline + 1), home)
+      await this.inspectIncludeIfTarget(target, env, seenIncludes, filters, hooks)
+    }
+  }
+
+  private async initializedSubmodules(repo: string, env: Record<string, string>, counts: { repos: number; gitlinks: number }): Promise<string[]> {
+    // `:/` is a top-of-repo magic pathspec, so override cleanEnv's GIT_LITERAL_PATHSPECS=1 for this fixed literal arg.
+    const result = await this.spawnHardenedProbe(repo, ['ls-files', '--stage', '-z', ':/'], { ...env, GIT_LITERAL_PATHSPECS: '0' })
+    if (result.error || result.status === null) {
+      const message = (result.stderr || result.stdout || result.error?.message || 'Git command failed').trim()
+      throw new GitWorkspaceError(message, classifyGitError(message, ['ls-files']), { cause: result.error })
+    }
+    if (result.status !== 0) return []
+    const roots: string[] = []
+    for (const entry of result.stdout.split('\0')) {
+      if (!entry.startsWith('160000 ')) continue
+      const tab = entry.indexOf('\t')
+      if (tab < 0) continue
+      const rel = entry.slice(tab + 1)
+      if (rel.includes('\uFFFD')) throw new GitWorkspaceError('Repository index contains undecodable submodule paths', 'git_failed')
+      counts.gitlinks += 1
+      if (counts.gitlinks > MAX_GITLINKS) throw new GitWorkspaceError('Repository has too many submodules to inspect safely', 'git_failed')
+      const subRoot = resolve(repo, rel)
+      try {
+        await lstat(join(subRoot, '.git'))
+      } catch (error) {
+        if (GitRunner.isMissingPath(error)) continue
+        throw new GitWorkspaceError('Checked-out submodule could not be inspected safely', 'git_failed', { cause: error })
+      }
+      counts.repos += 1
+      if (counts.repos > MAX_SUBMODULE_REPOS) throw new GitWorkspaceError('Repository has too many checked-out submodules to inspect safely', 'git_failed')
+      roots.push(subRoot)
+    }
+    return roots
+  }
+
+  /**
+   * Discover filter and git 2.54+ configured-hook names across `cwd` and all checked-out submodules,
+   * including empty subsection names (`[filter ""]`, `[hook ""]`) and conditional includes.
+   */
+  private async discoverRepoPrograms(cwd: string, env: Record<string, string>): Promise<RepoPrograms> {
+    const filters = new Set<string>()
+    const hooks = new Set<string>()
+    const visited = new Set<string>()
+    const seenIncludes = new Set<string>()
+    const counts = { repos: 1, gitlinks: 0 }
+    const pending = [cwd]
+    while (pending.length > 0) {
+      const repo = pending.pop()!
+      const key = await realpath(repo).catch(() => resolvePathLikePython(repo))
+      if (visited.has(key)) continue
+      visited.add(key)
+      const [, submodules] = await Promise.all([
+        this.repoConfigPrograms(repo, env, seenIncludes, filters, hooks),
+        this.initializedSubmodules(repo, env, counts),
+      ])
+      pending.push(...submodules)
+    }
+    if (filters.size * 4 + hooks.size > MAX_PINNED_KEYS) {
+      throw new GitWorkspaceError('Repository defines too many Git filters or hooks to pin safely', 'git_failed')
+    }
+    return { filters, hooks }
+  }
+
   private async filterNames(cwd: string, env: Record<string, string>): Promise<Set<string>> {
-    return await this.namesLocalAndWorktree(cwd, env, String.raw`^filter\..*\.(clean|smudge|process|required)$`, /^filter\.(.+)\.(clean|smudge|process|required)$/)
+    return (await this.discoverRepoPrograms(cwd, env)).filters
   }
 
   private async mergeDriverNames(cwd: string, env: Record<string, string>): Promise<Set<string>> {
-    return await this.namesLocalAndWorktree(cwd, env, String.raw`^merge\..*\.driver$`, /^merge\.(.+)\.driver$/)
+    return await this.namesLocalAndWorktree(cwd, env, String.raw`^merge\..*\.driver$`, /^merge\.(.*)\.driver$/)
   }
 
   private async remoteHelperNames(cwd: string, env: Record<string, string>): Promise<Set<string>> {
-    return await this.namesLocalAndWorktree(cwd, env, String.raw`^remote\..*\.(uploadpack|receivepack)$`, /^remote\.(.+)\.(uploadpack|receivepack)$/)
+    return await this.namesLocalAndWorktree(cwd, env, String.raw`^remote\..*\.(uploadpack|receivepack)$`, /^remote\.(.*)\.(?:uploadpack|receivepack)$/)
   }
 
   private static legal(name: string): boolean {
-    return !name.includes('\n') && !name.includes('\0')
+    return !name.includes('\n') && !name.includes('\0') && !name.includes('\uFFFD')
   }
 
   async hasRepoLocalFilters(cwd: string): Promise<boolean> {
@@ -618,23 +817,34 @@ export class GitRunner {
     const cwd = typeof ctxOrCwd === 'string' ? ctxOrCwd : ctxOrCwd.repoRoot
     const runEnv = this.cleanEnv(opts.env)
     if (opts.commonDir) runEnv.GIT_COMMON_DIR = opts.commonDir
-    // A read-only status must not refresh .git/index behind a concurrent writer's back, whatever the caller inherited.
-    if (gitSubcommand(args) === 'status') runEnv.GIT_OPTIONAL_LOCKS = '0'
+    let argv = [...args]
+    const subcommand = gitSubcommand(argv)
+    // Read-only status/diff must not refresh .git/index (or a submodule's index via child status) behind a concurrent writer's back.
+    if (subcommand === 'status' || subcommand === 'diff') runEnv.GIT_OPTIONAL_LOCKS = '0'
     const effectiveDestructive = Boolean(opts.destructive) && this.destructiveEnabled()
     const hardenedDestructive = effectiveDestructive || Boolean(opts.forceDestructiveHardening)
+    const hasPrivateGitDir = argv.some((arg) => arg.startsWith('--git-dir='))
+    const neutralizePrograms =
+      opts.disableFilterAttributes ||
+      opts.neutralizeFilterPrograms ||
+      hardenedDestructive ||
+      (!hasPrivateGitDir && (subcommand === 'status' || subcommand === 'diff'))
     let attributesFile: string | null = null
-    let hooksPath: string | null = null
     const extraConfigs: [string, string][] = []
-    let argv = [...args]
     try {
       if (opts.disableFilterAttributes) {
         attributesFile = join(mkdtempSync(join(tmpdir(), 'hermes-webui-git-attrs-')), 'attributes')
         writeFileSync(attributesFile, '')
       }
-      if (opts.disableFilterAttributes || opts.neutralizeFilterPrograms) {
-        for (const name of [...(opts.filterNames ?? await this.filterNames(cwd, runEnv))].sort()) {
-          if (!GitRunner.legal(name)) continue
-          extraConfigs.push([`filter.${name}.clean`, 'cat'], [`filter.${name}.smudge`, 'cat'], [`filter.${name}.process`, ''], [`filter.${name}.required`, 'false'])
+      if (neutralizePrograms) {
+        const programs = opts.repoPrograms ?? await this.discoverRepoPrograms(cwd, runEnv)
+        for (const name of [...programs.filters].sort()) {
+          GitRunner.assertLegalConfigName(name, 'filter')
+          extraConfigs.push([`filter.${name}.clean`, ''], [`filter.${name}.smudge`, ''], [`filter.${name}.process`, ''], [`filter.${name}.required`, 'false'])
+        }
+        for (const name of [...programs.hooks].sort()) {
+          GitRunner.assertLegalConfigName(name, 'hook')
+          extraConfigs.push([`hook.${name}.enabled`, 'false'])
         }
       }
       if (effectiveDestructive) {
@@ -655,7 +865,6 @@ export class GitRunner {
           else if (command === 'push') argv = [command, '--receive-pack=git-receive-pack', ...argv.slice(1)]
         }
       }
-      if (hardenedDestructive) hooksPath = mkdtempSync(join(tmpdir(), 'hermes-webui-git-hooks-'))
       if (extraConfigs.length) {
         runEnv.GIT_CONFIG_COUNT = String(extraConfigs.length)
         extraConfigs.forEach(([key, value], i) => {
@@ -663,13 +872,11 @@ export class GitRunner {
           runEnv[`GIT_CONFIG_VALUE_${i}`] = value
         })
       }
-      const full: string[] = []
-      for (const [key, value] of GIT_HARDENED_CONFIG) full.push('-c', `${key}=${value}`)
+      const full: string[] = [...GIT_HARDENED_ARGS]
       // `git diff` refreshes stat-dirty index entries regardless of GIT_OPTIONAL_LOCKS; reads must not write the index.
-      if (argv.find((arg) => !arg.startsWith('-')) === 'diff') full.push('-c', 'diff.autoRefreshIndex=false')
+      if (subcommand === 'diff') full.push('-c', 'diff.autoRefreshIndex=false')
       if (hardenedDestructive) {
         for (const [key, value] of GIT_DESTRUCTIVE_HARDENED_CONFIG) full.push('-c', `${key}=${value}`)
-        if (hooksPath) full.push('-c', `core.hooksPath=${hooksPath}`)
       }
       if (attributesFile) full.push('-c', `core.attributesFile=${attributesFile}`)
       full.push(...argv)
@@ -688,7 +895,6 @@ export class GitRunner {
       return out
     } finally {
       if (attributesFile) rmSync(dirname(attributesFile), { recursive: true, force: true })
-      if (hooksPath) rmSync(hooksPath, { recursive: true, force: true })
     }
   }
 
@@ -920,9 +1126,9 @@ export class GitRunner {
     const ctx = await this.resolveContext(resolved)
     if (!ctx) return { is_git: false }
     const generation = this.generations.get(ctx.repoRoot) ?? 0
-    // One filter lookup serves the three reads, which run together: none takes the index lock (GIT_OPTIONAL_LOCKS=0 for
+    // One program lookup serves the three reads, which run together: none takes the index lock (GIT_OPTIONAL_LOCKS=0 for
     // status, diff.autoRefreshIndex=false for diff).
-    const read: RunOptions = { disableFilterAttributes: this.destructiveEnabled(), neutralizeFilterPrograms: true, filterNames: await this.filterNames(ctx.repoRoot, this.cleanEnv()) }
+    const read: RunOptions = { disableFilterAttributes: this.destructiveEnabled(), neutralizeFilterPrograms: true, repoPrograms: await this.discoverRepoPrograms(ctx.repoRoot, this.cleanEnv()) }
     const [result, stagedStats, unstagedStats] = await Promise.all([
       this.run(ctx, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--', GitRunner.workspacePathspec(ctx)], { ...read, check: true }),
       this.collectNumstat(ctx, true, read),
@@ -1107,7 +1313,7 @@ export class GitRunner {
     let truncated = false
     if (base) {
       const range = GitRunner.branchRange(ctx, base.mergeBase)
-      const read: RunOptions = { check: true, neutralizeFilterPrograms: true }
+      const read: RunOptions = { check: true, neutralizeFilterPrograms: true, repoPrograms: await this.discoverRepoPrograms(ctx.repoRoot, this.cleanEnv()) }
       const [changes, numstat] = await Promise.all([this.branchChanges(ctx, range, read), this.run(ctx, ['diff', '--numstat', ...range], read)])
       const stats = this.parseNumstat(numstat.stdout, ctx)
       for (const [code, repoPath, oldPath] of changes) {
@@ -1357,15 +1563,16 @@ export class GitRunner {
     }
     const args = ['diff', '--no-ext-diff', '--no-textconv', '--unified=3']
     if (kind === 'staged') args.push('--cached')
+    let read: RunOptions = { check: true, neutralizeFilterPrograms: true }
     if (kind === 'branch') {
       const base = await this.branchBase(ctx)
       if (!base) return { path: workspaceRel, kind, binary: false, too_large: false, additions: 0, deletions: 0, diff: '', hunks: [] }
-      const read: RunOptions = { check: true, neutralizeFilterPrograms: true }
+      read = { check: true, neutralizeFilterPrograms: true, repoPrograms: await this.discoverRepoPrograms(ctx.repoRoot, this.cleanEnv()) }
       const source = (await this.branchChanges(ctx, GitRunner.branchRange(ctx, base.mergeBase), read)).find(([code, path]) => code === 'R' && path === repoRel)?.[2]
       args.push('-M', base.mergeBase, 'HEAD', '--', ...(source ? [source] : []))
     } else args.push('--')
     args.push(repoRel)
-    let diff = (await this.run(ctx, args, { check: true, neutralizeFilterPrograms: true })).stdout
+    let diff = (await this.run(ctx, args, read)).stdout
     const binary = diff.includes('Binary files ') || diff.includes('GIT binary patch')
     const tooLarge = Buffer.byteLength(diff, 'utf8') > DIFF_SIZE_LIMIT
     if (tooLarge) diff = diff.slice(0, DIFF_SIZE_LIMIT)
