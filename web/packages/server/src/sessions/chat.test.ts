@@ -599,10 +599,13 @@ describe('chat turns through the sidecar', () => {
       return completed([{ role: 'user', content: message }, { role: 'assistant', content: 'The schedules are ready.' }])
     })
     const controller = new AbortController()
+    let talkFeed: ReadableStreamDefaultReader<Uint8Array> | undefined
     let foregroundID = ''
     let backgroundID = ''
     try {
-      expect((await s.get(`/api/session/stream?session_id=${sid}&talk=1`, { signal: controller.signal })).status).toBe(200)
+      // The test holds the Talk stream: a dropped response is collected and its close ends Talk presence.
+      talkFeed = (await s.get(`/api/session/stream?session_id=${sid}&talk=1`, { signal: controller.signal })).body!.getReader()
+      expect(new TextDecoder().decode((await talkFeed.read()).value)).toContain('event: initial')
       vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
       foregroundID = str((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Compare both schedules', voice_turn: true }))).stream_id)
       const launch = await sidecar.serverRequest('server.background_start', { caller_session_id: sid, prompt: 'Read both timetables' })
@@ -614,6 +617,7 @@ describe('chat turns through the sidecar', () => {
       expect(JSON.parse(str(checkin.mock.calls[0]![0].messages[1]?.content))).toMatchObject({ title: 'Read both timetables', progress: 'search_files' })
     } finally {
       vi.useRealTimers()
+      await talkFeed?.cancel().catch(() => undefined)
       controller.abort()
       foreground.resolve()
       background.resolve()
@@ -640,8 +644,11 @@ describe('chat turns through the sidecar', () => {
       return completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Both are running.' }])
     })
     const controller = new AbortController()
+    let talkFeed: ReadableStreamDefaultReader<Uint8Array> | undefined
     try {
-      expect((await s.get(`/api/session/stream?session_id=${sid}&talk=1`, { signal: controller.signal })).status).toBe(200)
+      // The test holds the Talk stream: a dropped response is collected and its close ends Talk presence.
+      talkFeed = (await s.get(`/api/session/stream?session_id=${sid}&talk=1`, { signal: controller.signal })).body!.getReader()
+      expect(new TextDecoder().decode((await talkFeed.read()).value)).toContain('event: initial')
       vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
       const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Check the logs and start the watcher', voice_turn: voice }))
       await s.deps.turns.finished(str(start.stream_id))
@@ -655,6 +662,7 @@ describe('chat turns through the sidecar', () => {
       else expect(await spoken()).toEqual({ call_d: false, proc_0123456789ab: false })
     } finally {
       vi.useRealTimers()
+      await talkFeed?.cancel().catch(() => undefined)
       controller.abort()
       sidecar.respond('aux.complete', originalAux)
       sidecar.respond('process.background_list', originalList)
