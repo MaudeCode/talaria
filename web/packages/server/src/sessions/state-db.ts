@@ -1798,7 +1798,7 @@ export function stateDbSessionRow(dbPath: string, sid: string): Dict | null {
   if (!id || !existsSync(dbPath)) return null
   return withStateDb(dbPath, () => null, (db) => {
     const cols = tableColumns(db, 'sessions')
-    const wanted = ['id', 'source', 'title', 'model', 'cwd', 'started_at', 'ended_at', 'parent_session_id', 'end_reason'].filter((c) => cols.has(c))
+    const wanted = ['id', 'source', 'title', 'model', 'cwd', 'started_at', 'last_activity_at', 'ended_at', 'parent_session_id', 'end_reason'].filter((c) => cols.has(c))
     if (!wanted.includes('id')) return null
     return (db.prepare(`SELECT ${wanted.join(', ')} FROM sessions WHERE id = ?`).get(id) as Dict | undefined) ?? null
   })
@@ -1806,7 +1806,8 @@ export function stateDbSessionRow(dbPath: string, sid: string): Dict | null {
 
 /**
  * TAL-550 (Python `_handle_insights`): usage of the non-Web sessions active since `cutoff`, shaped like session index
- * entries. Activity is the latest of start, end, and last message, so a long-lived gateway session still counts.
+ * entries. Activity is the latest of start, `last_activity_at`, and last message (excluding `ended_at` so background
+ * closes do not pull idle sessions into recent windows), so a long-lived gateway session still counts.
  * `webui` rows mirror index sessions and are skipped; a missing column reads as empty and a missing or unreadable
  * state.db answers no rows.
  */
@@ -1825,13 +1826,11 @@ export function insightsSessionRows(dbPath: string, cutoff: number): Dict[] {
     const join = messageCte ? 'LEFT JOIN latest_messages lm ON lm.session_id = s.id' : ''
     const source = cols.has('source') ? "LOWER(COALESCE(s.source, '')) != 'webui'" : '1'
     const activityIndexed = cols.has('last_activity_at') && tableIndexes(db, 'sessions').has('idx_sessions_effective_activity')
-    const activity = activityIndexed ? freshestActivity('s.last_activity_at', `MAX(COALESCE(${col('ended_at')}, 0), COALESCE(${lastMessage}, 0))`)
-      : `MAX(COALESCE(s.started_at, 0), COALESCE(${col('ended_at')}, 0), COALESCE(${lastMessage}, 0))`
-    // The heartbeat can lag a message or end time; union their candidates before the exact activity check.
+    const activity = freshestActivity(col('last_activity_at'), lastMessage)
+    // The heartbeat can lag a message or start time; union their candidates before the exact activity check.
     const candidates = activityIndexed ? [
       'SELECT s.id FROM sessions s INDEXED BY idx_sessions_effective_activity WHERE COALESCE(s.last_activity_at, s.started_at) >= ?',
       'SELECT id FROM sessions WHERE started_at >= ?',
-      ...(cols.has('ended_at') ? ['SELECT id FROM sessions WHERE ended_at >= ?'] : []),
       ...(hasMessages ? [indexed ? 'SELECT DISTINCT session_id AS id FROM messages WHERE timestamp >= ?' : 'SELECT session_id AS id FROM latest_messages WHERE last_message_at >= ?'] : []),
     ] : []
     const ctes = [messageCte, ...(activityIndexed ? [`candidates AS MATERIALIZED (SELECT DISTINCT id FROM (${candidates.join(' UNION ALL ')}))`] : [])].filter(Boolean)

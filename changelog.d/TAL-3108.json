@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Idle sessions closed in the background no longer appear in recent Insights windows or take the cleanup time as their last updated timestamp.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

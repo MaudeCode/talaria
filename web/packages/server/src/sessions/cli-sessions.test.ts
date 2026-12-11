@@ -202,3 +202,39 @@ describe('batched sidebar reads and targeted lookup cache', () => {
     expect(ops()).toEqual(Array<string>(6).fill('rowBatches'))
   })
 })
+
+describe('synthesized CLI session updated_at excludes ended_at (TAL-3108)', () => {
+  it.each([
+    ['current schema with last_activity_at', true, 'reaped-active', 1000, 2000, 9000, 2000],
+    ['current schema with null last_activity_at', true, 'reaped-null-activity', 1000, null, 9000, 1000],
+    ['legacy schema without last_activity_at', false, 'reaped-legacy', 1000, null, 9000, 1000],
+  ] as const)('uses last_activity_at or started_at instead of ended_at on %s', async (_label, hasLastActivity, sid, startedAt, lastActivityAt, endedAt, expectedUpdatedAt) => {
+    const server = await bootTestServer()
+    const dbPath = join(server.state, 'state.db')
+    const db = openStateDb(dbPath)
+    try {
+      db.exec(`CREATE TABLE sessions (
+        id TEXT PRIMARY KEY, source TEXT, title TEXT, model TEXT, cwd TEXT,
+        started_at REAL, ${hasLastActivity ? 'last_activity_at REAL,' : ''} ended_at REAL,
+        parent_session_id TEXT, end_reason TEXT, message_count INTEGER DEFAULT 0
+      );
+      CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL)`)
+      // One-turn untitled CLI session reaped by idle timeout: hidden from sidebar meta lookup, so synthesis reads stateDbSessionRow directly.
+      if (hasLastActivity) {
+        db.prepare("INSERT INTO sessions (id, source, title, started_at, last_activity_at, ended_at, end_reason, message_count) VALUES (?, 'cli', NULL, ?, ?, ?, 'idle_timeout', 2)").run(sid, startedAt, lastActivityAt, endedAt)
+      } else {
+        db.prepare("INSERT INTO sessions (id, source, title, started_at, ended_at, end_reason, message_count) VALUES (?, 'cli', NULL, ?, ?, 'idle_timeout', 2)").run(sid, startedAt, endedAt)
+      }
+      db.prepare("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', 'hi', ?), (?, 'assistant', 'hello', ?)").run(sid, startedAt, sid, lastActivityAt ?? startedAt)
+      db.close()
+
+      const { session, reason } = await server.deps.sessions.claimOrSynthesizeCliSession(sid)
+      expect(reason).toBe('materialized')
+      expect(session?.created_at).toBe(startedAt)
+      expect(session?.updated_at).toBe(expectedUpdatedAt)
+    } finally {
+      if (db.isOpen) db.close()
+      await server.close()
+    }
+  })
+})

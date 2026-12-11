@@ -1279,14 +1279,15 @@ describe('remaining indexed readers (TAL-1188)', () => {
     expect((insights.models as Record<string, unknown>[])[0]).toMatchObject({ model: 'm', cache_hit_percent: 90 })
   })
 
-  it.each(['indexed', 'no-message-index', 'legacy'])('keeps activity beyond a stale heartbeat on %s schemas', (schema) => {
+  it.each(['indexed', 'no-message-index', 'no-activity-index', 'legacy'])('keeps activity beyond a stale heartbeat and excludes ended_at on %s schemas (TAL-3108)', (schema) => {
     const path = join(dir, `insights-stale-${schema}.db`)
     const db = openStateDb(path)
     db.exec(agentSchema.schema.join('\n'))
     for (const [id, source, started_at, messageAt, heartbeat, endedAt] of [
       ['heartbeat', 'cli', 1, 950, 1000, null],
       ['message', 'telegram', 1, 1000, 800, null],
-      ['end', 'cron', 1, 2, 800, 1100],
+      ['reaped', 'cron', 1, 2, 800, 1100],
+      ['active-then-reaped', 'cli', 1, 950, 960, 1100],
       ['null-heartbeat', 'cli', 1, 1000, null, null],
       ['start', 'cli', 1000, 1001, 800, null],
       ['old', 'cli', 1, 2, 800, 850],
@@ -1296,11 +1297,16 @@ describe('remaining indexed readers (TAL-1188)', () => {
       db.prepare('UPDATE sessions SET last_activity_at = ?, ended_at = ? WHERE id = ?').run(heartbeat, endedAt, id)
     }
     if (schema === 'no-message-index') db.exec('DROP INDEX idx_messages_session')
+    if (schema === 'no-activity-index') db.exec('DROP INDEX idx_sessions_effective_activity')
     if (schema === 'legacy') db.exec('DROP INDEX idx_sessions_effective_activity; ALTER TABLE sessions DROP COLUMN last_activity_at')
     db.close()
     const rows = insightsSessionRows(path, 900)
     expect(new Map(rows.map((row) => [row.session_id, row.updated_at]))).toEqual(new Map([
-      ['heartbeat', schema === 'legacy' ? 950 : 1000], ['message', 1000], ['end', 1100], ['null-heartbeat', 1000], ['start', 1001],
+      ['heartbeat', schema === 'legacy' ? 950 : 1000],
+      ['message', 1000],
+      ['active-then-reaped', schema === 'legacy' ? 950 : 960],
+      ['null-heartbeat', 1000],
+      ['start', 1001],
     ]))
     expect(rows).toHaveLength(5)
   })
