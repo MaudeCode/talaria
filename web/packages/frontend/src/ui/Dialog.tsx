@@ -95,12 +95,14 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
     <BaseAlertDialog.Root open={open} onOpenChange={onOpenChange}>
       <BaseAlertDialog.Portal>
         <BaseAlertDialog.Backdrop ref={playExitOnUnmount} className={BACKDROP} />
-        <BaseAlertDialog.Popup ref={playExitOnUnmount} finalFocus={finalFocus} className={cn('fixed left-1/2 top-1/2 z-[1301] max-h-[90dvh] overflow-y-auto w-[min(92%,440px)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface p-5 text-text shadow-md outline-none', DIALOG_MOTION)}>
+        <BaseAlertDialog.Popup ref={playExitOnUnmount} finalFocus={finalFocus} className={cn('fixed left-1/2 top-1/2 z-[1301] flex max-h-[90dvh] w-[min(92%,440px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-surface p-5 text-text shadow-md outline-none', DIALOG_MOTION)}>
           <HeldWhileClosing open={open}>
-            <BaseAlertDialog.Title className="text-base font-semibold text-strong">{title}</BaseAlertDialog.Title>
-            {description && <BaseAlertDialog.Description className="mt-1 whitespace-pre-line text-sm text-muted [overflow-wrap:anywhere]">{description}</BaseAlertDialog.Description>}
-            {children}
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <BaseAlertDialog.Title className="text-base font-semibold text-strong">{title}</BaseAlertDialog.Title>
+              {description && <BaseAlertDialog.Description className="mt-1 whitespace-pre-line text-sm text-muted [overflow-wrap:anywhere]">{description}</BaseAlertDialog.Description>}
+              {children}
+            </div>
+            <div className="mt-4 flex shrink-0 flex-wrap justify-end gap-2">
               <BaseAlertDialog.Close className="rounded-md border border-border bg-surface px-3 py-1.5 text-sm hover:bg-hover">{cancelLabel}</BaseAlertDialog.Close>
               {alternate && action(alternate.label, true, alternate.onConfirm)}
               {action(confirmLabel, danger, onConfirm)}

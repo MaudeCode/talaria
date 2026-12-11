@@ -991,8 +991,15 @@ export const toolsRouter = os.router({
     return { ...result, read_only: readOnly, entries: result.entries.map((entry) => ({ ...entry, can_install: !readOnly && entry.can_install, can_update: !readOnly && entry.can_update })) }
   }),
   pluginInstall: os.pluginInstall.handler(async ({ input, context: { ctx } }) => {
+    if (input.grant_capabilities && !input.consent_token) {
+      throw new HttpError(400, 'Granting capabilities requires a preview confirmation token')
+    }
     try {
-      return await pluginWrite(ctx, 'plugins.install', input)
+      return await pluginWrite(ctx, 'plugins.install', {
+        name: input.name,
+        ...(input.consent_token ? { consent_token: input.consent_token } : {}),
+        ...(input.grant_capabilities !== undefined ? { grant_capabilities: input.grant_capabilities } : {}),
+      })
     } catch (error) {
       if (error instanceof SidecarError && error.condition === 'plugin_install_consent_changed') throw new HttpError(409, error.message, { condition: error.condition })
       if (error instanceof SidecarError && error.condition === 'plugin_install_refused') throw new HttpError(409, error.message, { condition: error.condition })

@@ -1025,7 +1025,11 @@ def register(registry) -> None:
     def install_(ctx: CallContext, params: dict) -> dict:
         from .plugin_catalog import install
         with scoped_home(profile_home_param(params)):
-            return install(params.get('name'), params.get('consent_token'))
+            return install(
+                params.get('name'),
+                params.get('consent_token'),
+                grant_capabilities=params.get('grant_capabilities', False),
+            )
 
     @registry.method("plugins.update", scoped=True)
     def update(ctx: CallContext, params: dict) -> dict:

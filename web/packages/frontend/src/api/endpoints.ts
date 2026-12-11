@@ -411,7 +411,7 @@ export const setPluginAutoUpdate = (enabled: boolean) => orpc().pluginAutoUpdate
 export const setPluginEnabled = (key: string, enabled: boolean) => orpc().pluginEnabled({ key, enabled })
 export const fetchPlugins = (q = '') => orpc().plugins(q ? { q } : {})
 export const fetchPluginCatalog = (query = '', offset = 0) => orpc().pluginCatalog({ query, offset, limit: 20 })
-export const installPlugin = (name: string, consent_token?: string) => orpc().pluginInstall({ name, ...(consent_token ? { consent_token } : {}) }, { signal: new AbortController().signal })
+export const installPlugin = (name: string, consent_token?: string, grant_capabilities?: boolean) => orpc().pluginInstall({ name, ...(consent_token ? { consent_token } : {}), ...(grant_capabilities !== undefined ? { grant_capabilities } : {}) }, { signal: new AbortController().signal })
 export const savePluginSettings = (key: string, values: Parameters<ReturnType<typeof orpc>['pluginSettings']>[0]['values'], secrets: Record<string, string>) => orpc().pluginSettings({ key, values, secrets })
 export const pluginOauthRedirect = (flowId: string, url: string) => orpc().pluginOAuthRedirect({ flow_id: flowId, url })
 export const pluginOauthLogout = (key: string, id: string) => orpc().pluginOAuthLogout({ key, id })

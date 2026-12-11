@@ -156733,7 +156733,7 @@
     "/api/plugins/install": {
       "post": {
         "operationId": "pluginInstall",
-        "summary": "Operator only: preview or confirm a reviewed catalog pin. Confirmation is single use and binds the profile, catalog entry and staged tree. Native scan and admission apply; no replacement, dependency approval, enabling or Desktop UI grant.",
+        "summary": "Operator only: preview or confirm a reviewed catalog pin. Confirmation is single use and binds the profile, catalog entry, staged tree, and capability disclosure hash. Native scan and admission apply; installs disabled with no replacement, dependency approval, or Desktop UI grant. On Agent v1.0.1+, preview returns structured capability descriptions and passing grant_capabilities: true with the confirmation token grants declared supported host capabilities.",
         "tags": [
           "tools"
         ],
@@ -156752,6 +156752,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128
+                  },
+                  "grant_capabilities": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -156782,6 +156785,12 @@
                         },
                         "enabled": {
                           "const": false
+                        },
+                        "granted_capabilities": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -156805,6 +156814,55 @@
                         },
                         "consent_token": {
                           "type": "string"
+                        },
+                        "capabilities": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "declared": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "supported": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "unsupported": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "hash": {
+                                  "type": "string"
+                                },
+                                "descriptions": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "declared",
+                                "supported",
+                                "unsupported",
+                                "hash",
+                                "descriptions"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [

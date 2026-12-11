@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import fake_module
-from talaria_sidecar.errors import RpcError
+from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import plugin_catalog as subject
 
 
@@ -240,3 +240,147 @@ def test_tree_review_binds_permissions_and_refuses_oversized_content(tmp_path):
         stream.truncate(64 * 1024 * 1024 + 1)
     with pytest.raises(RpcError, match='bounded review size'):
         subject._tree_digest(tmp_path)
+
+
+def test_capability_disclosure_and_opt_in_grant(catalog, monkeypatch):
+    state, effects, _ = catalog
+    state['manifest'] = {'name': 'probe', 'capabilities': ['tools.override']}
+    desc = 'Replace built-in tools (e.g. shell_exec, write_file)'
+    cap_hash = '1' * 64
+    seen_consents = []
+    recorded_consents = []
+
+    class SourceMoved(Exception):
+        pass
+
+    def disclosure(manifest):
+        declared = [c for c in (manifest.get('capabilities') or []) if c == 'tools.override']
+        return {'declared': declared, 'hash': cap_hash, 'descriptions': {c: desc for c in declared}}
+
+    def validate_consent(manifest, sha, consent):
+        if consent.get('sha') != sha or consent.get('hash') != disclosure(manifest)['hash']:
+            raise SourceMoved('The source or capability review changed.')
+
+    def record_consent(plugin_id, granted, declared):
+        recorded_consents.append((plugin_id, list(granted), list(declared)))
+
+    fake_module(monkeypatch, 'hermes_cli.plugin_capabilities',
+                VALID_CAPABILITY_IDS={'tools.override'},
+                capability_disclosure=disclosure,
+                validate_install_consent=validate_consent,
+                record_consent=record_consent)
+
+    source, pc, native = subject._agent()
+    orig_install = native.install_catalog_entry
+    def install_with_consent(entry, **kwargs):
+        seen_consents.append(kwargs.get('capability_consent'))
+        if kwargs.get('capability_consent') is not None:
+            validate_consent(state['manifest'], entry.sha, kwargs['capability_consent'])
+        return orig_install(entry, **kwargs)
+
+    native.install_catalog_entry = install_with_consent
+    pc.PluginSourceMoved = SourceMoved
+
+    review = subject.install('probe')
+    assert review['status'] == 'needs_consent'
+    assert review.get('capabilities') == {
+        'declared': ['tools.override'],
+        'supported': ['tools.override'],
+        'unsupported': [],
+        'hash': cap_hash,
+        'descriptions': {'tools.override': desc},
+    }
+
+    # Unapproved install (grant_capabilities omitted / false) stays zero-grant.
+    installed_no_grant = subject.install('probe', review['consent_token'])
+    assert installed_no_grant['status'] == 'installed' and installed_no_grant['enabled'] is False
+    assert seen_consents[-1] is None
+    assert recorded_consents == []
+
+    # Approved install passes bound capability_consent and records consent.
+    review2 = subject.install('probe')
+    installed_granted = subject.install('probe', review2['consent_token'], grant_capabilities=True)
+    assert installed_granted['status'] == 'installed' and installed_granted['enabled'] is False
+    assert installed_granted.get('granted_capabilities') == ['tools.override']
+    assert seen_consents[-1] == {'sha': 'a' * 40, 'hash': cap_hash, 'approved': ['tools.override']}
+    assert recorded_consents == [('probe', ['tools.override'], ['tools.override'])]
+    assert len(effects) == 2
+
+
+def test_capability_consent_refuses_unsupported_and_hash_mismatch(catalog, monkeypatch):
+    state, effects, _ = catalog
+    state['manifest'] = {'name': 'probe', 'capabilities': ['tools.override']}
+    current_hash = {'value': '1' * 64}
+    recorded_consents = []
+
+    class SourceMoved(Exception):
+        pass
+
+    def disclosure(manifest):
+        declared = [c for c in (manifest.get('capabilities') or []) if c == 'tools.override']
+        return {'declared': declared, 'hash': current_hash['value'], 'descriptions': {'tools.override': 'Override tools'}}
+
+    fake_module(monkeypatch, 'hermes_cli.plugin_capabilities',
+                VALID_CAPABILITY_IDS={'tools.override'},
+                capability_disclosure=disclosure,
+                validate_install_consent=lambda m, s, c: (_ for _ in ()).throw(SourceMoved('moved')) if c.get('hash') != current_hash['value'] else None,
+                record_consent=lambda pid, g, d: recorded_consents.append((pid, list(g), list(d))))
+
+    source, pc, native = subject._agent()
+    orig_install = native.install_catalog_entry
+    def install_with_consent(entry, **kwargs):
+        if kwargs.get('capability_consent') is not None and kwargs['capability_consent'].get('hash') != current_hash['value']:
+            raise SourceMoved('moved')
+        return orig_install(entry, **kwargs)
+    native.install_catalog_entry = install_with_consent
+    pc.PluginSourceMoved = SourceMoved
+
+    # Hash mismatch between preview and confirm is refused (even when tree stays identical).
+    review = subject.install('probe')
+    assert review['status'] == 'needs_consent'
+    current_hash['value'] = '2' * 64
+    with pytest.raises(RpcError) as exc_info:
+        subject.install('probe', review['consent_token'], grant_capabilities=True)
+    assert exc_info.value.data['condition'] == 'plugin_install_consent_changed'
+    assert effects == [] and recorded_consents == []
+
+    # Unsupported declared capability is refused before publication.
+    state['manifest'] = {'name': 'probe', 'capabilities': ['tools.override', 'future.unknown']}
+    blocked = subject.install('probe')
+    assert blocked['status'] == 'blocked'
+    assert effects == [] and recorded_consents == []
+
+    # grant_capabilities without a preview consent_token is rejected as invalid params.
+    with pytest.raises(InvalidParams):
+        subject.install('probe', grant_capabilities=True)
+
+
+# agent-shim: plugin-capability-consent
+def test_older_agent_without_capability_disclosure_keeps_zero_grant_install(catalog):
+    state, effects, _ = catalog
+    state['manifest'] = {'name': 'probe', 'capabilities': ['tools.override']}
+    source, pc, native = subject._agent()
+    orig_install = native.install_catalog_entry
+
+    # Simulate Agent v0.23.6 / v1.0.0 signature: no capability_consent parameter.
+    def legacy_install(entry, *, force, ref, allow_removed, assume_deps_consent, before_swap):
+        return orig_install(entry, force=force, ref=ref, allow_removed=allow_removed,
+                            assume_deps_consent=assume_deps_consent, before_swap=before_swap)
+
+    native.install_catalog_entry = legacy_install
+
+    review = subject.install('probe')
+    assert review['status'] == 'needs_consent'
+    assert 'capabilities' not in review
+
+    # Requesting grant_capabilities on an older Agent without capability_consent fails closed.
+    with pytest.raises(RpcError) as exc_info:
+        subject.install('probe', review['consent_token'], grant_capabilities=True)
+    assert exc_info.value.data['condition'] == 'plugin_install_refused'
+    assert effects == []
+
+    # Normal zero-grant install still works on older Agents.
+    review2 = subject.install('probe')
+    installed = subject.install('probe', review2['consent_token'])
+    assert installed['status'] == 'installed' and installed['enabled'] is False
+    assert effects == ['probe']

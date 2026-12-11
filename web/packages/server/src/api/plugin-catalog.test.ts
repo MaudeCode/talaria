@@ -63,3 +63,61 @@ it('TAL-1331: exposes a bounded catalog and installs only after a profile-bound 
   expect(await lost.json()).toMatchObject({ condition: 'plugin_install_unconfirmed' })
   expect(calls).toHaveLength(before + 1)
 })
+
+it('TAL-3124: forwards capability disclosure and install-time capability consent, refusing grant without preview token', async () => {
+  const sidecar = new FakeSidecar()
+  server = await bootTestServer({ sidecar })
+  const calls: unknown[] = []
+  const capabilities = {
+    declared: ['tools.override'],
+    supported: ['tools.override'],
+    unsupported: [],
+    hash: '1'.repeat(64),
+    descriptions: { 'tools.override': 'Replace built-in tools' },
+  }
+  sidecar.respond('plugins.install', (params) => {
+    calls.push(params)
+    if (!params.consent_token) {
+      return { name: params.name, status: 'needs_consent', findings: 'Review capabilities', consent_token: 'cap-token-1', capabilities }
+    }
+    return {
+      name: params.name,
+      key: params.name,
+      status: 'installed',
+      enabled: false,
+      ...(params.grant_capabilities ? { granted_capabilities: capabilities.supported } : {}),
+    }
+  })
+  const install = (body: unknown) => server!.get('/api/plugins/install', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+
+  // Grant without a preview token is rejected before calling the sidecar.
+  expect((await install({ name: 'cap-probe', grant_capabilities: true })).status).toBe(400)
+  expect(calls).toHaveLength(0)
+
+  // Preview surfaces structured capability disclosure.
+  const preview = await install({ name: 'cap-probe' })
+  expect(preview.status).toBe(200)
+  expect(await preview.json()).toMatchObject({ status: 'needs_consent', consent_token: 'cap-token-1', capabilities })
+
+  // Confirm with grant_capabilities: true forwards the flag and returns granted capabilities.
+  const approved = await install({ name: 'cap-probe', consent_token: 'cap-token-1', grant_capabilities: true })
+  expect(approved.status).toBe(200)
+  expect(await approved.json()).toMatchObject({ status: 'installed', enabled: false, granted_capabilities: ['tools.override'] })
+
+  // Confirm with grant_capabilities: false forwards false and leaves capabilities ungranted.
+  const unapproved = await install({ name: 'cap-probe', consent_token: 'cap-token-1', grant_capabilities: false })
+  expect(unapproved.status).toBe(200)
+  expect(await unapproved.json()).toEqual({ name: 'cap-probe', key: 'cap-probe', status: 'installed', enabled: false })
+
+  expect(calls).toEqual([
+    { name: 'cap-probe', profile_home: server.deps.profileHome('default') },
+    { name: 'cap-probe', consent_token: 'cap-token-1', grant_capabilities: true, profile_home: server.deps.profileHome('default') },
+    { name: 'cap-probe', consent_token: 'cap-token-1', grant_capabilities: false, profile_home: server.deps.profileHome('default') },
+  ])
+
+  // Sidecar refusal (e.g. older Agent without capability_consent) maps to 409.
+  sidecar.respond('plugins.install', () => { throw new SidecarError('This Agent does not support install-time host capability consent.', { condition: 'plugin_install_refused' }) })
+  const refused = await install({ name: 'cap-probe', consent_token: 'cap-token-1', grant_capabilities: true })
+  expect(refused.status).toBe(409)
+  expect(await refused.json()).toMatchObject({ condition: 'plugin_install_refused' })
+})

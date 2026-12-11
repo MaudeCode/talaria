@@ -95,3 +95,66 @@ it('returns to the first page when a search is cleared after paging', async () =
   expect(await screen.findByText('Probe')).toBeVisible()
   expect(screen.queryByText('Later')).not.toBeInTheDocument()
 })
+
+it('shows Agent capability descriptions and sends grant_capabilities only when approved', async () => {
+  const capabilities = {
+    declared: ['tools.override'],
+    supported: ['tools.override'],
+    unsupported: [],
+    hash: '1'.repeat(64),
+    descriptions: { 'tools.override': 'Replace built-in tools (e.g. shell_exec, write_file)' },
+  }
+  vi.mocked(api.installPlugin)
+    .mockResolvedValueOnce({ name: 'probe', status: 'needs_consent', findings: 'Probe · verified', consent_token: 'cap-token-1', capabilities })
+    .mockResolvedValueOnce({ name: 'probe', key: 'probe', status: 'installed', enabled: false })
+    .mockResolvedValueOnce({ name: 'probe', status: 'needs_consent', findings: 'Probe · verified', consent_token: 'cap-token-2', capabilities })
+    .mockResolvedValueOnce({ name: 'probe', key: 'probe', status: 'installed', enabled: false, granted_capabilities: ['tools.override'] })
+
+  const install = await setup()
+  fireEvent.click(install)
+  const firstDialog = await screen.findByRole('alertdialog')
+  expect(firstDialog).toHaveTextContent('tools.override')
+  expect(firstDialog).toHaveTextContent('Replace built-in tools (e.g. shell_exec, write_file)')
+  const toggle = within(firstDialog).getByRole('switch', { name: 'Grant these host capabilities on install' })
+  expect(toggle).not.toBeChecked()
+
+  // Confirm without enabling -> zero-grant disabled install.
+  fireEvent.click(within(firstDialog).getByRole('button', { name: 'Install disabled' }))
+  await waitFor(() => expect(api.installPlugin).toHaveBeenLastCalledWith('probe', 'cap-token-1'))
+
+  // Open a second preview, enable the opt-in switch, and confirm -> grant_capabilities: true.
+  fireEvent.click(install)
+  const secondDialog = await screen.findByRole('alertdialog')
+  const secondToggle = within(secondDialog).getByRole('switch', { name: 'Grant these host capabilities on install' })
+  expect(secondToggle).not.toBeChecked()
+  fireEvent.click(secondToggle)
+  expect(secondToggle).toBeChecked()
+  fireEvent.click(within(secondDialog).getByRole('button', { name: 'Install disabled' }))
+  await waitFor(() => expect(api.installPlugin).toHaveBeenLastCalledWith('probe', 'cap-token-2', true))
+})
+
+it('hides capability grant opt-in when preview reports unsupported capabilities or omits capabilities', async () => {
+  vi.mocked(api.installPlugin)
+    .mockResolvedValueOnce({
+      name: 'probe',
+      status: 'needs_consent',
+      findings: 'Probe · verified',
+      consent_token: 'unsup-token',
+      capabilities: {
+        declared: ['tools.override', 'future.unknown'],
+        supported: ['tools.override'],
+        unsupported: ['future.unknown'],
+        hash: '2'.repeat(64),
+        descriptions: { 'tools.override': 'Replace built-in tools' },
+      },
+    })
+    .mockResolvedValueOnce({ name: 'probe', key: 'probe', status: 'installed', enabled: false })
+
+  const install = await setup()
+  fireEvent.click(install)
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent('Unsupported capabilities: future.unknown')
+  expect(within(dialog).queryByRole('switch')).not.toBeInTheDocument()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Install disabled' }))
+  await waitFor(() => expect(api.installPlugin).toHaveBeenLastCalledWith('probe', 'unsup-token'))
+})
