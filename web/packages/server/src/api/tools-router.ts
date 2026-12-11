@@ -41,7 +41,7 @@ import { loadGatewaySessionIdentityMap } from '../sessions/list.js'
 import { gitBadge } from '../workspace/git.js'
 import { sanitizeError } from '../workspace/media.js'
 import { dashboardScope } from '../tools/dashboard-plugins.js'
-import { cachedUpdateCheck, isWebChannel, normalizeWebChannel, updatesCheckView, type UpdateProgress, type WebChannel } from '../tools/updates.js'
+import { cachedUpdateCheck, isWebChannel, normalizeAgentChannel, normalizeWebChannel, updatesCheckView, type UpdateProgress, type WebChannel } from '../tools/updates.js'
 import { pyBool } from '../settings.js'
 import { filterAsync, str } from '../util.js'
 import { redactString } from '../redact.js'
@@ -369,7 +369,7 @@ async function applyWithNotification(
     const options = { operationId: notification.id,
       onTransaction: (baseline: string, selected: string) => ctx.deps.updateNotifications.bindAgentOperation(notification.id, baseline, selected),
       onFailure: (detail: unknown, identity?: { revision: string | null; version: string | null }) => ctx.deps.updateNotifications.handoffAgentRecovery(notification.id, detail, identity),
-      agentChannel: input.agent_channel, confirmedRevision: input.confirmed_agent_revision, version: input.version, refreshToken: input.agent_refresh_token, mutationIntent: principalHash(scope.owner, scope.profile, notification.id),
+      agentChannel: input.agent_channel !== undefined ? normalizeAgentChannel(input.agent_channel) : undefined, confirmedRevision: input.confirmed_agent_revision, version: input.version, refreshToken: input.agent_refresh_token, mutationIntent: principalHash(scope.owner, scope.profile, notification.id),
       // TAL-1629: an Update anyway confirmation belongs to the operator and profile it was offered to.
       operator: principalHash(scope.owner, scope.profile), interruptToken: input.interrupt_token, confirmedWebVersion: input.confirmed_web_version,
       // TAL-1429, TAL-2841: the Updating dialog follows each job step and what it waits for; a lost write only delays that.
@@ -1108,7 +1108,7 @@ export const toolsRouter = os.router({
       // An explicit body channel wins over a debounced, not-yet-saved setting.
       const channel = isWebChannel(input.channel) ? input.channel : normalizeWebChannel(settings.update_channel)
       ctx.deps.log(`[updates] checking for updates (force=${String(force)}, channel=${channel})`)
-      return updatesCheckView(await ctx.deps.updates.check(force, !pyBool(settings.ignore_agent_updates), channel, input.agent_channel), await down)
+      return updatesCheckView(await ctx.deps.updates.check(force, !pyBool(settings.ignore_agent_updates), channel, input.agent_channel !== undefined ? normalizeAgentChannel(input.agent_channel) : undefined), await down)
     }),
     apply: os.updates.apply.handler(({ input, context: { ctx } }) => applyWithNotification(ctx, input, 'apply')),
     force: os.updates.force.handler(({ input, context: { ctx } }) => applyWithNotification(ctx, input, 'force')),

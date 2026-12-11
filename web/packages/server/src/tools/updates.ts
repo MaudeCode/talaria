@@ -12,7 +12,7 @@
  */
 import { backupPersistedStores } from '../sessions/storage/json-installation.js'
 export { backupPersistedStores, CHANNEL_SWITCH_BACKUPS } from '../sessions/storage/json-installation.js'
-import { UpdatesSummarySchema, WebUpdateChannelSchema, type AgentRecoveryState, type UpdateAvailability, type WebUpdateChannel, type RuntimeDescribe, type SidecarResult, type UpdateStepProgress } from '@maudecode/talaria-web-contracts'
+import { AgentUpdateChannelSchema, UpdatesSummarySchema, WebUpdateChannelSchema, normalizeAgentChannel, type AgentRecoveryState, type AgentUpdateChannel, type AgentUpdateChannelInput, type UpdateAvailability, type WebUpdateChannel, type RuntimeDescribe, type SidecarResult, type UpdateStepProgress } from '@maudecode/talaria-web-contracts'
 import { z } from 'zod'
 import { readCapped } from '../http/capped.js'
 import { SidecarError } from '../sidecar/client.js'
@@ -40,21 +40,29 @@ export const CACHE_TTL_S = 1800
 export const AUTO_UPDATE_INTERVAL_MS = 5 * 60_000
 export const RESTART_MAX_WAIT_S = 300
 export const DEFAULT_CHANNEL = 'stable'
-/** An Agent update channel, and the artifact family a Web channel installs from. */
+/** The artifact family a Web channel installs from. */
 export type Channel = 'stable' | 'experimental'
 /** A Web update channel (TAL-1569): Stable, Nightly or Experimental. */
 export type WebChannel = WebUpdateChannel
+/** A Hermes Agent update channel (TAL-3125): Stable, Canary or Main. */
+export type AgentChannel = AgentUpdateChannel
 
 const SHA = /^[a-f0-9]{40}$/
 const VERSION = '(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)'
 const AGENT_TAG_GLOB = 'v*'
 const AGENT_RELEASE_TAG = new RegExp(`^v${VERSION}$`)
+const AGENT_CANARY_TAG_GLOB = 'canary.*'
+const AGENT_CANARY_CORE = '(?:0|[1-9][0-9]{0,2})\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)'
+/** Matches Hermes Agent `hermes_cli/update_channel.py:_CANARY_TAG_RE`. */
+export const AGENT_CANARY_TAG_RE = new RegExp(`^canary\\.(20[0-9]{6}T[0-9]{6}Z)-v(${AGENT_CANARY_CORE})$`)
 const NPM_TARBALL_CAP = 200_000_000
 const WEB_NPM_PACKAGE = '@maudecode/talaria-web'
 const GIT_LOCK_SIGNATURES = ["index.lock': file exists", ".lock': file exists", 'another git process seems to be running', 'unable to create .git/index.lock']
 const NETWORK_FAILURES = ['could not resolve host', 'failed to connect', 'network is unreachable', 'no route to host', 'connection timed out', 'timed out after', 'connection reset by peer', 'remote end hung up unexpectedly', 'tls connection was non-properly terminated', 'ssl certificate problem']
 
 export const normalizeChannel = (channel: unknown): Channel => (channel === 'experimental' ? 'experimental' : 'stable')
+export const AGENT_UPDATE_CHANNELS = AgentUpdateChannelSchema.options
+export { normalizeAgentChannel }
 export const WEB_UPDATE_CHANNELS = WebUpdateChannelSchema.options
 export const isWebChannel = (channel: unknown): channel is WebChannel => WebUpdateChannelSchema.safeParse(channel).success
 export const normalizeWebChannel = (channel: unknown): WebChannel => (isWebChannel(channel) ? channel : 'stable')
@@ -927,9 +935,30 @@ function sortedReleaseTags(output: string): string[] {
   const dated = (tag: string) => /^v\d{4}\./.test(tag)
   return [...tags.filter((tag) => !dated(tag)), ...tags.filter(dated)]
 }
+function parseCanaryTag(tag: string): { stamp: string; core: string } | null {
+  const match = AGENT_CANARY_TAG_RE.exec(tag.trim())
+  return match ? { stamp: match[1]!, core: match[2]! } : null
+}
+function sortedCanaryTags(output: string): string[] {
+  return output.split('\n').map((l) => l.trim()).filter((tag) => AGENT_CANARY_TAG_RE.test(tag))
+    .sort((a, b) => {
+      const pa = parseCanaryTag(a)!
+      const pb = parseCanaryTag(b)!
+      if (pa.stamp !== pb.stamp) return pa.stamp < pb.stamp ? 1 : -1
+      const coreDiff = compareVersions(pb.core, pa.core)
+      return coreDiff !== 0 ? coreDiff : (a < b ? 1 : a > b ? -1 : 0)
+    })
+}
+async function canaryTags(path: string, git: GitRun, mergedInto?: string): Promise<string[]> {
+  const out = await git(['tag', '--list', AGENT_CANARY_TAG_GLOB, ...(mergedInto ? ['--merged', mergedInto] : [])], path)
+  if (!out.ok) return []
+  return sortedCanaryTags(out.out)
+}
 async function currentReleaseTag(path: string, git: GitRun): Promise<string | null> {
   const out = await git(['describe', '--tags', '--exact-match', '--match', AGENT_TAG_GLOB, 'HEAD'], path)
-  return out.ok && out.out ? out.out : null
+  if (out.ok && out.out) return out.out
+  const canary = await git(['describe', '--tags', '--exact-match', '--match', AGENT_CANARY_TAG_GLOB, 'HEAD'], path)
+  return canary.ok && canary.out && AGENT_CANARY_TAG_RE.test(canary.out) ? canary.out : null
 }
 /** TAL-1525: the checkout's installed identity, retained local-edit recovery, and distance to an already-known target, from local Git only. */
 async function installedAgentIdentity(path: string | null, latest: unknown, git: GitRun): Promise<Dict | null> {
@@ -977,12 +1006,23 @@ async function detectDefaultBranch(path: string, git: GitRun): Promise<string> {
   throw new Error('Agent default branch is unavailable')
 }
 
-/** TAL-930: the tag of the Agent remote's latest published GitHub release (not draft, not prerelease, strict `vX.Y.Z`); null when GitHub cannot say. */
-export type PublishedAgentTag = (repoUrl: string) => Promise<string | null>
-export const publishedAgentTag = (getJson: GetJson): PublishedAgentTag => async (repoUrl) => {
+/** TAL-930, TAL-3125: the tag of the Agent remote's latest published GitHub release (`vX.Y.Z` on stable, `canary.<stamp>-v<core>` prerelease on canary); null when GitHub cannot say. */
+export type PublishedAgentTag = (repoUrl: string, channel?: Extract<AgentChannel, 'stable' | 'canary'>) => Promise<string | null>
+export const publishedAgentTag = (getJson: GetJson): PublishedAgentTag => async (repoUrl, channel = 'stable') => {
   const repo = githubRepo(repoUrl)
   if (!repo) return null
   try {
+    if (channel === 'canary') {
+      const releases = await getJson(`/repos/${repo}/releases?per_page=100&page=1`, { asset: false })
+      if (!Array.isArray(releases)) return null
+      const tags: string[] = []
+      for (const item of releases) {
+        const release = dict(item)
+        const tag = release.tag_name
+        if (release.draft !== true && release.prerelease === true && typeof tag === 'string' && AGENT_CANARY_TAG_RE.test(tag)) tags.push(tag)
+      }
+      return sortedCanaryTags(tags.join('\n'))[0] ?? null
+    }
     const release = dict(await getJson(`/repos/${repo}/releases/latest`, { asset: false }))
     const tag = release.tag_name
     return release.draft !== true && release.prerelease !== true && typeof tag === 'string' && AGENT_RELEASE_TAG.test(tag) ? tag : null
@@ -992,6 +1032,16 @@ export const publishedAgentTag = (getJson: GetJson): PublishedAgentTag => async 
 function publishedTags(tags: string[], published: string | null | undefined): string[] {
   if (!published) return tags
   const at = tags.findIndex((tag) => tag === published || compareVersions(tag.slice(1), published.slice(1)) < 0)
+  return at < 0 ? [] : tags.slice(at)
+}
+/** Canary `tags` from the published one down (ordered by UTC build timestamp); all of them when none is known. */
+function publishedCanaryTags(tags: string[], published: string | null | undefined): string[] {
+  const pub = published ? parseCanaryTag(published) : null
+  if (!pub) return tags
+  const at = tags.findIndex((tag) => {
+    const parsed = parseCanaryTag(tag)
+    return parsed !== null && (tag === published || parsed.stamp < pub.stamp || (parsed.stamp === pub.stamp && compareVersions(parsed.core, pub.core) <= 0))
+  })
   return at < 0 ? [] : tags.slice(at)
 }
 
@@ -1009,15 +1059,16 @@ async function agentVersions(path: string, tags: string[], repoUrl: string, git:
 }
 
 /** The checkout's update target: `version` (a listed Stable tag) or the channel's newest. */
-async function agentTarget(path: string, git: GitRun, channel: Channel, version?: string, published?: PublishedAgentTag): Promise<{ info: Dict; stableReleaseTag: string | undefined }> {
+async function agentTarget(path: string, git: GitRun, rawChannel: AgentChannel | AgentUpdateChannelInput, version?: string, published?: PublishedAgentTag): Promise<{ info: Dict; stableReleaseTag: string | undefined }> {
+  const channel = normalizeAgentChannel(rawChannel)
   if (version !== undefined && channel !== 'stable') throw new Error(ONLY_STABLE_VERSIONS)
   const remote = normalizeRemoteUrl((await git(['remote', 'get-url', 'origin'], path)).out)
-  const localTags = channel === 'stable' ? await releaseTags(path, git) : []
-  const publishedTag = channel === 'stable' ? await published?.(remote) : undefined
-  const tags = publishedTags(localTags, publishedTag)
-  const newest = channel === 'experimental' ? `origin/${await detectDefaultBranch(path, git)}` : tags[0]
-  if (!newest) throw new Error('No stable Agent release is available')
-  const versions = await agentVersions(path, tags, remote, git)
+  const localTags = channel === 'stable' ? await releaseTags(path, git) : channel === 'canary' ? await canaryTags(path, git) : []
+  const publishedTag = channel === 'stable' ? await published?.(remote, 'stable') : channel === 'canary' ? await published?.(remote, 'canary') : undefined
+  const tags = channel === 'stable' ? publishedTags(localTags, publishedTag) : channel === 'canary' ? publishedCanaryTags(localTags, publishedTag) : []
+  const newest = channel === 'main' ? `origin/${await detectDefaultBranch(path, git)}` : tags[0]
+  if (!newest) throw new Error(channel === 'canary' ? 'No canary Agent release is available' : 'No stable Agent release is available')
+  const versions = channel === 'stable' ? await agentVersions(path, tags, remote, git) : []
   const ref = selectVersion(versions, version, 'Hermes Agent')?.ref ?? newest
   const current = await git(['rev-parse', 'HEAD'], path)
   const latest = await git(['rev-parse', `${ref}^{commit}`], path)
@@ -1028,11 +1079,11 @@ async function agentTarget(path: string, git: GitRun, channel: Channel, version?
   const info = {
     name: 'agent', channel, branch: ref, current_sha: current.out, latest_sha: latest.out,
     current_version: await currentReleaseTag(path, git) ?? current.out.slice(0, 12), latest_version: ref,
-    behind, release_based: channel === 'stable', repo_url: remote, compare_url: compareUrl(remote, current.out, latest.out), versions,
+    behind, release_based: channel === 'stable' || channel === 'canary', repo_url: remote, compare_url: compareUrl(remote, current.out, latest.out), versions,
     ...(behind === null ? { error: 'Agent commit count is unavailable' } : {}),
     ...(manual ? { manual_update: true, message: 'Agent checkout is ahead of or divergent from this channel; refusing to rewind it.' } : {}),
   }
-  return { info, stableReleaseTag: publishedTag ?? tags[0] }
+  return { info, stableReleaseTag: channel === 'stable' ? (publishedTag ?? tags[0]) : undefined }
 }
 
 export interface AgentUpdatePolicy {
@@ -1054,7 +1105,7 @@ export interface AgentUpdatePolicy {
 }
 /** `version` (TAL-946) names a listed Stable release `ref` for either target; omitted, an update takes the newest. */
 export interface UpdateOptions {
-  skipFailedVersion?: boolean | undefined; agentChannel?: Channel | undefined; confirmedRevision?: string | undefined; version?: string | undefined; refreshToken?: string | undefined; mutationIntent?: string | undefined
+  skipFailedVersion?: boolean | undefined; agentChannel?: AgentChannel | AgentUpdateChannelInput | undefined; confirmedRevision?: string | undefined; version?: string | undefined; refreshToken?: string | undefined; mutationIntent?: string | undefined
   /** TAL-1429: the server's wording for what a running Agent update is waiting for, before it changes source. */
   operationId?: string | undefined
   onTransaction?: ((baseline: string, target: string) => Promise<void>) | undefined
@@ -1139,7 +1190,8 @@ async function isDirty(path: string, git: GitRun): Promise<boolean> {
 /** Fetch and compare the independently selected Agent channel. */
 const RETAINED_LOCAL_EDITS = { metadata_repair: true, message: 'Local Agent changes need recovery. Their saved recovery records are retained.' }
 
-export async function checkAgentUpdate(path: string | null, git: GitRun, channel: Channel = DEFAULT_CHANNEL, published?: PublishedAgentTag): Promise<Dict> {
+export async function checkAgentUpdate(path: string | null, git: GitRun, rawChannel: AgentChannel | AgentUpdateChannelInput = DEFAULT_CHANNEL, published?: PublishedAgentTag): Promise<Dict> {
+  const channel = normalizeAgentChannel(rawChannel)
   if (!path || !existsSync(join(path, '.git'))) return { name: 'agent', behind: null, no_git: true }
   const fetched = await fetchOrigin(git, path)
   if (!fetched.ok) {
@@ -1148,8 +1200,8 @@ export async function checkAgentUpdate(path: string | null, git: GitRun, channel
   try {
     const pending = await pendingAutostashes(path, git)
     const { info, stableReleaseTag } = await agentTarget(path, git, channel, undefined, published)
-    // The Experimental target is a branch tip. Only tags in that branch's fetched history add context.
-    const latestReleaseTag = channel === 'experimental' ? (await releaseTags(path, git, str(info.latest_sha)))[0] : stableReleaseTag
+    // Main and Canary tracks add the latest reachable Stable tag in their fetched history as context.
+    const latestReleaseTag = channel === 'stable' ? stableReleaseTag : (await releaseTags(path, git, str(info.latest_sha)))[0]
     return { ...info, dirty: await isDirty(path, git), ...(latestReleaseTag ? { latest_release_tag: latestReleaseTag } : {}),
       ...(pending.length ? RETAINED_LOCAL_EDITS : {}) }
   }
@@ -1242,7 +1294,8 @@ async function withAgentMutation(path: string, info: Dict, git: GitRun, policy: 
 }
 
 /** Fetch, confirm the immutable Agent target, stash, fast-forward, and restore the stash. */
-export async function applyAgentUpdate(path: string | null, git: GitRun, channel: Channel = DEFAULT_CHANNEL, policy?: AgentUpdatePolicy, version?: string, published?: PublishedAgentTag): Promise<Dict> {
+export async function applyAgentUpdate(path: string | null, git: GitRun, rawChannel: AgentChannel | AgentUpdateChannelInput = DEFAULT_CHANNEL, policy?: AgentUpdatePolicy, version?: string, published?: PublishedAgentTag): Promise<Dict> {
+  const channel = normalizeAgentChannel(rawChannel)
   if (!isGitCheckout(path)) return { ok: false, message: NOT_A_REPOSITORY }
   const report = policy?.onProgress
   report?.({ step: 'fetch' })
@@ -1383,7 +1436,8 @@ async function recoverInterruptedAutostash(path: string, git: GitRun, requireRes
 }
 
 /** Python `apply_force_update` (agent branch): fetch, refuse a pure-ancestor rewind, `checkout . && clean -fd && reset --hard`. */
-export async function forceAgentUpdate(path: string | null, git: GitRun, log: (line: string) => void, channel: Channel = DEFAULT_CHANNEL, policy?: AgentUpdatePolicy, version?: string, published?: PublishedAgentTag): Promise<Dict> {
+export async function forceAgentUpdate(path: string | null, git: GitRun, log: (line: string) => void, rawChannel: AgentChannel | AgentUpdateChannelInput = DEFAULT_CHANNEL, policy?: AgentUpdatePolicy, version?: string, published?: PublishedAgentTag): Promise<Dict> {
+  const channel = normalizeAgentChannel(rawChannel)
   if (!isGitCheckout(path)) return { ok: false, message: NOT_A_REPOSITORY }
   const fetched = await fetchOrigin(git, path)
   if (!fetched.ok) return { ok: false, ...gitFailure('fetch failed', fetched.out, 'Could not reach the remote repository. Check your connection.') }
@@ -1638,7 +1692,7 @@ export interface UpdateServiceDeps {
   /** Repair dependencies through the sidecar even while its imported Agent is stale. */
   agentSync?: (agentDir: string) => Promise<SidecarResult<'runtime.sync_dependencies'>>
   channel: () => WebChannel
-  agentChannel?: () => Channel
+  agentChannel?: () => AgentChannel
   includeAgent: () => boolean
   autoApply?: () => boolean
   checkEnabled?: () => boolean
@@ -1791,15 +1845,16 @@ export class UpdateService {
     this.preGenerateSummaries(this.cache, targets)
   }
 
-  private agentChannel(): Channel { return this.deps.agentChannel?.() ?? DEFAULT_CHANNEL }
-  /** TAL-930: the Agent's published Stable tag, one anonymous GitHub read per remote per cache TTL; an unreadable answer keeps the last verified tag. */
-  private readonly publishedTag: PublishedAgentTag = async (repoUrl) => {
+  private agentChannel(): AgentChannel { return normalizeAgentChannel(this.deps.agentChannel?.() ?? DEFAULT_CHANNEL) }
+  /** TAL-930, TAL-3125: the Agent's published Stable or Canary tag, one anonymous GitHub read per remote/channel per cache TTL; an unreadable answer keeps the last verified tag. */
+  private readonly publishedTag: PublishedAgentTag = async (repoUrl, channel = 'stable') => {
     const getPublicJson = this.deps.getPublicJson
     if (!getPublicJson) return null
-    const prior = this.publishedTags.get(repoUrl)
+    const cacheKey = `${repoUrl}:${channel}`
+    const prior = this.publishedTags.get(cacheKey)
     if (prior && this.now() - prior.at < CACHE_TTL_S) return prior.tag
-    const tag = await publishedAgentTag(getPublicJson)(repoUrl) ?? prior?.tag ?? null
-    this.publishedTags.set(repoUrl, { at: this.now(), tag })
+    const tag = await publishedAgentTag(getPublicJson)(repoUrl, channel) ?? prior?.tag ?? null
+    this.publishedTags.set(cacheKey, { at: this.now(), tag })
     return tag
   }
   private agentPolicy(options: UpdateOptions = {}, force = false, retainRuntimeIntent = false): AgentUpdatePolicy {
@@ -1849,12 +1904,13 @@ export class UpdateService {
     return cached
   }
 
-  private cacheFresh(includeAgent: boolean, channel: WebChannel, agentChannel: Channel): boolean {
+  private cacheFresh(includeAgent: boolean, channel: WebChannel, agentChannel: AgentChannel): boolean {
     return this.cache.include_agent === includeAgent && this.cache.channel === channel && this.cache.agent_channel === agentChannel && this.now() - Number(this.cache.checked_at) < CACHE_TTL_S
   }
 
   /** 30 min cache keyed on both channels + include_agent; one in-flight check per key. */
-  async check(force = false, includeAgent = this.deps.includeAgent(), channel = this.deps.channel(), agentChannel = this.agentChannel()): Promise<Dict> {
+  async check(force = false, includeAgent = this.deps.includeAgent(), channel = this.deps.channel(), rawAgentChannel: AgentChannel | AgentUpdateChannelInput = this.agentChannel()): Promise<Dict> {
+    const agentChannel = normalizeAgentChannel(rawAgentChannel)
     const key = `${channel}:${agentChannel}:${String(includeAgent)}`
     if (this.checking) {
       if (this.checkingKey === key) return this.checking
@@ -1901,7 +1957,7 @@ export class UpdateService {
   }
 
   /** A failed fetch (`stale_check`) keeps the channel's last good result until the cache TTL, so a network blip never flips the status; persistent failures surface. */
-  private keepLastGood(target: 'webui' | 'agent', channel: WebChannel, result: Dict): Dict {
+  private keepLastGood(target: 'webui' | 'agent', channel: WebChannel | AgentChannel, result: Dict): Dict {
     const key = `${target}:${channel}`
     if (!result.stale_check) {
       if (!result.error) this.lastGood.set(key, { at: this.now(), result })
@@ -2576,7 +2632,7 @@ export class UpdateService {
     const current = str(info.current_sha)
     const latest = str(info.latest_sha)
     if (!SHA.test(current) || !SHA.test(latest)) throw new Error('Update range is unavailable')
-    const releaseNotes = info.release_based === true && (target === 'webui' ? info.channel === 'stable' && Array.isArray(info.release_notes) && info.release_notes.length > 0 : Boolean(this.deps.getPublicJson && githubRepo(str(info.repo_url))))
+    const releaseNotes = info.release_based === true && info.channel === 'stable' && (target === 'webui' ? Array.isArray(info.release_notes) && info.release_notes.length > 0 : Boolean(this.deps.getPublicJson && githubRepo(str(info.repo_url))))
     const rangeKey = this.summaryKey(target, info)
     const identity = canon({ channel: info.channel, current_version: info.current_version, release_based: releaseNotes, repo: info.repo_url, path: target === 'agent' ? this.deps.agentDir() : this.deps.webRoot })
     const stored = this.pendingSummaries.get(target)

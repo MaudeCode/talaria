@@ -22,6 +22,7 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("chat.finalize_session", {"profile_home": "{home}", "session_id": "archive-test", "reason": "archive", "lineage": ["archive-test", "archive-tip"]}),
     ("runtime.status", {}),
     ("runtime.agent_recovery", {"probe": True}),
+    ("runtime.agent_update_channel", {"action": "status"}),
     ("runtime.ensure_current", {}),
     ("runtime.env", {"set": {"TALARIA_SCENARIO_KEY": "sk-synthetic"}, "unset": ["TALARIA_SCENARIO_KEY"]}),
     ("rpc.methods", {}),

@@ -257,6 +257,19 @@ and emit generalized `sidebar_groups` with `collapsible`, `count`, `truncated`,
 and `source_id` (`scheduled` for `cron`, `webhook` for `webhook`, built-in id,
 or `source:<raw>`). Shared example: `contracts/fixtures/sidebar-sources.json`.
 
+Agent update channels (TAL-3125): `GET` and `POST /api/settings` expose
+server-owned `agent_update_channels` (`['stable', 'canary', 'main']`) and
+`agent_channel_selectable` (boolean), and accept `'stable'`, `'canary'`, and
+`'main'` on `agent_update_channel` and `/api/updates/*` `agent_channel` while
+transparently reading and normalizing legacy `'experimental'` values as
+`'main'`. `canary` resolves `canary.<YYYYMMDDTHHMMSSZ>-v<core>` tags alongside
+`vX.Y.Z` (`stable`) and `origin/<default>` (`main`). When the installed Agent
+provides `hermes_cli.update_channel.set_install_channel`, channel saves for
+unsealed git checkouts sync `update.installs.<sha16>.channel` in root
+`config.yaml` under `UpdateLock` via sidecar RPC `runtime.agent_update_channel`
+(bumping `SIDECAR_RPC_VERSION` to 119), falling back cleanly on older Agents
+without `update_channel`.
+
 ## PR checklist
 
 Before opening or updating a PR, verify the body against the root PR template

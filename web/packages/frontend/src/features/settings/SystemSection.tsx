@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, ChevronDown, ChevronUp, CircleArrowUp, Download, History, MessagesSquare, Pause, Power, RefreshCw, Repeat, RotateCw, Sparkles } from 'lucide-react'
-import type { WebUpdateChannel } from '@maudecode/talaria-web-contracts'
+import type { AgentUpdateChannel, Settings, WebUpdateChannel } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
@@ -31,6 +31,7 @@ import { AgentBackupRow } from './AgentBackup'
 import { markServerStopped } from '../notices/useRuntimeNotices'
 
 const CHANNEL_LABELS: Record<WebUpdateChannel, () => string> = { stable: m.settings_update_channel_stable, nightly: m.settings_update_channel_nightly, experimental: m.settings_update_channel_experimental }
+const AGENT_CHANNEL_LABELS: Record<AgentUpdateChannel, () => string> = { stable: m.settings_update_channel_stable, canary: m.settings_update_channel_canary, main: m.settings_update_channel_main }
 
 /**
  * TAL-1828, TAL-2160: Group discussion limits, written to the root profile's config for every profile. The server sends them
@@ -52,7 +53,7 @@ export function SystemSection() {
   const bootstrap = useBootstrap()
   const locale = useLocale()
   const qc = useQueryClient()
-  const { settings, save, str, bool } = useSettingField(['update_channel', 'update_channels', 'agent_update_channel', 'ignore_agent_updates', 'webui_version', 'check_for_updates', 'auto_apply_updates', 'agent_version', 'summarize_updates_automatically'])
+  const { settings, save, str, bool } = useSettingField(['update_channel', 'update_channels', 'agent_update_channel', 'agent_update_channels', 'agent_channel_selectable', 'ignore_agent_updates', 'webui_version', 'check_for_updates', 'auto_apply_updates', 'agent_version', 'summarize_updates_automatically'])
   const health = useQuery({ queryKey: keys.health.system, queryFn: api.fetchSystemHealth, staleTime: 30_000 })
   const agent = useQuery({ queryKey: keys.health.agent, queryFn: api.fetchAgentHealth, staleTime: 15_000 })
   const updates = useQuery({ queryKey: keys.updates.check, queryFn: () => api.fetchUpdatesCheck(), staleTime: 30_000, refetchInterval: 30_000 })
@@ -67,6 +68,8 @@ export function SystemSection() {
   const setChannel = (v: string) => { setChannelDraft(v); save.mutate({ update_channel: v }, { onError: fail, onSettled: () => { setChannelDraft(undefined); void qc.invalidateQueries({ queryKey: keys.updates.check }) } }) }
   const [agentChannelDraft, setAgentChannelDraft] = useState<string>()
   const agentChannel = agentChannelDraft ?? str('agent_update_channel', 'stable')
+  const agentChannels = (settings.data as { agent_update_channels?: AgentUpdateChannel[] } | undefined)?.agent_update_channels ?? []
+  const agentChannelSelectable = (settings.data as { agent_channel_selectable?: boolean } | undefined)?.agent_channel_selectable !== false
   const setAgentChannel = (v: string) => { setAgentChannelDraft(v); save.mutate({ agent_update_channel: v }, { onError: fail, onSettled: () => { setAgentChannelDraft(undefined); void qc.invalidateQueries({ queryKey: keys.updates.check }) } }) }
   const [agentConfirmation, setAgentConfirmation] = useState<{ result: z.infer<typeof UpdateApplySchema>; request: ApplyRequest } | null>(null)
   const acceptedAgentConfirmation = useRef(false)
@@ -83,7 +86,7 @@ export function SystemSection() {
   // The server reads persisted settings (channel, ignore-agent) for the forced check, so let every
   // in-flight settings save settle first; the cache then holds whatever actually persisted.
   const settledChannel = () => { const v = qc.getQueryData<Record<string, unknown>>(keys.settings)?.update_channel; return typeof v === 'string' ? v : undefined }
-  const settledAgentChannel = (): 'stable' | 'experimental' => qc.getQueryData<Record<string, unknown>>(keys.settings)?.agent_update_channel === 'experimental' ? 'experimental' : 'stable'
+  const settledAgentChannel = (): AgentUpdateChannel | undefined => qc.getQueryData<Settings>(keys.settings)?.agent_update_channel
   const waitForSettings = async () => { while (qc.isMutating({ mutationKey: keys.settings })) await new Promise((r) => setTimeout(r, 50)) }
   const checkNow = useMutation({
     mutationFn: async () => {
@@ -100,8 +103,9 @@ export function SystemSection() {
     mutationFn: async (request: ApplyRequest) => {
       await waitForSettings()
       const version = request.version ? { version: request.version } : {}
+      const chosenAgentChannel = request.agentChannel ?? settledAgentChannel()
       return target === 'webui' ? api.applyUpdates('apply', settledChannel() ?? channel, 'webui', { ...version, ...(request.interruptToken ? { interrupt_token: request.interruptToken } : {}), ...(request.confirmedWebVersion ? { confirmed_web_version: request.confirmedWebVersion } : {}) })
-        : api.applyUpdates('apply', undefined, 'agent', { agent_channel: request.agentChannel ?? settledAgentChannel(), ...(request.confirmedRevision ? { confirmed_agent_revision: request.confirmedRevision } : {}), ...(request.refreshToken ? { agent_refresh_token: request.refreshToken } : {}), ...version })
+        : api.applyUpdates('apply', undefined, 'agent', { ...(chosenAgentChannel ? { agent_channel: chosenAgentChannel } : {}), ...(request.confirmedRevision ? { confirmed_agent_revision: request.confirmedRevision } : {}), ...(request.refreshToken ? { agent_refresh_token: request.refreshToken } : {}), ...version })
     },
     onMutate: () => { progress?.begin(target) },
     onSuccess: (r: z.infer<typeof UpdateApplySchema>, request: ApplyRequest) => {
@@ -171,9 +175,8 @@ export function SystemSection() {
             manualLink={webUpdate?.manual_link === true}
             summary={webUpdate?.summary_available ? <UpdateSummary target="webui" name={WEB} info={webUpdate} /> : null} />
           <UpdatePath id="systemAgentPath" title={AGENT} icon={Bot} installed={agentInstalled} status={agentStatus}
-            channel={<Select id="settingsAgentUpdateChannel" aria-label={m.settings_label_agent_update_channel()} disabled={!canManage} value={agentChannel} onValueChange={setAgentChannel}>
-              <option value="stable">{m.settings_update_channel_stable()}</option>
-              <option value="experimental">{m.settings_update_channel_experimental()}</option>
+            channel={<Select id="settingsAgentUpdateChannel" aria-label={m.settings_label_agent_update_channel()} disabled={!canManage || !agentChannelSelectable} value={agentChannel} onValueChange={setAgentChannel}>
+              {agentChannels.map((c) => <option key={c} value={c}>{AGENT_CHANNEL_LABELS[c]()}</option>)}
             </Select>}
             action={canManage && canApplyAgent ? <IconButton variant="default" label={applyAgent.isPending && !applyAgent.variables.version ? m.update_updating() : m.system_apply_agent_update()} onClick={() => applyAgent.mutate({})} disabled={applyAgent.isPending}><CircleArrowUp aria-hidden="true" /></IconButton> : null}
             older={canManage ? agentUpdate?.versions.filter((v) => !v.latest) : undefined} install={install(applyAgent)}
@@ -226,7 +229,7 @@ const WEB = 'Talaria Web'
 const AGENT = 'Hermes Agent'
 type Target = z.infer<typeof UpdateTargetSchema>
 type UpdateVersion = z.infer<typeof UpdateVersionSchema>
-interface ApplyRequest { refreshToken?: string; version?: string; confirmedRevision?: string; agentChannel?: 'stable' | 'experimental'; interruptToken?: string; confirmedWebVersion?: string }
+interface ApplyRequest { refreshToken?: string; version?: string; confirmedRevision?: string; agentChannel?: AgentUpdateChannel; interruptToken?: string; confirmedWebVersion?: string }
 type Tone = 'update' | 'ok' | 'warn' | 'quiet'
 interface Support { label: string; warn: boolean }
 

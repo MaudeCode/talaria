@@ -3641,7 +3641,7 @@ describe('profile home routing and root aliases', () => {
 })
 
 describe('settings save response keeps the derived fields a load returns', () => {
-  const DERIVED = ['password_env_var', 'webui_version', 'agent_version', 'update_channel', 'update_channels', 'update_channel_version'] as const
+  const DERIVED = ['password_env_var', 'webui_version', 'agent_version', 'update_channel', 'update_channels', 'agent_update_channel', 'agent_update_channels', 'agent_channel_selectable', 'update_channel_version'] as const
   it.each([{ password: '' }, { password: 'correct horse battery' }])('a single toggle save matches the next GET (env password: %j)', async ({ password }) => {
     const s = await bootTestServer({ env: password ? { TALARIA_WEB_PASSWORD: password } : {} })
     try {
@@ -3663,6 +3663,85 @@ describe('settings save response keeps the derived fields a load returns', () =>
     try {
       expect(await json(await post(s, '/api/settings', { update_channel: 'nightly' }))).toMatchObject({ update_channel: 'nightly', update_channels: ['stable', 'nightly', 'experimental'] })
       expect(await json(await s.get('/api/settings'))).toMatchObject({ update_channel: 'nightly' })
+    } finally { await s.close() }
+  })
+
+  it('exposes Agent update channels, reads legacy experimental as main, and persists canary (TAL-3125)', async () => {
+    const fake = new FakeSidecar()
+    const s = await bootTestServer({ sidecar: fake })
+    try {
+      const initial = await json(await s.get('/api/settings'))
+      expect(initial).toMatchObject({
+        agent_update_channel: 'stable',
+        agent_update_channels: ['stable', 'canary', 'main'],
+        agent_channel_selectable: true,
+      })
+      const existing = await s.deps.sessionStore.deps.storage.documents.get('settings', 'settings')
+      const stored = (existing?.value && typeof existing.value === 'object' ? existing.value : {}) as Record<string, unknown>
+      await s.deps.sessionStore.deps.storage.documents.put('settings', 'settings', { ...stored, agent_update_channel: 'experimental' }, existing?.revision ?? null)
+      expect(await json(await s.get('/api/settings'))).toMatchObject({ agent_update_channel: 'main' })
+      expect(await json(await post(s, '/api/settings', { agent_update_channel: 'canary' }))).toMatchObject({
+        agent_update_channel: 'canary',
+        agent_update_channels: ['stable', 'canary', 'main'],
+        agent_channel_selectable: true,
+      })
+      expect(fake.calls.filter((c) => c.method === 'runtime.agent_update_channel' && (c.params as { action: string }).action === 'set')).toContainEqual({
+        method: 'runtime.agent_update_channel',
+        params: { action: 'set', channel: 'canary' },
+      })
+      expect(await json(await s.get('/api/settings'))).toMatchObject({ agent_update_channel: 'canary' })
+      // Persisted settings keep Stable-readable `agent_update_channel` alongside additive `agent_update_track` (TAL-343).
+      const canaryRaw = (await s.deps.sessionStore.deps.storage.documents.get('settings', 'settings'))?.value as Record<string, unknown>
+      expect(canaryRaw).toMatchObject({ agent_update_channel: 'stable', agent_update_track: 'canary' })
+      expect('agent_update_track' in (await json(await s.get('/api/settings')))).toBe(false)
+      // Legacy client write of 'experimental' normalizes to 'main', syncs 'main' to the Agent, and stays Stable-readable on disk.
+      expect(await json(await post(s, '/api/settings', { agent_update_channel: 'experimental' }))).toMatchObject({ agent_update_channel: 'main' })
+      expect(fake.calls.filter((c) => c.method === 'runtime.agent_update_channel' && (c.params as { action: string }).action === 'set').at(-1)).toEqual({
+        method: 'runtime.agent_update_channel',
+        params: { action: 'set', channel: 'main' },
+      })
+      const mainDoc = await s.deps.sessionStore.deps.storage.documents.get('settings', 'settings')
+      const mainRaw = (mainDoc?.value ?? {}) as Record<string, unknown>
+      expect(mainRaw).toMatchObject({ agent_update_channel: 'experimental', agent_update_track: 'main' })
+      // Switching back to Stable (`web-v1.27.0`) and selecting 'stable' is honored on upgrade back.
+      await s.deps.sessionStore.deps.storage.documents.put('settings', 'settings', { ...mainRaw, agent_update_channel: 'stable' }, mainDoc?.revision ?? null)
+      expect(await json(await s.get('/api/settings'))).toMatchObject({ agent_update_channel: 'stable' })
+    } finally { await s.close() }
+  })
+
+  it('syncs Agent channels cleanly on older Agents without update_channel and fails closed when locked or non-selectable (TAL-3125)', async () => {
+    const fake = new FakeSidecar()
+    const s = await bootTestServer({ sidecar: fake })
+    try {
+      // Older Agent without hermes_cli.update_channel falls back cleanly while preserving selection.
+      fake.respond('runtime.agent_update_channel', (params) => (
+        params.action === 'set'
+          ? { ok: true, supported: false, selectable: true, synced: false, reason: 'unsupported' }
+          : { ok: true, supported: false, selectable: true }
+      ))
+      expect(await json(await post(s, '/api/settings', { agent_update_channel: 'canary' }))).toMatchObject({
+        agent_update_channel: 'canary',
+        agent_channel_selectable: true,
+      })
+      // Busy UpdateLock refuses with 409 without mutating persisted settings.
+      fake.respond('runtime.agent_update_channel', (params) => (
+        params.action === 'set'
+          ? { ok: false, supported: true, selectable: true, synced: false, reason: 'update_in_progress' }
+          : { ok: true, supported: true, selectable: true }
+      ))
+      expect((await post(s, '/api/settings', { agent_update_channel: 'main' })).status).toBe(409)
+      expect(await json(await s.get('/api/settings'))).toMatchObject({ agent_update_channel: 'canary' })
+      // Managed config refuses with 403 and exposes agent_channel_selectable: false.
+      fake.respond('runtime.agent_update_channel', (params) => (
+        params.action === 'set'
+          ? { ok: false, supported: true, selectable: false, synced: false, reason: 'managed_config' }
+          : { ok: true, supported: true, selectable: false, reason: 'managed_config' }
+      ))
+      expect(await json(await s.get('/api/settings'))).toMatchObject({ agent_channel_selectable: false })
+      expect((await post(s, '/api/settings', { agent_update_channel: 'stable' })).status).toBe(403)
+      // Unchanged channel in a multi-key save still succeeds when non-selectable.
+      expect((await post(s, '/api/settings', { agent_update_channel: 'canary', show_tps: true })).status).toBe(200)
+      expect(await json(await s.get('/api/settings'))).toMatchObject({ agent_update_channel: 'canary', show_tps: true })
     } finally { await s.close() }
   })
 })

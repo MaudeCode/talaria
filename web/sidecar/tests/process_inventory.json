@@ -3327,6 +3327,13 @@
       "layer": "compatibility",
       "reason": "TAL-2660: verifies the supported Agent's real .managed marker detection reports managed_install in config.env_catalog and refuses config.env_write before touching .env.",
       "cases": [""]
+    },
+    "tests/test_runtime.py::test_real_agent_update_channel_syncs_per_install_record_under_update_lock": {
+      "layer": "compatibility",
+      "reason": "TAL-3125: the installed Agent's real hermes_cli.update_channel.set_install_channel, install_id and UpdateLock must acquire the checkout lock and persist update.installs.<sha16>.channel into a disposable root config.yaml across all supported Agent releases; fakes cannot prove the native signature and root config writer.",
+      "cases": [
+        ""
+      ]
     }
   }
 }

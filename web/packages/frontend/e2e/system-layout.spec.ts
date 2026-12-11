@@ -26,7 +26,7 @@ test('System page keeps Web and Agent update paths separate at 390px', async ({ 
   test.skip(testInfo.project.name !== 'mobile', 'the stacked phone column is the layout at risk')
   await page.setViewportSize({ width: 390, height: 1500 })
   await page.route('**/api/settings', (route) => route.fulfill({ json: {
-    update_channel: 'stable', update_channels: ['stable', 'nightly', 'experimental'], agent_update_channel: 'experimental', check_for_updates: true, auto_apply_updates: false,
+    update_channel: 'stable', update_channels: ['stable', 'nightly', 'experimental'], agent_update_channel: 'main', agent_update_channels: ['stable', 'canary', 'main'], agent_channel_selectable: true, check_for_updates: true, auto_apply_updates: false,
     webui_version: 'web-v1.2.3', agent_version: 'v2026.9.21',
   } }))
   await page.route('**/api/updates/check', (route) => route.fulfill({ json: {

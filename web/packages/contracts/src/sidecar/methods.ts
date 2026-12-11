@@ -8,6 +8,7 @@ import {
   RuntimeEnsureCurrentResultSchema, RuntimeEnvParamsSchema, RuntimeHandshakeParamsSchema, RuntimeSyncDependenciesParamsSchema, RuntimeSyncDependenciesResultSchema,
   RuntimeAgentMutationParamsSchema, RuntimeAgentMutationResultSchema, RuntimeAgentMutationStreamSchema,
   RuntimeAgentRecoveryParamsSchema, RuntimeAgentRecoveryResultSchema,
+  RuntimeAgentUpdateChannelParamsSchema, RuntimeAgentUpdateChannelResultSchema,
 } from './runtime.js'
 import { MESHY_METHODS } from '../meshy-sidecar.js'
 import { AGENT_BACKUP_METHODS } from '../agent-backup.js'
@@ -30,6 +31,7 @@ export const SIDECAR_METHODS = {
   'runtime.sync_dependencies': { params: RuntimeSyncDependenciesParamsSchema, result: RuntimeSyncDependenciesResultSchema },
   'runtime.agent_mutation': { params: RuntimeAgentMutationParamsSchema, result: RuntimeAgentMutationResultSchema, stream: RuntimeAgentMutationStreamSchema },
   'runtime.agent_recovery': { params: RuntimeAgentRecoveryParamsSchema, result: RuntimeAgentRecoveryResultSchema },
+  'runtime.agent_update_channel': { params: RuntimeAgentUpdateChannelParamsSchema, result: RuntimeAgentUpdateChannelResultSchema },
   ...REDACTION_METHODS,
   ...GOALS_METHODS,
   ...COMMANDS_METHODS,

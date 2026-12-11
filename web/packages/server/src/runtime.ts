@@ -41,7 +41,7 @@ import { loadConfig, truthy, type Env, type LoadConfigOptions } from './config.j
 import type { AppDeps, RequestScope } from './http/context.js'
 import { checkoutRevision, detectWebuiVersion, installedAgentSupport, loadReleaseInfo, loadWhatsNew, supportedAgents, whenDescribeInputsChange } from './release.js'
 import { loadInstanceId } from './instance.js'
-import { gatewayDrainDetail, ghcrExperimental, githubJson, normalizeChannel, normalizeWebChannel, purgePycache, sanitizeGitDiagnostic, UpdateService, waitUntilRestartSafe, type RestartBlockers } from './tools/updates.js'
+import { gatewayDrainDetail, ghcrExperimental, githubJson, normalizeAgentChannel, normalizeWebChannel, purgePycache, sanitizeGitDiagnostic, UpdateService, waitUntilRestartSafe, type RestartBlockers } from './tools/updates.js'
 import { describeRestartBlockers, UpdateNotificationStore } from './tools/update-notifications.js'
 import { appendContinuation, continueChat, UPDATE_CONTINUATION_PROMPT, UPDATE_CONTINUATION_SOURCE, type ContinuationRun } from './tools/update-continuation.js'
 import { RESTART_EXIT_CODE, RUN_SETTLE_MS } from './cli/supervise.js'
@@ -1429,7 +1429,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       return sidecar.call('runtime.sync_dependencies', { agent_dir: agentDir }, { timeoutMs: 330_000 })
     },
     channel: () => normalizeWebChannel(settings.peekValue('update_channel')),
-    agentChannel: () => normalizeChannel(settings.peekValue('agent_update_channel')),
+    agentChannel: () => normalizeAgentChannel(settings.peekValue('agent_update_channel')),
     includeAgent: () => !pyBool(settings.peekValue('ignore_agent_updates')),
     summarizeAutomatically: () => settings.peekValue('check_for_updates') !== false && settings.peekValue('summarize_updates_automatically') !== false,
     autoApply: () => settings.peekValue('check_for_updates') !== false && settings.peekValue('auto_apply_updates') === true,
