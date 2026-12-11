@@ -7,6 +7,7 @@
  * against repo-local config, and bounded by a timeout.
  */
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, stat, symlink, writeFile, type FileHandle } from 'node:fs/promises'
 import { devNull, homedir, tmpdir } from 'node:os'
@@ -15,7 +16,7 @@ import { expandHome, isWithin, resolvePathLikePython } from './paths.js'
 import { decodeText, FileTooLargeError, isBinary, readFileUpToAsync, rmtreeAnchored, safeResolveWs, unlinkAnchored } from './fs.js'
 import { str } from '../util.js'
 import { diffHunks, hunkTotals } from '../text/diff.js'
-import type { DiffHunk } from '@maudecode/talaria-web-contracts'
+import type { GitDiff } from '@maudecode/talaria-web-contracts'
 import { truthy } from '../config.js'
 
 export const GIT_TIMEOUT_MS = 5_000
@@ -144,7 +145,6 @@ export function gitChangeKind(status: string, conflict: boolean): GitChangeKind 
 }
 export interface GitRef { name: string; sha: string; updated: number; updated_relative: string; author: string; subject: string; upstream: string; ahead: number; behind: number }
 export interface GitBranches { is_git: true; current: string; detached: boolean; head: string; local: GitRef[]; remote: GitRef[]; upstream: string; ahead: number; behind: number }
-export interface GitDiff { path: string; kind: string; binary: boolean; too_large: boolean; additions: number; deletions: number; diff: string; hunks: DiffHunk[] }
 
 export interface GitRunnerDeps {
   env: Record<string, string | undefined>
@@ -297,11 +297,14 @@ function unifiedDiffFromEmpty(lines: string[], toFile: string): string[] {
   return [`--- /dev/null`, `+++ ${toFile}`, `@@ -0,0 +${lines.length === 1 ? '1' : `1,${String(lines.length)}`} @@`, ...lines.map((l) => `+${l}`)]
 }
 
-/** A diff's counts and its parsed hunks (TAL-604): a too-large diff's cut text still counts, but ships no hunks. */
-function diffFields(diff: string, shown: boolean): Pick<GitDiff, 'additions' | 'deletions' | 'hunks'> {
-  const hunks = diffHunks(diff)
+/** Count the cut patch even when hunks are hidden, and sign only the text sent to the client. */
+function diffFields(raw: string, { binary = false, tooLarge = Buffer.byteLength(raw, 'utf8') > DIFF_SIZE_LIMIT } = {}): Omit<GitDiff, 'path' | 'kind'> {
+  const patch = tooLarge ? raw.slice(0, DIFF_SIZE_LIMIT) : raw
+  const hunks = diffHunks(patch)
   const [additions, deletions] = hunkTotals(hunks)
-  return { additions, deletions, hunks: shown ? hunks : [] }
+  const diff = binary ? '' : patch
+  const signature = createHash('sha256').update(diff, 'utf8').digest('hex')
+  return { binary, too_large: tooLarge, additions, deletions, diff, signature, hunks: binary || tooLarge ? [] : hunks }
 }
 
 function splitLines(text: string): string[] {
@@ -1546,14 +1549,11 @@ export class GitRunner {
   private static async syntheticUntrackedDiff(workspace: string, rel: string): Promise<Omit<GitDiff, 'path' | 'kind'>> {
     const data = await GitRunner.readUntracked(workspace, rel)
     if (!data) throw new GitWorkspaceError('Path is not a file')
-    if (data === 'too_large') return { binary: false, too_large: true, diff: '', additions: 0, deletions: 0, hunks: [] }
+    if (data === 'too_large') return diffFields('', { tooLarge: true })
     const text = decodeText(data)
-    if (text === null) return { binary: true, too_large: false, diff: '', additions: 0, deletions: 0, hunks: [] }
+    if (text === null) return diffFields('', { binary: true })
     const diffLines = unifiedDiffFromEmpty(splitLines(text), `b/${rel}`)
-    let diff = diffLines.join('\n') + (diffLines.length ? '\n' : '')
-    const tooLarge = Buffer.byteLength(diff, 'utf8') > DIFF_SIZE_LIMIT
-    if (tooLarge) diff = diff.slice(0, DIFF_SIZE_LIMIT)
-    return { binary: false, too_large: tooLarge, diff, ...diffFields(diff, !tooLarge) }
+    return diffFields(diffLines.join('\n') + (diffLines.length ? '\n' : ''))
   }
 
   /**
@@ -1575,17 +1575,15 @@ export class GitRunner {
     let read: RunOptions = { check: true, neutralizeFilterPrograms: true }
     if (kind === 'branch') {
       const base = await this.branchBase(ctx)
-      if (!base) return { path: workspaceRel, kind, binary: false, too_large: false, additions: 0, deletions: 0, diff: '', hunks: [] }
+      if (!base) return { path: workspaceRel, kind, ...diffFields('') }
       read = { check: true, neutralizeFilterPrograms: true, repoPrograms: await this.discoverRepoPrograms(ctx.repoRoot, this.cleanEnv()) }
       const source = (await this.branchChanges(ctx, GitRunner.branchRange(ctx, base.mergeBase), read)).find(([code, path]) => code === 'R' && path === repoRel)?.[2]
       args.push('-M', base.mergeBase, 'HEAD', '--', ...(source ? [source] : []))
     } else args.push('--')
     args.push(repoRel)
-    let diff = (await this.run(ctx, args, read)).stdout
+    const diff = (await this.run(ctx, args, read)).stdout
     const binary = diff.includes('Binary files ') || diff.includes('GIT binary patch')
-    const tooLarge = Buffer.byteLength(diff, 'utf8') > DIFF_SIZE_LIMIT
-    if (tooLarge) diff = diff.slice(0, DIFF_SIZE_LIMIT)
-    return { path: workspaceRel, kind, binary, too_large: tooLarge, ...diffFields(diff, !(binary || tooLarge)), diff: binary ? '' : diff }
+    return { path: workspaceRel, kind, ...diffFields(diff, { binary }) }
   }
 
   // ── stage / unstage / discard ────────────────────────────────────────────

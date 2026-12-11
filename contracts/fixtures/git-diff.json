@@ -1,0 +1,23 @@
+{
+  "diff": {
+    "path": "review.txt",
+    "kind": "unstaged",
+    "binary": false,
+    "too_large": false,
+    "additions": 1,
+    "deletions": 0,
+    "diff": "--- /dev/null\n+++ b/review.txt\n@@ -0,0 +1 @@\n+alpha\n",
+    "signature": "30433b631755b3d8ea4e63949c5a5340b765b5ec36fa2faaadf2c8f0fd8ea516",
+    "hunks": [
+      {
+        "header": "@@ -0,0 +1 @@",
+        "old_start": 0,
+        "new_start": 1,
+        "new_end": 1,
+        "additions": 1,
+        "deletions": 0,
+        "lines": [{ "kind": "addition", "old_line": null, "new_line": 1, "text": "+alpha" }]
+      }
+    ]
+  }
+}
