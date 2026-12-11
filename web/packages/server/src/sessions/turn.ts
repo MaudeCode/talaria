@@ -2164,11 +2164,11 @@ export class TurnRunner {
   // ── title ────────────────────────────────────────────────────────────────
 
   /** Python `_generate_llm_session_title_via_aux`: aux-route statuses (`llm_aux`, `llm_aux_retry`, `llm_*_aux`). */
-  private async llmTitle(s: Session, userText: string, assistantText: string): Promise<{ title: string; status: string; rawPreview: string }> {
+  private async llmTitle(s: Session, userText: string, assistantText: string, warm = true): Promise<{ title: string; status: string; rawPreview: string }> {
     const sidecar = this.deps.sidecar()
     if (!sidecar) return { title: '', status: 'llm_error_aux', rawPreview: '' }
     const service = this.deps.service()
-    await service.deps.warmSessionModelRepair?.(s.profile)
+    if (warm) await service.deps.warmSessionModelRepair?.(s.profile)
     const [model, provider] = service.turnModel(s)
     const [qa, prompts] = titlePrompts(userText, assistantText)
     const source = [...s.messages, ...s.context_messages, ...await service.stateDbRows(s)]
@@ -2315,7 +2315,8 @@ export class TurnRunner {
     if (!cfg || !titleGenerationEnabled(cfg)) return null
     const policy = await sidecar.call('chat.prompt_policy', { profile_home: this.deps.profileHome(s.profile) }).catch(() => null)
     if (policy?.pre_llm_call !== false) return null
-    const { title: next, status: llmStatus, rawPreview } = await this.llmTitle(s, userText, '')
+    // Runs beside the Agent's first call, so it leaves provider discovery to admission's background warm.
+    const { title: next, status: llmStatus, rawPreview } = await this.llmTitle(s, userText, '', false)
     if (!next) return null
     let current: Session
     try { current = await this.deps.store.get(sessionId) } catch { return null }
