@@ -114,30 +114,36 @@ def read_pin() -> dict:
     return {"version": talaria["version"], "source_revision": talaria["sourceRevision"], "image": pin["services"]["hermes-agent"]["image"]}
 
 
-def _git(agent_dir: Path, *args: str) -> str | None:
+class _RevisionUnavailable(Exception):
+    """Log-safe check and reason only. Never include paths, Git output or exception text."""
+
+
+def _git(agent_dir: Path, check: str, *args: str) -> str:
     try:
         result = subprocess.run(["git", "-C", str(agent_dir), *args], check=False, capture_output=True, text=True, timeout=2)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
+    except OSError:
+        raise _RevisionUnavailable(f"{check}: Git launch error") from None
+    except subprocess.TimeoutExpired:
+        raise _RevisionUnavailable(f"{check}: timeout") from None
     if result.returncode != 0:
-        return None
-    return result.stdout.strip() or None
+        raise _RevisionUnavailable(f"{check}: Git exit {result.returncode}")
+    output = result.stdout.strip()
+    if not output:
+        raise _RevisionUnavailable(f"{check}: empty output")
+    return output
 
 
-def read_agent_revision(agent_dir: Path | None, module_path: Path | None) -> str | None:
-    """Return the checkout HEAD that supplied ``run_agent``, or None if untracked."""
+def read_agent_revision(agent_dir: Path | None, module_path: Path | None) -> str:
+    """Return the checkout HEAD that supplied ``run_agent`` or raise _RevisionUnavailable."""
     if agent_dir is None or module_path is None:
-        return None
-    worktree = _git(agent_dir, "rev-parse", "--show-toplevel")
-    if not worktree:
-        return None
+        raise _RevisionUnavailable("tracked module: missing checkout or module path")
+    worktree = Path(_git(agent_dir, "worktree", "rev-parse", "--show-toplevel"))
     try:
-        relative = module_path.relative_to(Path(worktree).resolve()).as_posix()
+        relative = module_path.relative_to(worktree.resolve()).as_posix()
     except ValueError:
-        return None
-    if _git(Path(worktree), "--literal-pathspecs", "ls-files", "--error-unmatch", "--", relative) is None:
-        return None
-    return _git(Path(worktree), "rev-parse", "--verify", "HEAD")
+        raise _RevisionUnavailable("tracked module: outside worktree") from None
+    _git(worktree, "tracked module", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", relative)
+    return _git(worktree, "HEAD", "rev-parse", "--verify", "HEAD")
 
 
 def _head_stamp(agent_dir: Path | None) -> tuple | None:
@@ -431,7 +437,10 @@ class AgentRuntime:
             self.module_path = Path(module_file).resolve() if module_file else None
             if self.agent_dir is None and self.module_path is not None:
                 self.agent_dir = self.module_path.parent
-            self.revision = read_agent_revision(self.agent_dir, self.module_path)
+            try:
+                self.revision = read_agent_revision(self.agent_dir, self.module_path)
+            except _RevisionUnavailable:
+                self.revision = None  # An initial import need not be a Git checkout.
             self.loaded = True
             from . import harness_toolset, talaria_toolset
 
@@ -534,7 +543,7 @@ class AgentRuntime:
 
         The revision read spawns git, so it is memoised on the checkout's HEAD stamp (``.git/HEAD`` plus the ref it
         points at, both plain stat calls) across the worker pool, and a read that fails (timeout under load) is retried
-        once before it counts as a change.
+        once before refusing work. Only a verified mismatch counts as a source change.
         """
         if not self.loaded or self.revision is None:
             return False
@@ -542,14 +551,19 @@ class AgentRuntime:
             stamp = _head_stamp(self.agent_dir)
             if stamp is not None and stamp == self._stale_stamp:
                 return self._stale
-            fresh = None
             for _ in range(2):
                 try:
                     fresh = read_agent_revision(self.agent_dir, self.module_path)
-                except Exception:  # noqa: BLE001 - unreadable fails closed like a change
-                    fresh = None
-                if fresh is not None:
                     break
+                except _RevisionUnavailable as exc:
+                    reason = str(exc)
+                except UnicodeError:
+                    reason = "revision: unreadable Git output"
+                except Exception:  # noqa: BLE001 - fail closed without logging arbitrary exception text
+                    reason = "revision: unexpected read error"
+            else:
+                fresh = None
+                log.warning("Cannot verify loaded Agent revision after retry (%s)", reason)
             self._source_changed = fresh is not None and fresh != self.revision
             self._stale = fresh != self.revision
             self._stale_stamp = stamp if fresh is not None else None

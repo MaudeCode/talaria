@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Server logs now explain why Talaria Web could not verify the running Agent’s revision.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
