@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Signing in to OpenAI Codex from Settings keeps your existing active provider instead of replacing it.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

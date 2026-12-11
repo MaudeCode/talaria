@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import pathlib
 import threading
 import time
@@ -489,3 +490,82 @@ def test_native_start_errors_use_safe_copy(provider, monkeypatch, tmp_path, capl
     assert str(refused.value) == first.copy
     assert "synthetic-secret" not in caplog.text
     assert native.closed and oauth._FLOWS == {}
+
+
+# ── TAL-3107: the real Codex save step against an auth.json stand-in ──
+
+
+def _install_codex_auth_store(monkeypatch, provider: Provider, *, supports_set_active: bool = True) -> None:
+    """Stand in for ``hermes_cli.auth`` over the flow home's ``auth.json``."""
+    def load_store() -> tuple[pathlib.Path, dict]:
+        path = provider.homes[-1] / "auth.json"
+        return path, json.loads(path.read_text()) if path.exists() else {"providers": {}}
+
+    def write_store(path: pathlib.Path, store: dict) -> None:
+        path.write_text(json.dumps(store))
+
+    if supports_set_active:
+        def _save_codex_tokens(tokens, last_refresh=None, label=None, *, set_active=True, write_through=False):
+            path, store = load_store()
+            store.setdefault("providers", {})["openai-codex"] = {"tokens": dict(tokens), "last_refresh": last_refresh, "auth_mode": "chatgpt"}
+            if set_active:
+                store["active_provider"] = "openai-codex"
+            write_store(path, store)
+
+        def mark_provider_active_if_unset(provider_id: str) -> None:
+            path, store = load_store()
+            if not (store.get("active_provider") or "").strip():
+                store["active_provider"] = provider_id
+                write_store(path, store)
+
+        fake_module(monkeypatch, "hermes_cli.auth", _save_codex_tokens=_save_codex_tokens,
+                    mark_provider_active_if_unset=mark_provider_active_if_unset)
+    else:
+        def _save_codex_tokens(tokens, last_refresh=None, label=None):
+            path, store = load_store()
+            store.setdefault("providers", {})["openai-codex"] = {"tokens": dict(tokens), "last_refresh": last_refresh, "auth_mode": "chatgpt"}
+            store["active_provider"] = "openai-codex"
+            write_store(path, store)
+
+        fake_module(monkeypatch, "hermes_cli.auth", _save_codex_tokens=_save_codex_tokens)
+
+
+@pytest.mark.parametrize(
+    ("initial_active", "expected_active"),
+    [("anthropic", "anthropic"), (None, "openai-codex"), ("", "openai-codex")],
+    ids=["preserves-existing-active", "sets-active-when-missing", "sets-active-when-blank"],
+)
+def test_codex_sign_in_preserves_existing_active_provider_and_activates_when_unset(
+    provider, monkeypatch, tmp_path, initial_active, expected_active,
+):
+    auth_path = tmp_path / "auth.json"
+    initial_store = {"providers": {}}
+    if initial_active is not None:
+        initial_store["active_provider"] = initial_active
+    auth_path.write_text(json.dumps(initial_store))
+    _install_codex_auth_store(monkeypatch, provider)
+    begin, wait, _ = provider.steps()
+    provider.outcome = {"access_token": "codex-access", "refresh_token": "codex-refresh"}
+    oauth.PROVIDERS["openai-codex"] = (begin, wait, oauth._codex_save)
+
+    flow = oauth.start(tmp_path, "openai-codex")
+    provider.answer.set()
+    assert settle(tmp_path, flow["flow_id"]) == {"flow_id": flow["flow_id"], "provider": "openai-codex", "status": "approved", "error": None}
+    stored = json.loads(auth_path.read_text())
+    assert stored["active_provider"] == expected_active
+    assert stored["providers"]["openai-codex"]["tokens"] == {"access_token": "codex-access", "refresh_token": "codex-refresh"}
+
+
+def test_codex_sign_in_keeps_saving_when_agent_lacks_set_active(provider, monkeypatch, tmp_path):
+    auth_path = tmp_path / "auth.json"
+    auth_path.write_text(json.dumps({"active_provider": "anthropic", "providers": {}}))
+    _install_codex_auth_store(monkeypatch, provider, supports_set_active=False)
+    begin, wait, _ = provider.steps()
+    provider.outcome = {"access_token": "legacy-access", "refresh_token": "legacy-refresh"}
+    oauth.PROVIDERS["openai-codex"] = (begin, wait, oauth._codex_save)
+
+    flow = oauth.start(tmp_path, "openai-codex")
+    provider.answer.set()
+    assert settle(tmp_path, flow["flow_id"]) == {"flow_id": flow["flow_id"], "provider": "openai-codex", "status": "approved", "error": None}
+    stored = json.loads(auth_path.read_text())
+    assert stored["providers"]["openai-codex"]["tokens"] == {"access_token": "legacy-access", "refresh_token": "legacy-refresh"}
