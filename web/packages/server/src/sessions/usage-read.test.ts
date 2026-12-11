@@ -44,7 +44,7 @@ describe('usage_read (TAL-1973)', () => {
     })
     mkdirSync(s.state, { recursive: true })
     writeFileSync(join(s.state, 'config.yaml'), '# seed\n')
-    writeFileSync(join(s.state, '.quota_scope_id'), `${'0'.repeat(31)}1\n`)
+    await s.deps.sessionStore.deps.storage.documents.put('catalog', 'quota-scope', `${'0'.repeat(31)}1\n`, null)
     sidecar.respond('providers.model_ids', (params) => ({ provider: params.provider, model_ids: [] }))
     sidecar.respond('providers.auth_status', (params) => ({ status: { logged_in: false, provider: params.provider ?? '', error: 'not logged in' } }))
     // Read three minutes before NOW; the session window resets in 2h 5m.
