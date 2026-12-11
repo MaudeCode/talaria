@@ -49,7 +49,8 @@ public final class TalkModeController {
 
     /// Microphone level that counts as a voice in a quiet room; sustained noise raises it (`TalkListeningFloor`).
     static let voiceThreshold = 0.18
-    static let silenceTick: Duration = .milliseconds(100)
+    /// How often listening reads the microphone and transcript, so a turn ends within this of its pause (TAL-3138).
+    static let silenceTick: Duration = .milliseconds(25)
     /// How often the barge-in microphone's level is read while a reply is prepared and played (TAL-2857).
     static let bargeInTick: Duration = .milliseconds(20)
     static var playbackFailure: String { String(localized: "Talk mode couldn't play the reply.") }
@@ -263,7 +264,8 @@ public final class TalkModeController {
         await watchForEndOfSpeech(generation, silentStops: silentStops, heard: replaying != nil)
     }
 
-    /// Counts quiet time after something was heard; a pause as long as the Agent's end-of-speech time ends the turn.
+    /// Counts quiet time after something was heard; a pause as long as the end-of-speech time ends the turn: the server's
+    /// for the latest live partial (TAL-3138), else the session's.
     /// Capture that stops on its own (a recognition error or the engine's final result) sends what it heard at once, or
     /// listens again when it heard nothing; repeated silent stops end Talk mode with the error.
     private func watchForEndOfSpeech(_ generation: Int, silentStops: Int, heard: Bool) async {
@@ -272,7 +274,6 @@ public final class TalkModeController {
         var quiet = Duration.zero
         var lastText = ""
         var prepared = false
-        let endOfSpeech = Duration.milliseconds(timing.endOfSpeechMilliseconds)
         while self.generation == generation, !Task.isCancelled {
             guard (try? await clock.sleep(for: Self.silenceTick)) != nil, self.generation == generation,
                   !endedByAppLock() else { return }
@@ -296,6 +297,7 @@ public final class TalkModeController {
             if isVoiced != voiced { isVoiced = voiced }
             if caption != text { caption = text }
             let stopped = recognizer.talkCaptureHasStopped
+            let endOfSpeech = Duration.milliseconds(recognizer.talkEndOfSpeechMilliseconds ?? timing.endOfSpeechMilliseconds)
             if heard, quiet >= endOfSpeech || stopped { break }
             if stopped { return await listenAfterSilentStop(generation, silentStops: silentStops + 1) }
         }

@@ -34,6 +34,8 @@ export type TalkMedia = Omit<TalkDeps, 'send' | 'timer' | 'stopTurn' | 'now' | '
 const PREROLL_KEEP_MS = 1000
 /** Pre-roll from this long before the interrupting input crossed the threshold, so its first sound is kept. */
 const PREROLL_LEAD_MS = 100
+/** How often a lost stream's silence watch reads the microphone, so the turn ends within this of the pause (TAL-3138). */
+const SILENCE_TICK_MS = 25
 /** The recording fallback's pre-roll restarts while the room is quiet once it is this old, as the Agent's desktop does. */
 const RECORDING_RESTART_MS = 5000
 
@@ -225,10 +227,10 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
         const watch = setInterval(() => {
           if (over) { clearInterval(watch); return }
           if (level() > VOICED) { voiced = true; quiet = Date.now() } else if (voiced && Date.now() - quiet >= options.endOfSpeechMs) { clearInterval(watch); handle?.stop() }
-        }, 100)
+        }, SILENCE_TICK_MS)
       }
       const dictate = (stream: MediaStream, capture?: PcmCapture) => {
-        handle = dictateLive((text) => { heard = text; if (!over) onText(text) }, (error) => {
+        handle = dictateLive((text, endOfSpeechMs) => { heard = text; if (!over) onText(text, endOfSpeechMs) }, (error) => {
           if (!error) { finish(heard); return }
           failWith(liveDictationErrorKind(error), error instanceof Error ? error.message : '')
         }, stream, endOnSilence, capture)

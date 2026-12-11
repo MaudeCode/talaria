@@ -10,7 +10,7 @@ extension TalkModeControllerTests {
         try await say("hi")
         try await waitUntil { self.conversation.sentTurns.count == turn }
         conversation.talkTurnIsRunning = false
-        try await pass(100)
+        try await pass(25)
         try await waitUntil { self.controller.state == .speaking }
         conversation.finishPlayback()
         try await waitForListening(after: starts)

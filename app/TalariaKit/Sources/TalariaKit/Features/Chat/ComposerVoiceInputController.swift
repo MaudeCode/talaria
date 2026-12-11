@@ -34,6 +34,8 @@ public final class ComposerVoiceInputController {
     public private(set) var dictatedDraft: DictatedDraft?
     public private(set) var errorMessage: String?
     private(set) var liveTranscript = ""
+    /// The server's end of speech for the live stream's latest partial (TAL-3138).
+    private var liveEndOfSpeechMilliseconds: Int?
 
     private let speechRecognizerFactory: (Locale) -> SFSpeechRecognizer?
     private let speechLocale: () -> Locale?
@@ -185,6 +187,7 @@ public final class ComposerVoiceInputController {
         errorMessage = nil
         failureCategory = nil
         liveTranscript = ""
+        liveEndOfSpeechMilliseconds = nil
         suppressNextRecognitionError = false
         cancelServerTranscription()
         discardServerRecording()
@@ -409,15 +412,16 @@ public final class ComposerVoiceInputController {
     private func attachLiveStream(_ socket: any TranscriptionStreamSocket) {
         dropLiveStream()
         let id = UUID()
-        let stream = LiveTranscriptionStream(socket: socket) { [weak self] text in
-            Task { @MainActor in self?.receiveLivePartial(text, from: id) }
+        let stream = LiveTranscriptionStream(socket: socket) { [weak self] text, endOfSpeech in
+            Task { @MainActor in self?.receiveLivePartial(text, endOfSpeech: endOfSpeech, from: id) }
         }
         liveStream = (id, stream)
     }
 
-    private func receiveLivePartial(_ text: String, from id: UUID) {
+    private func receiveLivePartial(_ text: String, endOfSpeech: Int?, from id: UUID) {
         guard liveStream?.id == id, isTalkCapture, state == .serverListening else { return }
         liveTranscript = text
+        liveEndOfSpeechMilliseconds = endOfSpeech
     }
 
     /// Closes any live transcription, which cancels its server session.
@@ -1158,6 +1162,8 @@ extension ComposerVoiceInputController: TalkRecognizing {
     }
 
     public var talkTranscript: String { liveTranscript }
+
+    public var talkEndOfSpeechMilliseconds: Int? { liveEndOfSpeechMilliseconds }
 
     public var talkInputLevel: Double {
         switch state {

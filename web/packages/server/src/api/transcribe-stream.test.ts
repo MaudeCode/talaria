@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
-import { MAX_TRANSCRIBE_STREAMS } from './transcribe-stream.js'
+import { MAX_TRANSCRIBE_STREAMS, endOfSpeechMsForPartial } from './transcribe-stream.js'
 import { TRANSCRIBE_STREAM_PATH, TranscribeStreamEventSchema, type TranscribeStreamEvent } from '@maudecode/talaria-web-contracts'
 import { SidecarError, type StreamFrame } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
@@ -63,6 +63,32 @@ function dictate(s: TestServer, chunks: Buffer[], opts: { origin?: string; hangU
 
 const pcm = (samples: number) => Buffer.alloc(samples * 2, 1)
 
+describe('end of speech for a partial (TAL-3138)', () => {
+  it.each([
+    ['Ship the release notes.', 500],
+    ['What time is it?', 500],
+    ['Stop!', 500],
+    ['Well…', 500],
+    ['今日は晴れです。', 500],
+    ['Stop', 500],
+    ['what time is it', 500],
+    ['  Ship the release notes  ', 500],
+    ['Ship the notes and', 1200],
+    ['I want to', 1200],
+    ['Book a table for the', 1200],
+    ['So, um', 1200],
+    ['Ship the notes AND', 1200],
+    ['Ship the notes,', 1200],
+    ['First this;', 1200],
+    ['Here is the list:', 1200],
+    ['Wait —', 1200],
+    ['', 1200],
+    ['   ', 1200],
+  ])('%j waits %i ms', (text, ms) => {
+    expect(endOfSpeechMsForPartial(text)).toBe(ms)
+  })
+})
+
 describe('live dictation stream (TAL-802)', () => {
   let s: TestServer
   let sidecar: FakeSidecar
@@ -84,7 +110,7 @@ describe('live dictation stream (TAL-802)', () => {
     expect(types.at(-1)).toBe('final')
     expect(types.slice(0, -1).length).toBeGreaterThan(0)
     expect(types.slice(0, -1).every((type) => type === 'partial')).toBe(true)
-    expect(done.events.at(-2)).toEqual({ type: 'partial', text: 'heard 19200 bytes' })
+    expect(done.events.at(-2)).toEqual({ type: 'partial', text: 'heard 19200 bytes', end_of_speech_ms: 500 })
     expect(done.events.at(-1)).toEqual({ type: 'final', transcript: 'final 19200 bytes', filtered: false, provider: 'fake-live', has_usable_transcript: true })
     expect(done.closed).toBe(true)
     expect(session.opened).toEqual([{ profile_home: s.deps.profileHome('default'), sample_rate: 48_000 }])

@@ -10,7 +10,11 @@ final class LiveTranscriptionStreamTests: XCTestCase {
         let frames = try TranscribeStreamFrames()
         let socket = ScriptedTranscriptionSocket(answerToEnd: frames.final)
         let partials = LockedTestValue<[String]>([])
-        let stream = LiveTranscriptionStream(socket: socket) { text in partials.value.append(text) }
+        let endsOfSpeech = LockedTestValue<[Int?]>([])
+        let stream = LiveTranscriptionStream(socket: socket) { text, endOfSpeech in
+            partials.value.append(text)
+            endsOfSpeech.value.append(endOfSpeech)
+        }
         frames.partials.forEach(socket.reply)
 
         stream.append(Data([1, 2]))
@@ -19,13 +23,14 @@ final class LiveTranscriptionStreamTests: XCTestCase {
 
         XCTAssertEqual(socket.sent, [.text(#"{"sample_rate":16000}"#), .pcm(Data([1, 2])), .pcm(Data([3, 4])), .text(#"{"eos":true}"#)])
         XCTAssertEqual(partials.value, ["Ship the", "Ship the release notes"])
+        XCTAssertEqual(endsOfSpeech.value, [1_200, 500], "Each partial's end of speech reaches Talk mode (TAL-3138)")
         XCTAssertEqual(final.map(TranscribeResponse.init(streamFinal:))?.transcript, "Ship the release notes.")
         XCTAssertTrue(socket.closed)
     }
 
     func testAnErrorFrameEndsTheStreamWithoutAFinal() async throws {
         let socket = ScriptedTranscriptionSocket(answerToEnd: try TranscribeStreamFrames().error)
-        let stream = LiveTranscriptionStream(socket: socket) { _ in }
+        let stream = LiveTranscriptionStream(socket: socket) { _, _ in }
 
         let final = await stream.finish(within: .seconds(25), clock: ManualTestClock())
 
@@ -35,7 +40,7 @@ final class LiveTranscriptionStreamTests: XCTestCase {
 
     func testAServerHangUpBeforeTheFinalEndsTheStreamWithoutOne() async {
         let socket = ScriptedTranscriptionSocket()
-        let stream = LiveTranscriptionStream(socket: socket) { _ in }
+        let stream = LiveTranscriptionStream(socket: socket) { _, _ in }
         socket.hangUp()
 
         let final = await stream.finish(within: .seconds(25), clock: ManualTestClock())
@@ -45,7 +50,7 @@ final class LiveTranscriptionStreamTests: XCTestCase {
 
     func testAudioPastTheBacklogClosesTheStream() async throws {
         let socket = ScriptedTranscriptionSocket(answerToEnd: try TranscribeStreamFrames().final)
-        let stream = LiveTranscriptionStream(socket: socket) { _ in }
+        let stream = LiveTranscriptionStream(socket: socket) { _, _ in }
 
         stream.append(Data(count: LiveTranscriptionStream.maximumBacklogBytes + 1))
 
@@ -56,7 +61,7 @@ final class LiveTranscriptionStreamTests: XCTestCase {
 
     func testNoFinalWithinTheTimeoutClosesTheStream() async throws {
         let socket = ScriptedTranscriptionSocket()
-        let stream = LiveTranscriptionStream(socket: socket) { _ in }
+        let stream = LiveTranscriptionStream(socket: socket) { _, _ in }
         let clock = ManualTestClock()
         let finishing = Task { await stream.finish(within: LiveTranscriptionStream.finalTimeout, clock: clock) }
         addTeardownBlock { finishing.cancel() }
@@ -71,7 +76,7 @@ final class LiveTranscriptionStreamTests: XCTestCase {
 
     func testACancelledWaitClosesTheStream() async throws {
         let socket = ScriptedTranscriptionSocket()
-        let stream = LiveTranscriptionStream(socket: socket) { _ in }
+        let stream = LiveTranscriptionStream(socket: socket) { _, _ in }
         let finishing = Task { await stream.finish(within: LiveTranscriptionStream.finalTimeout, clock: ManualTestClock()) }
 
         finishing.cancel()
@@ -104,7 +109,7 @@ final class LiveTranscriptionStreamTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: clipURL) }
         let clip = try AVAudioFile(forWriting: clipURL, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
         let socket = ScriptedTranscriptionSocket(answerToEnd: try TranscribeStreamFrames().final)
-        let stream = LiveTranscriptionStream(socket: socket) { _ in }
+        let stream = LiveTranscriptionStream(socket: socket) { _, _ in }
         let tap = TalkInputTap(keptFrames: 1_000, level: OSAllocatedUnfairLock(initialState: 0))
 
         for marker in 1...3 { tap.receive(Self.buffer(format, frames: 100, value: Float(marker) / 10)) }

@@ -59,8 +59,11 @@ export interface TalkTurn { streamId: string; text: string; done: boolean; faile
 export type SpeechPlaybackEvent = 'ready' | 'playing' | 'waiting'
 
 export interface TalkDeps {
-  /** `onText` gets each partial; `onEnd` the final text ('' when none was heard), or `failed` when listening cannot go on. */
-  listen: (onText: (text: string) => void, onEnd: (text: string, failed?: boolean) => void, heard?: Heard) => Listening
+  /**
+   * `onText` gets each partial, with the silence the server says ends the turn after it when it sent one (TAL-3138);
+   * `onEnd` the final text ('' when none was heard), or `failed` when listening cannot go on.
+   */
+  listen: (onText: (text: string, endOfSpeechMs?: number) => void, onEnd: (text: string, failed?: boolean) => void, heard?: Heard) => Listening
   /** The composer's send with `voice_turn: true`; `stopped` when the server took it as a stop phrase. */
   send: (text: string) => Promise<{ streamId: string; startedAt?: number | null | undefined } | 'stopped'>
   /** The session's speech stream through the one `<audio>` element; settles when it ends, rejects when it cannot play. */
@@ -195,11 +198,11 @@ export class TalkSession {
     const generation = this.generation
     let handle: Listening | null = null
     const own = () => this.live(generation) && this.listening === handle
-    handle = this.deps.listen((text) => {
+    handle = this.deps.listen((text, endOfSpeechMs) => {
       if (!own()) return
       this.set({ heard: text })
       this.silence?.()
-      this.silence = text.trim() ? this.deps.timer(() => { if (own()) handle?.stop() }, this.timing.endOfSpeechMs) : null
+      this.silence = text.trim() ? this.deps.timer(() => { if (own()) handle?.stop() }, endOfSpeechMs ?? this.timing.endOfSpeechMs) : null
     }, (text, failed) => {
       if (!own()) return
       this.listening = null

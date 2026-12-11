@@ -16,7 +16,7 @@ interface Settle { promise: Promise<void>; resolve: () => void; reject: (error: 
 /** Every dependency a fake that records its calls; timers fire only when the test fires them. */
 function harness(timing: Partial<TalkTiming> = {}) {
   const calls: string[] = []
-  const listens: { onText: (text: string) => void; onEnd: (text: string, failed?: boolean) => void; heard: Heard | undefined; stop: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }[] = []
+  const listens: { onText: (text: string, endOfSpeechMs?: number) => void; onEnd: (text: string, failed?: boolean) => void; heard: Heard | undefined; stop: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }[] = []
   /** The barge-in microphones, one per reply; the test sets what each hears and the clock. */
   const mics: { input: number | null; heard: Heard; take: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[] = []
   const clock = { now: 0, level: 0 }
@@ -130,6 +130,23 @@ describe('Talk mode loop (TAL-2855)', () => {
     l.onEnd("What's on my calendar tomorrow?")
     expect(sends.map((s) => s.text)).toEqual(["What's on my calendar tomorrow?"])
     expect(session.state).toMatchObject({ phase: 'thinking', question: "What's on my calendar tomorrow?", heard: '' })
+  })
+
+  it('waits the end_of_speech_ms the server sent with the latest partial, else the session timing (TAL-3138)', () => {
+    const { listens, sends, timers, fire } = harness({ endOfSpeechMs: 1200 })
+    const l = listens[0]!
+    l.onText('Book a table for the', 1200)
+    l.onText('Book a table for two', 500)
+    // Words that read as finished end the turn after the server's shorter pause.
+    expect(timers.map((t) => [t.ms, t.cleared])).toEqual([[1200, true], [500, false]])
+    l.onText('Book a table for two at')
+    // A partial without the server's timing (an older server) waits the session's own end_of_speech_ms.
+    expect(timers.map((t) => [t.ms, t.cleared])).toEqual([[1200, true], [500, true], [1200, false]])
+    l.onText('Book a table for two at eight', 500)
+    fire(500)
+    expect(l.stop).toHaveBeenCalledOnce()
+    l.onEnd('Book a table for two at eight.')
+    expect(sends.map((s) => s.text)).toEqual(['Book a table for two at eight.'])
   })
 
   it('listens again after empty recognition without sending', () => {

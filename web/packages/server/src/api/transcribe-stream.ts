@@ -10,6 +10,7 @@ import { activeProfileName } from '../auth/gate.js'
 import type { RequestContext } from '../http/context.js'
 import { acceptUpgrade, pendingUpgrade } from '../http/websocket.js'
 import { SidecarError, type SidecarLike } from '../sidecar/client.js'
+import { TALK_END_OF_SPEECH_MS } from '../config/agent-config.js'
 import { transcriptionResult } from './transcription-result.js'
 
 /** One PCM frame; a browser sends a few hundred milliseconds at a time. */
@@ -21,6 +22,25 @@ const START_TIMEOUT_MS = 10_000
 const MAX_STREAM_MS = 15 * 60_000
 /** Each dictation holds a sidecar call slot for its whole length; the cap keeps the rest of the sidecar's slots free. */
 export const MAX_TRANSCRIBE_STREAMS = 8
+
+/** TAL-3138: the pause that ends a turn whose words already read as finished. */
+const COMPLETE_END_OF_SPEECH_MS = 500
+const TERMINAL = /[.?!…。？！]$/u
+const CONTINUING = /[,;:\-—–]$/u
+/** A last word that leaves the thought open: a pause after it is the speaker thinking, not done. */
+const OPEN_WORDS = new Set(['and', 'or', 'but', 'so', 'because', 'that', 'if', 'when', 'while', 'with', 'for', 'to', 'of', 'in', 'on', 'the', 'a', 'an', 'um', 'uh', 'er', 'like'])
+
+/**
+ * TAL-3138: how long Talk mode waits in silence after this partial before it ends the turn. Finished-sounding words end
+ * sooner; nothing heard, trailing continuation punctuation or an open last word keep the full `baseMs`.
+ */
+export function endOfSpeechMsForPartial(text: string, baseMs = TALK_END_OF_SPEECH_MS): number {
+  const said = text.trim()
+  if (!said || CONTINUING.test(said)) return baseMs
+  if (TERMINAL.test(said)) return Math.min(COMPLETE_END_OF_SPEECH_MS, baseMs)
+  const last = said.split(/\s+/u).at(-1)?.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase() ?? ''
+  return !last || OPEN_WORDS.has(last) ? baseMs : Math.min(COMPLETE_END_OF_SPEECH_MS, baseMs)
+}
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES })
 
@@ -101,7 +121,7 @@ function relay(ws: WebSocket, sidecar: SidecarLike, profileHome: string, log: (l
           streamId = data.stream_id
           void pump()
         } else if (frame.event === 'partial' && typeof data.text === 'string') {
-          send({ type: 'partial', text: data.text })
+          send({ type: 'partial', text: data.text, end_of_speech_ms: endOfSpeechMsForPartial(data.text) })
         }
       },
     }).then((result) => { finish({ type: 'final', ...transcriptionResult(result), provider: result.provider }) }, (error: unknown) => {

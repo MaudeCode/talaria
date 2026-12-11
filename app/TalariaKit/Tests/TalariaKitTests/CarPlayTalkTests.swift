@@ -52,12 +52,12 @@ final class CarPlayTalkTests: XCTestCase {
         try await waitUntil { self.car.states.last == .listening }
     }
 
-    /// Says `text`, then stays quiet for the 1 s end-of-speech time.
+    /// Says `text`, then stays quiet for the 1 s end-of-speech time: the 25 ms reading that hears it, then the pause.
     private func say(_ text: String) async throws {
         recognizer.talkTranscript = text
-        for _ in 0..<11 {
+        for _ in 0..<(1 + 1_000 / 25) {
             try await waitUntil { self.clock.sleeperCount > 0 }
-            await clock.advance(by: .milliseconds(100))
+            await clock.advance(by: .milliseconds(25))
         }
     }
 

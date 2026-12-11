@@ -26,8 +26,12 @@ export const TranscribeResultSchema = z.object({
 })
 
 export const TranscribeStreamEventSchema = z.discriminatedUnion('type', [
-  /** The provider's current text for the whole recording so far; each one replaces the last. */
-  z.object({ type: z.literal('partial'), text: z.string() }),
+  /**
+   * The provider's current text for the whole recording so far; each one replaces the last. `end_of_speech_ms`
+   * (TAL-3138): the silence after this text that ends a Talk mode turn; older servers omit it and clients keep
+   * `talk.end_of_speech_ms`.
+   */
+  z.object({ type: z.literal('partial'), text: z.string(), end_of_speech_ms: z.number().int().positive().optional() }),
   TranscribeResultSchema.extend({ type: z.literal('final'), provider: z.string() }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ])

@@ -2,6 +2,7 @@
 TranscribeStreamEvent
   type: "partial"
   text: "Ship the"
+  endOfSpeechMs: 1200
   transcript: nil
   hasUsableTranscript: nil
 ## events.2
@@ -14,5 +15,6 @@ TranscribeResponse
 TranscribeStreamEvent
   type: "error"
   text: nil
+  endOfSpeechMs: nil
   transcript: nil
   hasUsableTranscript: nil

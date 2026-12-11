@@ -89,6 +89,7 @@ final class FakeTalkConversation: TalkConversation {
 @MainActor
 final class FakeTalkRecognizer: TalkRecognizing {
     var talkTranscript = ""
+    var talkEndOfSpeechMilliseconds: Int?
     var talkInputLevel = 0.0
     var talkCaptureHasStopped = false
     var talkCaptureFailure: String?
@@ -108,6 +109,7 @@ final class FakeTalkRecognizer: TalkRecognizing {
         startCount += 1
         replays.append(replaying)
         talkTranscript = ""
+        talkEndOfSpeechMilliseconds = nil
         talkInputLevel = 0
         talkCaptureHasStopped = false
         talkCaptureFailure = nil
