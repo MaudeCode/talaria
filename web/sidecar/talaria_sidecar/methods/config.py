@@ -397,16 +397,173 @@ def write_config(path: Path, config: dict, *, profile_home: Path | None = None) 
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_DISPLAY_MASK_MARKERS = frozenset({"***", "••••", "[redacted]", "<redacted>", "(redacted)", "redacted"})
+_LEGACY_MASK_RE = re.compile(r"^.{4}(?:\.\.\.|…).{4}$")
+_PASSWORD_NAME_RE = re.compile(r"(?:^|_)(?:password|passwd|passphrase)$")
+_AUTH_TYPE_ENV_VARS = {
+    "aws_sdk": (
+        ("AWS_REGION", lambda d, var: f"{d.label} ({var})"),
+        ("AWS_PROFILE", lambda d, var: f"{d.label} ({var})"),
+    ),
+    "vertex": (("VERTEX_CREDENTIALS_PATH", lambda d, var: f"{d.label} — service account JSON path (or use ADC)"),),
+}
 
 
-def env_write(home: Path, updates, *, dry_run: bool = False) -> dict:
+def _is_display_mask_sentinel(key: str, value: str) -> bool:
+    """True when ``value`` is a display-only sentinel or bare redaction mask that must never overwrite a secret."""
+    stripped = value.strip()
+    lowered = stripped.lower()
+    if lowered.startswith(("«redacted", "[redacted")) or lowered in _DISPLAY_MASK_MARKERS:
+        return True
+    if not _PASSWORD_NAME_RE.search(key.lower()) and _LEGACY_MASK_RE.fullmatch(stripped):
+        return True
+    return False
+
+
+def _provider_catalog_env_metadata(optional_env_vars: dict) -> dict[str, dict]:
+    """Derive provider env-var metadata from ``hermes_cli.provider_catalog`` without importing FastAPI routers."""
+    try:
+        from hermes_cli.provider_catalog import provider_catalog
+    except Exception:  # noqa: BLE001
+        return {}
+
+    non_provider_keys = {
+        k for k, v in optional_env_vars.items()
+        if isinstance(v, dict) and v.get("category") and v.get("category") != "provider"
+    }
+    meta: dict[str, dict] = {}
+    for d in provider_catalog():
+        if d.tab != "keys":
+            continue
+        for index, env_var in enumerate(d.api_key_env_vars):
+            if env_var in non_provider_keys or env_var in meta:
+                continue
+            meta[env_var] = {
+                "provider": d.slug,
+                "provider_label": d.label,
+                "description": d.description,
+                "url": d.signup_url or None,
+                "is_password": True,
+                "advanced": False,
+                "category": "provider",
+                "provider_primary": index == 0,
+                "provider_order": d.order,
+            }
+        if d.base_url_env_var:
+            meta.setdefault(
+                d.base_url_env_var,
+                {
+                    "provider": d.slug,
+                    "provider_label": d.label,
+                    "description": f"{d.label} base URL override",
+                    "url": None,
+                    "is_password": False,
+                    "advanced": True,
+                    "category": "provider",
+                    "provider_primary": False,
+                    "provider_order": d.order,
+                },
+            )
+        for var, describe in _AUTH_TYPE_ENV_VARS.get(d.auth_type, ()):
+            existing = meta.get(var, {})
+            meta[var] = {
+                "provider": d.slug,
+                "provider_label": d.label,
+                "description": existing.get("description") or describe(d, var),
+                "url": existing.get("url"),
+                "is_password": False,
+                "advanced": existing.get("advanced", True),
+                "category": "provider",
+                "provider_primary": False,
+                "provider_order": d.order,
+            }
+    return meta
+
+
+def env_catalog(home: Path) -> dict:
+    """Return Agent environment-key catalog metadata, channel boundaries, managed locks and writer denylist.
+
+    Never reads or returns plaintext secret values; the server merges masked profile state and owns grouping,
+    ordering, and capabilities.
+    """
+    from hermes_cli import config as agent_config
+    from hermes_cli.auth_external_process import env_writer_launch_denylist
+    from hermes_cli.managed_scope import load_managed_env
+    from hermes_cli.profile_channels import ChannelKeyIndex
+
+    with scoped_home(home, load_plugins=False, recover_processes=False):
+        optional_vars = agent_config.OPTIONAL_ENV_VARS
+        catalog_meta = _provider_catalog_env_metadata(optional_vars)
+        channel_index = ChannelKeyIndex(home)
+
+        def row(var_name: str, info: dict) -> dict:
+            cat_meta = catalog_meta.get(var_name) or {}
+            url = info.get("url") if info.get("url") is not None else cat_meta.get("url")
+            return {
+                "key": var_name,
+                "description": str(info.get("description") or cat_meta.get("description") or ""),
+                "url": str(url) if isinstance(url, str) and url else None,
+                "category": str(info.get("category") or cat_meta.get("category") or ""),
+                "is_password": bool(info.get("password", cat_meta.get("is_password", False))),
+                "advanced": bool(info.get("advanced", cat_meta.get("advanced", False))),
+                "tools": [str(t) for t in (info.get("tools") or []) if isinstance(t, str)],
+                "provider": cat_meta.get("provider") or None,
+                "provider_label": cat_meta.get("provider_label") or None,
+                "provider_primary": bool(cat_meta.get("provider_primary", False)),
+                "provider_order": cat_meta.get("provider_order") if isinstance(cat_meta.get("provider_order"), int) else None,
+                "channel_managed": channel_index.platform_for(var_name) is not None,
+            }
+
+        entries: list[dict] = []
+        seen: set[str] = set()
+        for var_name, info in optional_vars.items():
+            if not isinstance(var_name, str) or not _ENV_NAME.match(var_name):
+                continue
+            seen.add(var_name)
+            entries.append(row(var_name, info if isinstance(info, dict) else {}))
+        for var_name in catalog_meta:
+            if var_name in seen or not _ENV_NAME.match(var_name):
+                continue
+            seen.add(var_name)
+            entries.append(row(var_name, {}))
+
+        channel_managed_keys = sorted(k for k in channel_index.declared if channel_index.platform_for(k) is not None)
+        channel_managed_prefixes = sorted({
+            prefix
+            for prefix, pid in channel_index._prefixes
+            if not (pid in channel_index.shared and prefix in channel_index.shared[pid] and pid not in channel_index.shared_active)
+        })
+        managed_install = bool(agent_config.is_managed())
+        managed_message = (
+            " ".join(agent_config.format_managed_message("manage environment keys").split())
+            if managed_install
+            else None
+        )
+        managed_keys = sorted(str(k) for k in load_managed_env().keys())
+        denylisted_keys = sorted(set(agent_config._ENV_VAR_NAME_DENYLIST) | set(env_writer_launch_denylist()))
+        denylisted_prefixes = sorted(agent_config._ENV_VAR_NAME_DENY_PREFIXES)
+        return {
+            "entries": entries,
+            "channel_managed_keys": channel_managed_keys,
+            "channel_managed_prefixes": channel_managed_prefixes,
+            "managed_install": managed_install,
+            "managed_message": managed_message,
+            "managed_keys": managed_keys,
+            "denylisted_keys": denylisted_keys,
+            "denylisted_prefixes": denylisted_prefixes,
+        }
+
+
+def env_write(home: Path, updates, *, dry_run: bool = False, lifecycle: bool = False) -> dict:
     """Upsert ``updates`` into ``home``'s ``.env`` (``None`` removes a key) with the Agent's own line helpers, under
     the lock its ``save_env_value`` / ``remove_env_value`` take, in one atomic replace.
 
     Unlike those two, nothing is published into ``os.environ``: other threads (a gateway spawn snapshotting the
     environment) must never see another profile's key, and ``runtime.env`` alone owns this process's environment.
     Values are trimmed and an empty one is skipped; a value the Agent would strip or quote is refused. Every key is
-    checked against the Agent's refusals before the write, and the file ends 0600.
+    checked against the Agent's refusals before the write, and the file ends 0600. When ``lifecycle`` is True, also
+    reconciles Agent credential stores (config.yaml mirrors, credential_pool, and provider_models_cache) under a
+    fresh scoped home without touching ``os.environ``.
     """
     if not isinstance(updates, dict) or not all(isinstance(k, str) and _ENV_NAME.match(k) and (v is None or isinstance(v, str)) for k, v in updates.items()):
         raise InvalidParams("updates must map variable names to strings or null")
@@ -416,6 +573,12 @@ def env_write(home: Path, updates, *, dry_run: bool = False) -> dict:
             value = value.strip()
             if not value:
                 continue
+            if _is_display_mask_sentinel(key, value):
+                raise RpcError(
+                    f"Refusing to save {key}: the value is a redacted display mask, not the credential. "
+                    "Enter the real secret (or leave it unchanged).",
+                    condition="env_write_refused",
+                )
             if "\n" in value or "\r" in value:
                 raise InvalidParams("API key must not contain newline characters.")
             # The Agent would strip non-ASCII and quote the rest; refused instead, so the running process and the
@@ -426,30 +589,46 @@ def env_write(home: Path, updates, *, dry_run: bool = False) -> dict:
     from hermes_cli import config as agent_config
 
     from hermes_cli.config_credential_values import refuse_redacted_env_value
+    old_values: dict[str, str] = {}
+    removed_from_env: set[str] = set()
+    file_changed = False
     with scoped_home(home):
         for key, value in changes.items():
             # The Agent's .env write lock: a package-managed install or an administrator-managed key.
             refusal = agent_config.env_write_refusal(key, "remove" if value is None else "set")
             if refusal:
                 raise RpcError(refusal, condition="env_write_refused")
+            try:
+                agent_config.validate_env_var_name_for_write(key)
+            except ValueError as exc:
+                raise RpcError(str(exc), condition="env_write_refused") from exc
             if value is not None:
                 try:
                     refuse_redacted_env_value(key, value)
                 except ValueError as exc:
                     raise RpcError(str(exc), condition="env_write_refused") from exc
         if dry_run:  # a caller that must refuse before its own first write
-            return {"ok": True, "path": str(agent_config.get_env_path())}
+            return {"ok": True, "path": str(agent_config.get_env_path()), "changed": False, "removed_keys": []}
         try:
             agent_config.ensure_hermes_home()
             path = agent_config.get_env_path()
             with agent_config._env_write_lock(path):
                 existed = path.exists()
+                agent_config.invalidate_env_cache()
+                if existed:
+                    current_env = agent_config.load_env()
+                    for key in changes:
+                        if key in current_env:
+                            old_values[key] = current_env[key]
                 lines = agent_config._read_env_lines(path) if existed else []
                 before = list(lines)
                 for key, value in changes.items():
                     defines = agent_config._env_line_defines_key
                     if value is None:
-                        lines = [line for line in lines if not defines(line, key)]
+                        filtered = [line for line in lines if not defines(line, key)]
+                        if len(filtered) != len(lines):
+                            removed_from_env.add(key)
+                        lines = filtered
                         continue
                     agent_config.validate_env_var_name_for_write(key)
                     entry = f"{key}={value}\n"
@@ -460,7 +639,8 @@ def env_write(home: Path, updates, *, dry_run: bool = False) -> dict:
                         if lines and not lines[-1].endswith("\n"):
                             lines[-1] += "\n"
                         lines.append(entry)
-                if lines != before:
+                file_changed = lines != before
+                if file_changed:
                     agent_config._write_env_lines(path, lines, preserve_mode=existed)
         except TimeoutError as exc:
             raise RpcError(str(exc), condition="env_locked") from exc
@@ -469,7 +649,45 @@ def env_write(home: Path, updates, *, dry_run: bool = False) -> dict:
         agent_config.invalidate_env_cache()
         if path.exists():
             os.chmod(path, 0o600)
-    return {"ok": True, "path": str(path)}
+
+    removed_keys: set[str] = set(removed_from_env)
+    lifecycle_changed = False
+    if lifecycle and changes:
+        # Re-enter scoped_home so the Agent's secret scope sees the newly written .env without touching os.environ.
+        with scoped_home(home):
+            from hermes_cli import credential_lifecycle
+
+            for key, value in changes.items():
+                old_value = old_values.get(key)
+                if value is None:
+                    refs = credential_lifecycle.purge_env_credential_references(key)
+                    scrubbed = credential_lifecycle._scrub_config_yaml_mirrors(old_value, None) if old_value else []
+                    if refs.get("pool_pruned") or scrubbed:
+                        removed_keys.add(key)
+                        lifecycle_changed = True
+                else:
+                    if old_value and old_value != value:
+                        scrubbed = credential_lifecycle._scrub_config_yaml_mirrors(old_value, value)
+                        if scrubbed:
+                            lifecycle_changed = True
+                    providers = list(credential_lifecycle._providers_for_env_var(key))
+                    if key == "OPENROUTER_API_KEY" and "openrouter" not in providers:
+                        providers.append("openrouter")
+                    if providers:
+                        credential_lifecycle._for_each_provider(
+                            providers, "hermes_cli.auth.unsuppress_credential_source", f"env:{key}"
+                        )
+                        credential_lifecycle._for_each_provider(providers, "agent.credential_pool.load_pool")
+                        if old_value and old_value != value:
+                            credential_lifecycle._for_each_provider(
+                                providers, "hermes_cli.models.clear_provider_models_cache"
+                            )
+    return {
+        "ok": True,
+        "path": str(path),
+        "changed": bool(file_changed or lifecycle_changed),
+        "removed_keys": sorted(removed_keys),
+    }
 
 
 def reasoning_efforts(model: str, provider: str) -> dict:
@@ -565,9 +783,13 @@ def register(registry) -> None:
         finally:
             invalidate_skill_stats(home)  # the disabled-skill set lives in config.yaml
 
+    @registry.method("config.env_catalog")
+    def env_catalog_(ctx: CallContext, params: dict) -> dict:
+        return env_catalog(profile_home_param(params))
+
     @registry.method("config.env_write")
     def env_write_(ctx: CallContext, params: dict) -> dict:
-        return env_write(profile_home_param(params), params.get("updates"))
+        return env_write(profile_home_param(params), params.get("updates"), lifecycle=params.get("lifecycle") is True)
 
     @registry.method("models.reasoning_efforts", scoped=True)
     def efforts(ctx: CallContext, params: dict) -> dict:

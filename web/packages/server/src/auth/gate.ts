@@ -39,7 +39,7 @@ export const OPERATOR_ONLY_PATHS = new Set([
   // TAL-259: recovery acts on every session on the server.
   '/api/session/recovery/audit', '/api/session/recovery/repair-safe',
   // TAL-2201: these re-point a profile's model endpoint, write provider credentials, or make the server fetch a URL.
-  '/api/onboarding/setup', '/api/onboarding/probe', '/api/onboarding/complete', '/api/providers/self-hosted', '/api/providers/delete', '/api/dashboard/config',
+  '/api/onboarding/setup', '/api/onboarding/probe', '/api/onboarding/complete', '/api/providers/self-hosted', '/api/providers/delete', '/api/env-keys/delete', '/api/dashboard/config',
   // TAL-2661: the archive holds every profile's state and credentials.
   '/api/agent-backup',
 ])
@@ -56,7 +56,7 @@ export const OPERATOR_ONLY_PREFIXES = ['/api/terminal/', '/api/onboarding/oauth/
  * chat; `POST /api/providers` and `POST /api/speech/voice/key` (TAL-2854) write a provider key. `POST /api/speech/voice` picks the
  * engine `/api/tts` runs, a paid or host-command one included. Non-owners propose MCP servers through `/api/proposals`.
  */
-export const OPERATOR_ONLY_WRITES = { paths: ['/api/mcp/servers', '/api/providers', '/api/speech/voice', '/api/speech/voice/key'], prefixes: ['/api/mcp/servers/'] }
+export const OPERATOR_ONLY_WRITES = { paths: ['/api/mcp/servers', '/api/providers', '/api/env-keys', '/api/speech/voice', '/api/speech/voice/key'], prefixes: ['/api/mcp/servers/'] }
 
 /** Whether `method path` needs owner authority; `path` is the gate's normalized request path. */
 export function isOperatorOnly(method: string, path: string): boolean {

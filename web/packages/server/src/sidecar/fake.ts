@@ -4,10 +4,11 @@
  * results with the same schemas the real client uses, so a test can never
  * pass against a shape the real sidecar would reject.
  */
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { RPC_ERROR_CODES, SIDECAR_METHODS, SIDECAR_RPC_VERSION, type RuntimeDescribe, type SidecarMethodName, type SidecarParams, type SidecarResult, type SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { SidecarError, type CallOptions, type ReadyGate, type RecycleOptions, type SidecarLike, type SidecarStatus, type StreamFrame } from './client.js'
+import { parseDotenv } from '../cli/dotenv.js'
 import { writeEnvFile } from '../test/env-file.js'
 import { answerSidecarRequest, type SidecarReply, type SidecarServerHandlers } from './server-methods.js'
 
@@ -55,12 +56,22 @@ export class FakeSidecar implements SidecarLike {
     // Stands in for the Agent's locked `.env` writer so a test reads back what a save wrote.
     this.respond('config.env_write', (params) => {
       const path = join(params.profile_home, '.env')
+      const before = existsSync(path) ? parseDotenv(readFileSync(path, 'utf8')) : {}
+      const removed: string[] = []
+      let changed = false
+      for (const [key, value] of Object.entries(params.updates)) {
+        if (value === null) {
+          if (Object.hasOwn(before, key)) { removed.push(key); changed = true }
+        } else if (value.trim() && before[key] !== value.trim()) {
+          changed = true
+        }
+      }
       try {
         writeEnvFile(path, params.updates)
       } catch (error) {
         throw new SidecarError((error as Error).message, { code: RPC_ERROR_CODES.invalidParams, condition: 'invalid_params' })
       }
-      return { ok: true as const, path }
+      return { ok: true as const, path, changed, removed_keys: removed.sort() }
     })
     // TAL-906: a recorded text gets the Agent's recorded script; any other text is spoken as written.
     this.respond('text.spoken', (params) => (this.fixtures.get('text.spoken')?.find((entry) => (entry.params as { text?: unknown }).text === params.text)?.result as { spoken_text: string } | undefined) ?? { spoken_text: params.text })

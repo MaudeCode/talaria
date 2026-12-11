@@ -93,7 +93,10 @@ in [security-model.md](security-model.md#1-who-is-trusted-for-what).
   saves a provider credential).
 - Every method but GET and HEAD: `/api/mcp/servers` and `/api/mcp/servers/{name}`
   (a server's `command` runs on the host with the next chat; non-owners propose
-  servers through `/api/proposals`), `POST /api/providers` (writes a key) and
+  servers through `/api/proposals`), `POST /api/providers` (writes a key),
+  `POST /api/env-keys` (writes a profile `.env` key; `GET /api/env-keys` stays
+  open as masked read-only for the caller's active profile, and
+  `POST /api/env-keys/delete` is in `OPERATOR_ONLY_PATHS`, TAL-2660) and
   `POST /api/speech/voice` and `POST /api/speech/voice/key` (the speaking voice's
   engine, voice, model and key, TAL-2854: the engine may be paid or run a host command).
 - Listed in `OPERATOR_ONLY_PATHS` since TAL-2201: `/api/onboarding/setup`,

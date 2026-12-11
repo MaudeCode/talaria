@@ -361,6 +361,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         "command-decisions": "cases are POST /api/commands/classify decisions (Web composer only); registry is the sidecar's Agent registry input, not the /api/commands catalog the App reads",
         "context-detail": "App never calls /api/session/context-detail; its prompt_cache is PromptCacheWindowSchema, not the session PromptCacheStatus",
         "delegation-settings": "App has no delegation settings screen or route; Web Auxiliary Models only",
+        "env-keys": "App has no /api/env-keys client or model yet (tracked by TAL-1621)",
         "feedback-attachment-limits": "Relay/Web limits table; the App reads FeedbackOptions from the server, a different shape",
         "feedback-report": "request body the App sends (FeedbackRequest is Encodable only)",
         "feedback-report-agent": "report body the Agent sends; the App never decodes it",

@@ -40,6 +40,122 @@
       }
     }
   ],
+  "config.env_catalog": [
+    {
+      "params": {
+        "profile_home": "<home>"
+      },
+      "result": {
+        "entries": [
+          {
+            "key": "OPENROUTER_API_KEY",
+            "description": "OpenRouter API key",
+            "url": "https://openrouter.ai/keys",
+            "category": "provider",
+            "is_password": true,
+            "advanced": false,
+            "tools": [],
+            "provider": "openrouter",
+            "provider_label": "OpenRouter",
+            "provider_primary": true,
+            "provider_order": 0,
+            "channel_managed": false
+          },
+          {
+            "key": "OPENAI_API_KEY",
+            "description": "OpenAI API key",
+            "url": "https://platform.openai.com/api-keys",
+            "category": "provider",
+            "is_password": true,
+            "advanced": false,
+            "tools": [],
+            "provider": "openai-api",
+            "provider_label": "OpenAI API",
+            "provider_primary": true,
+            "provider_order": 1,
+            "channel_managed": false
+          },
+          {
+            "key": "EXA_API_KEY",
+            "description": "Exa web search API key",
+            "url": "https://exa.ai",
+            "category": "tool",
+            "is_password": true,
+            "advanced": false,
+            "tools": ["web_search"],
+            "provider": null,
+            "provider_label": null,
+            "provider_primary": false,
+            "provider_order": null,
+            "channel_managed": false
+          },
+          {
+            "key": "NOTION_API_KEY",
+            "description": "Notion integration API key",
+            "url": null,
+            "category": "skill",
+            "is_password": true,
+            "advanced": false,
+            "tools": [],
+            "provider": null,
+            "provider_label": null,
+            "provider_primary": false,
+            "provider_order": null,
+            "channel_managed": false
+          },
+          {
+            "key": "SUDO_PASSWORD",
+            "description": "Sudo password for terminal commands requiring root access",
+            "url": null,
+            "category": "setting",
+            "is_password": true,
+            "advanced": false,
+            "tools": [],
+            "provider": null,
+            "provider_label": null,
+            "provider_primary": false,
+            "provider_order": null,
+            "channel_managed": false
+          },
+          {
+            "key": "HERMES_PROXY_TOKEN",
+            "description": "Pins the token `hermes proxy` clients must send as their API key",
+            "url": null,
+            "category": "setting",
+            "is_password": true,
+            "advanced": true,
+            "tools": [],
+            "provider": null,
+            "provider_label": null,
+            "provider_primary": false,
+            "provider_order": null,
+            "channel_managed": false
+          },
+          {
+            "key": "TELEGRAM_BOT_TOKEN",
+            "description": "Telegram bot token",
+            "url": null,
+            "category": "messaging",
+            "is_password": true,
+            "advanced": false,
+            "tools": [],
+            "provider": null,
+            "provider_label": null,
+            "provider_primary": false,
+            "provider_order": null,
+            "channel_managed": true
+          }
+        ],
+        "channel_managed_keys": ["DISCORD_BOT_TOKEN", "GATEWAY_ALLOW_ALL_USERS", "SLACK_BOT_TOKEN", "TELEGRAM_BOT_TOKEN", "WEBHOOK_SECRET"],
+        "channel_managed_prefixes": ["API_SERVER_", "DISCORD_", "SLACK_", "TELEGRAM_", "WEBHOOK_"],
+        "managed_install": false,
+        "managed_message": null,
+        "managed_keys": [],
+        "denylisted_keys": ["BASH_ENV", "HERMES_HOME", "HERMES_YOLO_MODE", "LD_PRELOAD", "NODE_OPTIONS", "PATH", "PYTHONPATH"],
+        "denylisted_prefixes": ["DYLD_", "GIT_CONFIG_", "LD_"]
+      }
+    }
+  ],
   "config.env_write": [
     {
       "params": {
@@ -51,7 +167,9 @@
       },
       "result": {
         "ok": true,
-        "path": "<home>/.env"
+        "path": "<home>/.env",
+        "changed": true,
+        "removed_keys": []
       }
     }
   ]

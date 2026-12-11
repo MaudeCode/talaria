@@ -1,0 +1,234 @@
+{
+  "list": {
+    "profile": "default",
+    "can_manage": true,
+    "can_add_custom": true,
+    "managed_install": false,
+    "refusal": null,
+    "sections": [
+      {
+        "id": "provider",
+        "label": "Providers",
+        "keys": [
+          {
+            "key": "OPENROUTER_API_KEY",
+            "label": "OpenRouter API Key",
+            "description": "OpenRouter API key",
+            "section": "provider",
+            "url": "https://openrouter.ai/keys",
+            "is_secret": true,
+            "advanced": false,
+            "custom": false,
+            "provider": "openrouter",
+            "provider_label": "OpenRouter",
+            "tools": [],
+            "is_set": true,
+            "source": "dotenv",
+            "masked_value": "sk-s...7654",
+            "can_edit": true,
+            "can_remove": true,
+            "edit_refusal": null,
+            "remove_refusal": null
+          },
+          {
+            "key": "OPENAI_API_KEY",
+            "label": "OpenAI API Key",
+            "description": "OpenAI API key",
+            "section": "provider",
+            "url": "https://platform.openai.com/api-keys",
+            "is_secret": true,
+            "advanced": false,
+            "custom": false,
+            "provider": "openai-api",
+            "provider_label": "OpenAI API",
+            "tools": [],
+            "is_set": false,
+            "source": "none",
+            "masked_value": null,
+            "can_edit": true,
+            "can_remove": false,
+            "edit_refusal": null,
+            "remove_refusal": null
+          }
+        ]
+      },
+      {
+        "id": "tool",
+        "label": "Tools",
+        "keys": [
+          {
+            "key": "EXA_API_KEY",
+            "label": "Exa API Key",
+            "description": "Exa web search API key",
+            "section": "tool",
+            "url": "https://exa.ai",
+            "is_secret": true,
+            "advanced": false,
+            "custom": false,
+            "provider": null,
+            "provider_label": null,
+            "tools": ["web_search"],
+            "is_set": true,
+            "source": "process_env",
+            "masked_value": "exa-...1234",
+            "can_edit": true,
+            "can_remove": false,
+            "edit_refusal": null,
+            "remove_refusal": "Set in the server environment; remove it there."
+          }
+        ]
+      },
+      {
+        "id": "skill",
+        "label": "Skills",
+        "keys": [
+          {
+            "key": "NOTION_API_KEY",
+            "label": "Notion API Key",
+            "description": "Notion integration API key",
+            "section": "skill",
+            "url": null,
+            "is_secret": true,
+            "advanced": false,
+            "custom": false,
+            "provider": null,
+            "provider_label": null,
+            "tools": [],
+            "is_set": false,
+            "source": "none",
+            "masked_value": null,
+            "can_edit": true,
+            "can_remove": false,
+            "edit_refusal": null,
+            "remove_refusal": null
+          }
+        ]
+      },
+      {
+        "id": "setting",
+        "label": "Settings",
+        "keys": [
+          {
+            "key": "HERMES_PROXY_TOKEN",
+            "label": "Hermes Proxy Token",
+            "description": "Pins the token `hermes proxy` clients must send as their API key",
+            "section": "setting",
+            "url": null,
+            "is_secret": true,
+            "advanced": true,
+            "custom": false,
+            "provider": null,
+            "provider_label": null,
+            "tools": [],
+            "is_set": false,
+            "source": "none",
+            "masked_value": null,
+            "can_edit": true,
+            "can_remove": false,
+            "edit_refusal": null,
+            "remove_refusal": null
+          }
+        ]
+      },
+      {
+        "id": "custom",
+        "label": "Custom",
+        "keys": [
+          {
+            "key": "CUSTOM_SYNTHETIC_API_KEY",
+            "label": "Custom Synthetic API Key",
+            "description": "",
+            "section": "custom",
+            "url": null,
+            "is_secret": true,
+            "advanced": false,
+            "custom": true,
+            "provider": null,
+            "provider_label": null,
+            "tools": [],
+            "is_set": true,
+            "source": "dotenv",
+            "masked_value": "sk-c...4433",
+            "can_edit": true,
+            "can_remove": true,
+            "edit_refusal": null,
+            "remove_refusal": null
+          }
+        ]
+      }
+    ],
+    "set_count": 3,
+    "total_count": 6
+  },
+  "set": {
+    "ok": true,
+    "profile": "default",
+    "key": "CUSTOM_SYNTHETIC_API_KEY",
+    "action": "added",
+    "item": {
+      "key": "CUSTOM_SYNTHETIC_API_KEY",
+      "label": "Custom Synthetic API Key",
+      "description": "",
+      "section": "custom",
+      "url": null,
+      "is_secret": true,
+      "advanced": false,
+      "custom": true,
+      "provider": null,
+      "provider_label": null,
+      "tools": [],
+      "is_set": true,
+      "source": "dotenv",
+      "masked_value": "sk-c...4433",
+      "can_edit": true,
+      "can_remove": true,
+      "edit_refusal": null,
+      "remove_refusal": null
+    }
+  },
+  "delete": {
+    "ok": true,
+    "profile": "default",
+    "key": "CUSTOM_SYNTHETIC_API_KEY",
+    "action": "removed",
+    "removed": true,
+    "item": null
+  },
+  "managed": {
+    "profile": "default",
+    "can_manage": true,
+    "can_add_custom": false,
+    "managed_install": true,
+    "refusal": "Managed by NixOS; update declarative config instead.",
+    "sections": [
+      {
+        "id": "provider",
+        "label": "Providers",
+        "keys": [
+          {
+            "key": "OPENROUTER_API_KEY",
+            "label": "OpenRouter API Key",
+            "description": "OpenRouter API key",
+            "section": "provider",
+            "url": "https://openrouter.ai/keys",
+            "is_secret": true,
+            "advanced": false,
+            "custom": false,
+            "provider": "openrouter",
+            "provider_label": "OpenRouter",
+            "tools": [],
+            "is_set": true,
+            "source": "managed",
+            "masked_value": "***",
+            "can_edit": false,
+            "can_remove": false,
+            "edit_refusal": "Managed by NixOS; update declarative config instead.",
+            "remove_refusal": "Managed by NixOS; update declarative config instead."
+          }
+        ]
+      }
+    ],
+    "set_count": 1,
+    "total_count": 1
+  }
+}

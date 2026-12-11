@@ -656,6 +656,30 @@ export const USAGE_METHODS = {
     result: z.object({ outcome: z.enum(['reset', 'nothing_to_reset', 'no_credit', 'already_redeemed', 'not_found', 'not_available', 'refused', 'unknown', 'unavailable', 'no_credentials']), http_status: z.number().int().nullable(), windows_reset: z.number().int().nullable(), credits: CodexResetCreditListSchema.nullable() }),
   },
 } as const
+export const EnvCatalogEntrySchema = z.object({
+  key: z.string().min(1),
+  description: z.string(),
+  url: z.string().nullable(),
+  category: z.string(),
+  is_password: z.boolean(),
+  advanced: z.boolean(),
+  tools: z.array(z.string()),
+  provider: z.string().nullable(),
+  provider_label: z.string().nullable(),
+  provider_primary: z.boolean(),
+  provider_order: z.number().int().nullable(),
+  channel_managed: z.boolean(),
+})
+export const EnvCatalogResultSchema = z.object({
+  entries: z.array(EnvCatalogEntrySchema),
+  channel_managed_keys: z.array(z.string()),
+  channel_managed_prefixes: z.array(z.string()),
+  managed_install: z.boolean(),
+  managed_message: z.string().nullable(),
+  managed_keys: z.array(z.string()),
+  denylisted_keys: z.array(z.string()),
+  denylisted_prefixes: z.array(z.string()),
+})
 export const CONFIG_METHODS = {
   // `config_path` is the server-resolved file (honouring HERMES_CONFIG_PATH); the sidecar reads and writes exactly that path.
   /** TAL-1833: `config` is the raw document; `resolved` is the Agent's `${VAR}` expansion under the profile's scope, null when the Agent cannot provide it. It can hold secrets, so it stays on the server. */
@@ -663,8 +687,21 @@ export const CONFIG_METHODS = {
   'config.set': { params: ProfileHomeParams.extend({ config_path: z.string().min(1), config: Loose }), result: z.object({ ok: z.literal(true), path: z.string() }) },
   /** TAL-1825: whether the installed Agent's default config declares a dotted key, for settings only some supported Agents offer. */
   'config.declares_key': { params: z.object({ key: z.string().min(1) }), result: z.object({ declared: z.boolean() }) },
-  /** TAL-797: `.env` edits through the Agent's locked writer; `null` removes a key, an empty value is skipped; line breaks, spaces, quotes, `#` and non-ASCII are refused. */
-  'config.env_write': { params: ProfileHomeParams.extend({ updates: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().nullable()) }), result: z.object({ ok: z.literal(true), path: z.string() }) },
+  /** TAL-2660: Agent environment-key catalog facts, channel boundaries, managed locks and writer denylist; never returns secret values. */
+  'config.env_catalog': { params: ProfileHomeParams, result: EnvCatalogResultSchema },
+  /** TAL-797 / TAL-2660: `.env` edits through the Agent's locked writer; `null` removes a key, an empty value is skipped; line breaks, spaces, quotes, `#`, non-ASCII and display-mask sentinels are refused. `lifecycle: true` also reconciles config.yaml mirrors, credential_pool and provider model caches. */
+  'config.env_write': {
+    params: ProfileHomeParams.extend({
+      updates: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().nullable()),
+      lifecycle: z.boolean().optional(),
+    }),
+    result: z.object({
+      ok: z.literal(true),
+      path: z.string(),
+      changed: z.boolean().optional(),
+      removed_keys: z.array(z.string()).optional(),
+    }),
+  },
   /** TAL-2506: `efforts` are the Agent's levels trimmed, lowercased, non-empty and unique, in its order; every caller ships them as is. */
   'models.reasoning_efforts': { params: ProfileHomeParams.extend({ model: z.string(), provider: z.string() }), result: z.object({ efforts: z.array(z.string()), supports_reasoning: z.boolean().nullable() }) },
   /**

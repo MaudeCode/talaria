@@ -3297,6 +3297,36 @@
         "[in_process]",
         "[host]"
       ]
+    },
+    "tests/test_env_keys.py::test_env_catalog_returns_sections_and_boundaries_without_secrets": {
+      "layer": "compatibility",
+      "reason": "TAL-2660: reads the supported Agent's real OPTIONAL_ENV_VARS, provider_catalog, ChannelKeyIndex and writer denylist in a disposable home to prove catalog facts and channel/denylist boundaries never leak plaintext secrets.",
+      "cases": [""]
+    },
+    "tests/test_env_keys.py::test_env_catalog_reports_administrator_managed_keys_without_values": {
+      "layer": "compatibility",
+      "reason": "TAL-2660: reads the supported Agent's real managed_scope.load_managed_env against a disposable HERMES_MANAGED_DIR to prove administrator-managed keys are surfaced by name only without values.",
+      "cases": [""]
+    },
+    "tests/test_env_keys.py::test_env_write_lifecycle_reconciles_mirrors_pool_and_model_cache": {
+      "layer": "compatibility",
+      "reason": "TAL-2660: runs the supported Agent's real credential_lifecycle helpers (config.yaml mirror scrub, auth.json credential_pool upsert/prune, and provider_models_cache invalidation) through config.env_write in a disposable home.",
+      "cases": [""]
+    },
+    "tests/test_env_keys.py::test_env_write_refuses_display_mask_sentinels_and_denylisted_keys": {
+      "layer": "compatibility",
+      "reason": "TAL-2660: exercises the supported Agent's real validate_env_var_name_for_write and redacted-mask refusal guards through config.env_write before any file write.",
+      "cases": [""]
+    },
+    "tests/test_env_keys.py::test_env_write_lifecycle_never_publishes_into_os_environ": {
+      "layer": "compatibility",
+      "reason": "TAL-2660: runs config.env_write(lifecycle=True) in an isolated Agent interpreter to prove Agent credential lifecycle reconciliation never publishes profile keys into process-wide os.environ.",
+      "cases": [""]
+    },
+    "tests/test_env_keys.py::test_env_catalog_and_write_refuse_package_managed_install": {
+      "layer": "compatibility",
+      "reason": "TAL-2660: verifies the supported Agent's real .managed marker detection reports managed_install in config.env_catalog and refuses config.env_write before touching .env.",
+      "cases": [""]
     }
   }
 }
