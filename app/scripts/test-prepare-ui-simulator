@@ -428,14 +428,17 @@ class PreparationTests(unittest.TestCase):
         for options, steps, expected, failed_step in [
                 ([], ['keyboard', 'notifications', 'photo', 'documents'], 0, ''),
                 (['--keyboard-only'], ['keyboard'], 0, ''),
-                # Hosted shards whose tests never wait on the notification server (TAL-2352).
-                (['--without-notifications'], ['keyboard', 'photo', 'documents'], 0, ''),
+                # Shards without notification tests still unblock SpringBoard/dasd best-effort (TAL-3148),
+                # while preserving TAL-2352's non-fatal guarantee when the notification probe fails.
+                (['--without-notifications'], ['keyboard', 'notifications', 'photo', 'documents'], 0, ''),
+                (['--without-notifications'], ['keyboard', 'notifications', 'photo', 'documents'], 0, 'ready-simulator-notifications'),
                 ([], ['keyboard', 'notifications'], 42, 'ready-simulator-notifications'),
                 ([], ['keyboard', 'notifications', 'photo'], 42, 'seed-simulator-photo')]:
-            with self.subTest(options=options, expected=expected):
+            with self.subTest(options=options, expected=expected, failed_step=failed_step):
                 (self.root / 'steps').unlink(missing_ok=True)
+                step_exit = '42' if failed_step else '0'
                 result = subprocess.run([str(repo / 'prepare-ui-simulator'), *options, 'synthetic-simulator'],
-                                        env=dict(self.env, PREPARE_STEP_EXIT=str(expected), PREPARE_FAIL_STEP=failed_step),
+                                        env=dict(self.env, PREPARE_STEP_EXIT=step_exit, PREPARE_FAIL_STEP=failed_step),
                                         capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, expected, result.stderr)
                 lines = result.stdout.splitlines()
@@ -446,6 +449,48 @@ class PreparationTests(unittest.TestCase):
                                          rf'^\d{{4}}-\d{{2}}-\d{{2}}T\S+ {step} {phase} elapsed=[0-9]+s$')
                 calls = (self.root / 'steps').read_text().splitlines() if (self.root / 'steps').exists() else []
                 self.assertEqual(len(calls), len(steps) - 1)
+
+    def test_without_notifications_timeout_kills_descendants_and_continues(self):
+        script = self.copy_prepare_script()
+        repo = script.parent
+        notifications = script.with_name('ready-simulator-notifications')
+        notifications.write_text('\n'.join([
+            '#!/usr/bin/env python3',
+            'import os, pathlib, signal, subprocess, time',
+            'state = pathlib.Path(os.environ["PREPARE_TEST_STATE"])',
+            '(state / "notifications.pid").write_text(str(os.getpid()))',
+            'signal.signal(signal.SIGTERM, signal.SIG_IGN)',
+            'child = subprocess.Popen(["sleep", "300"])',
+            '(state / "probe.pid").write_text(str(child.pid))',
+            'while True: time.sleep(1)',
+        ]) + '\n')
+        notifications.chmod(0o755)
+        for name in ('seed-simulator-photo', 'ready-simulator-documents'):
+            step = repo / name
+            step.write_text('#!/bin/sh\nexit 0\n')
+            step.chmod(0o755)
+        process = subprocess.Popen([str(script), '--without-notifications', 'synthetic-simulator'],
+                                   env=dict(self.env, PREPARE_NOTIFICATIONS_BUDGET='5'),
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, start_new_session=True)
+        try:
+            output, _ = process.communicate(timeout=15)
+            self.assertEqual(process.returncode, 0, output)
+            self.assertIn("notifications timed out (5-second budget including cleanup): "
+                          "SpringBoard's notification server never answered the probe push", output)
+            self.assertIn('photo start', output)
+            self.assertIn('documents end', output)
+            probe_pid = int((self.root / 'probe.pid').read_text())
+            reap_deadline = time.monotonic() + 2
+            while True:
+                try:
+                    os.kill(probe_pid, 0)
+                except ProcessLookupError:
+                    break
+                self.assertLess(time.monotonic(), reap_deadline, 'A best-effort notification probe survived its deadline')
+                time.sleep(.01)
+        finally:
+            self.stop_process(process, 'notifications.pid', 'probe.pid')
 
 
 if __name__ == '__main__':

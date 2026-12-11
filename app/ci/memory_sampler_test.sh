@@ -87,9 +87,18 @@ echo 5 > "$work/n"
 [ "$("$script" settle 600)" = "SimRenderServer settled after 0 s: 300 MB, lifetime peak 3072 MB" ]
 fixture 5 0.00M 2860M+ 3221225472
 [ "$(MEMORY_SETTLE_POLL_SECONDS=0 "$script" settle 0)" = "SimRenderServer had not settled after 0 s: 2860 MB, lifetime peak 3072 MB" ]
-[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 20)" = "SimRenderServer had not settled after 20 s: 2860 MB, lifetime peak 3072 MB" ]
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 20)" = "SimRenderServer had not settled after 200 s: 2860 MB, lifetime peak 3072 MB" ]
+# An active burst when cap expires drains within the bounded drain grace instead of launching tests mid-burst (TAL-3148).
+fixture 9 0.00M 111M 134217728
+fixture 10 0.00M 425M 2940207104
+fixture 11 0.00M 2744M 2940207104
+fixture 12 0.00M 111M 2940207104
+echo 9 > "$work/n"
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 MEMORY_SAMPLER_TEST_STEPS="$work/n" "$script" settle 10)" = "SimRenderServer settled after 30 s: 111 MB, lifetime peak 2804 MB" ]
+echo 5 > "$work/n"
 fixture 5 0.00M 300M 734003200
 [ "$(MEMORY_SETTLE_POLL_SECONDS=0 "$script" settle 0)" = "SimRenderServer had not settled after 0 s: 300 MB, lifetime peak 700 MB" ]
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 20)" = "SimRenderServer had not settled after 20 s: 300 MB, lifetime peak 700 MB" ]
 printf 'PID    COMMAND          MEM\n1  launchd  12M\n' > "$work/top.5"
 [ "$(MEMORY_SETTLE_POLL_SECONDS=0 "$script" settle 0)" = "SimRenderServer had not settled after 0 s: 0 MB, lifetime peak 0 MB" ]
 # With `fresh`, a burst that came and went before the wait does not count: the Duo's render server bursts again 7 to
