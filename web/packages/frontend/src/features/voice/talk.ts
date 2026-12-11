@@ -186,9 +186,11 @@ export class TalkSession {
 
   private listen(heard?: Heard): void {
     const { phase, muted, paused } = this.state
-    if (!this.active || this.listening || phase !== 'listening' || muted || paused) { heard?.discard(); return }
+    if (!this.active || this.listening || phase !== 'listening' || paused) { heard?.discard(); return }
     this.relisten?.()
     this.relisten = null
+    // Mute only closes the microphone: a muted session still speaks a waiting wakeup (TAL-3136).
+    if (muted) { heard?.discard(); this.playWakeup(); return }
     if (!heard && this.playWakeup()) return
     const generation = this.generation
     let handle: Listening | null = null
@@ -348,8 +350,8 @@ export class TalkSession {
 
   private playWakeup(): boolean {
     const next = this.wakeups.values().next().value
-    const { sessionId, phase, heard, paused, muted } = this.state
-    if (!next?.turnId || !sessionId || phase !== 'listening' || heard.trim() || paused || muted) return false
+    const { sessionId, phase, heard, paused } = this.state
+    if (!next?.turnId || !sessionId || phase !== 'listening' || heard.trim() || paused) return false
     // A live microphone can hear the user's first words before the recognizer produces a partial.
     if (this.listening && this.deps.level() >= VOICED) {
       this.relisten ??= this.deps.timer(() => { this.relisten = null; this.playWakeup() }, this.timing.endOfSpeechMs)
@@ -392,10 +394,10 @@ export class TalkSession {
 
   /** A check-in is a disposable clip. A reply, the user's speech or a newer Talk session can take over. */
   receiveCheckin({ session_id: sessionId, text }: TalkCheckin): void {
-    const { phase, muted, paused } = this.state
+    const { phase, paused } = this.state
     const streamGap = this.reply?.audio === 'stream' && this.reply.streamGap === true && !this.reply.done
     const replyOwnsAudio = !streamGap && (phase === 'speaking' || this.reply?.audio === 'stream')
-    if (!this.active || sessionId !== this.state.sessionId || this.checkin || muted || paused || replyOwnsAudio || this.userIsSpeaking()) return
+    if (!this.active || sessionId !== this.state.sessionId || this.checkin || paused || replyOwnsAudio || this.userIsSpeaking()) return
     const checkin: CheckinPlayback = { resume: phase, started: false, abort: new AbortController() }
     this.checkin = checkin
     const owns = () => this.checkin === checkin
@@ -518,10 +520,12 @@ export class TalkSession {
     this.mute()
   }
 
-  /** Mute, also when the microphone track ended or the browser suspended audio: never restarts by itself. */
+  /**
+   * Mute, also when the microphone track ended or the browser suspended audio: never restarts by itself. Only the
+   * microphone closes; a playing check-in or reply keeps playing (TAL-3136).
+   */
   mute(): void {
     if (!this.active) return
-    this.stopCheckin()
     this.closeMic()
     this.disarmBargeIn()
     this.set({ muted: true, heard: '' })
