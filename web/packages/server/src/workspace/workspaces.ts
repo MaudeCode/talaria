@@ -508,20 +508,23 @@ export class WorkspaceRegistry {
   }
 
   /** Python `resolve_trusted_workspace`: home, saved list, or under the boot default. */
-  async resolveTrusted(path: string | null | undefined, profile: string | null, serverOwner: boolean): Promise<string> {
+  async resolveTrusted(path: string | null | undefined, profile: string | null, serverOwner: boolean, options?: { localIo?: boolean }): Promise<string> {
+    const localIo = options?.localIo ?? this.profileSupportsLocalIo(profile)
     if (!path) {
-      if (!this.profileSupportsLocalIo(profile)) {
+      if (!localIo) {
         const remote = this.remoteTerminalWorkspaceCandidate(this.profileConfigDefaultWorkspace(profile), profile)
         if (remote === null) throw new Error('Remote terminal workspace is not configured')
         return remote
       }
       path = serverOwner ? this.deps.defaultWorkspace() : this.profileConfigDefaultWorkspace(profile)
     }
-    const remote = this.remoteTerminalWorkspaceCandidate(path, profile)
-    if (remote !== null) return remote
-    if (!this.profileSupportsLocalIo(profile)) {
-      this.rejectBlockedRemote(path)
-      throw new Error('Path is outside the configured remote terminal workspace')
+    if (!options?.localIo) {
+      const remote = this.remoteTerminalWorkspaceCandidate(path, profile)
+      if (remote !== null) return remote
+      if (!localIo) {
+        this.rejectBlockedRemote(path)
+        throw new Error('Path is outside the configured remote terminal workspace')
+      }
     }
     const candidate = this.resolvePath(path, profile)
     await this.assertWorkspaceAuthority(candidate, profile, serverOwner)
@@ -532,7 +535,7 @@ export class WorkspaceRegistry {
     if (home !== '/' && isWithin(candidate, home)) return candidate
     if (isBlockedWorkspacePath(candidate, path)) throw new Error(`Path points to a system directory: ${candidate}`)
     try {
-      const saved = new Set((await this.load(profile)).map((w) => this.resolvePath(w.path, profile)))
+      const saved = new Set((await (options?.localIo ? this.entries(profile) : this.load(profile))).map((w) => this.resolvePath(w.path, profile)))
       if (saved.has(candidate)) return candidate
     } catch { /* ignore */ }
     const bootDefault = resolvePathLikePython(this.deps.defaultWorkspace(), this.home)

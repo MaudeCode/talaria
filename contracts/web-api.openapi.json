@@ -3451,6 +3451,20 @@
                                   "deferred"
                                 ],
                                 "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                              },
+                              "terminal_backend": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                              },
+                              "approval_mode": {
+                                "enum": [
+                                  "manual",
+                                  "smart",
+                                  "off"
+                                ],
+                                "type": "string",
+                                "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                               }
                             },
                             "required": [
@@ -4836,6 +4850,20 @@
                                   "deferred"
                                 ],
                                 "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                              },
+                              "terminal_backend": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                              },
+                              "approval_mode": {
+                                "enum": [
+                                  "manual",
+                                  "smart",
+                                  "off"
+                                ],
+                                "type": "string",
+                                "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                               }
                             },
                             "required": [
@@ -6040,6 +6068,20 @@
                                   "deferred"
                                 ],
                                 "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                              },
+                              "terminal_backend": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                              },
+                              "approval_mode": {
+                                "enum": [
+                                  "manual",
+                                  "smart",
+                                  "off"
+                                ],
+                                "type": "string",
+                                "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                               }
                             },
                             "required": [
@@ -7593,6 +7635,20 @@
                                   "deferred"
                                 ],
                                 "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                              },
+                              "terminal_backend": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                              },
+                              "approval_mode": {
+                                "enum": [
+                                  "manual",
+                                  "smart",
+                                  "off"
+                                ],
+                                "type": "string",
+                                "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                               }
                             },
                             "required": [
@@ -14684,6 +14740,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -15803,6 +15873,20 @@
                             "deferred"
                           ],
                           "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                        },
+                        "terminal_backend": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                        },
+                        "approval_mode": {
+                          "enum": [
+                            "manual",
+                            "smart",
+                            "off"
+                          ],
+                          "type": "string",
+                          "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                         }
                       },
                       "required": [
@@ -23385,6 +23469,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -30177,6 +30275,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -31413,6 +31525,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -32665,6 +32791,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -33924,6 +34064,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -40699,6 +40853,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -41963,6 +42131,20 @@
                                     "deferred"
                                   ],
                                   "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                                },
+                                "terminal_backend": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                                },
+                                "approval_mode": {
+                                  "enum": [
+                                    "manual",
+                                    "smart",
+                                    "off"
+                                  ],
+                                  "type": "string",
+                                  "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                                 }
                               },
                               "required": [
@@ -43301,6 +43483,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -50410,6 +50606,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -51859,6 +52069,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -53109,6 +53333,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -60675,6 +60913,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -67411,6 +67663,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -74209,6 +74475,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -81005,6 +81285,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -86260,6 +86554,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -87509,6 +87817,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -102103,6 +102425,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -109014,6 +109350,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -110223,6 +110573,20 @@
                             "deferred"
                           ],
                           "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                        },
+                        "terminal_backend": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                        },
+                        "approval_mode": {
+                          "enum": [
+                            "manual",
+                            "smart",
+                            "off"
+                          ],
+                          "type": "string",
+                          "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                         }
                       },
                       "required": [
@@ -116607,6 +116971,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -117696,6 +118074,20 @@
                                 "deferred"
                               ],
                               "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                            },
+                            "terminal_backend": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                            },
+                            "approval_mode": {
+                              "enum": [
+                                "manual",
+                                "smart",
+                                "off"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                             }
                           },
                           "required": [
@@ -123636,6 +124028,20 @@
                                     "deferred"
                                   ],
                                   "description": "Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker."
+                                },
+                                "terminal_backend": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "description": "TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
+                                },
+                                "approval_mode": {
+                                  "enum": [
+                                    "manual",
+                                    "smart",
+                                    "off"
+                                  ],
+                                  "type": "string",
+                                  "description": "TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."
                                 }
                               },
                               "required": [
