@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Recent task completions now include runs recorded by older versions of Hermes Agent.",
+      "components": ["web"],
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}

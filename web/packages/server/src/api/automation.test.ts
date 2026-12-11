@@ -320,12 +320,15 @@ describe('crons, kanban, extensions, terminal', () => {
     const job = (fields: Json): Json => ({ profile: null, toast_notifications: true, monitor: '', continuity: false, ...fields })
     sidecar.respond('cron.list', () => ({ jobs: ([
       { id: 'a', name: 'A', last_status: 'ok', last_run_at: '2026-01-02T00:00:00Z' },
-      { id: 'b', name: 'B', last_status: 'error', last_run_at: 1767312000 },
+      { id: 'b', name: 'B', last_status: 'error', last_run_at: 1767312000, last_run: 1767398400 },
       { id: 'c', name: 'C', last_status: 'mystery', last_run_at: 100 },
       { id: 'f', toast_notifications: false, last_run_at: 1767398400 },
       { id: 'g', name: null, last_status: 'Completed', last_run_at: '2026-01-01T00:00:00+00:00' },
+      { id: 'legacy-number', last_status: 'ok', last_run: 1767300000 },
+      { id: 'legacy-iso', last_status: 'error', last_run_at: null, last_run: '2026-01-02T12:00:00Z' },
+      { id: 'legacy-invalid', last_run: '2026-02-30T12:00:00Z' },
       { id: 'a_b', name: 'never ran', last_run_at: null },
-      { id: 'd', name: 'bad date', last_run_at: 'not a date' },
+      { id: 'd', name: 'bad date', last_run_at: 'not a date', last_run: 1767398400 },
       { id: '', name: 'no id', last_run_at: 1767398400 },
     ] as Json[]).map(job) as never[] }))
     try {
@@ -336,18 +339,20 @@ describe('crons, kanban, extensions, terminal', () => {
       expect(body.since).toBe(0)
       expect(body.completions).toEqual([
         { job_id: 'f', name: 'Unknown', status: 'unknown', outcome: 'unknown', completed_at: 1767398400, toast_notifications: false, session_id: '' },
+        { job_id: 'legacy-iso', name: 'Unknown', status: 'error', outcome: 'failed', completed_at: 1767355200, toast_notifications: true, session_id: '' },
         { job_id: 'a', name: 'A', status: 'ok', outcome: 'succeeded', completed_at: 1767312000, toast_notifications: true, session_id: 'cron_a_2', message_count: 4 },
         { job_id: 'b', name: 'B', status: 'error', outcome: 'failed', completed_at: 1767312000, toast_notifications: true, session_id: '' },
+        { job_id: 'legacy-number', name: 'Unknown', status: 'ok', outcome: 'succeeded', completed_at: 1767300000, toast_notifications: true, session_id: '' },
         { job_id: 'g', name: null, status: 'Completed', outcome: 'succeeded', completed_at: 1767225600, toast_notifications: true, session_id: '' },
         { job_id: 'c', name: 'C', status: 'mystery', outcome: 'unknown', completed_at: 100, toast_notifications: true, session_id: '' },
       ])
       body = await json(await s.get('/api/crons/recent?since=1767300000'))
-      expect((body.completions as Json[]).map((c) => c.job_id)).toEqual(['f', 'a', 'b'])
+      expect((body.completions as Json[]).map((c) => c.job_id)).toEqual(['f', 'legacy-iso', 'a', 'b'])
       res = await s.get('/api/crons/recent?since=abc')
       expect(res.status).toBe(200)
       body = await json(res)
       expect(body.since).toBe(0)
-      expect(body.completions).toHaveLength(5)
+      expect(body.completions).toHaveLength(7)
       sidecar.respond('cron.list', () => { throw new SidecarError('cron unavailable', { condition: 'cron_unavailable' }) })
       cronClock.skip()
       expect(await json(await s.get('/api/crons/recent?since=5'))).toEqual({ completions: [], since: 5 })
