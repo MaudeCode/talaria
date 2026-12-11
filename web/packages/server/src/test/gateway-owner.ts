@@ -39,12 +39,13 @@ export function ownerHelpers(current: () => Pick<OwnerAttachment, 's' | 'sidecar
     const { s, sidecar } = current()
     let snap = initial
     let outcome = 'completed'
+    let receiptExtra: Record<string, unknown> = {}
     let emit: ((frame: Omit<StreamFrame, 'seq'>) => void) | undefined
     const original = sidecar.responderFor('gateway.session')
     const headers = { cookie: `hermes_profile=${profile}` }
     sidecar.respond('gateway.session', (params, send, opts) => {
       if (params.session_id !== initial.session_id || params.profile_home !== s.deps.profileHome(profile)) return original!(params, send, opts)
-      if (params.action !== 'watch') return { ...attached(snap), receipt: params.action === 'receipt' ? { ...admission('terminal'), admission_id: params.admission_id!, execution_generation: snap.execution_generation, authority_epoch: snap.authority_epoch, outcome } : null }
+      if (params.action !== 'watch') return { ...attached(snap), receipt: params.action === 'receipt' ? { ...admission('terminal'), admission_id: params.admission_id!, execution_generation: snap.execution_generation, authority_epoch: snap.authority_epoch, outcome, ...receiptExtra } : null }
       emit = send
       send({ event: 'snapshot', data: attached(snap) })
       return new Promise((resolve) => { opts.signal!.addEventListener('abort', () => { resolve(attached(snap)) }, { once: true }) })
@@ -64,8 +65,9 @@ export function ownerHelpers(current: () => Pick<OwnerAttachment, 's' | 'sidecar
       reactionSnapshot: () => { emit!({ event: 'snapshot', data: { ...attached({ ...snap, running: false, pending: [] }), reaction_only: true } }) },
       replaySnapshot: () => { emit!({ event: 'snapshot', data: { ...attached(snap), replaying: true } }) },
       replayComplete: (terminalOutcome: string) => { outcome = terminalOutcome; emit!({ event: 'replay_complete', data: {} }) },
-      finish: (generation = snap.execution_generation, terminalOutcome = 'completed') => {
+      finish: (generation = snap.execution_generation, terminalOutcome = 'completed', extra: Record<string, unknown> = {}) => {
         outcome = terminalOutcome
+        receiptExtra = extra
         snap = { ...snap, execution_generation: generation, running: false, pending: [] }
         emit!({ event: 'event', data: { type: 'session.info', payload: { authority_epoch: snap.authority_epoch, execution_generation: generation, running: false, pending: [] } } })
       },

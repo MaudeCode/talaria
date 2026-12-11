@@ -1677,10 +1677,16 @@ export class GatewaySessions {
           && receipt?.status === 'terminal' && receipt.outcome === 'failed' && completion && completion.admission === activeAdmission
           && receipt.authority_epoch === watch.snapshot.authority_epoch && receipt.execution_generation === watch.snapshot.execution_generation
           ? { message: completion.message, type: completion.type, code: completion.code, retryable: completion.retryable } : null
+        const pendingSteer = receipt?.status === 'terminal' && receipt.admission_id === activeAdmission
+          && receipt.authority_epoch === watch.snapshot.authority_epoch && receipt.execution_generation === watch.snapshot.execution_generation
+          && typeof receipt.pending_steer === 'string' && receipt.pending_steer.trim()
+          ? receipt.pending_steer : null
         // A terminal frame for the previous generation must not overwrite the newer turn's state.
         const session = current.snapshot && !sameExecution(current.snapshot, observation.snapshot)
           ? undefined : { ...await this.view(base, current, null, target), ...usage }
         if (session) session.activity_phase = await this.deps.service.deps.sessionActivity?.(target.sid, target.profile, { terminalPhase: cancelled ? 'cancelled' : failed ? 'failed' : 'completed' })
+        // TAL-3123: surface a leftover /steer from a terminal receipt before the terminal frame; never auto-replay.
+        if (pendingSteer) await put('steer_withdrawn', { steer_id: null, reason: 'stopped', text: pendingSteer })
         await put(cancelled ? 'cancel' : failed ? 'apperror' : 'done', { session_id: target.sid,
           terminal_state: cancelled ? 'cancelled' : failed ? 'error' : 'completed',
           ...(failed ? refusal ?? { message: 'The owning Agent could not complete this turn', type: current.reason ?? 'owner_turn_failed' } : {}),

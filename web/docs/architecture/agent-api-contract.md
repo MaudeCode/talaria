@@ -954,6 +954,15 @@ The v0.22.3 compatibility fixture uses a disposable native owner and loopback
 provider to verify steering execution and queued replacement, including replay
 of the same replacement identity.
 
+`gateway.session` action `receipt` passes `include_result=True` to
+`prompt.receipt` and strips raw `result` and `usage` dictionaries from the
+returned receipt. When a terminal receipt carries a non-empty
+`result.pending_steer` (Hermes Agent v1.0.1+), the sidecar projects a redacted
+`pending_steer` bounded to 64,000 UTF-16 code units onto `GatewayAdmissionSchema`,
+and the server surfaces it as `steer_withdrawn` (`steer_id: null`,
+`reason: "stopped"`) before the terminal SSE frame without auto-replaying it.
+Older owners without `result.pending_steer` omit the field cleanly.
+
 ## Nous guest sign-in
 
 `oauth.start` delegates a guest profile's account sign-in to the installed Agent's

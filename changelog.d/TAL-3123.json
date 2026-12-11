@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Unapplied steering text from a settled gateway turn is preserved instead of silently dropped.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

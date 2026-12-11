@@ -181,6 +181,59 @@ def test_steer_forwards_only_its_declared_fields_and_returns_the_owner_verdict(n
     assert result["receipt"] == verdict
 
 
+def test_terminal_receipt_projects_bounded_redacted_pending_steer_and_strips_raw_result(native_owner_stub, monkeypatch):
+    """TAL-3123: Hermes Agent v1.0.1 returns result.pending_steer only when prompt.receipt receives include_result=True."""
+    from types import SimpleNamespace
+    import sys
+
+    secret = "sk-abcdefghijklmnopqrstuvwxyz123456"
+    long_steer = f"check {secret} " + "x" * 70_000
+    monkeypatch.setitem(sys.modules, "agent.redact",
+                        SimpleNamespace(redact_sensitive_text=lambda text, force: text.replace(secret, "sk-ab...3456") if force else text))
+
+    def receipt_reply(params):
+        base = {"admission_id": params["admission_id"], "sequence": 1, "status": "terminal", "outcome": "failed",
+                "authority_epoch": 1, "execution_generation": 1}
+        if params.get("include_result") is True:
+            return {**base, "result": {"final_response": "raw-body", "messages": [{"role": "user", "content": "hi"}],
+                                       "pending_steer": long_steer}, "usage": {"input_tokens": 12}}
+        return base
+
+    native_owner_stub.receipt_reply = receipt_reply
+    result = native_owner_stub.run(None, {"session_id": "native", "action": "receipt", "admission_id": "adm-1"})
+    receipt = result["receipt"]
+    assert "result" not in receipt and "usage" not in receipt
+    assert "pending_steer" in receipt
+    assert secret not in receipt["pending_steer"]
+    assert receipt["pending_steer"].startswith("check sk-ab...3456 ")
+    assert len(receipt["pending_steer"].encode("utf-16-le")) // 2 == 64_000
+
+
+@pytest.mark.parametrize("reply", [
+    pytest.param({"admission_id": "adm-old", "sequence": 1, "status": "terminal", "outcome": "completed",
+                  "authority_epoch": 1, "execution_generation": 1}, id="older-owner-without-result"),
+    pytest.param({"admission_id": "adm-v100", "sequence": 1, "status": "terminal", "outcome": "failed",
+                  "authority_epoch": 1, "execution_generation": 1,
+                  "result": {"final_response": "done"}, "usage": {"input_tokens": 5}}, id="v100-result-without-pending-steer"),
+    pytest.param({"admission_id": "adm-blank", "sequence": 1, "status": "terminal", "outcome": "failed",
+                  "authority_epoch": 1, "execution_generation": 1,
+                  "result": {"pending_steer": "   \n  "}}, id="blank-pending-steer"),
+    pytest.param({"admission_id": "adm-non-str", "sequence": 1, "status": "terminal", "outcome": "failed",
+                  "authority_epoch": 1, "execution_generation": 1,
+                  "result": {"pending_steer": ["not", "text"]}}, id="non-string-pending-steer"),
+    pytest.param({"admission_id": "adm-running", "sequence": 1, "status": "started", "outcome": None,
+                  "authority_epoch": 1, "execution_generation": 1,
+                  "result": {"pending_steer": "ignore non-terminal"}}, id="non-terminal-ignores-result"),
+])
+def test_receipt_omits_pending_steer_for_older_or_empty_replies(native_owner_stub, reply):
+    native_owner_stub.receipt = reply
+    result = native_owner_stub.run(None, {"session_id": "native", "action": "receipt", "admission_id": reply["admission_id"]})
+    receipt = result["receipt"]
+    assert "pending_steer" not in receipt
+    assert "result" not in receipt and "usage" not in receipt
+    assert receipt["admission_id"] == reply["admission_id"]
+
+
 @pytest.mark.parametrize("missing", ["execution_generation", "text"])
 def test_steer_requires_its_declared_fields_before_connecting(tmp_path, native_owner_stub, missing):
     from talaria_sidecar.errors import InvalidParams
@@ -297,6 +350,8 @@ def native_owner_stub(tmp_path, monkeypatch):
                     "mime": {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}[ext],
                     "name": f"upload_{len(owner.calls)}.{ext}", "bytes": 4}
         if method in {"prompt.submit", "prompt.receipt"}:
+            if method == "prompt.receipt" and hasattr(owner, "receipt_reply"):
+                return owner.receipt_reply(params)
             return owner.receipt
         if method in {"prompt.background", "prompt.btw"}:
             result = owner.launch

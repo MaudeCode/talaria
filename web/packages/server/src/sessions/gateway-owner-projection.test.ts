@@ -492,6 +492,40 @@ describe('canonical owner attachment', () => {
     expect(serialized).not.toContain('private-provider')
   })
 
+  it.each([
+    ['failed', 'apperror'],
+    ['completed', 'done'],
+    ['cancelled', 'cancel'],
+  ] as const)('surfaces redacted pending_steer from a %s terminal receipt before %s without auto-replaying (TAL-3123)', async (outcome, terminalEvent) => {
+    const watch = await observeOwner(snapshot({ running: true, pending: [admission()] }))
+    const secret = 'ghp_abcdefghij0123456789'
+    watch.finish(1, outcome, { pending_steer: `check ${secret} next` })
+    const frames = await watch.read
+    const names = frames.map((frame) => frame.event)
+    const withdrawn = frames.filter((frame) => frame.event === 'steer_withdrawn')
+    expect(withdrawn).toHaveLength(1)
+    expect(names.indexOf('steer_withdrawn')).toBeLessThan(names.indexOf(terminalEvent))
+    expect(withdrawn[0]?.data).toEqual({ steer_id: null, reason: 'stopped', text: 'check ghp_ab...6789 next' })
+    expect(ChatEventSchema.safeParse(withdrawn[0]).success).toBe(true)
+    const replay = await s.sse(`/api/chat/stream?stream_id=${watch.stream}&replay=1`, (frame) => frame.event === terminalEvent)
+    expect(replay.filter((frame) => frame.event === 'steer_withdrawn').map((frame) => frame.data)).toEqual([withdrawn[0]?.data])
+    expect(sidecar.calls.some((call) => call.method === 'chat.start' || (call.method === 'gateway.session' && (call.params as { action?: string }).action === 'submit'))).toBe(false)
+  })
+
+  it.each([
+    ['older owner without pending_steer', {}],
+    ['blank pending_steer', { pending_steer: '   \n  ' }],
+    ['mismatched admission_id', { admission_id: 'other-input', pending_steer: 'stale' }],
+    ['mismatched authority_epoch', { authority_epoch: 99, pending_steer: 'stale' }],
+    ['mismatched execution_generation', { execution_generation: 99, pending_steer: 'stale' }],
+  ] as const)('omits steer_withdrawn for %s (TAL-3123)', async (_label, extra) => {
+    const watch = await observeOwner(snapshot({ running: true, pending: [admission()] }))
+    watch.finish(1, 'failed', extra)
+    const frames = await watch.read
+    expect(frames.some((frame) => frame.event === 'steer_withdrawn')).toBe(false)
+    expect(frames.some((frame) => frame.event === 'apperror')).toBe(true)
+  })
+
 
   it('keeps a new native turn observable while the previous projection is settling', async () => {
     const first = await observeOwner(snapshot({ running: true, pending: [admission()] }))

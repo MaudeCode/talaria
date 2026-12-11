@@ -40,6 +40,7 @@ export const GatewayAdmissionSchema = z.object({
   outcome: z.string().nullable(), authority_epoch: z.number().int(), execution_generation: z.number().int().nullable(),
   controls: z.array(z.string()).optional(), steering: z.boolean().optional(),
   text: z.string().optional(), input_id: z.string().optional(),
+  pending_steer: z.string().max(64_000).optional().describe('TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over.'),
 })
 /**
  * TAL-1344: the image kinds an owner chat takes, as the owner's `image.attach_bytes` stages them, at most
