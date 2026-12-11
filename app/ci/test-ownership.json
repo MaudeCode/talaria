@@ -2,6 +2,7 @@
   "version": 1,
   "about": "Reviewed App test ownership for scripts/app_test_plan.py (TAL-2390). A rule narrows a production change to its tests only while its files declare nothing other files reach without naming it, and only its listed consumers and tests reference what it declares; the planner checks both on every run and runs the affected targets in full when either fails. Add a rule only after reading every consumer and the tests that cover it. A reader maps test resources to the Swift file that loads them.",
   "readers": {
+    "app/TalariaKit/Tests/FixtureDecodeReferences/": "app/TalariaKit/Tests/TalariaKitTests/ContractFixtureDecodeTests.swift",
     "app/TalariaTests/VisualReferences/": "app/TalariaTests/VisualReference.swift"
   },
   "rules": [

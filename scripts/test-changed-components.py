@@ -1022,6 +1022,16 @@ final class DeltaHostedTests: XCTestCase {
         unavailable = self.plan("--base=0123456789012345678901234567890123456789", "--head=HEAD")
         self.assertEqual({lane["mode"] for lane in unavailable["lanes"].values()}, {"full"})
 
+    def test_fixture_decode_references_select_the_package_decoder_only(self):
+        root = SCRIPT.resolve().parent.parent
+        for path in (app_plan.OWNERSHIP, "app/TalariaKit/Tests/TalariaKitTests/ContractFixtureDecodeTests.swift"):
+            self.write(path, (root / path).read_text())
+        self.base = self.commit("fixture decoder and ownership")
+        self.write("app/TalariaKit/Tests/FixtureDecodeReferences/example.txt", "decoded\n")
+        self.assertEqual(self.lanes(self.committed()), {
+            "TalariaKitTests": ("explicit", ["TalariaKitTests/ContractFixtureDecodeTests"]),
+            "TalariaTests": ("empty", [])})
+
     def test_a_selected_contracts_suite_keeps_the_live_contract_proof(self):
         self.write("contracts/fixtures/web-session.json", "{}\n")
         self.base = self.commit("fixture")
