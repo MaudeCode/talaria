@@ -476,11 +476,11 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
 
 /** Python `_gateway_sse_probe_payload`: status of the optional gateway stream only, never of `/api/session/stream`. */
 export async function gatewayProbePayload(ctx: RequestContext, watcher: GatewayWatcher | null): Promise<[Record<string, unknown>, number]> {
-  const [settings, discovered] = await Promise.all([
+  const [settings, sourceCounts] = await Promise.all([
     ctx.deps.settings.load(),
-    ctx.deps.cliSessions.discoverCustomSources(ctx.deps.activeProfile()).catch(() => []),
+    ctx.deps.sessions.sidebarSourceCounts(ctx.deps.activeProfile()).catch(() => ({ builtins: {}, custom: [] })),
   ])
-  const enabled = outsideSourcesShown(settings, discovered)
+  const enabled = outsideSourcesShown(settings, sourceCounts.custom)
   const alive = watcher?.isAlive() ?? false
   const payload: Record<string, unknown> = { enabled, fallback_poll_ms: 30000, ok: enabled && alive, watcher_running: alive, scope: 'gateway_sessions', session_stream_available: true, session_stream_path: '/api/session/stream' }
   if (!enabled) { payload.error = 'agent sessions not enabled'; return [payload, 404] }

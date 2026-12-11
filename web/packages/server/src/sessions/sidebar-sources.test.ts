@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { OUTSIDE_SOURCE_SETTING_KEYS } from '@maudecode/talaria-web-contracts'
+import { OUTSIDE_SOURCE_SETTING_KEYS, SettingsSchema } from '@maudecode/talaria-web-contracts'
 import { bootTestServer, json, openStateDb, post, type TestServer } from '../test/harness.js'
+import { FakeSidecar } from '../sidecar/fake.js'
 import { discoverCustomSources } from './state-db.js'
 import { str } from '../util.js'
 
@@ -364,6 +365,93 @@ describe('per-source window isolation and truncation flags (TAL-3120)', () => {
     } finally {
       freshDb.close()
       await fresh.close()
+    }
+  })
+
+  it('drops non-canonical sidebar_source_display keys instead of persisting invalid source IDs', async () => {
+    const saved = await json(await post(s, '/api/settings', {
+      sidebar_source_display: {
+        'source:Cowtail': 'hidden',
+        'source: cowtail ': 'inline',
+        'source:cli': 'hidden',
+        'source:valid_bot': 'hidden',
+      },
+    }))
+    const display = saved.sidebar_source_display as Record<string, string>
+    expect(display).not.toHaveProperty('source:Cowtail')
+    expect(display).not.toHaveProperty('source: cowtail ')
+    expect(display).not.toHaveProperty('source:cli')
+    expect(display['source:valid_bot']).toBe('hidden')
+    expect(() => SettingsSchema.parse(saved)).not.toThrow()
+    const reloaded = await json(await s.get('/api/settings'))
+    expect(() => SettingsSchema.parse(reloaded)).not.toThrow()
+    expect((reloaded.sidebar_sources as Json[]).map((entry) => entry.id)).not.toContain('source:Cowtail')
+    expect((reloaded.sidebar_sources as Json[]).map((entry) => entry.id)).not.toContain('source: cowtail ')
+  })
+
+  it('scopes source discovery, counts, and gateway probe to the requesting person under person isolation', async () => {
+    const issuer = 'https://identity.invalid'
+    const isolated = await bootTestServer({
+      sidecar: new FakeSidecar(),
+      env: {
+        TALARIA_WEB_PERSON_ISOLATION: '1',
+        TALARIA_WEB_OIDC_ISSUER: issuer,
+        TALARIA_WEB_OIDC_CLIENT_ID: 'synthetic-client',
+        TALARIA_WEB_OIDC_ALLOW_CLAIM: 'email_verified',
+        TALARIA_WEB_OIDC_ALLOW_VALUES: 'true',
+        TALARIA_WEB_OIDC_OWNER_CLAIM: 'groups',
+        TALARIA_WEB_OIDC_OWNER_VALUES: 'admins',
+      },
+      deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) },
+    })
+    const isolatedDb = createStateDb(join(isolated.state, 'state.db'))
+    try {
+      const headers = (subject: string, owner = false) => {
+        const cookie = isolated.deps.auth.createSession({ authType: 'oidc', username: subject, oidcBinding: { issuer, subject, ...(owner ? { owner: true } : {}) } })
+        return { cookie: `${isolated.deps.auth.cookieName()}=${cookie}` }
+      }
+      const alice = headers('alice')
+      const olive = headers('olive', true)
+      const aliceId = ((await json(await isolated.get('/api/auth/status', { headers: alice }))).person as { id: string }).id
+
+      // Unowned host sessions (visible to server owner Olive, invisible to non-owner Alice).
+      insertSession(isolatedDb, { id: 'host-cli', source: 'cli', started_at: 100, title: 'Host CLI' })
+      insertSession(isolatedDb, { id: 'host-cowtail', source: 'cowtail', started_at: 110, title: 'Host Cowtail' })
+      // Alice's own custom-source session (visible to Alice, invisible to server owner Olive).
+      insertSession(isolatedDb, { id: 'alice-bot', source: 'alicebot', started_at: 120, title: 'Alice Bot' })
+      await isolated.deps.sessionStore.recordForeignOwner('alice-bot', aliceId)
+      isolated.deps.cliSessions.invalidate()
+
+      const aliceSettings = await json(await isolated.get('/api/settings', { headers: alice }))
+      const aliceSources = aliceSettings.sidebar_sources as Json[]
+      expect(aliceSources.find((entry) => entry.id === 'cli')?.session_count).toBe(0)
+      expect(aliceSources.find((entry) => entry.id === 'source:cowtail')).toBeUndefined()
+      expect(aliceSources.find((entry) => entry.id === 'source:alicebot')).toMatchObject({ id: 'source:alicebot', session_count: 1 })
+
+      const aliceBootstrap = await json(await isolated.get('/api/bootstrap', { headers: alice }))
+      const aliceShellSources = ((aliceBootstrap.shell as Json).settings as Json).sidebar_sources as Json[]
+      expect(aliceShellSources.find((entry) => entry.id === 'source:cowtail')).toBeUndefined()
+      expect(aliceShellSources.find((entry) => entry.id === 'source:alicebot')).toMatchObject({ id: 'source:alicebot', session_count: 1 })
+
+      const oliveSettings = await json(await isolated.get('/api/settings', { headers: olive }))
+      const oliveSources = oliveSettings.sidebar_sources as Json[]
+      expect(oliveSources.find((entry) => entry.id === 'cli')?.session_count).toBe(1)
+      expect(oliveSources.find((entry) => entry.id === 'source:cowtail')).toMatchObject({ id: 'source:cowtail', session_count: 1 })
+      expect(oliveSources.find((entry) => entry.id === 'source:alicebot')).toBeUndefined()
+
+      // When all built-ins and Alice's own source are hidden, Alice's gateway probe does not leak Olive's unowned cowtail source.
+      await isolated.deps.settings.save({
+        sidebar_source_display: {
+          cli: 'hidden', claude_code: 'hidden', messaging: 'hidden', cron: 'hidden', webhook: 'hidden', kanban: 'hidden',
+          'source:alicebot': 'hidden',
+        },
+      })
+      const aliceProbe = await isolated.get('/api/sessions/gateway/stream?probe=1', { headers: alice })
+      expect(aliceProbe.status).toBe(404)
+      expect((await json(aliceProbe)).enabled).toBe(false)
+    } finally {
+      isolatedDb.close()
+      await isolated.close()
     }
   })
 })

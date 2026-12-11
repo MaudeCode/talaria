@@ -66,7 +66,7 @@ export function isBuiltinSidebarSourceId(id: unknown): id is BuiltinSidebarSourc
 
 export function isValidSidebarSourceId(id: unknown): id is SidebarSourceId {
   if (isBuiltinSidebarSourceId(id)) return true
-  if (typeof id !== 'string' || !id.startsWith('source:')) return false
+  if (typeof id !== 'string' || !CUSTOM_SIDEBAR_SOURCE_ID_RE.test(id)) return false
   return normalizeCustomSourceRaw(id.slice('source:'.length)) !== null
 }
 

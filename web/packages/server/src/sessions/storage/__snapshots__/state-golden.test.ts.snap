@@ -76,6 +76,14 @@ exports[`preserves main JSON bytes for every document namespace and run-journal 
   "show_webhook_sessions": false,
   "show_kanban_sessions": false,
   "show_previous_messaging_sessions": false,
+  "sidebar_source_display": {
+    "cli": "inline",
+    "claude_code": "inline",
+    "messaging": "inline",
+    "cron": "hidden",
+    "webhook": "hidden",
+    "kanban": "hidden"
+  },
   "sync_to_insights": false,
   "check_for_updates": true,
   "summarize_updates_automatically": true,
@@ -147,6 +155,11 @@ exports[`preserves main JSON bytes for every document namespace and run-journal 
   "confirm_external_links": true,
   "activity_call_details": true,
   "trusted_link_hosts": [],
+  "sidebar_source_prior_mode": {
+    "cli": "inline",
+    "claude_code": "inline",
+    "messaging": "inline"
+  },
   "virtualize_transcript_optin": false,
   "chat_switches_migrated": true,
   "stream_fade_migrated": true

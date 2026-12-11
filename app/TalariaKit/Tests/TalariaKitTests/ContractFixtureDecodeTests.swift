@@ -386,6 +386,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         "session-search-landing": "Web frontend row-projection fixture (match_message_key/offset cases); not a server body the App decodes",
         "session-skills": "App has no session skills route or model",
         "settings-sections": "static taxonomy; App hardcodes SettingsCategory and only a test decodes the file (AppThemeTests local struct)",
+        "sidebar-sources": "TAL-3120 Web/contracts fixture; App adopts sidebar_sources and generalized sidebar_groups in TAL-3122",
         "skill-replay-job": "Web-only skill replay; App has no replay route or model",
         "skill-replay-plan": "Web-only skill replay; App has no replay route or model",
         "skill-revisions": "Web-only skill revisions; App has no revisions route or model",

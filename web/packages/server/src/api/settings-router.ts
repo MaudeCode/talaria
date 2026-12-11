@@ -140,7 +140,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   const deps = ctx.deps
   const profile = activeProfileName(ctx)
   const [sourceCounts, claudeCount] = await Promise.all([
-    deps.cliSessions.sidebarSourceCounts(profile).catch(() => ({ builtins: {}, custom: [] })),
+    deps.sessions.sidebarSourceCounts(profile).catch(() => ({ builtins: {}, custom: [] })),
     canManageServer(ctx).then(async (owner) => owner
       ? (await deps.sessions.deps.claudeCode?.rows(await deps.workspaces.lastWorkspace(profile)).then((rows) => rows.length, () => 0)) ?? 0
       : 0, () => 0),

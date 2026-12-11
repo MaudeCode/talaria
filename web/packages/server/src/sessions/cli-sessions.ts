@@ -9,7 +9,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { AGENT_STORAGE_OK, cronSessionJobId, isCliSessionRow, normalizeAgentSessionSource, readImportableAgentSessionRowBatchesAsync, stateDbReadFailure, stateDbSessionReadAsync, stateDbSidebarSourceCountsAsync, withStateDbListingReads, type Dict, type DiscoveredCustomSource, type ReadRowsOptions, type SidebarSourceCounts } from './state-db.js'
+import { AGENT_STORAGE_OK, cronSessionJobId, isCliSessionRow, normalizeAgentSessionSource, readImportableAgentSessionRowBatchesAsync, stateDbReadFailure, stateDbSessionReadAsync, stateDbSidebarSourceCountsAsync, withStateDbListingReads, type Dict, type DiscoveredCustomSource, type ReadRowsOptions, type SidebarSourceCounts, type SidebarSourceOwnership } from './state-db.js'
 import { BUILTIN_GROUP_RAW_SOURCES } from './source-kind.js'
 import type { AgentStorage, SidebarSourceDisplayMode } from '@maudecode/talaria-web-contracts'
 import { latestLineageSidecar, sanitizeSessionRow, type ListParams } from './list.js'
@@ -110,10 +110,22 @@ export class CliSessionSource {
   }
 
   /** TAL-3120: cached visible-session counts per built-in `state.db` source and per discovered custom source. */
-  async sidebarSourceCounts(profile: string): Promise<SidebarSourceCounts> {
+  async sidebarSourceCounts(profile: string, ownership?: SidebarSourceOwnership): Promise<SidebarSourceCounts> {
     const dbPath = this.dbPath(profile)
     const empty: SidebarSourceCounts = { builtins: { cli: 0, messaging: 0, cron: 0, webhook: 0, kanban: 0 }, custom: [] }
     if (!existsSync(dbPath)) return empty
+    if (ownership) {
+      if (!ownership.serverOwner) {
+        const personId = ownership.personId
+        if (!personId) return empty
+        if (!Object.values(ownership.webOwners).includes(personId) && !Object.values(ownership.foreignOwners).includes(personId)) {
+          return empty
+        }
+      }
+      const tombstones = [...(await this.deps.store.backend.tombstones.all())].sort()
+      const counts = await stateDbSidebarSourceCountsAsync(dbPath, tombstones, ownership)
+      return { builtins: { ...counts.builtins }, custom: counts.custom.map((entry) => ({ ...entry })) }
+    }
     const tombstones = [...(await this.deps.store.backend.tombstones.all())].sort()
     const stamp = stateDbStamp(dbPath)
     const now = this.deps.now()

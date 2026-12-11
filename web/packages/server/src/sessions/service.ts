@@ -29,7 +29,7 @@ import { DraftDeleteFailed, SessionBusy, SessionNotFound, type SessionOwnership,
 import { UNSETTLED_TODO_KEY, attachTodoSnapshot, attachTodoState, tsFloat } from './todo.js'
 import { isClaudeCodeSessionId, type ClaudeCodeSessionSource } from './claude-code.js'
 import { auditSessionRecovery, repairSafeSessionRecovery, type RecoveryDeps } from './recovery.js'
-import { stateDbWebDiagnosticIdsAsync, agentSessionRowsExistingAsync, CANONICAL_READ_ONLY_REASON, OWNERSHIP_UNAVAILABLE_REASON, CONVERSATION_ROUND_THRESHOLD, emptyLineageReport, stateDbSessionReadAsync, stateDbSessionSourcesAsync, stateDbTimestampSeconds, withStateDbListingReads, type DiscoveredCustomSource, type stateDbSessionRow, type StateDbMessageSummary, type StateDbRead, type StateDbSessionSource, type StateDbSettlementRead } from './state-db.js'
+import { stateDbWebDiagnosticIdsAsync, agentSessionRowsExistingAsync, CANONICAL_READ_ONLY_REASON, OWNERSHIP_UNAVAILABLE_REASON, CONVERSATION_ROUND_THRESHOLD, emptyLineageReport, stateDbSessionReadAsync, stateDbSessionSourcesAsync, stateDbTimestampSeconds, withStateDbListingReads, type DiscoveredCustomSource, type SidebarSourceCounts, type SidebarSourceOwnership, type stateDbSessionRow, type StateDbMessageSummary, type StateDbRead, type StateDbSessionSource, type StateDbSettlementRead } from './state-db.js'
 import type { CliLoadOptions } from './cli-sessions.js'
 import { completionIncomplete, fallbackHandoffSummary, HANDOFF_SYSTEM_PROMPT, handoffMarker, handoffPayload, handoffTranscript, messageHandoffPayload, sameHandoff } from './handoff.js'
 import { sessionOutline } from './outline.js'
@@ -297,6 +297,8 @@ export interface SessionServiceDeps {
   cliSessions: (profile: string, opts: CliLoadOptions & { sourceFilter: string | null }) => Promise<{ rows: Row[]; truncated: ReadonlySet<string>; storage: AgentStorage }>
   /** TAL-3120: cached discovery of non-built-in `sessions.source` values in the active profile's `state.db`. */
   discoverCustomSources?: (profile: string) => Promise<DiscoveredCustomSource[]>
+  /** TAL-3120: visible-session counts per built-in `state.db` source and discovered custom source, optionally scoped by person isolation. */
+  sidebarSourceCounts?: (profile: string, ownership?: SidebarSourceOwnership) => Promise<SidebarSourceCounts>
   /** TAL-551: read-only Claude Code transcripts, listed with the CLI rows when both toggles are on. */
   claudeCode?: ClaudeCodeSessionSource
   /** Whether the request's login has server-owner authority (`sessionCanManageServer`); absent means no. */
@@ -1760,6 +1762,32 @@ export class SessionService {
   }
 
   // ── list / search ────────────────────────────────────────────────────────
+
+  /** TAL-3120: `state.db` outside-source counts and custom-source discovery scoped to the requesting person when isolation is active. */
+  async sidebarSourceCounts(profile?: string): Promise<SidebarSourceCounts> {
+    const empty: SidebarSourceCounts = { builtins: { cli: 0, messaging: 0, cron: 0, webhook: 0, kanban: 0 }, custom: [] }
+    if (!this.deps.sidebarSourceCounts) return empty
+    const target = profile ?? this.deps.activeProfile()
+    const access = this.store.personAccess()
+    if (!access) return await this.deps.sidebarSourceCounts(target)
+    if (!access.serverOwner && !access.personId) return empty
+    const [webuiRows, foreignOwners] = await Promise.all([
+      allSessions(this.store, { sidebarMetadataOnly: true }),
+      this.store.foreignOwners(),
+    ])
+    const webOwners: Record<string, string | null> = {}
+    for (const row of webuiRows) {
+      const id = str(row.session_id).trim()
+      if (!id) continue
+      webOwners[id] = typeof row.owner_person_id === 'string' && row.owner_person_id ? row.owner_person_id : null
+    }
+    return await this.deps.sidebarSourceCounts(target, {
+      personId: access.personId,
+      serverOwner: access.serverOwner,
+      webOwners,
+      foreignOwners: Object.fromEntries(foreignOwners),
+    })
+  }
 
   /** Expand saved aliases in one worker query independently of the bounded native sidebar window. */
   private async persistedAliasMetadata(rows: Row[], existing: Row[] = []): Promise<{ rows: Row[]; storage?: AgentStorage }> {

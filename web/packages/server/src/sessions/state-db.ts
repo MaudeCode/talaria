@@ -17,6 +17,7 @@ import { str } from '../util.js'
 import { stateDbMessageFingerprint, stateDbMessageKey } from './state-db-identity.js'
 import { userPromptText } from './prompt-text.js'
 import { builtinSourceIdFromRaw, INTERACTIVE_SOURCES, MESSAGING_SOURCES, normalizeCustomSourceRaw } from './source-kind.js'
+import { personMaySee, type PersonAccess } from '../auth/person.js'
 import { looksLikeDefaultCliTitle, normalizeSourceName } from './titles.js'
 
 export type Dict = Record<string, unknown>
@@ -1235,6 +1236,11 @@ export interface SidebarSourceCounts {
   custom: DiscoveredCustomSource[]
 }
 
+export interface SidebarSourceOwnership extends PersonAccess {
+  webOwners: Record<string, string | null>
+  foreignOwners: Record<string, string>
+}
+
 const emptySidebarSourceCounts = (): SidebarSourceCounts => ({
   builtins: { cli: 0, messaging: 0, cron: 0, webhook: 0, kanban: 0 },
   custom: [],
@@ -1245,19 +1251,57 @@ const cloneSidebarSourceCounts = (counts: SidebarSourceCounts): SidebarSourceCou
   custom: counts.custom.map((entry) => ({ ...entry })),
 })
 
+function resolveStateDbRowOwner(
+  startId: string,
+  webOwners: Readonly<Record<string, string | null>>,
+  foreignOwners: Readonly<Record<string, string>>,
+  local: ReadonlyMap<string, LocalLineage>,
+  parentById: ReadonlyMap<string, string>,
+): string | null {
+  const seen = new Set<string>()
+  let cur = startId
+  for (let hop = 0; hop < 32 && cur && !seen.has(cur); hop += 1) {
+    seen.add(cur)
+    if (Object.prototype.hasOwnProperty.call(webOwners, cur)) return webOwners[cur] ?? null
+    if (Object.prototype.hasOwnProperty.call(foreignOwners, cur)) return foreignOwners[cur] ?? null
+    const lineage = local.get(cur)
+    if (lineage) {
+      for (let i = lineage.ids.length - 1; i >= 0; i -= 1) {
+        const seg = lineage.ids[i]!
+        if (seen.has(seg)) continue
+        seen.add(seg)
+        if (Object.prototype.hasOwnProperty.call(webOwners, seg)) return webOwners[seg] ?? null
+        if (Object.prototype.hasOwnProperty.call(foreignOwners, seg)) return foreignOwners[seg] ?? null
+      }
+      cur = parentById.get(lineage.ids[0]!) ?? ''
+      continue
+    }
+    cur = parentById.get(cur) ?? ''
+  }
+  return null
+}
+
 /**
  * TAL-3120: count visible `state.db` sessions by built-in outside source and discover every non-built-in `sessions.source`
  * with >= 1 visible session, honoring `state_meta` policy overrides, `created_source = 'kanban'`, local lineage
- * supersession, and deleted tombstones. Cached on `ReadonlyStateDb` per SQLite `data_version`.
+ * supersession, deleted tombstones, and (under `TALARIA_WEB_PERSON_ISOLATION`) `personMaySee` ownership.
+ * Unfiltered reads are cached on `ReadonlyStateDb` per SQLite `data_version`.
  */
-export function stateDbSidebarSourceCounts(dbPath: string, tombstones?: ReadonlySet<string> | readonly string[]): SidebarSourceCounts {
+export function stateDbSidebarSourceCounts(
+  dbPath: string,
+  tombstones?: ReadonlySet<string> | readonly string[],
+  ownership?: SidebarSourceOwnership,
+): SidebarSourceCounts {
   if (!existsSync(dbPath)) return emptySidebarSourceCounts()
+  if (ownership && !ownership.serverOwner && !ownership.personId) return emptySidebarSourceCounts()
   const deletedIds = tombstones ? [...new Set([...tombstones].map((id) => id.trim()).filter(Boolean))].sort() : []
   const cacheKey = deletedIds.join('\0')
   return withStateDb(dbPath, emptySidebarSourceCounts, (db) => {
     const cache = schemaCaches.get(db)!.sidebarSourceCounts
-    const hit = cache.get(cacheKey)
-    if (hit) return cloneSidebarSourceCounts(hit)
+    if (!ownership) {
+      const hit = cache.get(cacheKey)
+      if (hit) return cloneSidebarSourceCounts(hit)
+    }
     const sessionCols = tableColumns(db, 'sessions')
     if (!sessionCols.has('id') || !sessionCols.has('source')) return emptySidebarSourceCounts()
     const messageCols = tableColumns(db, 'messages')
@@ -1280,21 +1324,44 @@ export function stateDbSidebarSourceCounts(dbPath: string, tombstones?: Readonly
     }
     if (messageCols.has('session_id')) where.push('EXISTS(SELECT 1 FROM messages m WHERE m.session_id = s.id)')
     else if (sessionCols.has('message_count')) where.push('COALESCE(s.message_count, 0) > 0')
-    const rows = db.prepare(`SELECT LOWER(TRIM(${effectiveSourceSql})) AS raw, COUNT(*) AS cnt FROM sessions s WHERE ${where.join(' AND ')} GROUP BY raw`).all(...params) as { raw: string | null; cnt: number }[]
     const counts = emptySidebarSourceCounts()
     const customMap = new Map<string, number>()
-    for (const row of rows) {
-      const raw = str(row.raw).trim().toLowerCase()
-      const cnt = Math.max(0, Math.trunc(row.cnt || 0))
-      if (!raw || cnt <= 0) continue
-      const builtin = builtinSourceIdFromRaw(raw)
-      if (builtin && builtin !== 'claude_code') {
-        counts.builtins[builtin] += cnt
-        continue
+    if (ownership) {
+      const parentById = new Map<string, string>()
+      if (sessionCols.has('parent_session_id')) {
+        for (const link of db.prepare('SELECT id, parent_session_id FROM sessions WHERE parent_session_id IS NOT NULL').all() as { id: string; parent_session_id: string | null }[]) {
+          const id = str(link.id).trim()
+          const parent = str(link.parent_session_id).trim()
+          if (id && parent) parentById.set(id, parent)
+        }
       }
-      const normalized = normalizeCustomSourceRaw(raw)
-      if (!normalized) continue
-      customMap.set(normalized, (customMap.get(normalized) ?? 0) + cnt)
+      const rows = db.prepare(`SELECT s.id AS id, LOWER(TRIM(${effectiveSourceSql})) AS raw FROM sessions s WHERE ${where.join(' AND ')}`).all(...params) as { id: string; raw: string | null }[]
+      for (const row of rows) {
+        const raw = str(row.raw).trim().toLowerCase()
+        if (!raw) continue
+        const builtin = builtinSourceIdFromRaw(raw)
+        const custom = builtin && builtin !== 'claude_code' ? null : normalizeCustomSourceRaw(raw)
+        if ((!builtin || builtin === 'claude_code') && !custom) continue
+        const owner = resolveStateDbRowOwner(str(row.id).trim(), ownership.webOwners, ownership.foreignOwners, local, parentById)
+        if (!personMaySee(ownership, owner)) continue
+        if (builtin && builtin !== 'claude_code') counts.builtins[builtin] += 1
+        else if (custom) customMap.set(custom, (customMap.get(custom) ?? 0) + 1)
+      }
+    } else {
+      const rows = db.prepare(`SELECT LOWER(TRIM(${effectiveSourceSql})) AS raw, COUNT(*) AS cnt FROM sessions s WHERE ${where.join(' AND ')} GROUP BY raw`).all(...params) as { raw: string | null; cnt: number }[]
+      for (const row of rows) {
+        const raw = str(row.raw).trim().toLowerCase()
+        const cnt = Math.max(0, Math.trunc(row.cnt || 0))
+        if (!raw || cnt <= 0) continue
+        const builtin = builtinSourceIdFromRaw(raw)
+        if (builtin && builtin !== 'claude_code') {
+          counts.builtins[builtin] += cnt
+          continue
+        }
+        const normalized = normalizeCustomSourceRaw(raw)
+        if (!normalized) continue
+        customMap.set(normalized, (customMap.get(normalized) ?? 0) + cnt)
+      }
     }
     counts.custom = [...customMap.entries()]
       .map(([raw, session_count]): DiscoveredCustomSource => ({
@@ -1304,8 +1371,10 @@ export function stateDbSidebarSourceCounts(dbPath: string, tombstones?: Readonly
         session_count,
       }))
       .sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id))
-    if (cache.size >= 32) cache.clear()
-    cache.set(cacheKey, counts)
+    if (!ownership) {
+      if (cache.size >= 32) cache.clear()
+      cache.set(cacheKey, counts)
+    }
     return cloneSidebarSourceCounts(counts)
   })
 }
@@ -1321,8 +1390,12 @@ export function stateDbWebDiagnosticIdsAsync(dbPath: string): Promise<string[]> 
 }
 
 /** TAL-3120: `stateDbSidebarSourceCounts` on the listing worker; degrades to empty counts when unreadable. */
-export function stateDbSidebarSourceCountsAsync(dbPath: string, tombstones?: readonly string[]): Promise<SidebarSourceCounts> {
-  return stateDbSessionReadAsync(emptySidebarSourceCounts(), 'stateDbSidebarSourceCounts', dbPath, tombstones)
+export function stateDbSidebarSourceCountsAsync(
+  dbPath: string,
+  tombstones?: readonly string[],
+  ownership?: SidebarSourceOwnership,
+): Promise<SidebarSourceCounts> {
+  return stateDbSessionReadAsync(emptySidebarSourceCounts(), 'stateDbSidebarSourceCounts', dbPath, tombstones, ownership)
 }
 
 /** TAL-3120: `discoverCustomSources` on the listing worker; degrades to an empty list when unreadable. */

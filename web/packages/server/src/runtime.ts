@@ -409,6 +409,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     store,
     cliSessions: async (profile, o) => (await cliSessions.read(profile, o)),
     discoverCustomSources: (profile) => cliSessions.discoverCustomSources(profile),
+    sidebarSourceCounts: (profile, ownership) => cliSessions.sidebarSourceCounts(profile, ownership),
     claudeCode: new ClaudeCodeSessionSource(() => claudeCodeProjectsDir(env, home)),
     callerIsOwner,
     profileHome,
