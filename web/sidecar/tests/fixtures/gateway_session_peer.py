@@ -709,8 +709,6 @@ async def probe_frame_limit(home, peer, desc):
 
 
 async def probe_model(home, peer, desc):
-    from agent import prompt_cache_clock
-
     sidecar = SidecarProcess(home)
     viewer = SidecarProcess(home)
     try:
@@ -731,7 +729,7 @@ async def probe_model(home, peer, desc):
             assert frame["params"]["event"] == "snapshot", frame
             peer.release.set()
             picked_model = False
-            cache_cold = not hasattr(prompt_cache_clock, "prompt_cache_warm_until")
+            cache_cold = False
             while not (picked_model and cache_cold):
                 frame = await asyncio.to_thread(viewer.next_message, 20)
                 assert frame.get("id") != model_watch, f"the watch ended before the pick landed: {frame}"

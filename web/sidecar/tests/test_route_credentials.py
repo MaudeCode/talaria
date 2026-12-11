@@ -14,16 +14,13 @@ FIXTURE = pathlib.Path(__file__).parent / 'fixtures' / 'route-credential-switch.
 def test_real_agent_sends_no_old_endpoint_credential_to_a_new_route(tmp_path):
     script = textwrap.dedent('''
         import json, sys
-        from importlib import import_module
         from pathlib import Path
         from types import SimpleNamespace
         import httpx
         from talaria_sidecar.home import scoped_home
         from talaria_sidecar.methods import chat
-        from talaria_sidecar.runtime import moved_agent_module
         import agent.auxiliary_client as native_aux
-        # agent-shim: pre-module-move-test-imports
-        delegation = import_module(moved_agent_module("agent.subagents.config", "tools.delegate_tool_config"))
+        from agent.subagents import config as delegation
 
         home = Path(sys.argv[1]); home.mkdir()
         fixture = json.loads(Path(sys.argv[2]).read_text())

@@ -11,12 +11,13 @@ from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, isolated_env, requir
 
 FIXTURE = Path(__file__).resolve().parents[3] / 'contracts/fixtures/tool-presentations.json'
 
-# Agent v0.23.6 moved these core registrations into the opt-in Feishu plugin.
-FEISHU_TOOLS = {
+# Tools only an older supported release registers, by release. They stay in the table while that release is supported.
+OLDER_RELEASE_TOOLS: dict[str, set[str]] = {}
+# Agent v0.23.6 moved these core registrations into the opt-in Feishu plugin; their generic presentations stay listed.
+OPT_IN_PLUGIN_TOOLS = {
     'feishu_doc_read', 'feishu_drive_add_comment', 'feishu_drive_list_comment_replies',
     'feishu_drive_list_comments', 'feishu_drive_reply_comment',
 }
-OLDER_RELEASE_TOOLS = {'v0.23.5': FEISHU_TOOLS}
 
 PROBE = 'import json, model_tools\nfrom tools.registry import registry\nprint(json.dumps(sorted(registry.get_all_tool_names())))'
 
@@ -30,9 +31,9 @@ def coverage_errors(registered: set[str], listed: set[str], *, newest: bool) -> 
     errors = [f'Agent tool `{name}` has no Talaria presentation: add it to TOOL_PRESENTATIONS (generic until its view ships) '
               'and file a display ticket' for name in sorted(registered - listed)]
     if newest:
-        older = set().union(*OLDER_RELEASE_TOOLS.values())
+        retained = set().union(*OLDER_RELEASE_TOOLS.values(), OPT_IN_PLUGIN_TOOLS)
         errors += [f'TOOL_PRESENTATIONS lists `{name}`, which the newest supported Agent does not register: remove it, or list it '
-                   'under the older supported release that still does in OLDER_RELEASE_TOOLS' for name in sorted(listed - registered - older)]
+                   'under the older supported release that still does in OLDER_RELEASE_TOOLS' for name in sorted(listed - registered - retained)]
     return errors
 
 
@@ -46,14 +47,16 @@ def test_a_new_or_dropped_agent_tool_fails_with_its_fix(monkeypatch) -> None:
     assert coverage_errors({'terminal'}, listed, newest=True) == [
         'TOOL_PRESENTATIONS lists `read_file`, which the newest supported Agent does not register: remove it, or list it '
         'under the older supported release that still does in OLDER_RELEASE_TOOLS']
-    # A tool an older supported release still registers stays listed.
+    # A tool an older supported release or an opt-in plugin still registers stays listed.
     monkeypatch.setitem(OLDER_RELEASE_TOOLS, 'v0.0.0', {'retired_tool'})
     assert coverage_errors({'terminal'}, {'terminal', 'retired_tool'}, newest=True) == []
+    assert coverage_errors({'terminal'}, {'terminal', 'feishu_doc_read'}, newest=True) == []
 
 
 def test_older_release_tools_leave_with_their_release() -> None:
     supported = {release['releaseTag'] for release in supported_releases()}
     listed = set(json.loads(FIXTURE.read_text()))
+    assert OPT_IN_PLUGIN_TOOLS <= listed
     for tag, tools in OLDER_RELEASE_TOOLS.items():
         assert tag in supported, f'Agent {tag} left support: remove its entry from OLDER_RELEASE_TOOLS'
         assert tools <= listed

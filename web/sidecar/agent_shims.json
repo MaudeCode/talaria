@@ -19,17 +19,6 @@
       ]
     },
     {
-      "id": "pre-module-move-test-imports",
-      "lastRequired": "0.23.5",
-      "summary": "The approval queue, consent prompt, approval context, delegation config and bridge dispatch test probes use their old module paths on Agent v0.23.5.",
-      "tests": [
-        "web/sidecar/tests/approval_entry_fixture.py",
-        "web/sidecar/tests/probe_mcp_cost_policy.py",
-        "web/sidecar/tests/test_chat_toolsets.py",
-        "web/sidecar/tests/test_route_credentials.py"
-      ]
-    },
-    {
       "id": "owner-bot-delivery-list",
       "lastRequired": "0.23.2",
       "path": "update",
@@ -45,14 +34,6 @@
       "summary": "A gateway owner on Agent v0.23.0 has no session-transcript-v1; its stored reads are refused as owner_transcript_unsupported until that owner updates.",
       "tests": [
         "web/sidecar/tests/test_gateway_sessions.py"
-      ]
-    },
-    {
-      "id": "prompt-cache-warm-until",
-      "lastRequired": "0.23.5",
-      "summary": "Agent v0.23.5 has no prompt_cache_warm_until or stored_prompt_cache_warm_until, so a chat has no prompt-cache deadline there.",
-      "tests": [
-        "web/sidecar/tests/test_context_detail.py"
       ]
     },
     {

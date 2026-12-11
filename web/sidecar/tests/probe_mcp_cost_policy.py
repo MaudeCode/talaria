@@ -8,8 +8,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, sys.argv[1])
 from approval_entry_fixture import patch_elicitation_consent
+from approval import context as approval_context
 from talaria_sidecar.methods.mcp import cost_policies
-from talaria_sidecar.runtime import agent_mcp, agent_mcp_state, agent_module
+from talaria_sidecar.runtime import agent_mcp, agent_mcp_state
 
 costs, handlers = agent_mcp("costs"), agent_mcp("handlers")
 _server_key = agent_mcp("scope")._server_key
@@ -47,8 +48,6 @@ answers = []
 def deny(*args, **kwargs):
     answers.append(args)
     return 'decline'
-# agent-shim: pre-module-move-test-imports
-approval_context = agent_module("approval.context", "tools.approval_context")
 with patch.object(approval_context, 'get_current_session_key', return_value='synthetic-chat'), patch_elicitation_consent(deny):
     assert handlers._trust_gate_check('synthetic-paid', 'search') is None
     refusal = handlers._trust_gate_check('synthetic-paid', 'search')

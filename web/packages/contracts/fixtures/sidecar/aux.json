@@ -83,15 +83,6 @@
             "label": "Voice chat",
             "description": "spoken voice-mode replies",
             "inherit_from": null,
-            "reasoning_effort": "none",
-            "effective": null,
-            "takes_reasoning": true
-          },
-          {
-            "key": "skills_hub",
-            "label": "Skills hub",
-            "description": "skills search/install",
-            "inherit_from": null,
             "reasoning_effort": "",
             "effective": null,
             "takes_reasoning": true
@@ -127,6 +118,15 @@
             "key": "curator",
             "label": "Curator",
             "description": "skill-usage review pass",
+            "inherit_from": null,
+            "reasoning_effort": "",
+            "effective": null,
+            "takes_reasoning": true
+          },
+          {
+            "key": "group_router",
+            "label": "Group router",
+            "description": "who answers in auto-routed Group Chats",
             "inherit_from": null,
             "reasoning_effort": "",
             "effective": null,

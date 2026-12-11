@@ -1,4 +1,4 @@
-"""Generate a state.db snapshot of two safety-refused chats as the released, unmodified Agent v0.23.5 stores them (TAL-2057).
+"""Generate a state.db snapshot of two safety-refused chats as a released, unmodified Agent stores them (TAL-2057).
 
 Usage: <agent-python> generate-content-refused.py <agent-checkout>
 No model calls, account data or live store; fixed IDs and clock make the fixture reproducible. Both refusals are written by the
@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -23,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="tal2057-content-refused-") as home:
     from persistence.conversation.sessions import NewSession
     from persistence_assembly import open_persistence, profile_scope
     from agent.turn_failure_copy import CONTENT_REFUSED_NOTICE, FAILED_TURN_DISPLAY_KIND
+    from hermes_cli.version_info import get_version_info
 
     path = Path(home) / "state.db"
     scope = profile_scope(home=Path(home))
@@ -68,6 +70,7 @@ with tempfile.TemporaryDirectory(prefix="tal2057-content-refused-") as home:
         tables = ("sessions", "messages", "system_prompts")
         definitions = [row[0] for row in conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name IN (?, ?, ?) AND type IN ('table', 'index') AND sql IS NOT NULL ORDER BY type DESC, name", tables)]
         inserts = [f'INSERT INTO "{table}" VALUES({",".join(sql_value(v) for v in row)});' for table in tables for row in conn.execute(f'SELECT * FROM "{table}" ORDER BY rowid')]
-    fixture = {"agentRevision": "a428f5344f777ccafe389c79d5b09384abef1437", "agentRelease": "v0.23.5", "notice": CONTENT_REFUSED_NOTICE,
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=agent, text=True).strip()
+    fixture = {"agentRevision": revision, "agentRelease": f"v{get_version_info().base_version}", "notice": CONTENT_REFUSED_NOTICE,
                "schema": (";\n".join(definitions) + ";").splitlines(), "inserts": inserts}
     Path(__file__).with_name("content-refused.json").write_text(json.dumps(fixture, indent=2) + "\n")

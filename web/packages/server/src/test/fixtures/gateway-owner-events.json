@@ -1,6 +1,6 @@
 {
-  "release": "v0.23.5",
-  "revision": "a428f5344f777ccafe389c79d5b09384abef1437",
+  "release": "v1.0.1",
+  "revision": "1432f26bd6df5474ce36fb3c77acf4555de283c7",
   "events": [
     {
       "authority_epoch": 1,
@@ -139,6 +139,53 @@
       "authority_epoch": 1,
       "execution_generation": 1,
       "admission_id": "native-input",
+      "type": "subagent.thinking",
+      "session_id": "native-detail-session",
+      "payload": {
+        "goal": "Inspect the supplied facts",
+        "task_count": 1,
+        "task_index": 0,
+        "subagent_id": "detail-child",
+        "child_session_id": "detail-child-session",
+        "delegation_id": "detail-delegation",
+        "depth": 0,
+        "model": "owner-fixture",
+        "tool_count": 0,
+        "text": "Owner detail complete."
+      },
+      "replay_epoch": "detail-replay-epoch"
+    },
+    {
+      "authority_epoch": 1,
+      "execution_generation": 1,
+      "admission_id": "native-input",
+      "type": "subagent.complete",
+      "session_id": "native-detail-session",
+      "payload": {
+        "goal": "Inspect the supplied facts",
+        "task_count": 1,
+        "task_index": 0,
+        "subagent_id": "detail-child",
+        "child_session_id": "detail-child-session",
+        "delegation_id": "detail-delegation",
+        "depth": 0,
+        "model": "owner-fixture",
+        "tool_count": 0,
+        "input_tokens": 20,
+        "output_tokens": 10,
+        "reasoning_tokens": 0,
+        "api_calls": 1,
+        "text": "Owner detail complete.",
+        "status": "completed",
+        "summary": "Owner detail complete.",
+        "duration_seconds": 1.0
+      },
+      "replay_epoch": "detail-replay-epoch"
+    },
+    {
+      "authority_epoch": 1,
+      "execution_generation": 1,
+      "admission_id": "native-input",
       "type": "session.usage",
       "session_id": "native-detail-session",
       "payload": {
@@ -191,53 +238,6 @@
       "authority_epoch": 1,
       "execution_generation": 1,
       "admission_id": "native-input",
-      "type": "subagent.thinking",
-      "session_id": "native-detail-session",
-      "payload": {
-        "goal": "Inspect the supplied facts",
-        "task_count": 1,
-        "task_index": 0,
-        "subagent_id": "detail-child",
-        "child_session_id": "detail-child-session",
-        "delegation_id": "detail-delegation",
-        "depth": 0,
-        "model": "owner-fixture",
-        "tool_count": 0,
-        "text": "Owner detail complete."
-      },
-      "replay_epoch": "detail-replay-epoch"
-    },
-    {
-      "authority_epoch": 1,
-      "execution_generation": 1,
-      "admission_id": "native-input",
-      "type": "subagent.complete",
-      "session_id": "native-detail-session",
-      "payload": {
-        "goal": "Inspect the supplied facts",
-        "task_count": 1,
-        "task_index": 0,
-        "subagent_id": "detail-child",
-        "child_session_id": "detail-child-session",
-        "delegation_id": "detail-delegation",
-        "depth": 0,
-        "model": "owner-fixture",
-        "tool_count": 0,
-        "input_tokens": 20,
-        "output_tokens": 10,
-        "reasoning_tokens": 0,
-        "api_calls": 1,
-        "text": "Owner detail complete.",
-        "status": "completed",
-        "summary": "Owner detail complete.",
-        "duration_seconds": 1.0
-      },
-      "replay_epoch": "detail-replay-epoch"
-    },
-    {
-      "authority_epoch": 1,
-      "execution_generation": 1,
-      "admission_id": "native-input",
       "type": "message.complete",
       "session_id": "native-detail-session",
       "payload": {
@@ -271,14 +271,14 @@
             1,
             2,
             3,
-            4
+            6
           ],
           "complete": true,
           "user_row_id": 1,
           "user_row_ids": [
             1
           ],
-          "final_assistant_row_id": 4,
+          "final_assistant_row_id": 6,
           "submission_id": "detail-input"
         }
       },

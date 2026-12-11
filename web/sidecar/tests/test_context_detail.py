@@ -249,7 +249,6 @@ out['route_changed'] = read(window(moved), 1000.0)
 compressed = turn(anthropic(), marked('1h'), write(t1h=4096), 1000.0)
 compressed.context_compressor.compression_count = 1
 out['compacted'] = read(window(compressed), 1000.0)
-out['has_live_cache'] = hasattr(clock, 'prompt_cache_warm_until')  # agent-shim: prompt-cache-warm-until (v0.23.6+)
 # A native warmer can renew a populated prefix between turns. Use the Agent's clock to fold that touch.
 turn(live, marked('1h'), write(t1h=4096), 1050.0)
 out['live_cache'] = [_usage(a).get('prompt_cache_warm_until') for a in (live, moved, compressed, unobserved)]
@@ -303,7 +302,7 @@ def test_context_detail_projects_the_agents_prompt_cache_window(hermes_home):
     assert windows['invalid'] == [{**unknown, 'reason': 'invalid'}] * 5
     assert windows['odd_reason'] == {**unknown, 'reason': 'no_published_window'}
     assert windows['odd_tier'] == {**warm, 'tier': None}
-    assert windows['live_cache'] == ([4650.0, 0.0, 0.0, None] if windows['has_live_cache'] else [None] * 4)
+    assert windows['live_cache'] == [4650.0, 0.0, 0.0, None]
     assert 's1' not in json.dumps({k: v for k, v in windows.items() if k != 'saved'})
 
     # A chat with no resident Agent reads its saved clock, checked by the Agent against the stored generation and session.
@@ -328,10 +327,10 @@ def test_context_detail_projects_the_agents_prompt_cache_window(hermes_home):
         seed('stored')
         # The synthetic send time is long past, so the Agent's own rule classifies it at the real read time.
         assert {k: window()[k] for k in ('state', 'confidence', 'tier')} == {'state': 'expired', 'confidence': 'proven', 'tier': '1h'}
-        assert deadline() == ({'prompt_cache_warm_until': event['estimated_until']} if windows['has_live_cache'] else {})
+        assert deadline() == {'prompt_cache_warm_until': event['estimated_until']}
         seed('stored', generation=7)
         assert (window()['state'], window()['reason']) == ('unknown', 'compacted')
-        assert deadline() == ({'prompt_cache_warm_until': 0} if windows['has_live_cache'] else {})
+        assert deadline() == {'prompt_cache_warm_until': 0}
         seed('stored', session_id='another')
         assert (window()['state'], window()['reason']) == ('unknown', 'session_rotated')
     finally:
