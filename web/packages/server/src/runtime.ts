@@ -5,7 +5,7 @@
 import { applyRedactionPolicy, redactString } from './redact.js'
 import { redactFeedbackText, reportIssue } from './feedback.js'
 import { usageRead } from './sessions/usage-read.js'
-import { SESSION_WAIT_DEFAULT_S, SIDECAR_METHODS, type ContextWindowSource, type PendingSteer, type RuntimeDescribe, type SessionGoal, type SessionNotice, type SidecarResult } from '@maudecode/talaria-web-contracts'
+import { AutoTitleTimingSchema, SESSION_WAIT_DEFAULT_S, SIDECAR_METHODS, type ContextWindowSource, type PendingSteer, type RuntimeDescribe, type SessionGoal, type SessionNotice, type SidecarResult } from '@maudecode/talaria-web-contracts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { pinnedFetch, systemDnsLookup } from './http/pinned.js'
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
@@ -707,6 +707,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     providerLabel: (profile, provider) => catalog.providerLabel(profileHome(profile ?? activeProfile()), provider),
     language: () => { try { return str(settings.peekValue('language')) || 'en' } catch { return 'en' } },
     titleRefreshEvery: () => { try { const every = Number(settings.peek().auto_title_refresh_every); return Number.isInteger(every) && every > 0 ? every : 0 } catch { return 0 } },
+    autoTitleTiming: () => { try { return AutoTitleTimingSchema.catch('both').parse(settings.peek().auto_title_timing) } catch { return 'both' } },
     env,
     hermesHome: config.hermesHome,
     // Python `display_hermes_home`: the home shown to the model, `~`-relative when it sits under $HOME.

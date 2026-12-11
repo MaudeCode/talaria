@@ -161,13 +161,16 @@ it('shows the saved send rule, enabled, past phone width (TAL-2160)', async () =
   for (const radio of within(group).getAllByRole('radio')) expect(radio).toBeEnabled()
 })
 
-it('names each title refresh option with its unit and disables it while the profile generates no titles (TAL-2160)', async () => {
+it.each([
+  ['Name new chats', ['Off', 'When sent', 'After first reply', 'When sent, then refine']],
+  ['Refresh chat titles', ['Never', 'Every 5 exchanges', 'Every 10 exchanges', 'Every 20 exchanges']],
+])('names each %s option and disables it while the profile generates no titles (TAL-2160, TAL-3130)', async (name, options) => {
   const qc = await setup()
-  await user.click(screen.getByRole('combobox', { name: 'Refresh chat titles' }))
-  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Never', 'Every 5 exchanges', 'Every 10 exchanges', 'Every 20 exchanges'])
+  await user.click(screen.getByRole('combobox', { name }))
+  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(options)
   await user.keyboard('{Escape}')
   act(() => qc.setQueryData(keys.settings, { ...initial, auto_title_refresh_available: false }))
-  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Refresh chat titles' })).toHaveAttribute('data-disabled'))
+  await waitFor(() => expect(screen.getByRole('combobox', { name })).toHaveAttribute('data-disabled'))
 })
 
 it('shows the output limit a turn uses when the profile sets none (TAL-2160)', async () => {

@@ -1194,6 +1194,11 @@ frames bumps it. The sidecar refuses to start on a mismatch. Both the fake
 sidecar and the real one are tested against the same fixtures, so a drift
 between them is a failing test, not a runtime surprise.
 
+RPC v116 adds `chat.prompt_policy` (TAL-3130): whether a plugin or consented
+shell hook in the profile handles `pre_llm_call`. The server names a new chat
+from the sent message before the turn only when none does, since such a hook can
+withhold the prompt from every model.
+
 RPC v114 drops `supported` from `plugins.idle_tasks`, `available` from
 `providers.fallback_check` and `inherit_credentials` from `profiles.list`; every
 supported Agent has them (TAL-2967).

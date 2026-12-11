@@ -33,6 +33,8 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
 
     public internal(set) var agentApprovals: Bool?
     public internal(set) var compressionPrepareAhead: Bool?
+    /// TAL-3130: when a new chat gets its generated title (`off`, `on_send`, `after_reply`, `both`); nil from an older server.
+    public internal(set) var autoTitleTiming: String?
     public internal(set) var autoTitleRefreshEvery: String?
     public internal(set) var autoApplyUpdates: Bool?
     public internal(set) var summarizeUpdatesAutomatically: Bool?
@@ -55,7 +57,7 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
     public internal(set) var talkThinkingSound: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case agentApprovals, compressionPrepareAhead, autoTitleRefreshEvery, autoApplyUpdates
+        case agentApprovals, compressionPrepareAhead, autoTitleTiming, autoTitleRefreshEvery, autoApplyUpdates
         case summarizeUpdatesAutomatically, updateChannel, agentUpdateChannel, ignoreAgentUpdates, updateChannels, continueInterruptedChats
         case activityCallDetails, liveActivityCurrentTool
         case botName
@@ -75,6 +77,7 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         agentApprovals = try? container.decodeIfPresent(Bool.self, forKey: .agentApprovals)
         compressionPrepareAhead = try? container.decodeIfPresent(Bool.self, forKey: .compressionPrepareAhead)
+        autoTitleTiming = container.decodeLossyStringIfPresent(forKey: .autoTitleTiming)
         autoTitleRefreshEvery = container.decodeLossyStringIfPresent(forKey: .autoTitleRefreshEvery)
         autoApplyUpdates = container.decodeLossyBoolIfPresent(forKey: .autoApplyUpdates)
         summarizeUpdatesAutomatically = container.decodeLossyBoolIfPresent(forKey: .summarizeUpdatesAutomatically)

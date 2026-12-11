@@ -12,7 +12,7 @@ import { withDocumentQueue } from './sessions/storage/document.js'
 import { resolveDefaultWorkspace, type Env } from './config.js'
 import { normalizeTrustedLinkHosts } from './links.js'
 import { DISPLAY_SETTING_DEFAULTS } from './sessions/display-settings.js'
-import { KanbanPinnedBoardsSchema, MODEL_FAVORITES_MAX, ModelFavoritesSchema, HiddenModelsSchema, QuotaChipWindowSchema, SidebarSourceDisplayModeSchema, WebUpdateChannelSchema, type BuiltinSidebarSourceId, type CustomSidebarSourceId, type ModelFavorite, type OutsideSourceSettingKey, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId, type SidebarSourceSetting } from '@maudecode/talaria-web-contracts'
+import { AutoTitleTimingSchema, KanbanPinnedBoardsSchema, MODEL_FAVORITES_MAX, ModelFavoritesSchema, HiddenModelsSchema, QuotaChipWindowSchema, SidebarSourceDisplayModeSchema, WebUpdateChannelSchema, type BuiltinSidebarSourceId, type CustomSidebarSourceId, type ModelFavorite, type OutsideSourceSettingKey, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId, type SidebarSourceSetting } from '@maudecode/talaria-web-contracts'
 import { isBuiltinSidebarSourceId, isValidSidebarSourceId } from './sessions/source-kind.js'
 import { normalizeAgentSessionSource, type DiscoveredCustomSource } from './sessions/state-db.js'
 
@@ -282,6 +282,7 @@ export function settingsDefaults(opts: { defaultWorkspace: string; botName: stri
     dashboard_plugins: {},
     sidebar_density: 'compact',
     auto_title_refresh_every: '0',
+    auto_title_timing: 'both',
     default_message_mode: 'steer',
     password_hash: null,
     auth_disabled_acknowledged: false,
@@ -302,6 +303,7 @@ const ENUM_VALUES: Record<string, Set<string>> = {
   font_size: new Set(['small', 'default', 'large', 'xlarge']),
   chat_width: new Set(['comfortable', 'wide', 'full']),
   auto_title_refresh_every: new Set(['0', '5', '10', '20']),
+  auto_title_timing: new Set(AutoTitleTimingSchema.options),
   default_message_mode: new Set(['queue', 'interrupt', 'steer']),
   chat_activity_display_mode: new Set(['compact_worklog', 'transparent_stream', 'hide_all_activity']),
   structured_code_default_view: new Set(['auto', 'on', 'off']),

@@ -723,6 +723,13 @@
         ""
       ]
     },
+    "tests/test_chat_prompt_policy.py::test_prompt_policy_reports_only_the_profiles_pre_llm_call_hook": {
+      "layer": "compatibility",
+      "reason": "TAL-3130: the supported Agent's real plugin discovery and has_hook must report a pre_llm_call veto hook for the profile that loads it and none for another profile; fakes cannot prove the native per-profile hook registry.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_chat_provider_routing.py::test_turns_carry_the_profile_provider_routing_and_rebuild_when_it_changes": {
       "layer": "compatibility",
       "reason": "The release's config must map provider_routing and openrouter.min_coding_score to the AIAgent OpenRouter kwargs the Agent CLI uses, and a routing edit must rebuild the cached agent.",

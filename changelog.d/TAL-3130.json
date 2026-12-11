@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Name new chats from the message you send, after the first reply, or both, with the Name new chats setting on Web and iOS.",
+      "highlight": true,
+      "components": ["web", "app"],
+      "announcement": {
+        "title": "Chats named as you send",
+        "description": "A new chat gets its title while the agent replies, then a sharper one once it answers.",
+        "icon": "chat"
+      }
+    }
+  ]
+}

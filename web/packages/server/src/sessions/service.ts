@@ -4135,9 +4135,14 @@ export function applySessionTitleRename(session: Session, rawTitle: unknown): st
   return title
 }
 
+/** TAL-3130: the on-send title the post-reply pass still refines (`auto_title_timing: both`), in `Session.extra`. */
+export const TENTATIVE_TITLE_KEY = 'auto_title_tentative'
+
+/** The session's title is a final generated one: no longer manual, and no longer a tentative on-send title. */
 export function markSessionTitleGenerated(session: Session): void {
   session.llm_title_generated = true
   session.manual_title = false
+  Reflect.deleteProperty(session.extra, TENTATIVE_TITLE_KEY)
 }
 
 /** The last user turn; an ask the safety filter refused (TAL-2057) is never one, as the Agent never rewinds to it. */

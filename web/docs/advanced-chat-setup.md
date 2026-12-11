@@ -55,6 +55,23 @@ When disabled:
 If the profile's `config.yaml` exists but cannot be read, automatic titling is
 skipped for that turn (`config_unavailable`) rather than assumed enabled.
 
+Settings › Chat › Name new chats (`auto_title_timing`) picks when a new chat
+gets its generated title:
+
+- `both` (default, "When sent, then refine"): a title from the sent message
+  arrives while the Agent replies, then the first exchange refines it once the
+  reply is done;
+- `on_send` ("When sent"): the title from the sent message is final;
+- `after_reply` ("After first reply"): one title from the first exchange once the
+  reply is done;
+- `off`: the provisional first-message title stays; the explicit regenerate
+  action and the adaptive refresh below still work.
+
+The title from the sent message runs only when no plugin or shell hook in the
+profile handles `pre_llm_call`, because such a hook can withhold the message
+from every model; with one loaded the chat is named after the reply. A rename
+made while either title is generated wins.
+
 The WebUI's `auto_title_refresh_every` setting remains a separate control for
 periodic refreshes of already-generated titles; it does not re-enable
 automatic generation when the auxiliary flag is off.

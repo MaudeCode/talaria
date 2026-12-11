@@ -148,6 +148,7 @@ exports[`preserves main JSON bytes for every document namespace and run-journal 
   "dashboard_plugins": {},
   "sidebar_density": "compact",
   "auto_title_refresh_every": "0",
+  "auto_title_timing": "both",
   "default_message_mode": "steer",
   "password_hash": null,
   "auth_disabled_acknowledged": false,

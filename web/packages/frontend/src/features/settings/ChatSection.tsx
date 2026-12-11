@@ -62,6 +62,7 @@ export function ChatSubPage({ page }: { page: ChatPage }) {
   const { settings } = useSettingField(FIELDS)
   if (settings.isPending) return <LoadingState />
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => { void settings.refetch() }} />
+  const titlesUnavailable = settings.data.auto_title_refresh_available === false ? { disabled: true, hint: m.settings_desc_auto_title_refresh_unavailable() } : {}
   return (
     <div className={SETTINGS_PAGE} data-section="chat" data-chat-page={page}>
       <div className="flex flex-col gap-2">
@@ -102,9 +103,14 @@ export function ChatSubPage({ page }: { page: ChatPage }) {
           <Toggle label={m.settings_label_token_speed()} settingKey="show_tps" />
           <Toggle label={m.settings_label_virtualize_transcript()} settingKey="virtualize_transcript" />
           <Toggle label={m.settings_label_session_endless_scroll()} settingKey="session_endless_scroll" fallback />
-          {/* TAL-2160: refresh rewrites only generated titles, so it waits on the profile's title generation. */}
-          <SettingSelect label={m.settings_label_auto_title_refresh()} id="settingsAutoTitleRefresh" settingKey="auto_title_refresh_every" fallback="0"
-            {...(settings.data.auto_title_refresh_available === false ? { disabled: true, hint: m.settings_desc_auto_title_refresh_unavailable() } : {})} options={[
+          {/* TAL-2160, TAL-3130: both title rows generate titles, so they wait on the profile's title generation. */}
+          <SettingSelect label={m.settings_label_auto_title_timing()} id="settingsAutoTitleTiming" settingKey="auto_title_timing" fallback="both" {...titlesUnavailable} options={[
+            { value: 'off', label: m.settings_auto_title_timing_off() },
+            { value: 'on_send', label: m.settings_auto_title_timing_on_send() },
+            { value: 'after_reply', label: m.settings_auto_title_timing_after_reply() },
+            { value: 'both', label: m.settings_auto_title_timing_both() },
+          ]} />
+          <SettingSelect label={m.settings_label_auto_title_refresh()} id="settingsAutoTitleRefresh" settingKey="auto_title_refresh_every" fallback="0" {...titlesUnavailable} options={[
               { value: '0', label: m.settings_auto_title_refresh_off() },
               ...['5', '10', '20'].map((n) => ({ value: n, label: m.settings_auto_title_refresh_every({ n }) })),
             ]} />

@@ -2009,7 +2009,8 @@ describe('chat turns through the sidecar', () => {
         expect((await json(result)).title).toBe('Session model title routing')
       }
       const calls = sidecar.calls.slice(before).filter((c) => c.method === 'aux.complete')
-      expect(calls).toHaveLength(route === 'first title' ? 1 : 2)
+      // The default names the chat when sent, then refines it after the reply: both first-title calls route the same way (TAL-3130).
+      expect(calls).toHaveLength(route === 'first title' ? 2 : 3)
       for (const call of calls) expect(call.params).toMatchObject({
         task: 'title_generation', main_runtime: { model: 'session-model', provider: 'session-provider' }, main_fallback: true,
       })
@@ -2379,6 +2380,111 @@ describe('chat turns through the sidecar', () => {
       await go()
       await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}&replay=1`, (f) => f.event === 'done')
     } finally { spy.mockRestore() }
+  })
+
+  describe('naming a new chat at its auto_title_timing (TAL-3130)', () => {
+    const SENT = 'Rollout plan'
+    const REFINED = 'Canary rollout plan'
+    let gate = deferred()
+    // The title prompt carries the reply only after the turn: the on-send pass gets SENT, the post-reply pass REFINED.
+    const titleFor = (params: Json): string => (str((params.messages as Json[])[1]?.content).includes('Assistant context') ? REFINED : SENT)
+    const auxCalls = (): number => sidecar.calls.filter((c) => c.method === 'aux.complete').length
+    const titles = (frames: SseFrame[]): unknown[] => frames.filter((f) => f.event === 'title').map((f) => (f.data as Json).title)
+    const start = async (mode: string): Promise<{ sid: string; stream: string }> => {
+      expect((await post(s, '/api/settings', { auto_title_timing: mode })).status).toBe(200)
+      const sid = await newSession(s)
+      const res = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'plan the rollout' }))
+      return { sid, stream: `/api/chat/stream?stream_id=${String(res.stream_id)}&replay=1` }
+    }
+    beforeEach(() => {
+      gate = deferred()
+      sidecar.respond('chat.prompt_policy', () => ({ pre_llm_call: false }))
+      // The Agent's turn answers only when the test opens the gate.
+      sidecar.respond('chat.start', async (params) => { await gate.promise; return completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Start with a canary.' }]) })
+      sidecar.respond('aux.complete', (params) => ({ model: 'aux', text: titleFor(params), usage: null }))
+    })
+    afterEach(async () => {
+      gate.resolve()
+      sidecar.respond('chat.prompt_policy', undefined)
+      sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Greeting exchange"', usage: null }))
+      expect((await post(s, '/api/settings', { auto_title_timing: 'both' })).status).toBe(200)
+    })
+
+    it.each([
+      ['off', [], 0, false],
+      ['on_send', [SENT], 1, true],
+      ['after_reply', [REFINED], 1, true],
+      ['both', [SENT, REFINED], 2, true],
+    ] as const)('%s streams titles %j', async (mode, expected, prompts, generated) => {
+      const before = auxCalls()
+      const { sid, stream } = await start(mode)
+      // On send, the title reaches the live stream while the Agent's turn is still held.
+      if (expected[0] === SENT) await s.sse(stream, (f) => f.event === 'title')
+      gate.resolve()
+      const frames = await s.sse(stream, (f) => f.event === 'stream_end')
+      expect(titles(frames)).toEqual(expected)
+      // The on-send title comes before `done`, the refined one after it.
+      const done = eventNames(frames).indexOf('done')
+      const at = (title: string): number => frames.findIndex((f) => f.event === 'title' && (f.data as Json).title === title)
+      expect(expected.map((title) => at(title) > done)).toEqual(expected.map((title) => title === REFINED))
+      expect(auxCalls() - before).toBe(prompts)
+      const saved = await s.deps.sessionStore.get(sid)
+      expect([saved.title, saved.llm_title_generated]).toEqual([expected.at(-1) ?? 'plan the rollout', generated])
+    })
+
+    it('keeps a rename made while the on-send title is generated', async () => {
+      const asked = deferred()
+      let answer: () => void = () => undefined
+      sidecar.respond('aux.complete', (params) => titleFor(params) === REFINED ? { model: 'aux', text: REFINED, usage: null }
+        : new Promise((resolve) => { answer = () => { resolve({ model: 'aux', text: SENT, usage: null }) }; asked.resolve() }))
+      const { sid, stream } = await start('both')
+      await asked.promise
+      expect((await post(s, '/api/session/rename', { session_id: sid, title: 'My rollout' })).status).toBe(200)
+      answer()
+      gate.resolve()
+      const frames = await s.sse(stream, (f) => f.event === 'stream_end')
+      expect(titles(frames)).toEqual([])
+      expect((await s.deps.sessionStore.get(sid)).title).toBe('My rollout')
+    })
+
+    it('refines after an on-send title that answers only once the reply is done', async () => {
+      let answer: () => void = () => undefined
+      sidecar.respond('aux.complete', (params) => titleFor(params) === REFINED ? { model: 'aux', text: REFINED, usage: null }
+        : new Promise((resolve) => { answer = () => { resolve({ model: 'aux', text: SENT, usage: null }) } }))
+      const { sid, stream } = await start('both')
+      gate.resolve()
+      await s.sse(stream, (f) => f.event === 'done')
+      answer()
+      const frames = await s.sse(stream, (f) => f.event === 'stream_end')
+      expect(titles(frames)).toEqual([SENT, REFINED])
+      const saved = await s.deps.sessionStore.get(sid)
+      expect([saved.title, saved.llm_title_generated]).toEqual([REFINED, true])
+    })
+
+    it('refines an on-send title on the next turn when the first turn failed', async () => {
+      gate.resolve()
+      sidecar.respond('chat.start', () => { throw new SidecarError('provider down', { condition: 'sidecar_error' }) })
+      const { sid, stream } = await start('both')
+      expect(titles(await s.sse(stream, (f) => f.event === 'apperror'))).toEqual([SENT])
+      sidecar.respond('chat.start', (params) => completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Start with a canary.' }]))
+      const next = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'try again' }))
+      const frames = await s.sse(`/api/chat/stream?stream_id=${String(next.stream_id)}&replay=1`, (f) => f.event === 'stream_end')
+      expect(titles(frames)).toEqual([REFINED])
+      const saved = await s.deps.sessionStore.get(sid)
+      expect([saved.title, saved.llm_title_generated]).toEqual([REFINED, true])
+    })
+
+    it.each([
+      ['a pre_llm_call hook can withhold it', () => ({ pre_llm_call: true })],
+      ['the sidecar cannot say', () => { throw new SidecarError('no policy', { condition: 'sidecar_error' }) }],
+    ] as const)('titles only after the reply when %s', async (_, policy) => {
+      sidecar.respond('chat.prompt_policy', policy)
+      const before = auxCalls()
+      const { stream } = await start('both')
+      gate.resolve()
+      const frames = await s.sse(stream, (f) => f.event === 'stream_end')
+      expect([auxCalls() - before, titles(frames)]).toEqual([1, [REFINED]])
+    })
   })
 
   it('a follow-up message is admitted as soon as the turn is done, while title generation is still running', async () => {
@@ -3818,7 +3924,9 @@ describe('chat turns through the sidecar', () => {
   it('an old turn finishing its title work does not clear the successor turn\'s pending prompts', async () => {
     const sid = await newSession(s)
     let releaseTitle: () => void = () => undefined
-    sidecar.respond('aux.complete', () => new Promise((resolve) => { releaseTitle = () => { resolve({ model: 'aux', text: 'Titled', usage: null }); } }))
+    // One gate parks every title call: the sent-message title and the refinement after the reply (TAL-3130).
+    const titleGate = new Promise<void>((resolve) => { releaseTitle = resolve })
+    sidecar.respond('aux.complete', async () => { await titleGate; return { model: 'aux', text: 'Titled', usage: null } })
     let releaseSecond: () => void = () => undefined
     let turn = 0
     sidecar.respond('chat.start', async (params, emit) => {

@@ -133,6 +133,11 @@ export function attachedTextPath(row: Row): string | null {
 
 const titleUserText = (row: Row): string => stripThinkingMarkup(userPromptText(messageText(row.content)))
 
+/** TAL-3130: a message just sent, before any reply, as the exchange the on-send title reads. */
+export function sentMessageSnippets(row: Row): ExchangeSnippets {
+  return [titleUserText(row).slice(0, TITLE_CONTEXT_CHARS), '', row]
+}
+
 /** `scanPastConsecutiveUsers` keeps scanning past queued opening user rows to the first complete pair (manual regenerate, #7543). */
 export function firstExchangeSnippets(messages: unknown[], opts: { scanPastConsecutiveUsers?: boolean } = {}): ExchangeSnippets {
   let opener: Row | null = null
