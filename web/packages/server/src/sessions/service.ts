@@ -50,7 +50,7 @@ import { redactString, redactText } from '../redact.js'
 import { workspaceDisplayName, type WorkspaceEntry, type WorkspaceRegistry } from '../workspace/workspaces.js'
 import { buildShareSnapshot, SHARE_MATERIALIZE_MAX_BYTES, shareAllowedRoots, shareAttachmentDir, shareEmbeddable, shareMediaPaths, ShareOwnedElsewhere, type SameConversation, type ShareStore } from './shares.js'
 import { attachmentKey, attachmentPrefix, blobKeyForPath, type BlobStore } from './storage/blobs.js'
-import { mediaAccessFor, mediaAccessResolver, resolveMediaAccess, mediaRefTarget, type MediaAccessBase } from '../workspace/media.js'
+import { isHostMediaCacheFile, mediaAccessFor, mediaAccessResolver, resolveMediaAccess, mediaRefTarget, type MediaAccessBase } from '../workspace/media.js'
 import { meshyDirectives, parseFileLinkDestination, projectMediaRefs, type MediaProjection, type MeshyDirective } from '../workspace/media-refs.js'
 import { isWithin } from '../workspace/paths.js'
 import { withSceneRowDiagramPreviews, withTranscriptDiagramPreviews } from './display-diagrams.js'
@@ -409,16 +409,22 @@ export class SessionService {
     const serverOwner = media ? await media.serverOwner() : false
     const access = media ? await resolveMediaAccess(mediaAccessFor(media.access, serverOwner, s.profile ?? null, s.session_id)) : null
     const localIo = media?.localIo(s.profile) ?? false
+    let sessionProfileHome: string | null = null
+    if (!localIo) {
+      try { sessionProfileHome = this.deps.profileHome(s.profile ?? this.deps.activeProfile()) } catch { sessionProfileHome = null }
+    }
     const served = new Map<string, string | null>()
     let anchor: ReturnType<typeof mediaAccessResolver> | null = null
     const localUrl = (path: string): string | null => {
-      if (!localIo || !access) return null
+      if (!access) return null
       if (served.has(path)) return served.get(path) ?? null
       let url: string | null = null
       try {
         const target = mediaRefTarget(path)
-        anchor ??= mediaAccessResolver(s, access)
-        if (anchor(target)) url = `./api/media?${new URLSearchParams({ path: target, session_id: s.session_id }).toString()}`
+        if (localIo || isHostMediaCacheFile(target, sessionProfileHome)) {
+          anchor ??= mediaAccessResolver(s, access)
+          if (anchor(target, target, localIo)) url = `./api/media?${new URLSearchParams({ path: target, session_id: s.session_id }).toString()}`
+        }
       } catch { /* an invalid path stays text */ }
       served.set(path, url)
       return url
@@ -432,7 +438,7 @@ export class SessionService {
       ? (() => { try { return realpathSync(previewWorkspace) } catch { return null } })()
       : null
     const htmlPreviewUrl = (path: string): string | null => {
-      if (!media || !anchor || !previewWorkspace) return null
+      if (!localIo || !media || !anchor || !previewWorkspace) return null
       try {
         const target = mediaRefTarget(path)
         if (!anchor(target, target, false)) return null

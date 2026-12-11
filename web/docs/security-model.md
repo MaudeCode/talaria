@@ -332,6 +332,13 @@ that `workspace/media.ts` `mediaAccessFor` derives from authority:
   wrote it as a `MEDIA:` reference (`sessionMediaGrant`).
 - Deny lists and hard-link checks always apply, and bytes are opened anchored
   at the authorizing root (`mediaPolicyDecider`, `serveFileBytes`).
+- On a remote-terminal profile (`profileSupportsLocalIo` false), `/api/media`
+  and transcript media projection serve only direct regular-file children of
+  that profile's host-owned `cache/{images,audio,videos,documents,screenshots}`
+  directories without symlink escape (`workspace/media.ts`
+  `isHostMediaCacheFile`), still subject to `mediaAccessFor`, `mediaAnchorRoot`,
+  deny lists, and hard-link checks; all other paths return 400
+  `remote_workspace_unsupported`.
 - Read-only local file previews (`GET /api/file?source=local`, `api/sessions-router.ts`)
   require a visible session on a local-I/O profile, authorize through the same
   `mediaAccessFor` + `mediaAccessResolver(..., allowSessionToken = false)` +
