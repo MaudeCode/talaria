@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "The chat API identifies files that support native previews and flags those over the preview size limit.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

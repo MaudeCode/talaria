@@ -21,7 +21,7 @@ import { HttpFailure } from './service.js'
 import { assetGrantValue, signAssetGrant } from '../auth/crypto.js'
 import { FileTooLargeError, NotFoundError, PathTraversalError, openAnchoredFd, safeResolveWs } from '../workspace/fs.js'
 import { resolvePathLikePython } from '../workspace/paths.js'
-import { readFilePreview, type FilePreview } from '../workspace/preview.js'
+import { mediaPreviewFields, readFilePreview, type FilePreview } from '../workspace/preview.js'
 import { OfficeError } from '../workspace/office.js'
 import { mimeFor } from '../workspace/media.js'
 
@@ -94,7 +94,7 @@ function fileFields(sessionId: string, rel: string, preview: FilePreview | null)
   // A file that decoded as text is text, whatever its extension's entry in the raw route's table says.
   const mime = preview?.mime ?? (mapped === 'application/octet-stream' && kind && hasText ? TEXT_MIME[kind] ?? 'text/plain' : mapped)
   const mediaKind = kind === 'image' || kind === 'audio' || kind === 'video' || kind === 'pdf' ? kind : mime.startsWith('model/') ? 'file' : null
-  if (mediaKind) return { mime, media: { url: rawUrl(sessionId, rel, 'inline'), name, mime, kind: mediaKind }, focus_path: null }
+  if (mediaKind) return { mime, media: { url: rawUrl(sessionId, rel, 'inline'), name, mime, kind: mediaKind, ...mediaPreviewFields(mime, preview?.size) }, focus_path: null }
   return { mime, media: null, focus_path: hasText ? rel : null }
 }
 
@@ -194,7 +194,7 @@ export class ShowBlocks {
     const { mime, media, focus_path } = fileFields(caller.session_id, rel, preview)
     const delivery: StoredDelivery = { mime, size: stat.size, ino: stat.ino, mtime_ms: stat.mtimeMs, ctime_ms: stat.ctimeMs, digest: await fileDigest(workspace, target).catch(() => { throw missing() }) }
     const id = await this.store(caller, 'file', title, { file: { path: rel, name, size: stat.size }, media, focus_path, delivery })
-    return { block_id: id, url: `/session/${encodeURIComponent(caller.session_id)}`, kind: 'file', title, size: stat.size, media: media ?? { url: rawUrl(caller.session_id, rel, 'download'), name, mime, kind: 'file' } }
+    return { block_id: id, url: `/session/${encodeURIComponent(caller.session_id)}`, kind: 'file', title, size: stat.size, media: media ?? { url: rawUrl(caller.session_id, rel, 'download'), name, mime, kind: 'file', ...mediaPreviewFields(mime, stat.size) } }
   }
 
   /** A path inside the caller's workspace by the `/api/file` rules (symlinks resolved), else `outside`. */

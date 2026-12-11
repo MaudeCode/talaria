@@ -574,10 +574,6 @@ function mediaPolicyDecider(deps: MediaPolicyDeps<string | null>): (target: stri
   }
   const workspace = safeWorkspace(deps.activeWorkspace())
   return (target, real) => {
-    try {
-      const st = statSync(target)
-      if (st.isFile() && st.nlink > 1) return 'media file has multiple hard links'
-    } catch { /* a missing path is not a hard link */ }
     const normalized = real.toLowerCase()
     if (legacySnapshotDir && isWithin(normalized, legacySnapshotDir)) return 'legacy media snapshot store is internal'
     if (denyDirs.some((dir) => isWithin(normalized, dir))) return 'denied state subdir'
@@ -675,10 +671,10 @@ export function mediaRefTarget(ref: string): string {
 /**
  * The `/api/media` decision that needs no session, for resolved targets: the root that authorizes one (which also
  * anchors the open, so a component replaced by a symlink after the check fails the descriptor walk), null when the path
- * is denied, or undefined when only a session-token grant could still authorize it. Everything but the target is
+ * is denied, or an undefined root when only a session-token grant could still authorize it. Everything but the target is
  * resolved once, so one session's references share it.
  */
-function mediaRootDecider(deps: MediaAccessDeps<string | null>): (target: string, real: string) => string | null | undefined {
+function mediaRootDecider(deps: MediaAccessDeps<string | null>): (target: string, real: string) => { root: string | undefined; size: number | null } | null {
   const baseHermes = join(deps.home, '.hermes')
   const caller = deps.caller
   const allowedRoots: string[] = caller ? [caller.profileHome] : [deps.hermesHome, baseHermes]
@@ -709,8 +705,17 @@ function mediaRootDecider(deps: MediaAccessDeps<string | null>): (target: string
   const denyReason = mediaPolicyDecider(deps.policy)
   return (target, real) => {
     if (denyReason(target, real)) return null
-    for (const root of resolvedRoots) if (isWithin(target, root) && !(root === profileHome && fenced.some((dir) => isWithin(target, dir)))) return root
-    return SESSION_MEDIA_TOKEN_TYPES.has(mimeFor(target)) ? undefined : null
+    // Reuse the hard-link check for preview size. A missing file can still have a media URL.
+    let size: number | null = null
+    try {
+      const st = statSync(target)
+      if (st.isFile()) {
+        if (st.nlink > 1) return null
+        size = st.size
+      }
+    } catch { /* size unknown */ }
+    for (const root of resolvedRoots) if (isWithin(target, root) && !(root === profileHome && fenced.some((dir) => isWithin(target, dir)))) return { root, size }
+    return SESSION_MEDIA_TOKEN_TYPES.has(mimeFor(target)) ? { root: undefined, size } : null
   }
 }
 
@@ -718,13 +723,14 @@ function mediaRootDecider(deps: MediaAccessDeps<string | null>): (target: string
  * `mediaRootDecider`, then the file's own directory for a session-token grant. `real` defaults to the target for a
  * caller holding `mediaRefTarget`'s result.
  */
-export function mediaAccessResolver(session: Session | null, deps: MediaAccessDeps<string | null>): (target: string, real?: string, allowSessionToken?: boolean) => string | null {
+export function mediaAccessResolver(session: Session | null, deps: MediaAccessDeps<string | null>): (target: string, real?: string, allowSessionToken?: boolean) => { root: string; size: number | null } | null {
   const decide = mediaRootDecider(deps)
   const sessionGrants = sessionMediaGrant(session)
   return (target, real = target, allowSessionToken = true) => {
-    const root = decide(target, real)
-    if (root !== undefined) return root
-    return allowSessionToken && sessionGrants(target, real) ? dirname(target) : null
+    const access = decide(target, real)
+    if (!access) return null
+    const root = access.root ?? (allowSessionToken && sessionGrants(target, real) ? dirname(target) : null)
+    return root ? { root, size: access.size } : null
   }
 }
 
@@ -736,7 +742,8 @@ export async function resolveMediaAccess(deps: MediaAccessDeps): Promise<MediaAc
 /** One `/api/media` decision: see `mediaRootDecider`. A session given as a function is loaded only when its transcript can decide. */
 export async function mediaAnchorRoot(target: string, session: Session | null | (() => Promise<Session | null>), deps: MediaAccessDeps): Promise<string | null> {
   const real = realOrResolved(target)
-  const root = mediaRootDecider(await resolveMediaAccess(deps))(target, real)
-  if (root !== undefined) return root
+  const access = mediaRootDecider(await resolveMediaAccess(deps))(target, real)
+  if (!access) return null
+  if (access.root !== undefined) return access.root
   return sessionMediaGrant(typeof session === 'function' ? await session() : session)(target, real) ? dirname(target) : null
 }

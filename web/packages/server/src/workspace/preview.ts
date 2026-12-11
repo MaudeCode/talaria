@@ -26,13 +26,18 @@ function mediaKind(mime: string): MediaPreviewKind | null {
   return null
 }
 
-function mediaPreviewFields(preview: MediaPreviewKind, mime: string, size: number) {
-  return { preview, mime, preview_too_large: preview !== 'image' && size > MAX_MEDIA_PREVIEW_BYTES }
+/** Native preview metadata for files and transcript media. Remote and unavailable sizes are unknown. */
+export function mediaPreviewFields(mime: string, size: number | null = null) {
+  return previewFields(mediaKind(mime), size)
+}
+
+function previewFields<T extends MediaPreviewKind | null>(preview: T, size: number | null) {
+  return { preview, preview_too_large: preview !== null && preview !== 'image' && size !== null && size > MAX_MEDIA_PREVIEW_BYTES }
 }
 
 /** The read and save routes return the same document preview after bounded Office extraction. */
 export function officeFilePreview(office: OfficePreview) {
-  return { ...office, ...mediaPreviewFields('document', mimeFor(office.path), office.size) }
+  return { ...office, mime: mimeFor(office.path), ...previewFields('document', office.size) }
 }
 
 export function readFilePreview(workspace: string, rel: string, opts: { revision?: boolean; denyHardLinks?: boolean } = {}): FilePreview {
@@ -47,7 +52,7 @@ export function readFilePreview(workspace: string, rel: string, opts: { revision
       const office = officeFilePreview(previewOffice(rel, file.bytes))
       return { ...office, ...(opts.revision && office.editable ? { revision: file.revision } : {}) }
     }
-    return { ...file, path: rel, ...mediaPreviewFields(media, mime, file.size) }
+    return { ...file, path: rel, mime, ...previewFields(media, file.size) }
   }
   const file = { ...readFileContent(workspace, rel, opts), preview_too_large: false }
   if (file.binary) return { ...file, preview: 'binary' }

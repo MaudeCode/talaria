@@ -65,7 +65,7 @@ describe('show blocks (TAL-1968)', () => {
     const image = await shown('file', { path: 'reports/funnel.png', title: 'Signup funnel' })
     expect(image.block).toEqual({
       block_id: image.reply.block_id, session_id: CALLER, kind: 'file', title: 'Signup funnel', created_at: clock, file: { path: 'reports/funnel.png', name: 'funnel.png', size: PNG.length },
-      media: { url: `./api/file/raw?session_id=${CALLER}&path=reports%2Ffunnel.png&inline=1`, name: 'funnel.png', mime: 'image/png', kind: 'image' }, focus_path: null, delivery: null,
+      media: { url: `./api/file/raw?session_id=${CALLER}&path=reports%2Ffunnel.png&inline=1`, name: 'funnel.png', mime: 'image/png', kind: 'image', preview: 'image', preview_too_large: false }, focus_path: null, delivery: null,
     })
     const raw = await s.get((image.block as { media: { url: string } }).media.url.slice(1))
     expect(raw.status).toBe(200)
@@ -173,7 +173,7 @@ describe('show blocks (TAL-1968)', () => {
       const { reply, block: shownPdf } = await delivered({ path: 'reports/week-45.pdf', title: 'Weekly report' })
       expect(ShowBlockSchema.parse(shownPdf)).toEqual({
         block_id: reply.block_id, session_id: CALLER, kind: 'file', title: 'Weekly report', created_at: clock, file: { path: 'reports/week-45.pdf', name: 'week-45.pdf', size: 31 },
-        media: { url: `./api/file/raw?session_id=${CALLER}&path=reports%2Fweek-45.pdf&inline=1`, name: 'week-45.pdf', mime: 'application/pdf', kind: 'pdf' }, focus_path: null,
+        media: { url: `./api/file/raw?session_id=${CALLER}&path=reports%2Fweek-45.pdf&inline=1`, name: 'week-45.pdf', mime: 'application/pdf', kind: 'pdf', preview: 'pdf', preview_too_large: false }, focus_path: null,
         delivery: { download_url: `./api/file/raw?session_id=${CALLER}&path=reports%2Fweek-45.pdf&download=1`, mime: 'application/pdf', changed: false },
       })
       const download = await s.get((shownPdf.delivery as { download_url: string }).download_url.slice(1))

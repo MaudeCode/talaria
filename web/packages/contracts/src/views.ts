@@ -17,7 +17,7 @@ import { ProposalRefSchema } from './proposals.js'
 import { ShowBlockRefSchema } from './show.js'
 import { TerminalRefSchema } from './terminal.js'
 import { DiffLineSchema } from './diff-line.js'
-import { DisplayMediaSchema } from './display-media.js'
+import { DisplayMediaSchema, FilePreviewKindSchema } from './display-media.js'
 import { ProviderPhaseSchema, RateLimitWaitSchema } from './run-status.js'
 import { AgentRefreshConfirmationSchema, AgentUpdateChannelSchema, AgentUpdateOperationSchema, CronRunNowRefusalSchema, KanbanTaskAgeSchema, RecoveryFailureReasonSchema } from './sidecar-shared.js'
 export { AgentUpdateChannelInputSchema, AgentUpdateChannelSchema, normalizeAgentChannel, parseAgentChannelInput, type AgentUpdateChannel, type AgentUpdateChannelInput } from './sidecar-shared.js'
@@ -384,7 +384,7 @@ export const BackgroundLinkSchema = z.object({
 })
 export type BackgroundLink = z.infer<typeof BackgroundLinkSchema>
 
-export { DisplayMediaSchema, type DisplayMedia } from './display-media.js'
+export { DisplayMediaSchema, FilePreviewKindSchema, type DisplayMedia, type FilePreviewKind } from './display-media.js'
 
 export const DiagramKindSchema = z.enum(['svg', 'mermaid'])
 export const TranscriptDiagramPreviewSchema = z.object({
@@ -1750,10 +1750,6 @@ export const FileSourceSchema = z.enum(['workspace', 'managed'])
 export const FileReadSourceSchema = z.enum(['workspace', 'managed', 'local'])
 const ManagedFileFields = { source: FileSourceSchema.describe('Which store the reply reads: workspace files or the session\'s managed buffers.'), read_only: z.boolean().optional(), write_semantics: z.literal('unconditional').optional() }
 export const DirListingSchema = z.looseObject({ ...ManagedFileFields, unavailable: z.boolean().optional(), path: z.string().optional(), entries: z.array(FileEntrySchema), signature: z.string().optional(), workspace: z.string().optional(), workspace_recovered: z.boolean().optional(), is_git: z.boolean().optional() })
-/** How a workspace file renders (TAL-566): media streams from `/api/file/raw`; text kinds carry `content`. `office` is a
- * `.docx`, `.xlsx` or `.pptx` file's extracted text (TAL-262). */
-export const FilePreviewKindSchema = z.enum(['text', 'markdown', 'csv', 'html', 'image', 'pdf', 'audio', 'video', 'binary', 'office', 'document'])
-export type FilePreviewKind = z.infer<typeof FilePreviewKindSchema>
 /** `table` is a `csv` preview's leading rows (header first); `table_truncated` says the file has more. `preview_url` is an
  * `html` preview's app-relative frame URL, under which the page's relative assets also resolve. */
 export const FileContentSchema = z.looseObject({ ...ManagedFileFields, name: z.string().optional(),

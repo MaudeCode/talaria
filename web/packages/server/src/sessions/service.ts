@@ -51,7 +51,7 @@ import { workspaceDisplayName, type WorkspaceEntry, type WorkspaceRegistry } fro
 import { buildShareSnapshot, SHARE_MATERIALIZE_MAX_BYTES, shareAllowedRoots, shareAttachmentDir, shareEmbeddable, shareMediaPaths, ShareOwnedElsewhere, type SameConversation, type ShareStore } from './shares.js'
 import { attachmentKey, attachmentPrefix, blobKeyForPath, type BlobStore } from './storage/blobs.js'
 import { isHostMediaCacheFile, mediaAccessFor, mediaAccessResolver, resolveMediaAccess, mediaRefTarget, type MediaAccessBase } from '../workspace/media.js'
-import { meshyDirectives, parseFileLinkDestination, projectMediaRefs, type MediaProjection, type MeshyDirective } from '../workspace/media-refs.js'
+import { meshyDirectives, parseFileLinkDestination, projectMediaRefs, type MediaProjection, type MediaRefResolver, type MeshyDirective } from '../workspace/media-refs.js'
 import { isWithin } from '../workspace/paths.js'
 import { withSceneRowDiagramPreviews, withTranscriptDiagramPreviews } from './display-diagrams.js'
 import { projectBindings, type ProjectStore } from '../projects.js'
@@ -413,21 +413,22 @@ export class SessionService {
     if (!localIo) {
       try { sessionProfileHome = this.deps.profileHome(s.profile ?? this.deps.activeProfile()) } catch { sessionProfileHome = null }
     }
-    const served = new Map<string, string | null>()
+    const served = new Map<string, ReturnType<MediaRefResolver['localMedia']>>()
     let anchor: ReturnType<typeof mediaAccessResolver> | null = null
-    const localUrl = (path: string): string | null => {
+    const localMedia: MediaRefResolver['localMedia'] = (path) => {
       if (!access) return null
       if (served.has(path)) return served.get(path) ?? null
-      let url: string | null = null
+      let item = null
       try {
         const target = mediaRefTarget(path)
         if (localIo || isHostMediaCacheFile(target, sessionProfileHome)) {
           anchor ??= mediaAccessResolver(s, access)
-          if (anchor(target, target, localIo)) url = `./api/media?${new URLSearchParams({ path: target, session_id: s.session_id }).toString()}`
+          const grant = anchor(target, target, localIo)
+          if (grant) item = { url: `./api/media?${new URLSearchParams({ path: target, session_id: s.session_id }).toString()}`, size: grant.size }
         }
       } catch { /* an invalid path stays text */ }
-      served.set(path, url)
-      return url
+      served.set(path, item)
+      return item
     }
     const workspace = s.workspace.trim() || null
     // Media access can authorize the report alone. A restricted viewer must also be able to use its workspace.
@@ -479,7 +480,7 @@ export class SessionService {
             } else if (access) {
               const target = mediaRefTarget(candidate)
               anchor ??= mediaAccessResolver(s, access)
-              const anchorRoot = anchor(target, target, false)
+              const anchorRoot = anchor(target, target, false)?.root
               if (anchorRoot && isWithin(target, anchorRoot) && target !== anchorRoot && statSync(target).isFile()) {
                 const params = new URLSearchParams({ session_id: s.session_id, source: 'local', path: target })
                 if (parsed.line !== null) params.set('line', String(parsed.line))
@@ -495,7 +496,7 @@ export class SessionService {
     // A scene's final answer usually repeats its row's text: each distinct text is parsed once.
     const projected = new Map<string, MediaProjection | null>()
     return (text) => {
-      if (!projected.has(text)) projected.set(text, projectMediaRefs(text, { workspace, localUrl, htmlPreviewUrl, fileLinkUrl }))
+      if (!projected.has(text)) projected.set(text, projectMediaRefs(text, { workspace, localMedia, htmlPreviewUrl, fileLinkUrl }))
       return projected.get(text) ?? null
     }
   }

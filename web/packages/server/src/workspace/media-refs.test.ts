@@ -5,7 +5,7 @@ const url = (path: string): string => `api/media?path=${encodeURIComponent(path)
 /** Serves every absolute path under `/tmp` or `/srv`, as the allow-list would; anything else is refused. */
 const resolver = (workspace: string | null = null, served = (p: string) => p.startsWith('/tmp/') || p.startsWith('/srv/')): MediaRefResolver & { asked: string[] } => {
   const asked: string[] = []
-  return { workspace, asked, localUrl: (path) => { asked.push(path); return served(path) ? url(path) : null } }
+  return { workspace, asked, localMedia: (path) => { asked.push(path); return served(path) ? { url: url(path), size: null } : null } }
 }
 const display = (text: string, r: MediaRefResolver = resolver()): string | null => projectMediaRefs(text, r)?.text ?? null
 const A = url('/tmp/a.png')
@@ -31,11 +31,11 @@ describe('projectMediaRefs (TAL-186)', () => {
     const projected = projectMediaRefs('A MEDIA:/tmp/a.png then MEDIA:/tmp/song.mp3, MEDIA:/tmp/clip.mp4 and file:///tmp/report.pdf\n![data](/tmp/data.zip) MEDIA:/tmp/a.png', resolver())
     expect(projected?.text).toBe(`A ![a.png](${A}) then [song.mp3](${url('/tmp/song.mp3')}), [clip.mp4](${url('/tmp/clip.mp4')}) and [report.pdf](${url('/tmp/report.pdf')})\n[data](${url('/tmp/data.zip')}) ![a.png](${A})`)
     expect(projected?.media).toEqual([
-      { url: A, name: 'a.png', mime: 'image/png', kind: 'image' },
-      { url: url('/tmp/song.mp3'), name: 'song.mp3', mime: 'audio/mpeg', kind: 'audio' },
-      { url: url('/tmp/clip.mp4'), name: 'clip.mp4', mime: 'video/mp4', kind: 'video' },
-      { url: url('/tmp/report.pdf'), name: 'report.pdf', mime: 'application/pdf', kind: 'pdf' },
-      { url: url('/tmp/data.zip'), name: 'data.zip', mime: 'application/octet-stream', kind: 'file' },
+      { url: A, name: 'a.png', mime: 'image/png', kind: 'image', preview: 'image', preview_too_large: false },
+      { url: url('/tmp/song.mp3'), name: 'song.mp3', mime: 'audio/mpeg', kind: 'audio', preview: 'audio', preview_too_large: false },
+      { url: url('/tmp/clip.mp4'), name: 'clip.mp4', mime: 'video/mp4', kind: 'video', preview: 'video', preview_too_large: false },
+      { url: url('/tmp/report.pdf'), name: 'report.pdf', mime: 'application/pdf', kind: 'pdf', preview: 'pdf', preview_too_large: false },
+      { url: url('/tmp/data.zip'), name: 'data.zip', mime: 'application/octet-stream', kind: 'file', preview: null, preview_too_large: false },
     ])
   })
 
@@ -73,7 +73,10 @@ describe('projectMediaRefs (TAL-186)', () => {
     const projected = projectMediaRefs('Generated MEDIA:https://cdn.example.test/output/image.png?variant=small and MEDIA:https://cdn.example.test/media/abc123', resolver())
     // TAL-2199: a remote image never loads by itself; an extensionless URL is a file either way.
     expect(projected?.text).toBe('Generated [image.png](https://cdn.example.test/output/image.png?variant=small) and [abc123](https://cdn.example.test/media/abc123)')
-    expect(projected?.media.map((m) => m.kind)).toEqual(['file', 'file'])
+    expect(projected?.media).toMatchObject([
+      { kind: 'file', preview: 'image', preview_too_large: false },
+      { kind: 'file', preview: null, preview_too_large: false },
+    ])
     for (const text of ['![data](data:image/png;base64,AAAA)', '![anchor](#figure-1)', '![empty]()', '![query](?v=2)', '![mail](mailto:a@example.test)', '<img src="data:image/png;base64,AAAA">', '<img src="./api/media?path=a&amp;b=1" alt="x">']) {
       expect(display(text, resolver('/srv/workspaces/app')), text).toBeNull()
     }
@@ -166,7 +169,7 @@ describe('projectMediaRefs (TAL-186)', () => {
     ])
     const r: MediaRefResolver = {
       workspace: '/ws',
-      localUrl: (p) => (p.startsWith('/tmp/') ? url(p) : null),
+      localMedia: (p) => (p.startsWith('/tmp/') ? { url: url(p), size: null } : null),
       fileLinkUrl: (raw) => {
         const parsed = parseFileLinkDestination(raw)
         if (!parsed) return null
@@ -226,7 +229,7 @@ describe('Meshy model directives (TAL-1514)', () => {
   it('projects a directive paragraph into one model item and removes the raw line from display text', () => {
     const projected = projectMediaRefs(`Saved it.\n\n::meshy-model{path="/tmp/robot.glb" task="${TASK}" title="Robot"}`, resolver())
     expect(projected?.media).toHaveLength(1)
-    expect(projected?.media[0]).toMatchObject({ kind: 'model', name: 'Robot', mime: 'model/gltf-binary' })
+    expect(projected?.media[0]).toMatchObject({ kind: 'model', name: 'Robot', mime: 'model/gltf-binary', preview: null, preview_too_large: false })
     expect(projected?.text).not.toContain('::meshy-model')
   })
 
