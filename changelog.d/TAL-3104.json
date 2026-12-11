@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The media endpoint no longer serves the Hermes Agent proxy token, its staging files, or the 1Password service-account env file.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

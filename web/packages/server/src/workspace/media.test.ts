@@ -310,7 +310,7 @@ describe('mediaAnchorRoot session MEDIA scan (TAL-573)', () => {
   })
 })
 
-describe('mediaAnchorRoot Agent credential stores (TAL-1809)', () => {
+describe('mediaAnchorRoot Agent credential stores (TAL-1809, TAL-3104)', () => {
   let base: string
   let hermesHome: string
   let deps: MediaAccessDeps
@@ -345,6 +345,7 @@ describe('mediaAnchorRoot Agent credential stores (TAL-1809)', () => {
       'credentials', 'credentials/token', '.anthropic_oauth.json', 'google_oauth_pending.json', 'auth/google_oauth.json', 'webhook_subscriptions.json',
       'pairing/approved.json', 'mcp-tokens/server.json', 'webapp/credential.json', 'browser-profile/Default/Cookies',
       'kanban.db', 'kanban.db-wal', 'kanban.db-shm', 'kanban.db-journal', 'state.db-journal',
+      'proxy_token', 'PROXY_TOKEN', '.proxy_token.a1b2c3.tmp', '.Proxy_Token.A1B2C3.TMP', '.op.env', '.OP.ENV',
     ])('refuses %s', async (relative) => {
       expect(await authorize(homePath, relative)).toBeNull()
     })
