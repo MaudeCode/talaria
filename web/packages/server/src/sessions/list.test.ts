@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, readdirSync, unlinkSync, utimesSync, writeFile
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { RunStatus } from '@maudecode/talaria-web-contracts'
 import { allSessions, buildSessionListPayload, sanitizeSessionRow, sessionListResponse, type ListParams, type ListPayload, type Row, type RuntimeOverlay } from './list.js'
 import * as sessionRows from './storage/row.js'
 import { bootTestServer, openStateDb, type TestServer, post, json } from '../test/harness.js'
@@ -46,9 +47,9 @@ describe('session-list storage reads (TAL-1226)', () => {
   })
 })
 
-function listed(stored: Row[], liveStreamIds: string[]): Row[] {
+function listed(stored: Row[], liveStreamIds: string[], statuses: Record<string, RunStatus> = {}): Row[] {
   const payload = { sessions: stored, sidebar_reference_sessions: [], archived_limit: null } as unknown as ListPayload
-  const overlay: RuntimeOverlay = { activeStreamIds: new Set(liveStreamIds), runningCronJobs: new Map(), live: () => undefined, attention: () => null }
+  const overlay: RuntimeOverlay = { activeStreamIds: new Set(liveStreamIds), runningCronJobs: new Map(), live: () => undefined, attention: () => null, runStatus: (id: string) => statuses[id] ?? null }
   return sessionListResponse(payload, overlay, false, 0, () => ({ workspace_name: null })).body.sessions
 }
 
@@ -107,10 +108,26 @@ describe('session-list row validation (TAL-1218)', () => {
   })
 })
 
+it('ships each live stream’s run status and clears stale and idle rows (TAL-2685)', () => {
+  const statuses = {
+    one: { phase: 'compressing' },
+    two: { phase: 'rate_limit_wait', wait: { provider: 'test', provider_label: 'Test', until: 123, until_kind: 'retry' } },
+    three: { phase: 'prompt_reading', progress_percent: 42 },
+    four: { phase: 'working' },
+  } satisfies Record<string, RunStatus>
+  const live = Object.keys(statuses)
+  const stored: Row[] = live.map((id) => ({ session_id: `chat-${id}`, active_stream_id: id }))
+  stored.push({ session_id: 'stale', active_stream_id: 'ended' }, { session_id: 'idle' })
+  const rows = listed(stored, live, { ...statuses, ended: { phase: 'working' } })
+  expect(Object.fromEntries(rows.map((r) => [r.session_id, r.run_status]))).toEqual({
+    'chat-one': statuses.one, 'chat-two': statuses.two, 'chat-three': statuses.three, 'chat-four': statuses.four, stale: null, idle: null,
+  })
+})
+
 describe('canonical session-list order (TAL-306)', () => {
   it('lists pinned rows first, then active rows, then newest sort_ts, then session id, and ships sort_ts', () => {
     const { stored, live_stream_ids: live, sessions } = fixture.session_list
-    const rows = listed(stored, live)
+    const rows = listed(stored, live, { 'tal306-run': { phase: 'compressing' } })
     // Pinned beats a streaming unpinned row; a pending prompt counts as active; a created_at-only row sorts by it.
     expect(rows).toEqual(sessions)
   })

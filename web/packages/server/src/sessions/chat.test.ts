@@ -1431,6 +1431,8 @@ describe('chat turns through the sidecar', () => {
       const current = ((await json(await s.get(`/api/session?session_id=${bufferedSid}`))).session as Json).run_status as Json
       expect(current).toMatchObject({ phase: 'working', current_tool: { kind: 'shell' } })
       expect(JSON.stringify(current)).not.toContain('synthetic-bearer')
+      const rows = (await json(await s.get('/api/sessions'))).sessions as Json[]
+      expect(rows.find((row) => row.session_id === bufferedSid)?.run_status).toEqual(current)
     } finally {
       release()
     }

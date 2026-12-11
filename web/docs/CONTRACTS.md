@@ -181,6 +181,11 @@ Evidence needed before claiming done:
 
 ## Contract changes
 
+`GET /api/sessions` and sidebar-filtered `GET /api/sessions/search` include
+the live stream's `run_status` on each row. It uses the same phases and tool
+redaction as session detail. Rows without a live stream or current status
+carry null. Older servers can omit the field.
+
 Chat detail, `GET /api/session/usage`, and chat metering may include
 `prompt_cache`. The server classifies the Agent's cache as `cold` or `live`,
 with an estimated Unix-seconds deadline and remaining duration for `live`.

@@ -623,6 +623,17 @@ it('pins the native handoff views and closes its request (TAL-2641)', async () =
     expect(SessionHandoffRequestSchema.safeParse(invalid).success).toBe(false)
 })
 
+it('validates run status on session rows while accepting older servers (TAL-2685)', async () => {
+  const { SessionRowSchema } = await import('./index.js')
+  const { session_list } = shared('fixtures/web-session.json') as { session_list: { sessions: Record<string, unknown>[] } }
+  const rows = SessionRowSchema.array().parse(session_list.sessions)
+  const live = rows.find((row) => row.is_streaming)!
+  expect(live.run_status).toEqual({ phase: 'compressing' })
+  const { run_status: _status, ...legacy } = live
+  expect(SessionRowSchema.parse(legacy)).toEqual(legacy)
+  expect(SessionRowSchema.safeParse({ ...live, run_status: { phase: 'prompt_reading', progress_percent: 101 } }).success).toBe(false)
+})
+
 it('pins sidebar source settings and collapsible groups (TAL-3120)', async () => {
   const { SettingsSchema, SidebarGroupSchema, SidebarSourceDisplayModeSchema, SidebarSourceSettingSchema, SessionRowSchema } = await import('./index.js')
   const fixture = shared('fixtures/sidebar-sources.json') as { sidebar_sources: unknown[]; sidebar_groups: unknown[] }

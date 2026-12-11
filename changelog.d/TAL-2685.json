@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "The session list API now reports when a chat is working, reading a prompt, compressing context or waiting for a provider rate limit.",
+      "components": ["web"],
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}

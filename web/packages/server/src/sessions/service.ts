@@ -224,8 +224,6 @@ export interface SessionServiceDeps {
     journalDegraded: (streamId: string) => boolean
     /** TAL-424: the live stream's pending steers, as clients show them. */
     pendingSteers?: (streamId: string) => PendingSteer[]
-    /** The live stream's server-selected presentation, else null. */
-    runStatus?: (streamId: string) => RunStatus | null
     liveToolProgress?: (streamId: string) => Record<string, unknown>[]
     liveTodoState?: (streamId: string) => Record<string, unknown> | null
     /** TAL-1006: the live stream's open compression span start (epoch seconds), else null. */
