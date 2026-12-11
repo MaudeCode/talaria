@@ -52,14 +52,18 @@ export function SettingSelect({ label, hint, settingKey, id: givenId, fallback, 
 /**
  * TAL-2131: one string server setting as a segmented control, saving like `SettingSelect`, for two to four short options.
  * On a column too narrow for the label and every option, the control moves under its label (TAL-2138). `value` (TAL-2160)
- * shows a rule in force instead of the stored choice, for a disabled control.
+ * shows a rule in force instead of the stored choice, for a disabled control. With `field` (TAL-3121) the row edits that key
+ * of an object setting the server merges key by key, saving it as a `partialSetting`.
  */
-export function SettingSegmented({ label, hint, settingKey, id: givenId, fallback, options, disabled, icon, value }: SettingProps & { fallback: string; options: readonly { value: string; label: string }[]; value?: string }) {
+export function SettingSegmented({ label, hint, settingKey, field, id: givenId, fallback, options, disabled, icon, value }: SettingProps & { field?: string; fallback: string; options: readonly { value: string; label: string }[]; value?: string }) {
   const id = rowId(givenId, settingKey)
-  const { str, set } = useSettingField([settingKey])
+  const { settings, str, set } = useSettingField([settingKey])
+  const stored = settings.data?.[settingKey]
+  const nested = field && typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>)[field] : undefined
+  const current = field ? (typeof nested === 'string' ? nested : fallback) : str(settingKey, fallback)
   return (
     <FieldRow label={label} htmlFor={id} hint={hint} icon={icon} inline wrap>
-      <Segmented id={id} label={label} disabled={disabled} options={options} value={value ?? str(settingKey, fallback)} onChange={(v) => set({ [settingKey]: v })} />
+      <Segmented id={id} label={label} disabled={disabled} options={options} value={value ?? current} onChange={(v) => set({ [settingKey]: field ? partialSetting({ [field]: v }) : v })} />
     </FieldRow>
   )
 }

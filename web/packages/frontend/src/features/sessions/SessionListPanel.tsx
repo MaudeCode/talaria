@@ -5,7 +5,7 @@ import { Archive, ArchiveRestore, GitBranch, Search } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
-import type { SessionRow } from '@maudecode/talaria-web-contracts'
+import type { SessionRow, SidebarGroup, SidebarGroupKind } from '@maudecode/talaria-web-contracts'
 import { PanelSearch } from '../../shell/PanelSearch'
 import { cn } from '../../ui/cn'
 import { useDebounced } from '../../lib/useDebounced'
@@ -41,14 +41,28 @@ function localCalendarDay(date: Date): number {
   return new Date(0).setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000
 }
 
+/** TAL-3121: the collapsible group a `grouped` outside source files under (`docs/CONTRACTS.md`): `scheduled` for `cron`, else its id. */
+const sourceGroupKind = (id: string): SidebarGroupKind => (id === 'cron' ? 'scheduled' : id)
+
 /**
- * Session rows as the user's pending writes show them: resource effects applied, and (TAL-2159) a row whose
- * `visibility_setting` switch shows off hidden at once, before the server's next list drops it.
+ * Session rows as the user's pending writes show them: resource effects applied, (TAL-2159) a row whose
+ * `visibility_setting` switch shows off hidden at once, and (TAL-3121) each row filed by the display mode Settings shows
+ * for its `source_display_id`: hidden, under its source's section, or in Recents, before the server's next list converges.
  */
 function useShownSessionRows() {
   const effects = useResourceEffects()
-  const switches = useSettingsQuery(OUTSIDE_SOURCE_SETTING_KEYS).data
-  return (rows: readonly SessionRow[]) => withEffects(rows, (r) => `session:${r.session_id}`, effects).filter((r) => !r.visibility_setting || switches?.[r.visibility_setting] !== false)
+  const settings = useSettingsQuery([...OUTSIDE_SOURCE_SETTING_KEYS, 'sidebar_source_display']).data
+  return (rows: readonly SessionRow[]) => withEffects(rows, (r) => `session:${r.session_id}`, effects).flatMap((r): SessionRow[] => {
+    if (r.visibility_setting && settings?.[r.visibility_setting] === false) return []
+    const source = r.source_display_id
+    const mode = source ? settings?.sidebar_source_display?.[source] : undefined
+    if (!source || !mode) return [r]
+    if (mode === 'hidden') return []
+    const own = sourceGroupKind(source)
+    if (mode === 'inline' && r.sidebar_group === own) return [{ ...r, sidebar_group: r.archived ? null : r.pinned ? 'pinned' : 'recent' }]
+    if (mode === 'grouped' && r.sidebar_group !== own) return [{ ...r, sidebar_group: own }]
+    return [r]
+  })
 }
 
 export function useSessionListQuery(params: api.SessionListParams = {}) {
@@ -76,21 +90,52 @@ export function relativeTime(ts: number | null | undefined, now = Date.now()): s
   return formatDateTime(currentLocale(), date, options)
 }
 
-type GroupId = 'pinned' | 'today' | 'yesterday' | 'week' | 'older' | 'scheduled' | 'webhook'
+type DateGroupId = 'pinned' | 'today' | 'yesterday' | 'week' | 'older'
+/** A local date group (`DateGroupId`), or the `kind` of one of the server's collapsible groups (TAL-1639, TAL-3121). */
+type GroupId = SidebarGroupKind
 
-const GROUP_LABEL: Record<GroupId, () => string> = {
+const DATE_GROUP_LABEL: Record<DateGroupId, () => string> = {
   pinned: () => m.session_time_bucket_pinned(),
   today: () => m.session_time_bucket_today(),
   yesterday: () => m.session_time_bucket_yesterday(),
   week: () => m.session_time_bucket_this_week(),
   older: () => m.session_time_bucket_older(),
+}
+const DATE_GROUP_ORDER = Object.keys(DATE_GROUP_LABEL) as DateGroupId[]
+const isDateGroup = (id: GroupId): id is DateGroupId => id in DATE_GROUP_LABEL
+/** The built-in collapsible groups' localized captions; a discovered source's group shows the server's title. */
+const KNOWN_GROUP_LABEL: Partial<Record<string, () => string>> = {
   scheduled: () => m.session_group_scheduled(),
   webhook: () => m.session_group_webhook(),
+  cli: () => m.settings_label_external_sessions(),
+  claude_code: () => m.settings_label_claude_code_sessions(),
+  messaging: () => m.settings_label_messaging_sessions(),
+  kanban: () => m.settings_label_kanban_sessions(),
 }
 
-/** TAL-1639: the server's Scheduled and Webhook groups, shown as collapsed disclosures after the date groups. */
-type DisclosureId = 'scheduled' | 'webhook'
-const isDisclosure = (id: GroupId): id is DisclosureId => id === 'scheduled' || id === 'webhook'
+/** TAL-1639, TAL-3121: one of the server's collapsible groups, shown as a collapsed disclosure after the date groups. */
+interface Disclosure { kind: SidebarGroupKind; label: string; count: string }
+/** An older server's collapsible groups, which its `sidebar_groups` does not mark (TAL-1639). */
+const LEGACY_DISCLOSURES: readonly SidebarGroupKind[] = ['scheduled', 'webhook']
+interface ListCounts { scheduled_session_count?: number; scheduled_sessions_truncated?: boolean; webhook_session_count?: number; webhook_sessions_truncated?: boolean }
+
+/**
+ * TAL-3121: the disclosures the list shows, in the server's order: each `sidebar_groups` entry marked `collapsible`
+ * (Scheduled and Webhook with their own counts from an older server that marks none), then the groups of rows this
+ * tab's pending Settings write files under a source's section, by their source's label and shown row count.
+ */
+function sidebarDisclosures(groups: readonly SidebarGroup[] | undefined, list: ListCounts | undefined, rows: readonly SessionRow[], sourceLabel: (kind: SidebarGroupKind) => string | undefined): Disclosure[] {
+  const count = (n: number, truncated: boolean | undefined) => `${n.toLocaleString(currentLocale())}${truncated ? '+' : ''}`
+  const label = (kind: SidebarGroupKind, title?: string) => KNOWN_GROUP_LABEL[kind]?.() ?? title ?? sourceLabel(kind) ?? kind
+  const served: Disclosure[] = groups?.some((g) => g.collapsible !== undefined)
+    ? groups.filter((g) => g.collapsible).map((g) => ({ kind: g.kind, label: label(g.kind, g.title), count: count(g.count ?? 0, g.truncated) }))
+    : [
+      { kind: 'scheduled', label: label('scheduled'), count: count(list?.scheduled_session_count ?? 0, list?.scheduled_sessions_truncated) },
+      { kind: 'webhook', label: label('webhook'), count: count(list?.webhook_session_count ?? 0, list?.webhook_sessions_truncated) },
+    ]
+  const pending = [...new Set(rows.flatMap((r) => r.sidebar_group && r.sidebar_group !== 'pinned' && r.sidebar_group !== 'recent' && !served.some((d) => d.kind === r.sidebar_group) ? [r.sidebar_group] : []))]
+  return [...served, ...pending.map((kind) => ({ kind, label: label(kind), count: count(rows.filter((r) => r.sidebar_group === kind).length, false) }))]
+}
 /** Rows a closed-search disclosure previews before View all, as in the App sidebar. */
 const DISCLOSURE_PREVIEW = 5
 /** A status line in the list, inset like a session row (8px, 12px on a phone) so it aligns with the titles. */
@@ -99,15 +144,16 @@ const LIST_NOTE = 'px-2 py-2 text-sm text-muted max-[641px]:px-3'
 /** Spoken status for a row that needs the user; the server names the kind. */
 const attentionLabel = (kind: string | undefined) => kind === 'approval' ? m.session_attention_approval_title() : kind === 'clarify' ? m.session_attention_clarify_title() : kind === 'decision' ? m.session_attention_decision_title() : m.session_attention_generic_title()
 
-const GROUP_ORDER: GroupId[] = ['pinned', 'today', 'yesterday', 'week', 'older', 'scheduled', 'webhook']
-
-/** Files rows under the server's Pinned, Scheduled and Webhook groups (TAL-1534, TAL-1639), the rest under local-date groups by the server's `sort_ts`, keeping the server's order inside each group (TAL-306). */
-export function groupSessionRows(rows: SessionRow[], now = Date.now()): { id: GroupId; rows: SessionRow[] }[] {
+/**
+ * Files rows under the server's Pinned group and its collapsible `disclosures` (TAL-1534, TAL-1639, TAL-3121), the rest
+ * under local-date groups by the server's `sort_ts`, keeping the server's order inside each group (TAL-306).
+ */
+export function groupSessionRows(rows: SessionRow[], now = Date.now(), disclosures: readonly SidebarGroupKind[] = LEGACY_DISCLOSURES): { id: GroupId; rows: SessionRow[] }[] {
   const today = localCalendarDay(new Date(now))
   const byGroup = new Map<GroupId, SessionRow[]>()
   for (const r of rows) {
     let g: GroupId
-    if (r.sidebar_group === 'pinned' || r.sidebar_group === 'scheduled' || r.sidebar_group === 'webhook') {
+    if (r.sidebar_group === 'pinned' || (r.sidebar_group && disclosures.includes(r.sidebar_group))) {
       g = r.sidebar_group
     } else {
       const daysAgo = today - localCalendarDay(new Date(r.sort_ts * 1000))
@@ -117,7 +163,7 @@ export function groupSessionRows(rows: SessionRow[], now = Date.now()): { id: Gr
     if (grouped) grouped.push(r)
     else byGroup.set(g, [r])
   }
-  return GROUP_ORDER.flatMap((id) => { const grouped = byGroup.get(id); return grouped ? [{ id, rows: grouped }] : [] })
+  return [...DATE_GROUP_ORDER, ...disclosures].flatMap((id) => { const grouped = byGroup.get(id); return grouped ? [{ id, rows: grouped }] : [] })
 }
 
 /**
@@ -270,7 +316,13 @@ export function SessionListPanel() {
   const { roots: filtered, children } = !searching ? tree : sidebarTree(matches ? shown(matches.sessions).filter((r) => !leavesView(r)) : [])
   const searchWaiting = searching && !matches
   const previews = new Map((matches?.sessions ?? []).flatMap((r) => (r.match_preview ? [[r.session_id, r.match_preview] as const] : [])))
-  const groups = groupSessionRows(filtered).map((g) => ({ ...g, label: GROUP_LABEL[g.id]() }))
+  // TAL-3121: the server's collapsible groups, a search's own after the list's.
+  const sourceLabels = useSettingsQuery(['sidebar_sources']).data?.sidebar_sources
+  const disclosures = sidebarDisclosures([...(data?.sidebar_groups ?? []), ...(matches?.sidebar_groups ?? []).filter((g) => !data?.sidebar_groups.some((l) => l.kind === g.kind))], data, filtered, (kind) => sourceLabels?.find((s) => sourceGroupKind(s.id) === kind)?.label)
+  const disclosureKinds = disclosures.map((d) => d.kind)
+  const isDisclosure = (id: GroupId) => !isDateGroup(id)
+  const groupLabel = (id: GroupId) => isDateGroup(id) ? DATE_GROUP_LABEL[id]() : disclosures.find((d) => d.kind === id)?.label ?? id
+  const groups = groupSessionRows(filtered, undefined, disclosureKinds).map((g) => ({ ...g, label: groupLabel(g.id) }))
   const context = useStreamContext()
   const pin = useSessionPin()
   const scope = JSON.stringify([filter, project, source, showArchived])
@@ -329,18 +381,15 @@ export function SessionListPanel() {
     },
   })
   // Empty targets exist only during an internal gesture; ordinary visits keep the existing groups.
-  if (dragRow && !groups.some((g) => g.id === 'pinned')) groups.unshift({ id: 'pinned', label: GROUP_LABEL.pinned(), rows: [] })
+  if (dragRow && !groups.some((g) => g.id === 'pinned')) groups.unshift({ id: 'pinned', label: DATE_GROUP_LABEL.pinned(), rows: [] })
   if (dragRow && groups.every((g) => g.id === 'pinned' || isDisclosure(g.id))) groups.splice(groups.findIndex((g) => g.id === 'pinned') + 1, 0, { id: 'today', label: m.session_unpin(), rows: [] })
-  // Disclosures start collapsed; a search opens them on every match, as in the App sidebar.
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({ scheduled: true, webhook: true })
-  const isCollapsed = (id: GroupId) => !(searching && isDisclosure(id)) && !!collapsedGroups[id]
+  // Disclosures start collapsed, each kind until the user opens it; a search opens them on every match, as in the App sidebar.
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
+  const collapsedByUser = (id: GroupId) => collapsedGroups[id] ?? isDisclosure(id)
+  const isCollapsed = (id: GroupId) => !(searching && isDisclosure(id)) && collapsedByUser(id)
   const shownRows = (g: { id: GroupId; rows: SessionRow[] }) => (isDisclosure(g.id) && !searching ? g.rows.slice(0, DISCLOSURE_PREVIEW) : g.rows)
-  const disclosureCount: Record<DisclosureId, string> = {
-    scheduled: `${(data?.scheduled_session_count ?? 0).toLocaleString(currentLocale())}${data?.scheduled_sessions_truncated ? '+' : ''}`,
-    webhook: `${(data?.webhook_session_count ?? 0).toLocaleString(currentLocale())}${data?.webhook_sessions_truncated ? '+' : ''}`,
-  }
   // View all closes when a row in it opens another session.
-  const [viewAll, setViewAll] = useState<{ id: DisclosureId; at: string | null } | null>(null)
+  const [viewAll, setViewAll] = useState<{ id: SidebarGroupKind; at: string | null } | null>(null)
   if (viewAll && viewAll.at !== activeId) setViewAll(null)
   const viewAllGroup = viewAll ? groups.find((g) => g.id === viewAll.id) : undefined
   const navIds = groups.flatMap((g) => (isCollapsed(g.id) ? [] : shownRows(g).flatMap((r) => [r.session_id, ...(children.get(r.session_id) ?? []).map((c) => c.session_id)])))
@@ -412,7 +461,7 @@ export function SessionListPanel() {
         className="session-list" id="sessionList" selection={{ key: activeId, className: 'session-selection' }}>
         {(present, previous, animate) => {
           const tree = sidebarTree(present)
-          const renderedGroups = groupSessionRows(tree.roots).map((g) => ({ ...g, label: GROUP_LABEL[g.id]() }))
+          const renderedGroups = groupSessionRows(tree.roots, undefined, disclosureKinds).map((g) => ({ ...g, label: groupLabel(g.id) }))
           for (const g of groups) if (!g.rows.length && !renderedGroups.some((r) => r.id === g.id)) renderedGroups.splice(groups.indexOf(g), 0, g)
           const timeMotion = { previous: new Map(previous.map((r) => [r.session_id, r])), enabled: animate }
           return (
@@ -436,17 +485,17 @@ export function SessionListPanel() {
               {renderedGroups.map((g) => {
                 const collapsed = isCollapsed(g.id)
                 const disclosure = isDisclosure(g.id)
-                const toggle = () => setCollapsedGroups((c) => ({ ...c, [g.id]: !c[g.id] }))
+                const toggle = () => setCollapsedGroups((c) => ({ ...c, [g.id]: !collapsedByUser(g.id) }))
                 return (
                   <div key={g.id} data-motion-group={g.id} className={cn('session-date-group', disclosure && 'session-disclosure', dropTarget !== null && dropTarget === (g.id === 'pinned') && 'session-drop-target')} {...(disclosure ? {} : dropHandlers(g.id === 'pinned'))}>
                     <div className={cn('session-date-header', g.id === 'pinned' && 'pinned')} role="button" tabIndex={0} aria-expanded={!collapsed} onClick={toggle} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle() } }}>
                       <span className={cn('session-date-caret', collapsed && 'collapsed')} aria-hidden="true">{'\u25BE'}</span>
                       <span>{g.label}</span>
-                      {disclosure && <span className="session-disclosure-count">{disclosureCount[g.id as DisclosureId]}</span>}
+                      {disclosure && <span className="session-disclosure-count">{disclosures.find((d) => d.kind === g.id)?.count}</span>}
                     </div>
                     <div className="session-date-body" style={collapsed ? { display: 'none' } : undefined}>
                       {shownRows(g).map((row) => <SessionTreeItem key={row.session_id} row={row} nested={tree.children.get(row.session_id)} activeId={activeId} projectsById={projectsById} previews={previews} onArchive={onArchive} timeMotion={timeMotion} selection={selection} {...(disclosure ? {} : { onDragStart: startDrag, onDragEnd: endDrag })} />)}
-                      {disclosure && !searching && g.rows.length > DISCLOSURE_PREVIEW && <button type="button" className="session-view-all" onClick={() => setViewAll({ id: g.id as DisclosureId, at: activeId })}>{m.session_group_view_all()}</button>}
+                      {disclosure && !searching && g.rows.length > DISCLOSURE_PREVIEW && <button type="button" className="session-view-all" onClick={() => setViewAll({ id: g.id, at: activeId })}>{m.session_group_view_all()}</button>}
                     </div>
                   </div>
                 )
@@ -455,7 +504,7 @@ export function SessionListPanel() {
           )
         }}
       </MotionList>
-      {viewAll && <SessionGroupDialog title={GROUP_LABEL[viewAll.id]()} kind={viewAll.id} rows={viewAllGroup?.rows ?? []} nested={children} filters={searchFilters} activeId={activeId} projectsById={projectsById} onArchive={onArchive} onClose={() => setViewAll(null)} />}
+      {viewAll && <SessionGroupDialog title={groupLabel(viewAll.id)} kind={viewAll.id} rows={viewAllGroup?.rows ?? []} nested={children} filters={searchFilters} activeId={activeId} projectsById={projectsById} onArchive={onArchive} onClose={() => setViewAll(null)} />}
     </div>
     </SessionActions>
   )
@@ -489,10 +538,10 @@ function SessionTreeItem({ row, nested, activeId, projectsById, previews, onArch
   return <Fragment>{item(row, false)}{nested?.map((child) => item(child, true))}</Fragment>
 }
 
-/** TAL-1639: every row of one server group, searched through the sidebar search within the panel's scope. */
+/** TAL-1639, TAL-3121: every row of one collapsible server group, searched through the sidebar search within the panel's scope. */
 function SessionGroupDialog({ title, kind, rows, nested, filters, activeId, projectsById, onArchive, onClose }: {
   title: string
-  kind: DisclosureId
+  kind: SidebarGroupKind
   rows: SessionRow[]
   nested: Map<string, SessionRow[]>
   filters: api.SessionSearchFilters

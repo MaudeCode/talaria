@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { keys } from '../../api/queryKeys'
+import { testQueryClient } from '../../test/fixtures'
 
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
@@ -13,6 +16,17 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 vi.mock('../../shell/ProfileMenu', () => ({ useActiveProfileName: () => 'default' }))
 import { SectionMenu } from './SettingsLayout'
+
+/** TAL-3121: the server lists one built-in source and a discovered one in `sidebar_sources`. */
+const SOURCES = [
+  { id: 'cron', label: 'Scheduled tasks', builtin: true, mode: 'grouped', session_count: 0, legacy_setting: 'show_cron_sessions' },
+  { id: 'source:cowtail', label: 'Cowtail', builtin: false, mode: 'grouped', session_count: 2 },
+]
+const renderMenu = () => {
+  const qc = testQueryClient()
+  qc.setQueryData(keys.settings, { sidebar_sources: SOURCES })
+  return render(<QueryClientProvider client={qc}><SectionMenu /></QueryClientProvider>)
+}
 
 const input = () => document.getElementById('settingsSearch') as HTMLInputElement
 const glass = () => screen.getByRole('button', { name: 'Search' })
@@ -37,7 +51,7 @@ beforeEach(() => {
 
 describe('Settings search (TAL-2184)', () => {
   it('rests as one glass on the Settings head and opens the field in that row, focused', async () => {
-    render(<SectionMenu />)
+    renderMenu()
     const head = glass().closest('.panel-head') as HTMLElement
     expect(head).toHaveTextContent('Settings')
     expect(within(head).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Search'])
@@ -49,7 +63,7 @@ describe('Settings search (TAL-2184)', () => {
   })
 
   it('finds rows as before and closes with the query cleared once a result is chosen', async () => {
-    render(<SectionMenu />)
+    renderMenu()
     await open()
     await userEvent.type(input(), 'update channel')
     const results = screen.getByRole('listbox')
@@ -61,8 +75,17 @@ describe('Settings search (TAL-2184)', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
   })
 
+  it('finds a chat source the server discovered on Navigation, under the outside chats group (TAL-3121)', async () => {
+    renderMenu()
+    await open()
+    await userEvent.type(input(), 'cowtail')
+    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['CowtailNavigation · Chats from outside Talaria'])
+    await userEvent.keyboard('{Enter}')
+    expect(navigate).toHaveBeenCalledWith({ to: '/settings/$section', params: { section: 'navigation' }, search: {}, hash: 'settingsSidebarSource-source:cowtail' })
+  })
+
   it('clears text on the first Escape and closes on the next', async () => {
-    render(<SectionMenu />)
+    renderMenu()
     await open()
     await userEvent.type(input(), 'update')
     await userEvent.keyboard('{Escape}')
@@ -74,7 +97,7 @@ describe('Settings search (TAL-2184)', () => {
   })
 
   it.each(['the x button', 'focus leaving'])('closes an empty field with %s and returns focus to the glass', async (dismiss) => {
-    render(<SectionMenu />)
+    renderMenu()
     await open()
     if (dismiss === 'focus leaving') act(() => input().blur())
     else await userEvent.click(screen.getByRole('button', { name: 'Close' }))
@@ -82,7 +105,7 @@ describe('Settings search (TAL-2184)', () => {
   })
 
   it('clears and closes a field with text from the x button', async () => {
-    render(<SectionMenu />)
+    renderMenu()
     await open()
     await userEvent.type(input(), 'update')
     act(() => input().blur())

@@ -84,9 +84,13 @@ export function useSettingIntent<K extends keyof Settings>(key: K): Settings[K] 
   return useSettingIntents([key])[key]
 }
 
-/** The values this tab's own unconfirmed writes of `fields` show, by key; empty when none of them is in flight. */
+/**
+ * The values this tab's own unconfirmed writes of `fields` show, by key; empty when none of them is in flight. A key of an
+ * object setting written with `partialSetting` (TAL-3121) maps to its unconfirmed keys only.
+ */
 export function useSettingIntents(fields: readonly string[]): Record<string, unknown> {
-  return useIntent(fields).data?.fields ?? {}
+  const intent = useIntent(fields).data
+  return intent ? { ...intent.partial, ...intent.fields } : {}
 }
 
 export function useSaveSettings() {
@@ -99,8 +103,11 @@ export function useSaveSettings() {
   })
 }
 
-/** The settings the server's chat list reads: one switch per outside source and the messaging sub-option (TAL-2159), and the density that decides whether rows carry `meta` (TAL-2153). */
-const SESSION_LIST_SETTINGS = new Set<string>([...OUTSIDE_SOURCE_SETTING_KEYS, 'show_previous_messaging_sessions', 'sidebar_density'])
+/**
+ * The settings the server's chat list reads: one switch per outside source and the messaging sub-option (TAL-2159), each
+ * source's display mode (TAL-3121), and the density that decides whether rows carry `meta` (TAL-2153).
+ */
+const SESSION_LIST_SETTINGS = new Set<string>([...OUTSIDE_SOURCE_SETTING_KEYS, 'sidebar_source_display', 'show_previous_messaging_sessions', 'sidebar_density'])
 /** The settings the server's transcript reads: the Worklog default (TAL-2149) and the Tool calls switches (TAL-2331, TAL-2341). */
 const SESSION_DETAIL_SETTINGS = new Set<string>([
   'worklog_details_expanded_default', 'show_tool_lookups', 'formatted_tool_results', 'inline_tool_media', 'tool_row_outcomes', 'merge_repeated_tool_calls',
