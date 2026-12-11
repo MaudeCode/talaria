@@ -49,6 +49,7 @@ describe('native owner commands (TAL-1338)', () => {
     [{ state: 'refused', reason: 'unsupported_command' }, shared.refused_response],
     [{ state: 'refused', reason: 'permission_denied' }, refused('The owning Agent denied this command.')],
     [{ state: 'refused', reason: 'owner_changed' }, refused('The owning Agent changed. Run the command again.')],
+    [{ state: 'refused', reason: 'runtime_retired' }, refused('The owning gateway is restarting. Try again once it is back.')],
     [{ state: 'refused', reason: 'mcp_servers_unavailable' }, refused('No MCP server changed: the configured servers did not connect.')],
     [{ state: 'attached', command_result: { kind: 'prompt' } }, refused('/deploy starts a turn on its owning Agent; send it as a message.')],
     [{ state: 'unavailable', reason: 'command_outcome_unknown' }, shared.unknown_response],

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Commands, handoffs, and background runs on a restarting gateway now report a clean refusal instead of an unknown outcome.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
