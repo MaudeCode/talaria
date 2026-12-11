@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Agent updates now recognize systemd-managed backends running under a custom slice.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
