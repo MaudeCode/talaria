@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Clients can tell when a file’s Git diff has changed since it was reviewed.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

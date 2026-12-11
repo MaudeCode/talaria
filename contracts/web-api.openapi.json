@@ -91918,6 +91918,10 @@
                         "diff": {
                           "type": "string"
                         },
+                        "signature": {
+                          "type": "string",
+                          "description": "Hex SHA-256 of the returned UTF-8 diff text."
+                        },
                         "hunks": {
                           "type": "array",
                           "items": {
@@ -92042,6 +92046,7 @@
                         "additions",
                         "deletions",
                         "diff",
+                        "signature",
                         "hunks"
                       ]
                     }

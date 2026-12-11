@@ -127,6 +127,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         row("gateway-owner", "approval_instruction.responses.unconfirmed", as: ApprovalRespondResponse.self),
         row("gateway-owner", "voice_stop_response", as: ChatStartResponse.self),
         row("git-branch-status", as: GitStatusResponse.self),
+        row("git-diff", as: GitDiffResponse.self),
         row("insights-range", "custom.body", as: InsightsResponse.self),
         row("insights-range", "fallback.body", as: InsightsResponse.self),
         row("kanban-board-view", "boards.view", as: KanbanBoardsResponse.self),

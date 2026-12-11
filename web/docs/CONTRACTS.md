@@ -478,6 +478,14 @@ Mermaid rendering disables links and images. Calls that omit kind still render
 Mermaid for older clients. The App displays the returned SVG in WebKit image
 mode with JavaScript disabled.
 
+## Workspace Git diffs
+
+`GET /api/git/diff` returns a `signature` on each file diff. It is the
+hexadecimal SHA-256 of the UTF-8 text in `diff`, after any truncation. Binary
+and other empty patches share the signature of the empty string. Compare
+signatures for the same file and diff kind to detect changes to a reviewed
+patch. See `contracts/fixtures/git-diff.json`.
+
 ## Workspace file listings
 
 `GET /api/list` returns up to 200 workspace entries per page in server order.

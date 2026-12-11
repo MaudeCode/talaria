@@ -79,6 +79,26 @@ describe('workspace git over HTTP', () => {
     expect((await s.get(`/api/git/diff?session_id=${sid}&path=../outside`)).status).toBe(400)
   })
 
+  it('keeps the patch signature across reads and changes it for a same-size edit', async () => {
+    const { sid, ws } = await repoSession(s)
+    const file = join(ws, 'review.txt')
+    const read = async () => (await json(await s.get(`/api/git/diff?session_id=${sid}&path=review.txt`))).diff as Json
+    const shared = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/git-diff.json', import.meta.url), 'utf8')) as Json
+    try {
+      writeFileSync(file, 'alpha\n')
+      const first = await read()
+      expect(first).toEqual(shared.diff)
+      expect((await read()).signature).toBe(first.signature)
+      writeFileSync(file, 'bravo\n')
+      const changed = await read()
+      expect(changed.diff).toContain('+bravo')
+      expect(changed.signature).toMatch(/^[a-f0-9]{64}$/)
+      expect(changed.signature).not.toBe(first.signature)
+    } finally {
+      rmSync(file, { force: true })
+    }
+  })
+
   it('ships a multi-hunk diff as structured hunks with line kinds, numbers and per-hunk counts (TAL-604)', async () => {
     const { sid, ws } = await repoSession(s)
     const lines = Array.from({ length: 20 }, (_, i) => `l${String(i + 1)}`)
