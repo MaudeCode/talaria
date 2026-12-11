@@ -614,6 +614,23 @@ it('opens a voice turn\'s socket at its admission, and the turn\'s speech reques
   expect(sidecar.calls.filter((call) => call.method === 'text.spoken')).toEqual([])
 })
 
+it('a newer speech request for the session still supersedes one that adopted the turn\'s socket (TAL-3139)', async () => {
+  const { s, sid, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
+  const turn = await voiceTurn(s, sidecar, sid)
+  await vi.waitFor(() => { expect(dialogues).toHaveLength(1) })
+  const first = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}`)
+  turn.reply('Adopted. ')
+  const older = audioReader(await first)
+  await older.until('{Adopted.}')
+  const newer = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}`)
+  // The newer request ends the older stream before it opens its own socket.
+  await vi.waitFor(() => { expect(dialogues).toHaveLength(2) })
+  expect(dialogues[0]!.signal?.aborted).toBe(true)
+  expect(await older.rest()).toBe('{Adopted.}')
+  turn.finish()
+  expect(await audioReader(await newer).rest()).toBe('{Adopted.}')
+})
+
 it.each(['a Stop', 'a failure', 'an end before its request'])('closes a voice turn\'s unclaimed socket on %s (TAL-3139)', async (exit) => {
   const { s, sid, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
   const turn = await voiceTurn(s, sidecar, sid)

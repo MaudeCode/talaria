@@ -356,7 +356,11 @@ interface PrincipalSpeech { streams: Map<string, AbortController>; warm: Map<str
 /** Each principal's speech, per server; an entry is removed once it holds nothing. */
 const principalsByServer = new WeakMap<object, Map<string, PrincipalSpeech>>()
 
-function principalSpeech(ctx: RequestContext): { speech: PrincipalSpeech; tidy: () => void } {
+/**
+ * The request's principal's speech. `tidy` forgets it once it holds nothing; a superseded or adopted socket tidies, so
+ * whatever then holds a slot goes through `hold`, which registers it again in the same synchronous step.
+ */
+function principalSpeech(ctx: RequestContext): { speech: PrincipalSpeech; tidy: () => void; hold: () => void } {
   let principals = principalsByServer.get(ctx.deps)
   if (!principals) principalsByServer.set(ctx.deps, principals = new Map<string, PrincipalSpeech>())
   const principal = clientStreamKey(ctx)
@@ -364,7 +368,11 @@ function principalSpeech(ctx: RequestContext): { speech: PrincipalSpeech; tidy: 
   if (!speech) principals.set(principal, speech = { streams: new Map(), warm: new Map() })
   const held = speech
   const map = principals
-  return { speech, tidy: () => { if (!held.streams.size && !held.warm.size && map.get(principal) === held) map.delete(principal) } }
+  return {
+    speech,
+    tidy: () => { if (!held.streams.size && !held.warm.size && map.get(principal) === held) map.delete(principal) },
+    hold: () => { map.set(principal, held) },
+  }
 }
 
 /** The slots a principal's other sessions hold. */
@@ -380,7 +388,7 @@ function otherSlots(speech: PrincipalSpeech, sessionId: string): number {
 export function prewarmSessionSpeech(ctx: RequestContext, sessionId: string, streamId: string): void {
   const sidecar = ctx.deps.sidecar()
   if (!sidecar) return
-  const { speech, tidy } = principalSpeech(ctx)
+  const { speech, tidy, hold } = principalSpeech(ctx)
   speech.warm.get(sessionId)?.drop()
   if (otherSlots(speech, sessionId) >= SPEECH_STREAMS_PER_PRINCIPAL) { tidy(); return }
   const home = ctx.deps.profileHome(activeProfileName(ctx))
@@ -413,6 +421,7 @@ export function prewarmSessionSpeech(ctx: RequestContext, sessionId: string, str
     adopt: () => { claimed = true; release(); return call },
   }
   speech.warm.set(sessionId, warm)
+  hold()
   void ctx.deps.turns.finished(streamId).then(drop)
 }
 
@@ -432,7 +441,7 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   const sidecar = ctx.deps.sidecar()
   if (!sidecar) { (await ctx.json({ error: 'Speech synthesis is unavailable on this server', condition: 'sidecar_unavailable' }, { status: 503 })); return }
 
-  const { speech, tidy } = principalSpeech(ctx)
+  const { speech, tidy, hold } = principalSpeech(ctx)
   const { streams } = speech
   const socket = speechSocket(target.config, target.engine)
   // TAL-3139: this turn's socket, opened at its admission; any other the session holds is superseded.
@@ -452,6 +461,7 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   const controller = new AbortController()
   const { signal } = controller
   streams.set(sessionId, controller)
+  hold()
   const { res } = ctx
   const onClose = (): void => { controller.abort() }
   res.on('close', onClose)
