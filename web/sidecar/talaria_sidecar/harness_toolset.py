@@ -266,8 +266,10 @@ BACKGROUND_START_SCHEMA = {
     "description": (
         "Start a self-contained task with this chat's model and settings in the background. It knows nothing of this "
         "conversation, so put everything it needs in prompt. Its result comes back to this chat as a new message. "
-        "Use it in a spoken turn when the request needs more than one quick lookup; after calling it, say one short "
-        "sentence and end your turn."
+        "In a spoken turn, hand it anything past one quick lookup right away instead of running it yourself: shell "
+        "commands that take a while, builds, tests, scripts, file edits, multi-step lookups and delegated work. It "
+        "runs on the chat's full settings without blocking the voice and its result is spoken back when it finishes. "
+        "After calling it, say one short sentence and end your turn."
     ),
     "parameters": {
         "type": "object",

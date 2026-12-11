@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In Talk mode, longer work such as builds, tests, edits and delegated tasks now runs in the background, so the voice stays free instead of waiting on the tools.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
