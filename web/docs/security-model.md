@@ -197,6 +197,12 @@ Some routes stay open but refuse owner-only fields inside the handler:
   deciding a proposal (`api/proposals-router.ts`), server logs
   (`api/tools-router.ts` `logs`) and passkey management (`api/router.ts`) are
   owner-only.
+- Approving or retrying a non-hosted connection target (`mcp`, `plugin`,
+  `skill`) through `POST /api/connectors/operations/{op_id}` requires owner
+  authority (`tools/connectors.ts` `moveRequiresOwner`, enforced in
+  `api/tools-router.ts` `connectors.respond` and
+  `sessions/gateway-sessions.ts` `connectionMove`); `skip`, `continue`,
+  `wake`, and hosted connector retries stay open to the caller.
 - Listing or searching across all profiles is owner-only and off in isolated
   profile mode; a non-owner's `all_profiles` is ignored. Claude Code
   transcripts are owner-only (`api/sessions-router.ts` `profileReach`,

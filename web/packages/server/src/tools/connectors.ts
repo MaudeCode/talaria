@@ -231,3 +231,10 @@ export function offeredMove(view: ConnectorOperationView, { action, target, env 
   const asked = Object.entries(env ?? {}).filter(([name]) => row.env_fields.some((field) => field.name === name))
   return { action, target: row.name, ...(asked.length ? { env: Object.fromEntries(asked) } : {}) }
 }
+
+/** Whether a connection move mutates local host state (non-hosted approve or retry) and requires server-owner authority. */
+export function moveRequiresOwner(view: ConnectorOperationView, move: ConnectorMove): boolean {
+  if (move.action !== 'approve' && move.action !== 'retry') return false
+  const row = view.targets.find((candidate) => candidate.name === move.target)
+  return row?.kind !== 'connector'
+}

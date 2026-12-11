@@ -17,7 +17,7 @@ import { SidecarError } from '../sidecar/client.js'
 import { createPrompt, deletePrompt, externalNotesEnabled, loadPrompts, readMemory, requestPromptRefresh, writeMemory, previewMemoryCompaction, applyMemoryCompaction, type MemoryWriteDeps } from '../tools/memory.js'
 import { notesSources, notesSourcesFor, type NotesDeps } from '../tools/notes/registry.js'
 import { NotesSourceError, type NotesSource } from '../tools/notes/source.js'
-import { catalogNames, connectorOperation, connectorsPage, connectorTools, offeredMove, rememberCatalogNames } from '../tools/connectors.js'
+import { catalogNames, connectorOperation, connectorsPage, connectorTools, moveRequiresOwner, offeredMove, rememberCatalogNames } from '../tools/connectors.js'
 import { rememberConnectorLogos } from '../sessions/tool-display.js'
 import { resolveWikiLocation, wikiPages, type WikiLocation } from '../tools/wiki.js'
 import { buildInsights } from '../tools/insights.js'
@@ -934,10 +934,13 @@ export const toolsRouter = os.router({
     }),
     respond: os.connectors.respond.handler(async ({ input, context: { ctx } }) => {
       const owner = connectionOwner(ctx, input)
-      if (owner) return owner.gateway.connectionMove(owner.session_id, owner.authority_epoch, input.op_id, input)
+      const serverOwner = await requestCanManageServer(ctx)
+      if (owner) return owner.gateway.connectionMove(owner.session_id, owner.authority_epoch, input.op_id, input, serverOwner)
       // Only a move the operation offers now reaches the Agent: the view decides, the sidecar applies.
-      const move = offeredMove(connectorOperation(await connectorCall(ctx, 'connectors.operation', { op_id: input.op_id })), input)
+      const view = connectorOperation(await connectorCall(ctx, 'connectors.operation', { op_id: input.op_id }))
+      const move = offeredMove(view, input)
       if (!move || move.action === 'wake') throw new HttpError(409, 'That move is not open on this connection.', { code: 'operation_refused' })
+      if (moveRequiresOwner(view, move) && !serverOwner) throw new HttpError(403, 'Only the server owner can approve or retry local connection changes.', { code: 'not_owner' })
       return operationView(ctx, await connectorCall(ctx, 'connectors.respond', { op_id: input.op_id, action: move.action, ...(move.target ? { target: move.target } : {}), ...(move.env ? { env: move.env } : {}) }))
     }),
   },
