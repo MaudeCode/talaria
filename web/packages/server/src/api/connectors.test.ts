@@ -16,7 +16,12 @@ type Json = Record<string, unknown>
 
 type Snapshot = SidecarResult<'connectors.operation'>
 /** The shared Web/App fixture: the page, tool and card views this suite composes. */
-const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/connectors.json'), 'utf8')) as Record<'page' | 'tools' | 'connect_card', Json>
+const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/connectors.json'), 'utf8')) as {
+  page: Json
+  tools: Json
+  connect_card: Json
+  mcp_operations: Record<'update' | 'disable' | 'remove', Json>
+}
 const pageConnect = (state: Snapshot['targets'][number]['state'], settled = false): Snapshot => ({
   op_id: 'op-page', settled, owner: 'account', tool_call_id: null,
   targets: [{ name: 'gmail', kind: 'connector', state, detail: '', connect_url: 'https://vendor.example.test/authorize/conn-1', required_env: [] }],
@@ -38,6 +43,79 @@ describe('TAL-1907: an MCP target\'s launch line', () => {
 
   it('leaves an older Agent\'s pending target with no line and the same moves', () => {
     expect(row('pending', false, null)).toEqual({ ...row('pending'), launch: null })
+  })
+})
+
+describe('TAL-3116: MCP setup card action, update launch diff, and tool count', () => {
+  it('computes server-owned card_action, display_action, done_state, launch omission on remove, and tool_count', () => {
+    const updateView = connectorOperation({
+      op_id: 'op-update', settled: false, owner: 'session', tool_call_id: 'call-u',
+      targets: [
+        {
+          name: 'fs', kind: 'mcp', action: 'install', update: true, state: 'pending', detail: "Updates existing server 'fs'",
+          connect_url: null, required_env: [],
+          launch: { kind: 'stdio', target: 'npx -y @mcp/fs /new', previous_target: 'npx -y @mcp/fs /old', env: ['FS_ROOT'], cwd: '/work' },
+        },
+        {
+          name: 'search', kind: 'mcp', action: 'install', update: true, state: 'connected', detail: '',
+          connect_url: null, required_env: [], tool_count: 5,
+        },
+      ],
+    })
+    expect(updateView).toEqual(shared.mcp_operations.update)
+
+    const disableView = connectorOperation({
+      op_id: 'op-disable', settled: false, owner: 'session', tool_call_id: 'call-d',
+      targets: [
+        {
+          name: 'fs', kind: 'mcp', action: 'disable', state: 'pending', detail: '',
+          connect_url: null, required_env: [],
+          launch: { kind: 'stdio', target: 'npx -y @mcp/fs /new', env: [], cwd: null },
+        },
+        {
+          name: 'old', kind: 'mcp', action: 'disable', disabled: true, state: 'connected', detail: '',
+          connect_url: null, required_env: [], tool_count: 0,
+        },
+      ],
+    })
+    expect(disableView).toEqual(shared.mcp_operations.disable)
+    expect(disableView.targets[1]).not.toHaveProperty('tool_count')
+
+    const removeView = connectorOperation({
+      op_id: 'op-remove', settled: false, owner: 'session', tool_call_id: 'call-r',
+      targets: [
+        {
+          name: 'fs', kind: 'mcp', action: 'remove', state: 'pending', detail: '',
+          connect_url: null, required_env: [],
+          launch: { kind: 'stdio', target: 'npx -y @mcp/fs /new', env: [], cwd: null },
+        },
+        {
+          name: 'gone', kind: 'mcp', action: 'remove', removed: true, state: 'connected', detail: '',
+          connect_url: null, required_env: [],
+        },
+      ],
+    })
+    expect(removeView).toEqual(shared.mcp_operations.remove)
+    expect(removeView.targets[0]?.launch).toBeNull()
+    expect(removeView.targets[1]).not.toHaveProperty('tool_count')
+
+    const mixedInstall = connectorOperation({
+      op_id: 'op-mixed', settled: false, owner: 'session', tool_call_id: 'call-m',
+      targets: [
+        { name: 'fresh', kind: 'mcp', action: 'install', state: 'pending', detail: '', connect_url: null, required_env: [] },
+        { name: 'updated', kind: 'mcp', action: 'install', update: true, state: 'pending', detail: '', connect_url: null, required_env: [] },
+      ],
+    })
+    expect(mixedInstall.card_action).toBe('install')
+    expect(mixedInstall.targets.map((t) => t.display_action)).toEqual(['install', 'update'])
+
+    const legacy = connectorOperation({
+      op_id: 'op-legacy', settled: true, owner: 'session', tool_call_id: 'call-l',
+      targets: [{ name: 'legacy', kind: 'mcp', state: 'connected', detail: '', connect_url: null, required_env: [] }],
+    })
+    expect(legacy).not.toHaveProperty('card_action')
+    expect(legacy.targets[0]).not.toHaveProperty('done_state')
+    expect(legacy.targets[0]).not.toHaveProperty('tool_count')
   })
 })
 

@@ -1129,7 +1129,8 @@ async def probe_connections(home, peer, desc):
             operation = opened["payload"]
             op_id = operation["op_id"]
             assert [(t["name"], t["kind"]) for t in operation["targets"]] == [(OWNED_MCP, "mcp")] and operation["tool_call_id"] == "owned-connection", operation
-            assert set(operation["targets"][0]) - {"launch"} == {"name", "kind", "state", "detail", "connect_url", "required_env"}, operation
+            assert set(operation["targets"][0]) - {"launch", "action"} == {"name", "kind", "state", "detail", "connect_url", "required_env"}, operation
+            assert operation["targets"][0].get("action") in {None, "enable"}, operation
             assert operation["targets"][0]["launch"] == {"kind": "remote", "target": owned_mcp_url(peer), "env": [], "cwd": None}, operation
 
             def call(action, **extra):

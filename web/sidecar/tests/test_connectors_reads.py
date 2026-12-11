@@ -372,3 +372,94 @@ def test_hosted_mixed_empty_and_unknown_operations_enforce_gates(operations):
     assert retried["targets"][0]["state"] == "initiated" and hosted.reissues == [["gmail"]]
     skipped = page.call("connectors.respond", op_id=hosted.op_id, action="skip", target="gmail")
     assert skipped["settled"] is True and skipped["targets"][0]["state"] == "skipped"
+
+
+def test_snapshot_view_passes_mcp_v101_fields_and_omits_them_for_older_agents(monkeypatch):
+    """TAL-3116: allowlist passes launch.previous_target, MCP action, update, disabled/removed, and tool_count."""
+    fake_module(monkeypatch, "agent.redact", redact_sensitive_text=lambda text, force=False: text.replace("sk-secret-key-1234567890", "sk-sec...7890"))
+    raw = {
+        "op_id": "op-mcp-v101",
+        "seq": 2,
+        "settled": False,
+        "targets": [
+            {
+                "name": "fs",
+                "kind": "mcp",
+                "action": "install",
+                "state": "pending",
+                "detail": "Updates existing server 'fs'",
+                "update": True,
+                "launch": {
+                    "kind": "stdio",
+                    "target": "npx -y @mcp/fs /new sk-secret-key-1234567890",
+                    "previous_target": "npx -y @mcp/fs /old sk-secret-key-1234567890",
+                    "env": ["FS_ROOT"],
+                    "cwd": "/work",
+                },
+                "required_env": [],
+            },
+            {
+                "name": "search",
+                "kind": "mcp",
+                "action": "enable",
+                "state": "connected",
+                "tools": ["search_docs", "search_code"],
+                "required_env": [],
+            },
+            {
+                "name": "legacy-count",
+                "kind": "mcp",
+                "action": "install",
+                "state": "connected",
+                "tool_count": 4,
+                "required_env": [],
+            },
+            {
+                "name": "muted",
+                "kind": "mcp",
+                "action": "disable",
+                "state": "connected",
+                "disabled": True,
+                "tools": [],
+                "required_env": [],
+            },
+            {
+                "name": "gone",
+                "kind": "mcp",
+                "action": "remove",
+                "state": "connected",
+                "removed": True,
+                "tools": [],
+                "required_env": [],
+            },
+            {
+                "name": "older",
+                "kind": "mcp",
+                "state": "pending",
+                "required_env": [],
+            },
+        ],
+    }
+
+    view = connectors.snapshot_view(raw, owner="session", tool_call_id="call-mcp")
+    by_name = {row["name"]: row for row in view["targets"]}
+
+    assert by_name["fs"]["action"] == "install"
+    assert by_name["fs"]["update"] is True
+    assert by_name["fs"]["launch"] == {
+        "kind": "stdio",
+        "target": "npx -y @mcp/fs /new sk-sec...7890",
+        "previous_target": "npx -y @mcp/fs /old sk-sec...7890",
+        "env": ["FS_ROOT"],
+        "cwd": "/work",
+    }
+    assert by_name["search"]["action"] == "enable"
+    assert by_name["search"]["tool_count"] == 2
+    assert by_name["legacy-count"]["tool_count"] == 4
+    assert by_name["muted"]["action"] == "disable"
+    assert by_name["muted"]["disabled"] is True
+    assert "tool_count" not in by_name["muted"]
+    assert by_name["gone"]["action"] == "remove"
+    assert by_name["gone"]["removed"] is True
+    assert "tool_count" not in by_name["gone"]
+    assert set(by_name["older"]) == {"name", "kind", "state", "detail", "connect_url", "required_env"}

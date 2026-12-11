@@ -7,7 +7,12 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import type { ConnectorOperationView, ConnectorsPage } from '@maudecode/talaria-web-contracts'
 
 // The shared Web/App fixture the server suite composes (contracts/fixtures/connectors.json).
-const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/connectors.json'), 'utf8')) as { page: ConnectorsPage; connect_card: ConnectorOperationView; native_connection: { view: ConnectorOperationView } }
+const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/connectors.json'), 'utf8')) as {
+  page: ConnectorsPage
+  connect_card: ConnectorOperationView
+  native_connection: { view: ConnectorOperationView }
+  mcp_operations: Record<'update' | 'disable' | 'remove', ConnectorOperationView>
+}
 const offered: ConnectorsPage = { ...shared.page, sign_in_required: false, sign_in_offer: {
   available: true, due: true, visible: true, offer_id: 'offer-1', actions: ['sign_in', 'dismiss'], refresh_after: null,
 } }
@@ -226,5 +231,60 @@ describe('ConnectCard (TAL-818)', () => {
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
     await act(async () => { finish(native); await Promise.resolve() })
     await waitFor(() => expect(within(row('notion')).getByRole('button', { name: 'Try again' })).toBeEnabled())
+  })
+
+  it('renders MCP update launch diff, disable/remove titles and buttons, and settled tool counts (TAL-3116)', () => {
+    const { update: updateView, disable: disableView, remove: removeView } = shared.mcp_operations
+    operation = updateView
+    const renderedUpdate = render(<QueryClientProvider client={testQueryClient()}><ConnectCard initial={updateView} /></QueryClientProvider>)
+    const card = screen.getByRole('region', { name: 'Update MCP servers' })
+    const fsRow = card.querySelector<HTMLElement>('[data-connect-target="fs"]')!
+    expect(within(fsRow).getByRole('button', { name: 'Update' })).toBeEnabled()
+    expect([...fsRow.querySelector('[data-connect-launch]')!.children].map((el) => el.textContent)).toEqual([
+      'Runs: npx -y @mcp/fs /new',
+      'Previously: npx -y @mcp/fs /old',
+      'Working dir: /work',
+      'Env: FS_ROOT',
+    ])
+    expect(within(card.querySelector<HTMLElement>('[data-connect-target="search"]')!).getByText('Updated · 5 tools')).toBeInTheDocument()
+    renderedUpdate.unmount()
+
+    operation = disableView
+    const renderedDisable = render(<QueryClientProvider client={testQueryClient()}><ConnectCard initial={disableView} /></QueryClientProvider>)
+    const disableCard = screen.getByRole('region', { name: 'Disable MCP servers' })
+    expect(within(disableCard.querySelector<HTMLElement>('[data-connect-target="fs"]')!).getByRole('button', { name: 'Disable' })).toBeEnabled()
+    expect(disableCard.querySelector('[data-connect-target="fs"] [data-connect-launch]')).not.toBeNull()
+    expect(within(disableCard.querySelector<HTMLElement>('[data-connect-target="old"]')!).getByText('Disabled')).toBeInTheDocument()
+    renderedDisable.unmount()
+
+    operation = removeView
+    const renderedRemove = render(<QueryClientProvider client={testQueryClient()}><ConnectCard initial={removeView} /></QueryClientProvider>)
+    const removeCard = screen.getByRole('region', { name: 'Remove MCP servers' })
+    expect(within(removeCard.querySelector<HTMLElement>('[data-connect-target="fs"]')!).getByRole('button', { name: 'Remove' })).toBeEnabled()
+    expect(removeCard.querySelector('[data-connect-target="fs"] [data-connect-launch]')).toBeNull()
+    expect(within(removeCard.querySelector<HTMLElement>('[data-connect-target="gone"]')!).getByText('Removed')).toBeInTheDocument()
+    renderedRemove.unmount()
+
+    const installView: ConnectorOperationView = {
+      op_id: 'op-mcp-install', settled: false, outcome: null, can_continue: true, tool_call_id: 'call-i', card_action: 'install',
+      targets: [
+        {
+          name: 'fresh', title: 'Fresh', kind: 'mcp', state: 'pending', detail: '', connect_url: null,
+          action: 'install', display_action: 'install',
+          launch: { kind: 'remote', target: 'https://mcp.example.test/sse', env: [], cwd: null },
+          actions: ['approve', 'skip'], env_fields: [],
+        },
+        {
+          name: 'done', title: 'Done', kind: 'mcp', state: 'connected', detail: '', connect_url: null,
+          action: 'install', display_action: 'install', done_state: 'installed', tool_count: 1,
+          launch: null, actions: [], env_fields: [],
+        },
+      ],
+    }
+    operation = installView
+    renderWith(<ConnectCard initial={installView} />)
+    const installCard = screen.getByRole('region', { name: 'Add MCP servers' })
+    expect(within(installCard.querySelector<HTMLElement>('[data-connect-target="fresh"]')!).getByRole('button', { name: 'Install' })).toBeEnabled()
+    expect(within(installCard.querySelector<HTMLElement>('[data-connect-target="done"]')!).getByText('Installed · 1 tool')).toBeInTheDocument()
   })
 })

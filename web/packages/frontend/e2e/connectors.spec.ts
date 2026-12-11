@@ -7,7 +7,13 @@ import { expect, expectPromptReachable, settle, sseFrame, test } from './fixture
 test.use({ serviceWorkers: 'block' })
 
 /** The views the server suite composes (contracts/fixtures/connectors.json). */
-const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts/fixtures/connectors.json'), 'utf8')) as { page: ConnectorsPage; tools: ConnectorToolsView; connect_card: ConnectorOperationView; native_connection: { view: ConnectorOperationView } }
+const shared = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts/fixtures/connectors.json'), 'utf8')) as {
+  page: ConnectorsPage
+  tools: ConnectorToolsView
+  connect_card: ConnectorOperationView
+  native_connection: { view: ConnectorOperationView }
+  mcp_operations: Record<'update' | 'disable' | 'remove', ConnectorOperationView>
+}
 const waiting: ConnectorOperationView = { op_id: 'op-page', settled: false, outcome: null, can_continue: false, tool_call_id: null, targets: [
   { name: 'gmail', title: 'Gmail', kind: 'connector', state: 'initiated', detail: '', connect_url: 'https://vendor.example.test/authorize/conn-1', launch: null, actions: ['skip'], env_fields: [] },
 ] }
@@ -321,4 +327,53 @@ test('a canonical owner\'s connection card restores on attach and answers throug
     { session_id: sid, authority_epoch: 1, action: 'skip', target: 'gmail' },
     { session_id: sid, authority_epoch: 1, action: 'continue' },
   ])
+})
+
+test('MCP setup cards show action headings, update launch diff, omit launch on remove, and show tool counts (TAL-3116)', async ({ page, liveStream }, testInfo) => {
+  const shot = testInfo.project.name
+  const sid = 'mcp-setup-card'
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
+    session_id: sid, title: 'MCP setup', active_stream_id: 'mcp-run', is_streaming: true, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
+    transcript_seq: null, messages: [{ role: 'user', id: 1, content: 'Update my MCP server', _turn_id: 'mcp-run' }],
+  } } }))
+  await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'mcp-run', replay_available: false } }))
+  let active = shared.mcp_operations.update
+  await page.route('**/api/connectors/operations/**', (route) => route.fulfill({ json: active }))
+  let seq = 0
+  const live = await liveStream(page, { open: () => sseFrame('token', { text: 'Review the MCP change.' }, `mcp-run:${String(++seq)}`) })
+  const send = (data: ConnectorOperationView) => { active = data; seq += 1; live.send(sseFrame('connect_card', data, `mcp-run:${String(seq)}`)) }
+  await page.goto(`/session/${sid}`)
+  await expect.poll(() => live.requests.length).toBeGreaterThan(0)
+
+  send(shared.mcp_operations.update)
+  const updateCard = page.getByRole('region', { name: 'Update MCP servers' })
+  await expect(updateCard.locator('[data-connect-target="fs"] [data-connect-launch]')).toContainText('Previously: npx -y @mcp/fs /old')
+  await expect(updateCard.locator('[data-connect-target="fs"]').getByRole('button', { name: 'Update' })).toBeEnabled()
+  await expect(updateCard.locator('[data-connect-target="search"]')).toContainText('Updated · 5 tools')
+  expect(await updateCard.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath(`mcp-update-${shot}.png`) })
+
+  send(shared.mcp_operations.disable)
+  const disableCard = page.getByRole('region', { name: 'Disable MCP servers' })
+  await expect(disableCard.locator('[data-connect-target="fs"]').getByRole('button', { name: 'Disable' })).toBeEnabled()
+  await expect(disableCard.locator('[data-connect-target="old"]')).toContainText('Disabled')
+  await page.screenshot({ path: testInfo.outputPath(`mcp-disable-${shot}.png`) })
+
+  send(shared.mcp_operations.remove)
+  const removeCard = page.getByRole('region', { name: 'Remove MCP servers' })
+  await expect(removeCard.locator('[data-connect-target="fs"]').getByRole('button', { name: 'Remove' })).toBeEnabled()
+  await expect(removeCard.locator('[data-connect-target="fs"] [data-connect-launch]')).toHaveCount(0)
+  await expect(removeCard.locator('[data-connect-target="gone"]')).toContainText('Removed')
+  await page.screenshot({ path: testInfo.outputPath(`mcp-remove-${shot}.png`) })
+
+  if (shot === 'mobile') {
+    await page.setViewportSize({ width: 382, height: 580 })
+    send(shared.mcp_operations.update)
+    await expect(updateCard.locator('[data-connect-target="fs"] [data-connect-launch]')).toContainText('Previously: npx -y @mcp/fs /old')
+    expect(await updateCard.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath('mcp-update-duo-outer.png') })
+    await page.setViewportSize({ width: 594, height: 368 })
+    await expectPromptReachable(page, updateCard, [updateCard.getByText('Update MCP servers'), updateCard.locator('[data-connect-target="fs"]').getByRole('button', { name: 'Update' })])
+    await page.screenshot({ path: testInfo.outputPath('mcp-update-duo-landscape.png') })
+  }
 })

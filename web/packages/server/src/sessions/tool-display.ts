@@ -3,7 +3,7 @@
  * module computes for live frames and the public projection of persisted calls (`redact.ts` stamps them). Callers pass
  * redacted args, so the target never shows more than the arguments it came from.
  */
-import type { FileExcerpt, FileExcerptLine, ResultLink, ResultLinks, ResultPage, SearchMatches, SearchMatchFile, ToolApp, ToolEditDiff, ToolKind, ToolOutcome, ToolPresentation, ToolPresentationEntry, ToolProgress, ToolResultView, ToolRow, ToolRows, ToolVerb } from '@maudecode/talaria-web-contracts'
+import type { ConnectorDisplayAction, ConnectorDoneState, FileExcerpt, FileExcerptLine, ResultLink, ResultLinks, ResultPage, SearchMatches, SearchMatchFile, ToolApp, ToolEditDiff, ToolKind, ToolOutcome, ToolPresentation, ToolPresentationEntry, ToolProgress, ToolResultView, ToolRow, ToolRows, ToolVerb } from '@maudecode/talaria-web-contracts'
 import { DecisionReviewRefSchema, DisplayMediaSchema, FileExcerptSchema, OutboundDraftRefSchema, SearchMatchesSchema, ProposalRefSchema, ShowBlockRefSchema, TALARIA_TOOL_NAMES, TerminalRefSchema, TOOL_PRESENTATIONS, type DecisionReviewRef, type DisplayMedia, type OutboundDraftRef, type ProposalRef, type ShowBlockRef, type TerminalRef } from '@maudecode/talaria-web-contracts'
 import { posix } from 'node:path'
 import { isDict, oneLine, str } from '../util.js'
@@ -818,6 +818,50 @@ function cronRows(data: Record<string, unknown>, a: Record<string, unknown>): To
 
 const TARGET_STATUS: Record<string, ToolRow['status']> = { connected: 'ok', initiated: 'pending', pending: 'pending', failed: 'error', expired: 'error' }
 const CONNECTORS: ToolRow['link'] = { kind: 'connectors' }
+
+const MCP_DONE_BY_ACTION: Record<ConnectorDisplayAction, ConnectorDoneState> = {
+  install: 'installed',
+  update: 'updated',
+  enable: 'enabled',
+  disable: 'disabled',
+  remove: 'removed',
+  authorize: 'authorized',
+}
+
+/** TAL-3116: server-owned display action for an MCP target (`install` with `update: true` becomes `update`). */
+export function mcpDisplayAction(target: { kind?: string | undefined; action?: string | undefined; update?: boolean | undefined; disabled?: boolean | undefined; removed?: boolean | undefined }): ConnectorDisplayAction | undefined {
+  if (target.kind !== 'mcp') return undefined
+  if (target.action === 'install' && target.update === true) return 'update'
+  if (target.action === 'install' || target.action === 'enable' || target.action === 'disable' || target.action === 'remove' || target.action === 'authorize') {
+    return target.action
+  }
+  if (target.update === true) return 'update'
+  if (target.disabled === true) return 'disable'
+  if (target.removed === true) return 'remove'
+  return undefined
+}
+
+/** TAL-3116: server-owned settled wording for a connected MCP target; absent for hosted connectors and older Agents. */
+export function mcpDoneState(target: { kind?: string | undefined; state?: string | undefined; action?: string | undefined; update?: boolean | undefined; disabled?: boolean | undefined; removed?: boolean | undefined }): ConnectorDoneState | undefined {
+  if (target.state !== 'connected') return undefined
+  if (target.removed === true) return 'removed'
+  if (target.disabled === true) return 'disabled'
+  const display = mcpDisplayAction(target)
+  return display ? MCP_DONE_BY_ACTION[display] : undefined
+}
+
+/** TAL-3116: positive tool count on a settled non-disabled, non-removed target (`tool_count` or fallback `tools.length`). */
+export function settledToolCount(target: { state?: string | undefined; action?: string | undefined; disabled?: boolean | undefined; removed?: boolean | undefined; tool_count?: unknown; tools?: unknown }): number | undefined {
+  if (target.state !== 'connected') return undefined
+  if (target.disabled === true || target.removed === true || target.action === 'disable' || target.action === 'remove') return undefined
+  const count = typeof target.tool_count === 'number' && Number.isInteger(target.tool_count) && target.tool_count >= 0
+    ? target.tool_count
+    : Array.isArray(target.tools)
+      ? target.tools.length
+      : undefined
+  return count !== undefined && count > 0 ? count : undefined
+}
+
 /** Connected apps: each app's accounts or connection state, or the account a rename named; never a connect URL. */
 function connectionRows(data: Record<string, unknown>): ToolRows | undefined {
   if (Array.isArray(data.connectors)) {
@@ -826,7 +870,22 @@ function connectionRows(data: Record<string, unknown>): ToolRows | undefined {
       return row(str(c.connector), c.connected === true ? accounts.join(', ') || 'Connected' : 'Not connected', c.connected === true ? 'ok' : undefined, CONNECTORS)
     }) }
   }
-  if (Array.isArray(data.targets)) return { rows: dicts(data.targets).map((t) => row(str(t.name), joined(str(t.alias), str(t.state).replace(/_/g, ' '), str(t.error)), TARGET_STATUS[str(t.state)], CONNECTORS)) }
+  if (Array.isArray(data.targets)) {
+    return { rows: dicts(data.targets).map((t) => {
+      const done = mcpDoneState({
+        kind: str(t.kind), state: str(t.state), action: str(t.action),
+        update: t.update === true, disabled: t.disabled === true, removed: t.removed === true,
+      })
+      const tools = settledToolCount({
+        state: str(t.state), action: str(t.action),
+        disabled: t.disabled === true, removed: t.removed === true,
+        tool_count: t.tool_count, tools: t.tools,
+      })
+      const stateText = done ?? str(t.state).replace(/_/g, ' ')
+      const toolsText = tools !== undefined ? (tools === 1 ? '1 tool' : `${tools} tools`) : ''
+      return row(str(t.name), joined(str(t.alias), stateText, toolsText, str(t.error)), TARGET_STATUS[str(t.state)], CONNECTORS)
+    }) }
+  }
   if (isDict(data.renamed)) return { rows: [row(str(data.renamed.connector), `Renamed to ${str(data.renamed.alias) || str(data.renamed.label)}`, 'ok', CONNECTORS)] }
   return undefined
 }
@@ -1039,11 +1098,17 @@ function skillOutcome(data: Record<string, unknown>, a: Record<string, unknown>)
   return outcome(actions.every((action) => action === 'delete') ? 'removed' : 'skill_updated')
 }
 
-/** A connection: waiting for the user to sign in, else the apps it connected. */
+/** A connection: waiting for the user to sign in, else the apps it connected or removed. */
 function connectionOutcome(data: Record<string, unknown>): ToolOutcome | undefined {
   const targets = dicts(data.targets)
   if (targets.some((t) => str(t.state) === 'initiated' || str(t.state) === 'pending')) return outcome('needs_sign_in', { tone: 'attention' })
-  const names = targets.filter((t) => str(t.state) === 'connected').map((t) => str(t.name).trim()).filter(Boolean)
+  const settled = targets.filter((t) => str(t.state) === 'connected')
+  if (!settled.length) return undefined
+  if (settled.every((t) => t.removed === true || str(t.action) === 'remove')) return outcome('removed')
+  const names = settled
+    .filter((t) => t.disabled !== true && t.removed !== true && str(t.action) !== 'disable' && str(t.action) !== 'remove')
+    .map((t) => str(t.name).trim())
+    .filter(Boolean)
   const value = outcomeValue(names.join(', '))
   return value ? outcome('connected', { value }) : undefined
 }

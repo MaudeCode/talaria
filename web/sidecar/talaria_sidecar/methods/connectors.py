@@ -260,10 +260,13 @@ def _gated_operation(home: Path, op_id: str):
     return operation
 
 
+_MCP_ACTIONS = frozenset({"install", "enable", "disable", "remove", "authorize"})
+
+
 def _launch_view(launch: object) -> dict | None:
     """What an MCP row will run or contact, as the Agent worded it for consent: its scrubbed line with key-shaped arguments
-    masked too (the Agent shows a positional key), and env names, never values. None when the Agent sends no line or this one
-    is unreadable, so the row shows without one."""
+    masked too (the Agent shows a positional key), optional previous target on updates, and env names, never values. None
+    when the Agent sends no line or this one is unreadable, so the row shows without one."""
     if not isinstance(launch, dict) or launch.get("kind") not in ("stdio", "remote"):
         return None
     target, env, cwd = launch.get("target"), launch.get("env"), launch.get("cwd")
@@ -271,29 +274,65 @@ def _launch_view(launch: object) -> dict | None:
         return None
     from ..redaction import redact_key_shapes
 
-    return {"kind": launch["kind"], "target": redact_key_shapes(target), "env": [name for name in env if isinstance(name, str)] if isinstance(env, list) else [],
-            "cwd": cwd if isinstance(cwd, str) else None}
+    previous = launch.get("previous_target")
+    return {
+        "kind": launch["kind"],
+        "target": redact_key_shapes(target),
+        "env": [name for name in env if isinstance(name, str)] if isinstance(env, list) else [],
+        "cwd": cwd if isinstance(cwd, str) else None,
+        **({"previous_target": redact_key_shapes(previous)} if isinstance(previous, str) and previous and previous != target else {}),
+    }
+
+
+def _tool_count(target: dict) -> int | None:
+    """Settled MCP tool count from ``tool_count`` or the live snapshot's ``tools`` list; None when absent or empty."""
+    count = target.get("tool_count")
+    if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+        return count
+    tools = target.get("tools")
+    if isinstance(tools, list) and tools:
+        return len(tools)
+    return None
+
+
+def _target_view(target: dict) -> dict:
+    is_mcp = target["kind"] == "mcp"
+    out = {
+        "name": target["name"], "kind": target["kind"], "state": target["state"], "detail": target.get("detail") or "",
+        "connect_url": target.get("connect_url") if target["state"] == "initiated" else None,
+        "required_env": [{
+            "name": str(field.get("name") or ""), "prompt": str(field.get("prompt") or ""), "required": bool(field.get("required")),
+            "secret": bool(field.get("secret", True)),
+        } for field in target.get("required_env") or [] if isinstance(field, dict) and field.get("name")],
+    }
+    if is_mcp:
+        if (launch := _launch_view(target.get("launch"))) is not None:
+            out["launch"] = launch
+        if (action := target.get("action")) in _MCP_ACTIONS:
+            out["action"] = action
+        if isinstance(target.get("update"), bool):
+            out["update"] = target["update"]
+        if isinstance(target.get("disabled"), bool):
+            out["disabled"] = target["disabled"]
+        if isinstance(target.get("removed"), bool):
+            out["removed"] = target["removed"]
+        if (tool_count := _tool_count(target)) is not None:
+            out["tool_count"] = tool_count
+    return out
 
 
 def snapshot_view(snapshot: dict, *, owner: str, tool_call_id: str | None) -> dict:
     """The operation as the sidecar reports it, whichever owner holds it: every target's state, the vendor's text, the
     authorization link while the target waits on it (the Agent keeps a used link on a connected target), the credentials
-    an MCP install still asks for, and what it will run. An allowlist: nothing else in the Agent's snapshot leaves here."""
+    an MCP install still asks for, what it will run (and previous target on updates), MCP action/update/disabled/removed
+    flags, and tool count. An allowlist: nothing else in the Agent's snapshot leaves here."""
     return {
         "op_id": snapshot["op_id"],
         **({"seq": snapshot["seq"]} if isinstance(snapshot.get("seq"), int) else {}),
         "settled": snapshot.get("settled_at") is not None or snapshot.get("settled") is True,
         "owner": owner,
         "tool_call_id": tool_call_id,
-        "targets": [{
-            "name": target["name"], "kind": target["kind"], "state": target["state"], "detail": target.get("detail") or "",
-            "connect_url": target.get("connect_url") if target["state"] == "initiated" else None,
-            "required_env": [{
-                "name": str(field.get("name") or ""), "prompt": str(field.get("prompt") or ""), "required": bool(field.get("required")),
-                "secret": bool(field.get("secret", True)),
-            } for field in target.get("required_env") or [] if isinstance(field, dict) and field.get("name")],
-            **({"launch": launch} if target["kind"] == "mcp" and (launch := _launch_view(target.get("launch"))) else {}),
-        } for target in snapshot["targets"]],
+        "targets": [_target_view(target) for target in snapshot["targets"]],
     }
 
 

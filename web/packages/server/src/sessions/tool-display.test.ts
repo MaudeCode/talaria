@@ -710,6 +710,25 @@ describe('memory, skills, session search, scheduled job, connection and clarify 
     expect(view('manage_connections', { renamed: { connector: 'github', alias: 'personal', label: 'kim@home' }, notice: 'n' }).rows).toEqual({ rows: [{ label: 'github', detail: 'Renamed to personal', status: 'ok', link: connectors }] })
   })
 
+  it('shows MCP install, update, disable, remove wording and tool counts in connection rows (TAL-3116)', () => {
+    const connectors = { kind: 'connectors' }
+    expect(view('manage_connections', { targets: [
+      { name: 'fs', kind: 'mcp', action: 'install', state: 'connected', tool_count: 5 },
+      { name: 'git', kind: 'mcp', action: 'install', update: true, state: 'connected', tool_count: 1 },
+      { name: 'slack-mcp', kind: 'mcp', action: 'enable', state: 'connected', tools: ['a', 'b', 'c'] },
+      { name: 'old-mcp', kind: 'mcp', action: 'disable', disabled: true, state: 'connected' },
+      { name: 'removed-mcp', kind: 'mcp', action: 'remove', removed: true, state: 'connected' },
+      { name: 'legacy-mcp', kind: 'mcp', state: 'connected' },
+    ] }).rows).toEqual({ rows: [
+      { label: 'fs', detail: 'installed · 5 tools', status: 'ok', link: connectors },
+      { label: 'git', detail: 'updated · 1 tool', status: 'ok', link: connectors },
+      { label: 'slack-mcp', detail: 'enabled · 3 tools', status: 'ok', link: connectors },
+      { label: 'old-mcp', detail: 'disabled', status: 'ok', link: connectors },
+      { label: 'removed-mcp', detail: 'removed', status: 'ok', link: connectors },
+      { label: 'legacy-mcp', detail: 'connected', status: 'ok', link: connectors },
+    ] })
+  })
+
   it('shows each clarify question with its answer, or that it was skipped or never answered', () => {
     expect(view('clarify', { responses: [
       { question: 'Which color?', choices_offered: ['red', 'blue'], status: 'answered', user_response: 'blue' },
@@ -1012,6 +1031,8 @@ describe('the outcome a collapsed tool row shows (TAL-2335)', () => {
 
   it('names connected apps, waits on a sign-in, and gives a question\'s answer or skip', () => {
     expect(outcome('manage_connections', { targets: [{ name: 'GitHub', state: 'connected' }, { name: 'Gmail', state: 'connected' }] })).toEqual({ key: 'connected', tone: 'neutral', value: 'GitHub, Gmail' })
+    expect(outcome('manage_connections', { targets: [{ name: 'removed-mcp', kind: 'mcp', action: 'remove', removed: true, state: 'connected' }] })).toEqual({ key: 'removed', tone: 'neutral' })
+    expect(outcome('manage_connections', { targets: [{ name: 'old-mcp', kind: 'mcp', action: 'disable', disabled: true, state: 'connected' }] })).toBeUndefined()
     expect(outcome('manage_connections', { targets: [{ name: 'github', state: 'initiated', connect_url: 'https://portal.example/a' }] })).toEqual({ key: 'needs_sign_in', tone: 'attention' })
     expect(outcome('manage_connections', { connectors: [{ connector: 'github', connected: true }] })).toBeUndefined()
     expect(outcome('clarify', { responses: [{ question: 'Which repository?', status: 'answered', user_response: 'MaudeCode/talaria\nbecause it owns the bug' }] })).toEqual({ key: 'answered', tone: 'neutral', value: 'MaudeCode/talaria' })

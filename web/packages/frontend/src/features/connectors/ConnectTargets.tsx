@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ConnectorOperationView } from '@maudecode/talaria-web-contracts'
-import { Check, LogIn, RefreshCw, SkipForward } from 'lucide-react'
+import { Check, CircleArrowUp, Download, LogIn, Power, PowerOff, RefreshCw, SkipForward, Trash2, type LucideIcon } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { isApiError } from '../../schemas/common'
-import { IconButton, iconButtonClass } from '../../ui/Button'
+import { IconButton, iconButtonClass, type IconVariant } from '../../ui/Button'
 import { Tooltip } from '../../ui/Tooltip'
 import { TextInput } from '../../ui/Field'
 import { showToast } from '../toast/toast'
@@ -25,7 +25,28 @@ const STATE: Record<Target['state'], () => string> = {
   expired: m.connectors_state_expired,
   not_connected: m.connectors_state_not_connected,
 }
-export const targetState = (state: Target['state']): string => STATE[state]()
+const DONE_STATE: Record<NonNullable<Target['done_state']>, () => string> = {
+  installed: m.connectors_state_installed,
+  updated: m.connectors_state_updated,
+  enabled: m.connectors_state_enabled,
+  disabled: m.connectors_state_disabled,
+  removed: m.connectors_state_removed,
+  authorized: m.connectors_state_authorized,
+}
+const APPROVE_PRESENTATION: Record<NonNullable<Target['display_action']>, { label: () => string; Icon: LucideIcon; variant: IconVariant }> = {
+  install: { label: m.connectors_action_install, Icon: Download, variant: 'default' },
+  update: { label: m.connectors_action_update, Icon: CircleArrowUp, variant: 'default' },
+  enable: { label: m.connectors_action_enable, Icon: Power, variant: 'default' },
+  disable: { label: m.connectors_action_disable, Icon: PowerOff, variant: 'default' },
+  remove: { label: m.connectors_action_remove, Icon: Trash2, variant: 'danger' },
+  authorize: { label: m.connectors_authorize, Icon: LogIn, variant: 'default' },
+}
+const DEFAULT_APPROVE = { label: m.connectors_approve, Icon: Check, variant: 'default' as const }
+
+export const targetState = (target: Pick<Target, 'state' | 'done_state' | 'tool_count'>): string => {
+  const label = target.done_state ? DONE_STATE[target.done_state]() : STATE[target.state]()
+  return target.tool_count && target.tool_count > 0 ? `${label} · ${m.connectors_tool_count({ count: target.tool_count })}` : label
+}
 
 /** The server no longer holds the operation (the sidecar restarted, or it aged out): nothing is left to wait on. */
 const isGone = (error: unknown): boolean => isApiError(error) && error.code === 'operation_not_found'
@@ -54,7 +75,7 @@ export function useConnectorOperation(initial: ConnectorOperationView) {
   // Skip and Continue are the user's own choice: shown at once, rolled back on a refusal, decided by a read when the answer is lost.
   const choose = useResourceMutation({
     resource: ({ target }: Move) => target ? targetResource(initial.op_id, target) : operationResource(initial.op_id),
-    effect: ({ target }: Move) => target ? { fields: { state: 'skipped', connect_url: null, launch: null, actions: [], env_fields: [] } } : { remove: true },
+    effect: ({ target }: Move) => target ? { fields: { state: 'skipped', connect_url: null, launch: null, actions: [], env_fields: [], done_state: undefined, tool_count: undefined } } : { remove: true },
     queryKey: key, mutationFn: answer, onSuccess: accepted, onError: failed,
   })
   // Approve and Try again run an authorization or install only the server can finish.
@@ -102,6 +123,7 @@ function LaunchLine({ launch }: { launch: Launch }) {
   return (
     <pre className="approval-cmd" data-connect-launch tabIndex={0}>
       <span className="block">{LAUNCH_LINE[launch.kind]({ target: launch.target })}</span>
+      {launch.previous_target && <span className="block">{m.connectors_launch_previous({ target: launch.previous_target })}</span>}
       {launch.cwd && <span className="block">{m.connectors_launch_cwd({ cwd: launch.cwd })}</span>}
       {launch.env.length > 0 && <span className="block">{m.connectors_launch_env({ names: launch.env.join(', ') })}</span>}
     </pre>
@@ -111,18 +133,20 @@ function LaunchLine({ launch }: { launch: Launch }) {
 function TargetRow({ target, busy, onMove }: { target: Target; busy: boolean; onMove: (action: Target['actions'][number], env?: Record<string, string>) => void }) {
   const [env, setEnv] = useState<Record<string, string>>({})
   const missing = target.env_fields.some((field) => field.required && !env[field.name]?.trim())
+  const approve = target.display_action ? APPROVE_PRESENTATION[target.display_action] : DEFAULT_APPROVE
+  const ApproveIcon = approve.Icon
   return (
     <li className="flex flex-col gap-2 py-2" data-connect-target={target.name}>
       <div className="flex items-center gap-2 text-sm">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
           <span className="font-medium text-text">{target.title}</span>
-          <span className="text-xs text-muted" data-connect-state={target.state}>{targetState(target.state)}</span>
+          <span className="text-xs text-muted" data-connect-state={target.state}>{targetState(target)}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
         {target.connect_url && (
           <Tooltip label={m.connectors_authorize()} side="top"><a href={target.connect_url} target="_blank" rel="noopener noreferrer" aria-label={m.connectors_authorize()} className={iconButtonClass('default')}><LogIn aria-hidden="true" /></a></Tooltip>
         )}
-        {target.actions.includes('approve') && <IconButton variant="default" label={m.connectors_approve()} disabled={busy || missing} onClick={() => onMove('approve', env)}><Check aria-hidden="true" /></IconButton>}
+        {target.actions.includes('approve') && <IconButton variant={approve.variant} label={approve.label()} disabled={busy || missing} onClick={() => onMove('approve', env)}><ApproveIcon aria-hidden="true" /></IconButton>}
         {target.actions.includes('retry') && <IconButton variant="default" label={m.connectors_retry()} disabled={busy || missing} onClick={() => onMove('retry', env)}><RefreshCw aria-hidden="true" /></IconButton>}
         {target.actions.includes('skip') && <IconButton variant="ghost" label={m.connectors_skip()} onClick={() => onMove('skip')}><SkipForward aria-hidden="true" /></IconButton>}
 
