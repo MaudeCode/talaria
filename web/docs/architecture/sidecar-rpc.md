@@ -474,8 +474,18 @@ synthesis calls.
 When the profile speaks ElevenLabs with a model whose id starts `eleven_v3` or
 `eleven_v4` (TAL-2907), the reply streams over one sidecar `tts.dialogue_stream`
 instead, ElevenLabs' Text to Dialogue websocket. Every sentence goes alone, with no
-250-character grouping, through the normalizer and then `tts.dialogue_push`, one at
-a time in text order. The run's end pushes `end`. ElevenLabs' MP3 chunks are
+250-character grouping, to `tts.dialogue_push`, one at a time in text order. The
+run's end pushes `end`. With `eleven_flash_v2_5` or `eleven_turbo_v2_5` (TAL-3139)
+the call opens ElevenLabs' Text to Speech websocket, and the reply goes word by word:
+every complete word as soon as it is written, but never inside code, emphasis,
+strikethrough or brackets (links, audio tags), and never a line's first word alone,
+which may be a heading, list or quote marker. A tool call or the run's end pushes
+`flush`, so words waiting for more are spoken then. Audio tags stay in the pushed
+text only for models that perform them (`eleven_v3`, `eleven_v4`, `eleven_v4_turbo`).
+The server pushes text as written, and the sidecar turns each push into the Agent's
+read-aloud script itself, as `text.spoken` would, so no segment costs a separate
+normalizer call or a `config.yaml` read: a speech stream reads the profile's config
+once. ElevenLabs' MP3 chunks are
 written to the response as they arrive, and its delivery carries across sentences.
 A failure before the first chunk (refused, unreachable, rejected key, an older
 sidecar) is logged privately, and the same turn is spoken per segment from its
@@ -485,7 +495,19 @@ disconnect or newer request cancels the dialogue call, and the cancel closes the
 socket. A request past the stream limit never opens one. `?turn=` replays use the
 same path.
 
-The sidecar opens the socket at `wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input`.
+A voice turn (`voice_turn: true`) admitted by `chat.start` opens that socket at once
+(TAL-3139), so the turn's speech request finds the TLS and websocket handshake done.
+The request adopts it when it names the turn (or the turn is the session's live one)
+on the same profile home and the profile still speaks over a socket; otherwise it
+closes it and opens its own. An unclaimed socket closes when the turn ends (a Stop, a
+failure, or a reply finished before its request), when another voice turn or speech
+request for the session supersedes it, when it fails, or after 15 s. It holds one of
+the principal's two speech slots and is opened only when one is free; a speech
+request for another session closes other sessions' unclaimed sockets before it is
+refused `429 speech_stream_limit`.
+
+The sidecar opens the socket at `wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input`,
+or for Flash and Turbo v2.5 at `/v1/text-to-speech/{voice_id}/stream-input`.
 `tts.elevenlabs.wss_url` overrides the host, then `base_url` with a ws(s) scheme. It
 passes the profile's `model_id` and `output_format=mp3_44100_128`, and sends the key
 from the Agent's resolver as `xi-api-key` over the Agent's TLS context and
@@ -496,7 +518,11 @@ voice (`voices`, or the Agent's default voice). Each push sends `inputs` and the
 names (below). While no text arrives,
 as during a tool call, the sidecar sends `keep_alive` every 10 s, inside
 ElevenLabs' 20 s idle limit. After `end` it fails the call if ElevenLabs stays
-silent for 60 s before `is_final`.
+silent for 60 s before `is_final`. The Text to Speech socket's first message is a
+space with `generation_config.chunk_length_schedule` `[50, 90, 120, 150]`, so
+ElevenLabs speaks once 50 characters wait. Each push sends its text with a trailing
+space and `try_trigger_generation`, `flush` sends a space with `flush`, `end` sends
+an empty text, the keep-alive is a space, and `isFinal` ends the call.
 Other engines and ElevenLabs models never open a socket and refuse the call as
 `tts_dialogue_unavailable`.
 
@@ -515,7 +541,8 @@ synthesis still use the Agent's profile configuration and native code.
 
 Two exceptions to the Agent-only speech policy are approved. The first is the
 automatic Edge voice (TAL-2262). The second is the ElevenLabs Text to Dialogue
-socket above (TAL-2907), because the Agent has no ElevenLabs websocket. For the
+socket above (TAL-2907), with its Text to Speech form (TAL-3139), because the Agent
+has no ElevenLabs websocket. For the
 Edge voice, when the profile's engine is `edge`, the sidecar picks the voice from the
 spoken language. It runs the Agent's spoken-text cleaner, then votes English and
 Italian stopwords (word-final accents count for Italian). French, Spanish, Portuguese
@@ -1193,6 +1220,10 @@ Archive callback diagnostics expose one payload-free warning instead of raw exce
 frames bumps it. The sidecar refuses to start on a mismatch. Both the fake
 sidecar and the real one are tested against the same fixtures, so a drift
 between them is a failing test, not a runtime surprise.
+
+RPC v117 adds `flush` to `tts.dialogue_push`, which now takes the reply as written
+and speaks the Agent's read-aloud script of it, and lets `tts.dialogue_stream` open
+ElevenLabs' Text to Speech socket for Flash and Turbo v2.5 (TAL-3139).
 
 RPC v116 adds `chat.prompt_policy` (TAL-3130): whether a plugin or consented
 shell hook in the profile handles `pre_llm_call`. The server names a new chat

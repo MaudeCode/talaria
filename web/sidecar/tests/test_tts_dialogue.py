@@ -1,6 +1,7 @@
-"""TAL-2907: ``tts.dialogue_stream`` / ``tts.dialogue_push`` over a scripted ElevenLabs Text to Dialogue socket.
+"""TAL-2907: ``tts.dialogue_stream`` / ``tts.dialogue_push`` over a scripted ElevenLabs Text to Dialogue socket, and
+TAL-3139's Text to Speech socket for Flash and Turbo v2.5.
 
-The Agent's config and key resolver are fake modules and the socket is in-process, so the protocol, keep-alive and
+The Agent's config, key resolver and read-aloud script are fake modules and the socket is in-process, so the protocol, keep-alive and
 every exit are observable without a network or an account. The installed Agent's ``websockets`` client, key resolver
 and TLS context on a real local socket are ``test_tts_compatibility``'s.
 """
@@ -91,6 +92,8 @@ def dialogue(monkeypatch, tmp_path):
     tool._get_provider = lambda config: (config.get('provider') or 'edge').lower().strip()
     tool._resolve_provider_key = lambda env_var, provider: state['env'].get(env_var, '')
     fake_module(monkeypatch, 'hermes_cli.setup_tts', _TTS_API_KEY_PROVIDERS={'elevenlabs': (('ELEVENLABS_API_KEY',), 'ELEVENLABS_API_KEY', '', '', '')})
+    # The Agent's read-aloud script, reduced to dropping bold markers.
+    fake_module(monkeypatch, 'speech.synthesis.text_normalize', prepare_spoken_text=lambda text: text.replace('**', '').strip())
     from talaria_sidecar.methods import tts_dialogue
 
     def connect(url, key):
@@ -159,14 +162,50 @@ def test_a_reply_is_pushed_sentence_by_sentence_and_its_audio_relayed_in_order(d
     assert refused.value.data['condition'] == 'tts_dialogue_closed'
 
 
-def test_an_idle_stream_keeps_the_socket_alive_before_elevenlabs_closes_it_at_20_seconds(dialogue):
+@pytest.mark.parametrize('model, keep_alive', [('eleven_v4_turbo', {'keep_alive': True}), ('eleven_flash_v2_5', {'text': ' '})])
+def test_an_idle_stream_keeps_the_socket_alive_before_elevenlabs_closes_it_at_20_seconds(dialogue, model, keep_alive):
+    dialogue['config']['elevenlabs']['model_id'] = model
     stream = dialogue['start']()
     opened = dialogue['clock'].now
-    while not any(message.get('keep_alive') for message in stream.socket.sent):
+    while keep_alive not in stream.socket.sent[1:]:
         stream.socket.idle.clear()
         assert stream.socket.idle.wait(WAIT)
     assert dialogue['clock'].now - opened < 20
-    assert stream.socket.sent[-1] == {'keep_alive': True}
+    assert stream.socket.sent[-1] == keep_alive
+
+
+def test_each_pushed_text_is_spoken_as_the_agents_read_aloud_script(dialogue):
+    """TAL-3139: the server pushes the reply as written; nothing a script leaves empty reaches ElevenLabs."""
+    stream = dialogue['start']()
+    stream.push(text='**Bold** move.')
+    stream.push(text='**')
+    stream.push(end=True)
+    assert stream.socket.sent[1:] == [{'inputs': [{'text': 'Bold move.', 'voice_id': 'voice-a'}]}, {'flush': True}, {'close_socket': True}]
+
+
+@pytest.mark.parametrize('model', ['eleven_flash_v2_5', 'eleven_turbo_v2_5'])
+def test_flash_and_turbo_v2_5_speak_word_by_word_over_text_to_speech(dialogue, model):
+    """TAL-3139: ElevenLabs speaks once 50 characters wait, or at once when a flush asks; ``isFinal`` ends the stream."""
+    dialogue['config']['elevenlabs']['model_id'] = model
+    stream = dialogue['start']()
+    url, _key, socket = dialogue['connects'][0]
+    assert url == f'wss://api.elevenlabs.io/v1/text-to-speech/voice-a/stream-input?model_id={model}&output_format=mp3_44100_128'
+    assert socket.sent == [{'text': ' ', 'generation_config': {'chunk_length_schedule': [50, 90, 120, 150]}}]
+    stream.push(text='Sure, **the')
+    stream.push(text='logs**', flush=True)
+    socket.answer(audio='QQ==', isFinal=None)
+    stream.push(text='are clean.', end=True)
+    socket.answer(audio='Qg==')
+    socket.answer(isFinal=True)
+    stream.thread.join(WAIT)
+    assert stream.outcome == {'result': {'audio_chunks': 2}}
+    assert socket.sent[1:] == [
+        {'text': 'Sure, the ', 'try_trigger_generation': True},
+        {'text': 'logs ', 'try_trigger_generation': True}, {'text': ' ', 'flush': True},
+        {'text': 'are clean. ', 'try_trigger_generation': True}, {'text': ''},
+    ]
+    assert stream.ctx.frames[1:] == [('audio', {'audio_b64': 'QQ=='}), ('audio', {'audio_b64': 'Qg=='})]
+    assert socket.closed.is_set()
 
 
 def test_a_cancel_closes_the_socket_and_releases_the_stream(dialogue):
@@ -237,15 +276,13 @@ def test_the_socket_host_follows_the_profiles_elevenlabs_endpoint(dialogue, case
     assert dialogue['connects'][0][0].split('?')[0] == expected
 
 
-@pytest.mark.parametrize('case', ['edge engine', 'multilingual v2', 'flash v2.5', 'no key', 'http wss_url'])
-def test_the_stream_is_refused_before_any_socket_unless_elevenlabs_speaks_v3_or_v4_with_a_key(dialogue, case):
+@pytest.mark.parametrize('case', ['edge engine', 'multilingual v2', 'no key', 'http wss_url'])
+def test_the_stream_is_refused_before_any_socket_unless_elevenlabs_speaks_a_streaming_model_with_a_key(dialogue, case):
     config, eleven = dialogue['config'], dialogue['config']['elevenlabs']
     if case == 'edge engine':
         config['provider'] = 'edge'
     elif case == 'multilingual v2':
         eleven['model_id'] = 'eleven_multilingual_v2'
-    elif case == 'flash v2.5':
-        eleven['model_id'] = 'eleven_flash_v2_5'
     elif case == 'no key':
         dialogue['env'].clear()
     else:

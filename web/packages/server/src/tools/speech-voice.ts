@@ -14,12 +14,14 @@ import { str } from '../util.js'
 const ELEVENLABS = 'elevenlabs'
 /**
  * Talk mode's pick first: v4 Turbo answers fastest of the models that perform audio tags (TAL-2903); Multilingual v2 is
- * the Agent's default. A profile set to another model (Flash v2.5) still sees it, after these.
+ * the Agent's default. TAL-3139: Flash v2.5 answers fastest of all but reads no audio tags, so it is offered, not picked.
+ * A profile set to another model still sees it, after these.
  */
 const ELEVENLABS_MODELS = [
-  { id: 'eleven_v4_turbo', label: 'v4 Turbo', fastest: true },
+  { id: 'eleven_v4_turbo', label: 'v4 Turbo', fastest: false },
   { id: 'eleven_v4', label: 'v4', fastest: false },
   { id: 'eleven_multilingual_v2', label: 'Multilingual v2', fastest: false },
+  { id: 'eleven_flash_v2_5', label: 'Flash v2.5', fastest: true },
 ]
 /** The ElevenLabs model a profile switched to ElevenLabs without one gets. */
 const ELEVENLABS_DEFAULT_MODEL = 'eleven_v4_turbo'
@@ -28,6 +30,8 @@ const AUDIO_TAG_MODELS = new Set(['eleven_v4', 'eleven_v4_turbo', 'eleven_v3'])
 
 /** ElevenLabs models the Text to Dialogue websocket takes: ids starting `eleven_v3` or `eleven_v4`. */
 const DIALOGUE_MODEL = /^eleven_v[34](?:_|$)/
+/** TAL-3139: ElevenLabs models the Text to Speech websocket takes word by word: Flash v2.5 and Turbo v2.5. */
+const WORDS_MODEL = /^eleven_(?:flash|turbo)_v2_5$/
 
 /** The profile's ElevenLabs model when it speaks with ElevenLabs through `engine` (default: its `tts.provider`), else null. */
 function elevenlabsModel(config: Dict, engine?: string): string | null {
@@ -44,9 +48,14 @@ export function speechSupportsAudioTags(config: Dict, engine?: string): boolean 
   return AUDIO_TAG_MODELS.has(elevenlabsModel(config, engine) ?? '')
 }
 
-/** TAL-2907: whether a spoken reply streams over ElevenLabs' Text to Dialogue websocket: ElevenLabs with a v3 or v4 model. */
-export function speechStreamsDialogue(config: Dict, engine?: string): boolean {
-  return DIALOGUE_MODEL.test(elevenlabsModel(config, engine) ?? '')
+/**
+ * How a spoken reply streams over a sidecar ElevenLabs websocket, or null when it is synthesized per segment. TAL-2907:
+ * `dialogue`, sentence by sentence over Text to Dialogue, for a v3 or v4 model. TAL-3139: `words`, word by word over Text
+ * to Speech, for Flash or Turbo v2.5.
+ */
+export function speechSocket(config: Dict, engine?: string): 'dialogue' | 'words' | null {
+  const model = elevenlabsModel(config, engine) ?? ''
+  return DIALOGUE_MODEL.test(model) ? 'dialogue' : WORDS_MODEL.test(model) ? 'words' : null
 }
 const ELEVENLABS_FILTERS: SpeechVoice['voice_filters'] = {
   gender: ['female', 'male', 'neutral'],

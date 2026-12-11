@@ -17,6 +17,7 @@ import { messageText } from '../sessions/merge.js'
 import { str } from '../util.js'
 import { requestCanManageServer } from '../auth/gate.js'
 import { pendingForViewer } from '../sessions/pending.js'
+import { prewarmSessionSpeech } from './speech-stream.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { StartTurnOptions, TurnFailure } from '../sessions/turn.js'
 
@@ -149,6 +150,8 @@ async function startChat(ctx: RequestContext, body: Record<string, unknown>, set
     if (typeof body.retry_token === 'string') held = ctx.deps.sessions.claimRetryPrompt(str(body.session_id), body.retry_token)
     const response = await startSessionChat(ctx.deps, held ? { ...body, message: held.prompt } : body, { ...settle, signal: ctx.disconnectSignal }, timing ?? undefined, undefined, await requestCanManageServer(ctx))
     if (!response.stream_id) timing?.finish('noop')
+    // TAL-3139: the reply's speech socket opens now, while the client is still to ask for it.
+    else if (body.voice_turn === true) prewarmSessionSpeech(ctx, str(response.session_id), str(response.stream_id))
     return response
   } catch (error) {
     // A refusal admitted nothing, so its Retry can resend; an unknown outcome stays spent and is never replayed.

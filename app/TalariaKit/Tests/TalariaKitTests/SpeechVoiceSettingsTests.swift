@@ -25,8 +25,8 @@ final class SpeechVoiceSettingsTests: APIClientTestCase {
         XCTAssertEqual(voice.voiceId, "synthetic-voice-1")
         XCTAssertEqual(voice.voiceName, "Rachel")
         XCTAssertEqual(voice.modelId, "eleven_v4_turbo")
-        XCTAssertEqual(voice.modelOptions.map(\.id), ["eleven_v4_turbo", "eleven_v4", "eleven_multilingual_v2"])
-        XCTAssertEqual(voice.modelOptions.map(\.fastest), [true, false, false])
+        XCTAssertEqual(voice.modelOptions.map(\.id), ["eleven_v4_turbo", "eleven_v4", "eleven_multilingual_v2", "eleven_flash_v2_5"])
+        XCTAssertEqual(voice.modelOptions.map(\.fastest), [false, false, false, true])
         let filters = try XCTUnwrap((JSONSerialization.jsonObject(with: Data(shared.voice.utf8)) as? [String: Any])?["voice_filters"] as? [String: [String]])
         XCTAssertEqual(["gender": voice.voiceFilters.gender, "age": voice.voiceFilters.age, "language": voice.voiceFilters.language], filters)
 

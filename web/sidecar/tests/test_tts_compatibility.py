@@ -58,7 +58,8 @@ assert (params['search'], params['gender'], params['page']) == ('calm', 'female'
 
 @requires_agent
 def test_dialogue_stream_speaks_over_the_agents_websockets_client_with_its_key(hermes_home):
-    """TAL-2907: the installed Agent's config, key resolver and `websockets` client reach a local Text to Dialogue socket."""
+    """TAL-2907: the installed Agent's config, key resolver and `websockets` client reach a local Text to Dialogue socket.
+    TAL-3139: a pushed reply reaches it as the installed Agent's read-aloud script, exactly as ``text.spoken`` gives it."""
     agent_script(hermes_home, """
 import json, os, threading
 from pathlib import Path
@@ -84,7 +85,8 @@ with serve(handler, '127.0.0.1', 0) as server:
     (home / 'config.yaml').write_text(json.dumps({'tts': {'provider': 'elevenlabs', 'elevenlabs': {
         'voice_id': 'voice-a', 'model_id': 'eleven_v4_turbo', 'wss_url': f'ws://127.0.0.1:{port}'}}}))
     (home / '.env').write_text('ELEVENLABS_API_KEY=synthetic-eleven-key\\n')
-    url, voice, key = tts_dialogue.target()
+    url, voice, key, words = tts_dialogue.target()
+    assert not words
     frames, ready = [], threading.Event()
     class Ctx:
         def emit(self, event, data=None):
@@ -98,14 +100,17 @@ with serve(handler, '127.0.0.1', 0) as server:
     thread.start()
     assert ready.wait(10)
     stream_id = frames[0][1]['stream_id']
-    tts_dialogue.push(stream_id, 'Hello there.', False)
-    tts_dialogue.push(stream_id, '', True)
+    tts_dialogue.push(stream_id, 'Hello **there**, see [the docs](https://example.com/a).', False, False)
+    tts_dialogue.push(stream_id, '', False, True)
     thread.join(10)
     server.shutdown()
 assert outcome == {'audio_chunks': 1}, outcome
 assert frames[1:] == [('audio', {'audio_b64': 'SUQz'})], frames
 assert seen['path'] == '/v1/text-to-dialogue/stream-input?model_id=eleven_v4_turbo&output_format=mp3_44100_128', seen
 assert seen['key'] == 'synthetic-eleven-key'
-assert seen['messages'] == [{'voices': ['voice-a']}, {'inputs': [{'text': 'Hello there.', 'voice_id': 'voice-a'}]},
+from talaria_sidecar.methods.text import spoken
+script = spoken('Hello **there**, see [the docs](https://example.com/a).')['spoken_text']
+assert script == 'Hello there, see the docs.', script
+assert seen['messages'] == [{'voices': ['voice-a']}, {'inputs': [{'text': script, 'voice_id': 'voice-a'}]},
                             {'flush': True}, {'close_socket': True}], seen
 """)
