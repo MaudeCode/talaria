@@ -242,6 +242,14 @@ describe('contracts package', () => {
     expect(GatewaySessionResultSchema.safeParse({ state: 'attached', reason: null, snapshot: null, receipt: { status: 'delivered', text: 'x' } }).success).toBe(false)
     expect(ApprovalRespondResponseSchema.safeParse({ ok: true, instruction_outcome: 'lost' }).success).toBe(false)
   })
+  it('preserves optional bounded pending_steer on terminal gateway admission receipts (TAL-3123)', () => {
+    const base = { admission_id: 'adm-1', sequence: 1, status: 'terminal' as const, outcome: 'failed', authority_epoch: 1, execution_generation: 1 }
+    const withSteer = GatewaySessionResultSchema.parse({ state: 'attached', reason: null, snapshot: null, receipt: { ...base, pending_steer: 'check the logs' } })
+    expect(withSteer.receipt).toEqual({ ...base, pending_steer: 'check the logs' })
+    const older = GatewaySessionResultSchema.parse({ state: 'attached', reason: null, snapshot: null, receipt: base })
+    expect(older.receipt).toEqual(base)
+    expect(GatewaySessionResultSchema.safeParse({ state: 'attached', reason: null, snapshot: null, receipt: { ...base, pending_steer: 'x'.repeat(64_001) } }).success).toBe(false)
+  })
   it('preserves recorded owner capabilities and explicit unknown recovery actions', () => {
     const fixture = shared('fixtures/gateway-owner.json') as Record<string, unknown>
     const normal = OwnerAttachmentSchema.parse(fixture.normal)

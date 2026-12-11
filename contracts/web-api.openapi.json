@@ -2966,6 +2966,11 @@
                                       },
                                       "input_id": {
                                         "type": "string"
+                                      },
+                                      "pending_steer": {
+                                        "type": "string",
+                                        "maxLength": 64000,
+                                        "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                       }
                                     },
                                     "required": [
@@ -3045,6 +3050,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     },
                                     "actions": {
                                       "type": "array",
@@ -4341,6 +4351,11 @@
                                       },
                                       "input_id": {
                                         "type": "string"
+                                      },
+                                      "pending_steer": {
+                                        "type": "string",
+                                        "maxLength": 64000,
+                                        "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                       }
                                     },
                                     "required": [
@@ -4420,6 +4435,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     },
                                     "actions": {
                                       "type": "array",
@@ -5535,6 +5555,11 @@
                                       },
                                       "input_id": {
                                         "type": "string"
+                                      },
+                                      "pending_steer": {
+                                        "type": "string",
+                                        "maxLength": 64000,
+                                        "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                       }
                                     },
                                     "required": [
@@ -5614,6 +5639,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     },
                                     "actions": {
                                       "type": "array",
@@ -7078,6 +7108,11 @@
                                       },
                                       "input_id": {
                                         "type": "string"
+                                      },
+                                      "pending_steer": {
+                                        "type": "string",
+                                        "maxLength": 64000,
+                                        "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                       }
                                     },
                                     "required": [
@@ -7157,6 +7192,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     },
                                     "actions": {
                                       "type": "array",
@@ -14159,6 +14199,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -14238,6 +14283,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -15268,6 +15318,11 @@
                                 },
                                 "input_id": {
                                   "type": "string"
+                                },
+                                "pending_steer": {
+                                  "type": "string",
+                                  "maxLength": 64000,
+                                  "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                 }
                               },
                               "required": [
@@ -15347,6 +15402,11 @@
                               },
                               "input_id": {
                                 "type": "string"
+                              },
+                              "pending_steer": {
+                                "type": "string",
+                                "maxLength": 64000,
+                                "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                               },
                               "actions": {
                                 "type": "array",
@@ -22840,6 +22900,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -22919,6 +22984,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -29622,6 +29692,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -29701,6 +29776,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -30848,6 +30928,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -30927,6 +31012,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -32090,6 +32180,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -32169,6 +32264,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -33339,6 +33439,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -33418,6 +33523,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -40104,6 +40214,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -40183,6 +40298,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -41358,6 +41478,11 @@
                                         },
                                         "input_id": {
                                           "type": "string"
+                                        },
+                                        "pending_steer": {
+                                          "type": "string",
+                                          "maxLength": 64000,
+                                          "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                         }
                                       },
                                       "required": [
@@ -41437,6 +41562,11 @@
                                       },
                                       "input_id": {
                                         "type": "string"
+                                      },
+                                      "pending_steer": {
+                                        "type": "string",
+                                        "maxLength": 64000,
+                                        "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                       },
                                       "actions": {
                                         "type": "array",
@@ -42686,6 +42816,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -42765,6 +42900,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -49785,6 +49925,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -49864,6 +50009,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -51224,6 +51374,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -51303,6 +51458,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -52464,6 +52624,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -52543,6 +52708,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -60020,6 +60190,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -60099,6 +60274,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -66746,6 +66926,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -66825,6 +67010,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -73534,6 +73724,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -73613,6 +73808,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -80320,6 +80520,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -80399,6 +80604,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -85565,6 +85775,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -85644,6 +85859,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -86804,6 +87024,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -86883,6 +87108,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -101388,6 +101618,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -101467,6 +101702,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -108289,6 +108529,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -108368,6 +108613,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -109488,6 +109738,11 @@
                                 },
                                 "input_id": {
                                   "type": "string"
+                                },
+                                "pending_steer": {
+                                  "type": "string",
+                                  "maxLength": 64000,
+                                  "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                 }
                               },
                               "required": [
@@ -109567,6 +109822,11 @@
                               },
                               "input_id": {
                                 "type": "string"
+                              },
+                              "pending_steer": {
+                                "type": "string",
+                                "maxLength": 64000,
+                                "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                               },
                               "actions": {
                                 "type": "array",
@@ -115862,6 +116122,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -115941,6 +116206,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -116941,6 +117211,11 @@
                                     },
                                     "input_id": {
                                       "type": "string"
+                                    },
+                                    "pending_steer": {
+                                      "type": "string",
+                                      "maxLength": 64000,
+                                      "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                     }
                                   },
                                   "required": [
@@ -117020,6 +117295,11 @@
                                   },
                                   "input_id": {
                                     "type": "string"
+                                  },
+                                  "pending_steer": {
+                                    "type": "string",
+                                    "maxLength": 64000,
+                                    "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                   },
                                   "actions": {
                                     "type": "array",
@@ -122871,6 +123151,11 @@
                                         },
                                         "input_id": {
                                           "type": "string"
+                                        },
+                                        "pending_steer": {
+                                          "type": "string",
+                                          "maxLength": 64000,
+                                          "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                         }
                                       },
                                       "required": [
@@ -122950,6 +123235,11 @@
                                       },
                                       "input_id": {
                                         "type": "string"
+                                      },
+                                      "pending_steer": {
+                                        "type": "string",
+                                        "maxLength": 64000,
+                                        "description": "TAL-3123: bounded, redacted unabsorbed /steer returned on a terminal receipt (Hermes Agent v1.0.1+); absent on older owners or when no steer was left over."
                                       },
                                       "actions": {
                                         "type": "array",

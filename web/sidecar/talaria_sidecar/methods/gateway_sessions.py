@@ -36,6 +36,7 @@ _COMMAND_REFUSALS = _PRE_EXEC_REFUSALS | {"unsupported_command", "command_unavai
 _LAUNCH_REFUSALS = _PRE_EXEC_REFUSALS | {"invalid_params"}
 _COMMAND_NAME = re.compile(r"[A-Za-z][\w-]{0,63}", re.ASCII)
 _COMMAND_OUTPUT_MAX = 64000
+_PENDING_STEER_MAX = _COMMAND_OUTPUT_MAX
 _CONNECTION_ACTIONS = {action for action in _ACTIONS if action.startswith("connection_")}
 _WORK_ACTIONS = {action for action in _ACTIONS if action.startswith("work_")}
 _HANDOFF_ACTIONS = {action for action in _ACTIONS if action.startswith("handoff_")}
@@ -280,6 +281,27 @@ def _command_result(value) -> dict | None:
     if value.get("type") in {"send", "skill"}:
         return {"kind": "prompt"}
     return None
+
+
+def _admission_receipt(value):
+    """Project an owner's ``prompt.receipt`` reply without forwarding raw ``result`` or ``usage`` dicts.
+
+    Hermes Agent v1.0.1+ returns an unabsorbed ``/steer`` on terminal receipts under ``result.pending_steer``
+    when ``include_result=True``; project a redacted, bounded string onto the receipt and omit it cleanly on
+    older owners or non-terminal receipts.
+    """
+    if not isinstance(value, dict):
+        return value
+    projected = {k: v for k, v in value.items() if k not in {"result", "usage", "pending_steer"}}
+    if value.get("status") == "terminal":
+        raw_result = value.get("result")
+        raw_steer = raw_result.get("pending_steer") if isinstance(raw_result, dict) else None
+        if isinstance(raw_steer, str) and raw_steer.strip():
+            from ..redaction import redact_key_shapes
+            steer = _utf16(redact_key_shapes(raw_steer), _PENDING_STEER_MAX)
+            if steer.strip():
+                projected["pending_steer"] = steer
+    return projected
 
 
 def _rpc_missing(exc) -> bool:
@@ -873,7 +895,7 @@ async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -
                                  client.rpc("prompt.submit", **common, submission_id=params["request_id"], text=params["text"],
                                             **({"attachments": staged} if staged else {})))
             elif action == "receipt":
-                receipt = await client.rpc("prompt.receipt", **common, admission_id=params["admission_id"])
+                receipt = _admission_receipt(await client.rpc("prompt.receipt", **common, admission_id=params["admission_id"], include_result=True))
             elif action in {"cancel", "discard"}:
                 method = "prompt.cancel" if action == "cancel" else "prompt.resolve_unknown"
                 receipt = await client.rpc(method, **common, admission_id=params["admission_id"],
