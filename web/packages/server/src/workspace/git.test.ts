@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { devNull } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -7,6 +8,11 @@ import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { cleanGeneratedCommitMessage, classifyGitError, gitBadge, gitChangeKind, GitRunner, gitStatusCode } from './git.js'
 import { HttpFailure } from '../sessions/service.js'
 import { tempDir } from '../test/temp-dir.js'
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const cp = await importOriginal<typeof import('node:child_process')>()
+  return { ...cp, execFile: vi.fn(cp.execFile) }
+})
 
 // Pass-through spies: the status pipeline must count untracked lines without a synchronous file read (TAL-1701).
 vi.mock('node:fs', async (importOriginal) => {
@@ -1370,5 +1376,150 @@ describe.skipIf(process.platform === 'win32')('automatic read hardening (TAL-311
     )
     await expect(runner.status(badRepo)).rejects.toThrow(/undecodable/i)
     expect(existsSync(badMarker)).toBe(false)
+  })
+
+  it('waits for sibling Git children to exit before rejecting on a fail-closed config read (TAL-3142)', async () => {
+    const root = realpathSync(tempDir('tal-3142-settle-'))
+    const badRepo = join(root, 'bad-repo')
+    const lsFilesDoneFile = join(root, 'ls-files-done')
+    initBranchedRepo(badRepo)
+    appendFileSync(
+      join(badRepo, '.git', 'config'),
+      Buffer.concat([
+        Buffer.from('[hook "'),
+        Buffer.from([0xff]),
+        Buffer.from('"]\n\tevent = post-index-change\n\tcommand = true\n'),
+      ]),
+    )
+
+    let resolveConfigReady!: (socket: Socket) => void
+    let resolveLsFilesStarted!: (info: { pid: number; socket: Socket }) => void
+    const configReady = new Promise<Socket>((r) => { resolveConfigReady = r })
+    const lsFilesStarted = new Promise<{ pid: number; socket: Socket }>((r) => { resolveLsFilesStarted = r })
+    const sockets = new Set<Socket>()
+    const server = createServer((socket) => {
+      sockets.add(socket)
+      socket.on('close', () => { sockets.delete(socket) })
+      let buffer = ''
+      socket.on('data', (chunk) => {
+        buffer += chunk.toString('utf8')
+        const newline = buffer.indexOf('\n')
+        if (newline < 0) return
+        const line = buffer.slice(0, newline).trim()
+        if (line === 'config') resolveConfigReady(socket)
+        else if (line.startsWith('ls-files ')) {
+          resolveLsFilesStarted({ pid: Number.parseInt(line.slice('ls-files '.length), 10), socket })
+        }
+      })
+    })
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', () => { resolve() }) })
+    const port = (server.address() as AddressInfo).port
+    const original = await vi.importActual<typeof import('node:child_process')>('node:child_process')
+    let resolveConfigSettled!: () => void
+    let resolveLsFilesReaped!: () => void
+    const configSettled = new Promise<void>((r) => { resolveConfigSettled = r })
+    const lsFilesReaped = new Promise<void>((r) => { resolveLsFilesReaped = r })
+    let sawLsFiles = false
+
+    try {
+      const shimDir = join(root, 'shim')
+      const shimScript = join(root, 'git-shim.cjs')
+      mkdirSync(shimDir, { recursive: true })
+      writeFileSync(
+        shimScript,
+        [
+          `const { spawnSync } = require('node:child_process')`,
+          `const { writeFileSync } = require('node:fs')`,
+          `const { createConnection } = require('node:net')`,
+          `const argv = process.argv.slice(2)`,
+          `let sub = ''`,
+          `for (let i = 0; i < argv.length; i++) {`,
+          `  if (argv[i] === '-c' || argv[i] === '-C') i++`,
+          `  else if (!argv[i].startsWith('-')) { sub = argv[i]; break }`,
+          `}`,
+          `function runReal() {`,
+          `  const r = spawnSync(${JSON.stringify(realGit)}, argv, { stdio: 'inherit' })`,
+          `  if (r.error) { console.error(r.error); process.exit(2) }`,
+          `  if (sub === 'ls-files') writeFileSync(${JSON.stringify(lsFilesDoneFile)}, 'done')`,
+          `  process.exit(r.status ?? 1)`,
+          `}`,
+          `if (sub !== 'config' && sub !== 'ls-files') runReal()`,
+          `else {`,
+          `  const sock = createConnection(${String(port)}, '127.0.0.1', () => {`,
+          `    sock.write(sub === 'ls-files' ? 'ls-files ' + process.pid + '\\n' : 'config\\n')`,
+          `  })`,
+          `  sock.resume()`,
+          `  sock.on('end', runReal)`,
+          `  sock.on('error', (err) => { console.error(err); process.exit(2) })`,
+          `}`,
+        ].join('\n') + '\n',
+      )
+      writeFileSync(join(shimDir, 'git'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(shimScript)} "$@"\n`)
+      chmodSync(join(shimDir, 'git'), 0o755)
+
+      const isProcessAlive = (pid: number): boolean => {
+        try {
+          process.kill(pid, 0)
+          return true
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code !== 'ESRCH'
+        }
+      }
+      const subcommandOf = (argv: readonly string[]): string => {
+        for (let i = 0; i < argv.length; i++) {
+          if (argv[i] === '-c' || argv[i] === '-C') i++
+          else if (!argv[i]?.startsWith('-')) return argv[i] ?? ''
+        }
+        return ''
+      }
+
+      vi.mocked(execFile).mockImplementation((...args: Parameters<typeof execFile>) => {
+        const sub = Array.isArray(args[1]) ? subcommandOf(args[1]) : ''
+        const cb = args[3]
+        if ((sub === 'config' || sub === 'ls-files') && typeof cb === 'function') {
+          if (sub === 'ls-files') sawLsFiles = true
+          const wrapped = ((...cbArgs: Parameters<typeof cb>) => {
+            ;(cb as (...a: unknown[]) => void)(...cbArgs)
+            if (sub === 'config') setImmediate(resolveConfigSettled)
+            else resolveLsFilesReaped()
+          }) as typeof cb
+          return original.execFile(args[0], args[1], args[2], wrapped)
+        }
+        return original.execFile(...args)
+      })
+
+      let lsFilesPid: number | null = null
+      let aliveAtRejection: boolean | null = null
+      let lsFilesDoneAtRejection: boolean | null = null
+      const runner = new GitRunner({ env: baseEnv(root, { PATH: `${shimDir}:${process.env.PATH ?? ''}` }) })
+      const outcome = runner.status(badRepo).then(
+        () => ({ ok: true as const }),
+        (error: unknown) => {
+          aliveAtRejection = lsFilesPid !== null && isProcessAlive(lsFilesPid)
+          lsFilesDoneAtRejection = existsSync(lsFilesDoneFile)
+          return { ok: false as const, error }
+        },
+      )
+
+      const [configSocket, lsFiles] = await Promise.all([configReady, lsFilesStarted])
+      lsFilesPid = lsFiles.pid
+      expect(isProcessAlive(lsFilesPid)).toBe(true)
+
+      configSocket.end()
+      await configSettled
+      lsFiles.socket.end()
+
+      const result = await outcome
+      expect(result.ok).toBe(false)
+      if (!result.ok) expect((result.error as Error).message).toMatch(/undecodable/i)
+      expect(aliveAtRejection).toBe(false)
+      expect(lsFilesDoneAtRejection).toBe(true)
+    } finally {
+      const serverClosed = new Promise<void>((resolve) => { server.close(() => { resolve() }) })
+      for (const socket of sockets) socket.end()
+      if (sawLsFiles) await lsFilesReaped
+      vi.mocked(execFile).mockImplementation(original.execFile)
+      await serverClosed
+    }
   })
 })

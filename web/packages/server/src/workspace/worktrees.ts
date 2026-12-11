@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, posix } from 'node:path'
-import { GitRunner, GitWorkspaceError, porcelainStatusEntries, type GitResult, type GitWorktreeStatus } from './git.js'
+import { GitRunner, GitWorkspaceError, porcelainStatusEntries, settleAll, type GitResult, type GitWorktreeStatus } from './git.js'
 import { resolvePathLikePython } from './paths.js'
 import { pyOsError } from '../util.js'
 import type { Session } from '../sessions/session.js'
@@ -143,7 +143,7 @@ async function statusPorcelain(worktreePath: string, repoRoot: string | null): P
 async function aheadBehind(worktreePath: string): Promise<{ ahead: number; behind: number; available: boolean; upstream: string | null }> {
   const payload = { ahead: 0, behind: 0, available: false, upstream: null as string | null }
   // The upstream's name comes from `rev-parse`, its counts from `rev-list`; both fail without an upstream.
-  const [upstream, counts] = await Promise.all([
+  const [upstream, counts] = await settleAll([
     git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], worktreePath),
     git(['rev-list', '--left-right', '--count', 'HEAD...@{u}'], worktreePath),
   ])
@@ -179,7 +179,7 @@ async function probeWorktree(session: Session, locks: WorktreeLocks): Promise<{ 
   const exists = isDir(worktreePath)
   const lockedByStream = locks.lockedByStream(session)
   const lockedByTerminal = locks.lockedByTerminal(session.session_id, worktreePath)
-  const [listed, [dirty, untracked, includeLinks, hasGitlinks], aheadBehindStatus] = await Promise.all([
+  const [listed, [dirty, untracked, includeLinks, hasGitlinks], aheadBehindStatus] = await settleAll([
     worktreeListed(worktreePath, session.worktree_repo_root),
     exists ? statusPorcelain(worktreePath, resolvePath(session.worktree_repo_root)) : [false, 0, [], false] as [boolean, number, string[], boolean],
     exists ? aheadBehind(worktreePath) : { ahead: 0, behind: 0, available: false, upstream: null },

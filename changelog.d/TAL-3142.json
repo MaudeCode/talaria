@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Failed workspace Git status and branch checks now wait for their background Git commands to finish before returning an error.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
