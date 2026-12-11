@@ -959,9 +959,12 @@ of the same replacement identity.
 returned receipt. When a terminal receipt carries a non-empty
 `result.pending_steer` (Hermes Agent v1.0.1+), the sidecar projects a redacted
 `pending_steer` bounded to 64,000 UTF-16 code units onto `GatewayAdmissionSchema`,
-and the server surfaces it as `steer_withdrawn` (`steer_id: null`,
-`reason: "stopped"`) before the terminal SSE frame without auto-replaying it.
-Older owners without `result.pending_steer` omit the field cleanly.
+and the server surfaces it both as a TTL-bounded warning notice in
+`session.notices` (surviving replay-epoch resets and emitted via `notices` SSE so
+Web and App display it for recovery/copying) and as `steer_withdrawn`
+(`steer_id: null`, `reason: "stopped"`) before the terminal SSE frame without
+auto-replaying it. Older owners without `result.pending_steer` omit the field
+cleanly.
 
 ## Nous guest sign-in
 

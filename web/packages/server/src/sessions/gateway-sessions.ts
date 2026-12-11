@@ -306,7 +306,7 @@ export class GatewaySessions {
 
   private addNativeNotice(target: Target, key: string, frame: Row): void {
     const text = typeof frame.text === 'string' ? frame.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '') : ''
-    this.notices.add(target.key, { ...frame, key, text, lapses_with_agent: true })
+    this.notices.add(target.key, { ...frame, key, text, lapses_with_agent: frame.lapses_with_agent !== false })
   }
 
   private noticeState(target: Target, snapshot: GatewaySnapshot, reset = false) {
@@ -1681,12 +1681,24 @@ export class GatewaySessions {
           && receipt.authority_epoch === watch.snapshot.authority_epoch && receipt.execution_generation === watch.snapshot.execution_generation
           && typeof receipt.pending_steer === 'string' && receipt.pending_steer.trim()
           ? receipt.pending_steer : null
+        const noticeSteer = pendingSteer
+          ? redactString(pendingSteer, this.deps.redactEnabled()).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim()
+          : ''
+        // TAL-3123: persist the unapplied steer in session.notices (surviving replay-epoch resets until TTL) so both
+        // Web and App render it for recovery without auto-replaying into an exhausted or rewound turn.
+        if (noticeSteer && activeAdmission) {
+          this.addNativeNotice(target, `pending-steer:${ownerStateId(activeAdmission)}`, {
+            text: `Unapplied steer: ${noticeSteer}`, level: 'warn', kind: 'ttl', ttl_ms: REVIEW_SUMMARY_TTL_MS, lapses_with_agent: false,
+          })
+        }
         // A terminal frame for the previous generation must not overwrite the newer turn's state.
         const session = current.snapshot && !sameExecution(current.snapshot, observation.snapshot)
           ? undefined : { ...await this.view(base, current, null, target), ...usage }
         if (session) session.activity_phase = await this.deps.service.deps.sessionActivity?.(target.sid, target.profile, { terminalPhase: cancelled ? 'cancelled' : failed ? 'failed' : 'completed' })
-        // TAL-3123: surface a leftover /steer from a terminal receipt before the terminal frame; never auto-replay.
-        if (pendingSteer) await put('steer_withdrawn', { steer_id: null, reason: 'stopped', text: pendingSteer })
+        if (noticeSteer) {
+          await put('notices', { session_id: target.sid, notices: this.nativeNotices(target, current.snapshot ?? watch.snapshot) })
+          await put('steer_withdrawn', { steer_id: null, reason: 'stopped', text: pendingSteer! })
+        }
         await put(cancelled ? 'cancel' : failed ? 'apperror' : 'done', { session_id: target.sid,
           terminal_state: cancelled ? 'cancelled' : failed ? 'error' : 'completed',
           ...(failed ? refusal ?? { message: 'The owning Agent could not complete this turn', type: current.reason ?? 'owner_turn_failed' } : {}),

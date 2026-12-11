@@ -502,11 +502,23 @@ describe('canonical owner attachment', () => {
     watch.finish(1, outcome, { pending_steer: `check ${secret} next` })
     const frames = await watch.read
     const names = frames.map((frame) => frame.event)
+    const noticesFrames = frames.filter((frame) => frame.event === 'notices')
+    expect(noticesFrames).toHaveLength(1)
+    expect(names.indexOf('notices')).toBeLessThan(names.indexOf(terminalEvent))
+    expect(ChatEventSchema.safeParse(noticesFrames[0]).success).toBe(true)
+    const expectedNotice: unknown = expect.objectContaining({ level: 'warn', text: 'Unapplied steer: check ghp_ab...6789 next' })
+    expect((noticesFrames[0]?.data as { notices?: unknown[] }).notices).toContainEqual(expectedNotice)
     const withdrawn = frames.filter((frame) => frame.event === 'steer_withdrawn')
     expect(withdrawn).toHaveLength(1)
     expect(names.indexOf('steer_withdrawn')).toBeLessThan(names.indexOf(terminalEvent))
     expect(withdrawn[0]?.data).toEqual({ steer_id: null, reason: 'stopped', text: 'check ghp_ab...6789 next' })
     expect(ChatEventSchema.safeParse(withdrawn[0]).success).toBe(true)
+    const settled = frames.find((frame) => frame.event === terminalEvent)?.data as { session?: { notices?: unknown[] } } | undefined
+    expect(settled?.session?.notices).toContainEqual(expectedNotice)
+    // Reloading the session—even after a replay-epoch rotation on compression reset—preserves the notice for recovery.
+    watch.snapshot({ running: false, pending: [], replay_epoch: 'post-reset-epoch' }, false, false)
+    const reloaded = SessionEnvelopeSchema.parse(await (await s.get(`/api/session?session_id=${sid}`)).json()).session
+    expect(reloaded.notices).toContainEqual(expectedNotice)
     const replay = await s.sse(`/api/chat/stream?stream_id=${watch.stream}&replay=1`, (frame) => frame.event === terminalEvent)
     expect(replay.filter((frame) => frame.event === 'steer_withdrawn').map((frame) => frame.data)).toEqual([withdrawn[0]?.data])
     expect(sidecar.calls.some((call) => call.method === 'chat.start' || (call.method === 'gateway.session' && (call.params as { action?: string }).action === 'submit'))).toBe(false)
@@ -523,7 +535,10 @@ describe('canonical owner attachment', () => {
     watch.finish(1, 'failed', extra)
     const frames = await watch.read
     expect(frames.some((frame) => frame.event === 'steer_withdrawn')).toBe(false)
+    expect(frames.some((frame) => frame.event === 'notices')).toBe(false)
     expect(frames.some((frame) => frame.event === 'apperror')).toBe(true)
+    const reloaded = SessionEnvelopeSchema.parse(await (await s.get(`/api/session?session_id=${sid}`)).json()).session
+    expect(reloaded.notices ?? []).toEqual([])
   })
 
 
