@@ -1524,7 +1524,10 @@ final class UITestFixtureURLProtocol: URLProtocol {
                         "activity_call_details": .bool(true), "talk_thinking_sound": .bool(true),
                         "summarize_updates_automatically": .bool(true), "update_channel": .string("stable"),
                         "update_channels": .array([.string("stable"), .string("nightly"), .string("experimental")]),
-                        "agent_update_channel": .string("stable"), "ignore_agent_updates": .bool(false)
+                        "agent_update_channel": .string("stable"),
+                        "agent_update_channels": .array([.string("stable"), .string("canary"), .string("main")]),
+                        "agent_channel_selectable": .bool(true),
+                        "ignore_agent_updates": .bool(false)
                     ]
                 }
                 if settings["sidebar_sources"] == nil,

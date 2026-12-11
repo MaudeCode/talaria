@@ -78,6 +78,8 @@ SettingsResponse
   liveActivityCurrentTool: nil
   activityCallDetails: nil
   updateChannels: nil
+  agentUpdateChannels: nil
+  agentChannelSelectable: nil
   hasMaxTokens: false
   talk: nil
   talkThinkingSound: nil

@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Hermes Agent updates in Settings now show the server's Stable, Canary, and Main channels and disable channel switching when the server does not allow changes.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
