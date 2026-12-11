@@ -6,6 +6,8 @@ runs on the configured voice model and records its usage under ``voice_chat``; a
 
 from __future__ import annotations
 
+import pytest
+
 from test_chat_turn import Ctx, FakeAgent, _params, _patch
 
 from talaria_sidecar.methods import chat
@@ -99,3 +101,24 @@ def test_a_spoken_image_turn_folds_the_voice_instruction_into_its_text_part(monk
     assert SendingAgent.sent == [
         ([{"type": "text", "text": EXPECTED_TALK_INSTRUCTION + "what is this"}, image], "what is this"),
     ]
+
+
+
+# TAL-3131: a spoken turn hands longer work to ``background_start``, so it never offers the voice model ``delegate_task``,
+# which would block the voice on the ``voice_chat`` model. Only the harness toolset carries ``background_start``. A
+# ``background_start`` task runs as a typed turn of its own session, so it keeps delegation like any typed turn.
+@pytest.mark.parametrize(
+    ("voice", "override", "expected"),
+    [
+        (True, None, ["file", "harness"]),
+        (False, None, ["delegation", "file", "harness"]),
+        (True, ["delegation", "file"], ["delegation", "file"]),
+        (True, ["delegation", "harness"], ["harness"]),
+    ],
+    ids=["spoken-profile-default", "typed", "spoken-harness-disabled", "spoken-session-override"],
+)
+def test_a_spoken_turn_with_the_harness_runs_without_delegation(monkeypatch, voice, override, expected) -> None:
+    _setup(monkeypatch)
+    monkeypatch.setattr(chat, "_profile_toolsets", lambda cfg=None: ["delegation", "file", "harness"])
+    chat.start(Ctx(), {**_params("st-1"), "enabled_toolsets": override, **({"voice_turn": True} if voice else {})})
+    assert FakeAgent.instances[-1].kwargs["enabled_toolsets"] == expected

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { BACKGROUND_TURN_PROMPT } from './background-updates.js'
-import { AUDIO_TAG_PROMPT, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
+import { AUDIO_TAG_PROMPT, VOICE_TURN_WORK_PROMPT, WEBUI_PROGRESS_PROMPT, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
 import { tempDir } from '../test/temp-dir.js'
 
 describe('session ID prompt caching (TAL-757)', () => {
@@ -38,14 +38,29 @@ describe('session ID prompt caching (TAL-757)', () => {
   })
 })
 
+describe('Talk mode keeps longer work off the voice turn (TAL-3131)', () => {
+  const prompt = (voiceTurn: boolean, background: boolean): string => webuiEphemeralSystemPrompt({ config: {}, personalityPrompt: null, sessionId: 's1', profile: null, workspace: '/workspace', hermesHome: '/nonexistent', homeDisplay: '~/.hermes', voiceTurn, background })
+
+  it.each([
+    { name: 'a typed turn keeps progress guidance', voiceTurn: false, background: false, progress: true, handoff: false },
+    { name: 'a typed background turn keeps progress guidance', voiceTurn: false, background: true, progress: true, handoff: false },
+    { name: 'a spoken turn gets the work handoff instead', voiceTurn: true, background: false, progress: false, handoff: true },
+    { name: 'a spoken background wakeup gets neither', voiceTurn: true, background: true, progress: false, handoff: false },
+  ])('$name', ({ voiceTurn, background, progress, handoff }) => {
+    const result = prompt(voiceTurn, background)
+    expect(result.includes(WEBUI_PROGRESS_PROMPT)).toBe(progress)
+    expect(result.includes(VOICE_TURN_WORK_PROMPT)).toBe(handoff)
+  })
+})
+
 describe('audio tags on a spoken turn (TAL-2903)', () => {
   const prompt = (tts: Record<string, unknown>, voiceTurn: boolean, webui: Record<string, unknown> = {}): string => webuiEphemeralSystemPrompt({ config: { tts, webui }, personalityPrompt: null, sessionId: 's1', profile: null, workspace: '/workspace', hermesHome: '/nonexistent', homeDisplay: '~/.hermes', voiceTurn })
   const eleven = (model_id?: string): Record<string, unknown> => ({ provider: 'ElevenLabs', elevenlabs: model_id ? { model_id } : {} })
 
   it.each(['eleven_v4', 'eleven_v4_turbo', 'eleven_v3'])('invites them on a spoken turn with %s, before the opt-in session ID', (model) => {
-    const typed = prompt(eleven(model), false, { pass_session_id: true })
-    expect(prompt(eleven(model), true)).toBe(`${prompt(eleven(model), false)}\n\n${AUDIO_TAG_PROMPT}`)
-    expect(prompt(eleven(model), true, { pass_session_id: true })).toBe(typed.replace('\n\nWebUI session:', `\n\n${AUDIO_TAG_PROMPT}\n\nWebUI session:`))
+    const untagged = prompt({ provider: 'edge' }, true, { pass_session_id: true })
+    expect(prompt(eleven(model), true)).toBe(`${prompt({ provider: 'edge' }, true)}\n\n${AUDIO_TAG_PROMPT}`)
+    expect(prompt(eleven(model), true, { pass_session_id: true })).toBe(untagged.replace('\n\nWebUI session:', `\n\n${AUDIO_TAG_PROMPT}\n\nWebUI session:`))
   })
 
   it.each([

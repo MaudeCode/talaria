@@ -1995,6 +1995,10 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
     # Borrow one snapshot per turn; helpers copy values retained by the Agent.
     cfg = load_config_readonly() or {}
     toolsets = _turn_toolsets(params.get("enabled_toolsets"), cfg)
+    # TAL-3131: a spoken turn hands longer work to the harness's ``background_start``, which runs on the chat's own
+    # settings without blocking the voice; ``delegate_task`` would block it on the ``voice_chat`` model instead.
+    if params.get("voice_turn") is True and HARNESS_TOOLSET in toolsets:
+        toolsets = [name for name in toolsets if name != "delegation"]
     system_message = params.get("system_message")
     home = profile_home_param(params)
     run = _Run(stream_id, session_id, ctx)
