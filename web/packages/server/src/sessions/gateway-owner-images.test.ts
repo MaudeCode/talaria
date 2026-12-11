@@ -73,6 +73,18 @@ describe('images sent to a canonical owner chat (TAL-1344)', () => {
     expect(s.logs.join('\n')).not.toContain(IMAGES['shot.png'].toString('base64'))
   })
 
+  it('transcodes a HEIC upload to PNG before owner staging and refuses an untranscodable HEIC with 400 (TAL-3113)', async () => {
+    const heic = Buffer.from('AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAXxtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABoAABAAAAAAAAADMAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA/GlwcnAAAADcaXBjbwAAAHVodmNDAQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQApQgEBA3AAAAMAkAAAAwAAAwAeoCCBBZbqrprm4CGgwIAAAAyAAAADAIRiAAEABkQBwXPBiQAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAABAAAAAQAAAAChjbGFwAAAAAgAAAAEAAAACAAAAAf///8IAAAAC////wgAAAAIAAAAQcGl4aQAAAAADCAgIAAAAGGlwbWEAAAAAAAAAAQABBYECAwWEAAAAO21kYXQAAAAvKAGvEyFkY0D4EPdn/9/8l/15/P6fsenOyEdAwNIggJtASJNdUAsWEICHdqVW3Pg=', 'base64')
+    const file = await uploaded('iphone.heic', heic)
+    expect(file).toMatchObject({ filename: 'iphone.png', mime: 'image/png' })
+    const sent = await send([{ path: file.path, mime: file.mime, name: file.filename }], 'heic-input', '')
+    expect(sent.status, await sent.clone().text()).toBe(200)
+    expect(submits()).toEqual([expect.objectContaining({ request_id: 'heic-input', images: [{ data_base64: expect.any(String) as unknown, ext: 'png' }] })])
+
+    const corrupt = await upload('broken.heic', Buffer.from('not-heic'))
+    expect(corrupt.status).toBe(400)
+  })
+
   it.each([
     ['a document', 'notes.txt', Buffer.from('plain notes')],
     ['bytes another kind than the name', 'shot.png', IMAGES['photo.jpg']],

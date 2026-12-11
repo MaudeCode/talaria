@@ -18,6 +18,7 @@ import { isSafeSessionId, type Session } from './session.js'
 import { attachmentSessionName } from './storage/blobs.js'
 import { normalizeAssistantDisplay } from './merge.js'
 import { linkRemoteImages, stripFileLinks } from '../workspace/media-refs.js'
+import { ISO_BMFF_HEIC_BRANDS } from '../raster-image.js'
 
 const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{8,64}$/
 const SHARE_MEDIA_RE = /MEDIA:(?!https?:\/\/)([^\s)\]>]+)/g
@@ -55,7 +56,7 @@ const IMAGE_MAGIC: Record<string, { magic: Buffer; at?: number; brands?: readonl
   'image/jpeg': { magic: Buffer.from([0xff, 0xd8, 0xff]) },
   'image/gif': { magic: Buffer.from('GIF8') },
   'image/webp': { magic: Buffer.from('RIFF'), brands: ['WEBP'] },
-  'image/heic': { magic: Buffer.from('ftyp'), at: 4, brands: ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1'] },
+  'image/heic': { magic: Buffer.from('ftyp'), at: 4, brands: ISO_BMFF_HEIC_BRANDS },
   'video/mp4': { magic: Buffer.from('ftyp'), at: 4, brands: ['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'M4V ', 'dash'] },
   'video/quicktime': { magic: Buffer.from('ftyp'), at: 4, brands: ['qt  '] },
   'video/webm': { magic: Buffer.from([0x1a, 0x45, 0xdf, 0xa3]) },

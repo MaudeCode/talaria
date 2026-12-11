@@ -35,6 +35,57 @@ export function isCompleteRaster(mime: string, raw: Buffer): boolean {
   return Boolean(match?.[1](raw))
 }
 
+/** Maximum byte size a native vision image attachment may have when embedded inline (`sessions/turn.ts`). */
+export const MAX_VISION_IMAGE_BYTES = 20 * 1024 * 1024
+
+/** ISO-BMFF `ftyp` brands identifying HEIC/HEIF and AVIF images (shared with `sessions/shares.ts` and uploads). */
+export const ISO_BMFF_HEIC_BRANDS = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1'] as const
+export const ISO_BMFF_AVIF_BRANDS = ['avif', 'avis', 'av01'] as const
+const HEIC_BRAND_SET = new Set<string>(ISO_BMFF_HEIC_BRANDS)
+const AVIF_BRAND_SET = new Set<string>(ISO_BMFF_AVIF_BRANDS)
+
+/**
+ * ISO-BMFF `ftyp` major and compatible brands within the first 64 bytes, bounded by the declared box size so brands
+ * are never read out of a following box. A malformed box size (< 16) fails closed to the major brand only.
+ */
+export function sniffIsoBmffBrands(bytes: Buffer): Set<string> | null {
+  const header = bytes.subarray(0, 64)
+  if (header.length < 12 || header.subarray(4, 8).toString('latin1') !== 'ftyp') return null
+  const boxSize = header.readUInt32BE(0)
+  const limit = boxSize < 16 ? 16 : Math.min(boxSize, header.length)
+  const brands = new Set<string>([header.subarray(8, 12).toString('latin1')])
+  for (let pos = 16; pos + 4 <= limit; pos += 4) brands.add(header.subarray(pos, pos + 4).toString('latin1'))
+  return brands
+}
+
+/**
+ * Detect ISO-BMFF HEIC/HEIF/AVIF bytes (matching Hermes Agent `_detect_image_mime_type_from_bytes`).
+ * AV1-coded brands win over generic `mif1`/`msf1` because AVIF files routinely carry `mif1` as their major brand.
+ */
+export function sniffHeifMime(bytes: Buffer): 'image/heic' | 'image/avif' | null {
+  const brands = sniffIsoBmffBrands(bytes)
+  if (!brands) return null
+  for (const brand of brands) if (AVIF_BRAND_SET.has(brand)) return 'image/avif'
+  for (const brand of brands) if (HEIC_BRAND_SET.has(brand)) return 'image/heic'
+  return null
+}
+
+/**
+ * The image formats a provider accepts inline; the MIME comes from the bytes, never from the client.
+ * Python `_IMAGE_MAGIC` / `_is_valid_image`: BMP joins the binary set, and SVG (text, no signature) is accepted on its
+ * declared type when the bytes read as an SVG document.
+ */
+export function sniffImageMime(bytes: Buffer, declared = ''): string | null {
+  const mime = declared.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+  if (mime === 'image/svg+xml') return /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(bytes.subarray(0, 4096).toString('utf8')) ? 'image/svg+xml' : null
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return 'image/png'
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  if (bytes.length >= 6 && ['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString('latin1'))) return 'image/gif'
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return 'image/webp'
+  if (bytes.length >= 2 && bytes.subarray(0, 2).toString('latin1') === 'BM') return 'image/bmp'
+  return null
+}
+
 /** Least recently used first. The keys are whole images, so the entry cap alone could pin gigabytes of evicted sessions. */
 const verdicts = new Map<string, boolean>()
 const VERDICTS_MAX = 256

@@ -7076,4 +7076,130 @@ describe('image attachments in user messages (review round 14)', () => {
     expect(typeof message).toBe('string')
     expect(String(message)).not.toContain('leak')
   })
+
+  it.each([
+    ['photo.heic', Buffer.from('AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAXxtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABoAABAAAAAAAAADMAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA/GlwcnAAAADcaXBjbwAAAHVodmNDAQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQApQgEBA3AAAAMAkAAAAwAAAwAeoCCBBZbqrprm4CGgwIAAAAyAAAADAIRiAAEABkQBwXPBiQAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAABAAAAAQAAAAChjbGFwAAAAAgAAAAEAAAACAAAAAf///8IAAAAC////wgAAAAIAAAAQcGl4aQAAAAADCAgIAAAAGGlwbWEAAAAAAAAAAQABBYECAwWEAAAAO21kYXQAAAAvKAGvEyFkY0D4EPdn/9/8l/15/P6fsenOyEdAwNIggJtASJNdUAsWEICHdqVW3Pg=', 'base64')],
+    ['photo.heif', Buffer.from('AAAAHGZ0eXBtaWYxAAAAAG1pZjFoZWljbWlhZgAAAXxtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABoAABAAAAAAAAADMAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA/GlwcnAAAADcaXBjbwAAAHVodmNDAQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQApQgEBA3AAAAMAkAAAAwAAAwAeoCCBBZbqrprm4CGgwIAAAAyAAAADAIRiAAEABkQBwXPBiQAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAABAAAAAQAAAAChjbGFwAAAAAgAAAAEAAAACAAAAAf///8IAAAAC////wgAAAAIAAAAQcGl4aQAAAAADCAgIAAAAGGlwbWEAAAAAAAAAAQABBYECAwWEAAAAO21kYXQAAAAvKAGvEyFkY0D4EPdn/9/8l/15/P6fsenOyEdAwNIggJtASJNdUAsWEICHdqVW3Pg=', 'base64')],
+    ['photo.avif', Buffer.from('AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAgAAAAIAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAMW1kYXQSAAoIGAA2iAhoNCAyGxTHh4ZlAgggnlAAAABIWtlc1jIL0ApdGXa3gA==', 'base64')],
+  ])('transcodes uploaded %s to PNG so native vision turns include it as image_url (TAL-3113)', async (filename, bytes) => {
+    mode = 'native'
+    sent = null
+    const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
+    const boundary = 'heiftest'
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="session_id"\r\n\r\n${sid}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+      bytes,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ])
+    const uploadRes = await s.get('/api/upload', { method: 'POST', body, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } })
+    expect(uploadRes.status).toBe(200)
+    const uploaded = await json(uploadRes)
+    expect(uploaded.is_image).toBe(true)
+
+    const started = await json(await post(s, '/api/chat/start', {
+      session_id: sid,
+      message: 'look',
+      attachments: [{ path: uploaded.path, mime: uploaded.mime, name: uploaded.filename }],
+    }))
+    await s.sse(`/api/chat/stream?stream_id=${String(started.stream_id)}&replay=1`, (f) => f.event === 'done' || f.event === 'apperror')
+
+    const imageUrls = Array.isArray(sent)
+      ? (sent as { type?: string; image_url?: { url?: string } }[]).filter((part) => part.type === 'image_url').map((part) => part.image_url?.url ?? '')
+      : []
+    expect(imageUrls).toHaveLength(1)
+    expect(imageUrls[0]).toMatch(/^data:image\/png;base64,/)
+    expect(uploaded).toMatchObject({ filename: 'photo.png', mime: 'image/png', is_image: true })
+  })
+
+  it('passes PNG/JPEG/GIF/WebP/BMP uploads straight through without transcoding and transcodes HEIC bytes behind image.png (TAL-3113)', async () => {
+    mode = 'native'
+    const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
+    const upload = async (filename: string, bytes: Buffer) => {
+      const boundary = 'imgpass'
+      const body = Buffer.concat([
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="session_id"\r\n\r\n${sid}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+        bytes,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ])
+      return s.get('/api/upload', { method: 'POST', body, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } })
+    }
+    const beforeCalls = sidecar.calls.filter((c) => c.method === 'text.transcode_heif').length
+    const directCases: [string, Buffer, string][] = [
+      ['shot.png', png, 'image/png'],
+      ['photo.jpg', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), 'image/jpeg'],
+      ['loop.gif', Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1'), 'image/gif'],
+      ['still.webp', Buffer.from('RIFF\x12\x00\x00\x00WEBPVP8L', 'latin1'), 'image/webp'],
+      ['scan.bmp', Buffer.from('BM\x00\x00\x00\x00', 'latin1'), 'image/bmp'],
+    ]
+    const attachments: Json[] = []
+    for (const [name, bytes, expectedMime] of directCases) {
+      const res = await upload(name, bytes)
+      expect(res.status, name).toBe(200)
+      const up = await json(res)
+      expect(up).toMatchObject({ filename: name, mime: expectedMime, is_image: true })
+      attachments.push({ path: up.path, mime: up.mime, name: up.filename })
+    }
+    expect(sidecar.calls.filter((c) => c.method === 'text.transcode_heif')).toHaveLength(beforeCalls)
+    sent = null
+    const started = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'look', attachments }))
+    await s.sse(`/api/chat/stream?stream_id=${String(started.stream_id)}&replay=1`, (f) => f.event === 'done' || f.event === 'apperror')
+    const directUrls = (sent as { type?: string; image_url?: { url?: string } }[]).filter((p) => p.type === 'image_url').map((p) => p.image_url?.url?.split(';')[0])
+    expect(directUrls).toEqual(['data:image/png', 'data:image/jpeg', 'data:image/gif', 'data:image/webp', 'data:image/bmp'])
+
+    // macOS clipboard paste: HEIC bytes arriving behind `image.png` still transcode to PNG.
+    const pastedHeic = Buffer.from('AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAXxtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABoAABAAAAAAAAADMAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA/GlwcnAAAADcaXBjbwAAAHVodmNDAQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQApQgEBA3AAAAMAkAAAAwAAAwAeoCCBBZbqrprm4CGgwIAAAAyAAAADAIRiAAEABkQBwXPBiQAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAABAAAAAQAAAAChjbGFwAAAAAgAAAAEAAAACAAAAAf///8IAAAAC////wgAAAAIAAAAQcGl4aQAAAAADCAgIAAAAGGlwbWEAAAAAAAAAAQABBYECAwWEAAAAO21kYXQAAAAvKAGvEyFkY0D4EPdn/9/8l/15/P6fsenOyEdAwNIggJtASJNdUAsWEICHdqVW3Pg=', 'base64')
+    const pasteRes = await upload('image.png', pastedHeic)
+    expect(pasteRes.status).toBe(200)
+    expect(await json(pasteRes)).toMatchObject({ filename: 'image.png', mime: 'image/png', is_image: true })
+    expect(sidecar.calls.filter((c) => c.method === 'text.transcode_heif')).toHaveLength(beforeCalls + 1)
+  })
+
+  it('refuses HEIC/AVIF uploads with HTTP 400 when the codec is missing, the file is corrupt, or transcoding fails (TAL-3113)', async () => {
+    const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
+    const upload = async (filename: string, bytes: Buffer) => {
+      const boundary = 'heiferr'
+      const body = Buffer.concat([
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="session_id"\r\n\r\n${sid}\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+        bytes,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ])
+      return s.get('/api/upload', { method: 'POST', body, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } })
+    }
+    const heicHeader = Buffer.from('\x00\x00\x00\x1cftypheic\x00\x00\x00\x00mif1heicmiaf-corrupt', 'latin1')
+    const prior = sidecar.responderFor('text.transcode_heif')
+    try {
+      // Corrupt .heic without a valid ISO-BMFF header fails closed with 400 before touching the inbox.
+      const nonFtyp = await upload('broken.heic', Buffer.from('not a heic file'))
+      expect(nonFtyp.status).toBe(400)
+      expect(String((await json(nonFtyp)).error)).toMatch(/convert image\/heic/i)
+
+      // Missing codec returns actionable 400.
+      sidecar.respond('text.transcode_heif', () => ({ ok: false, png_base64: null, reason: 'codec_unavailable', error: 'Could not convert image/heic image because the required image codec is unavailable; save it as PNG or JPEG first.' }))
+      const noCodec = await upload('photo.heic', heicHeader)
+      expect(noCodec.status).toBe(400)
+      expect(String((await json(noCodec)).error)).toMatch(/codec is unavailable/i)
+
+      // Corrupt HEIC bytes with valid ftyp header returns actionable 400.
+      sidecar.respond('text.transcode_heif', () => ({ ok: false, png_base64: null, reason: 'invalid_image', error: 'Could not convert image/heic image because the file is corrupt or unsupported; save it as PNG or JPEG first.' }))
+      const corrupt = await upload('corrupt.heic', heicHeader)
+      expect(corrupt.status).toBe(400)
+      expect(String((await json(corrupt)).error)).toMatch(/corrupt or unsupported/i)
+
+      // Sidecar transport/runtime error fails closed with 400 instead of storing an unusable attachment.
+      sidecar.respond('text.transcode_heif', () => { throw new SidecarError('sidecar offline', { condition: 'sidecar_unavailable' }) })
+      const offline = await upload('offline.heic', heicHeader)
+      expect(offline.status).toBe(400)
+      expect(String((await json(offline)).error)).toMatch(/conversion is unavailable/i)
+
+      // Saturated decode queue answers 503 heif_transcode_busy without storing anything.
+      sidecar.respond('text.transcode_heif', () => { throw new SidecarError('busy', { condition: 'heif_transcode_busy' }) })
+      const busy = await upload('busy.heic', heicHeader)
+      expect(busy.status).toBe(503)
+      expect(await json(busy)).toMatchObject({ code: 'heif_transcode_busy' })
+
+      expect(existsSync(join(s.state, 'attachments', sid))).toBe(false)
+    } finally {
+      sidecar.respond('text.transcode_heif', prior)
+    }
+  })
 })

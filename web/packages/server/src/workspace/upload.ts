@@ -9,6 +9,7 @@ import { extractArchive, type Extraction } from './extract.js'
 import { mimeFor } from './media.js'
 import { kindFor } from './media-refs.js'
 import { MAX_CHAT_ATTACHMENTS, type DisplayMedia } from '@maudecode/talaria-web-contracts'
+import { isCompleteRaster, MAX_VISION_IMAGE_BYTES, sniffHeifMime, sniffImageMime } from '../raster-image.js'
 import { str } from '../util.js'
 
 export interface MultipartFile { filename: string; body: Buffer }
@@ -89,12 +90,29 @@ export function sanitizeUploadName(filename: string): string {
 interface Receipt { sessionId: string; key: string; isDir: boolean; etags: Map<string, string>; local: Map<string, string>; createdAt: number; rollingBack?: boolean }
 
 const RECEIPT_TTL_MS = 60 * 60 * 1000
+const HEIF_MIMES = new Set<string>(['image/heic', 'image/heif', 'image/avif'])
+
+export type HeifSourceMime = 'image/heic' | 'image/heif' | 'image/avif'
+export type HeifTranscoder = (bytes: Buffer, sourceMime: HeifSourceMime) => Promise<Buffer>
+
+function replaceExtensionWithPng(safeName: string): string {
+  const ext = extname(safeName)
+  if (ext === '.png') return safeName
+  const stem = ext ? safeName.slice(0, safeName.length - ext.length) : safeName
+  return `${stem.slice(0, 196)}.png`
+}
 
 export class UploadInbox {
   private readonly receipts = new Map<string, Receipt>()
 
   /** `legacyRoot`: the local attachment directory, when a remote store replaced it; transcripts may still name it. */
-  constructor(readonly blobs: BlobStore, private readonly legacyRoot: (() => string) | null = null, private readonly now: () => number = () => Date.now()) {}
+  constructor(
+    readonly blobs: BlobStore,
+    private readonly legacyRoot: (() => string) | null = null,
+    private readonly now: () => number = () => Date.now(),
+    private readonly transcodeHeif: HeifTranscoder | null = null,
+    private readonly maxTranscodedBytes: number = MAX_VISION_IMAGE_BYTES,
+  ) {}
 
   /** A path into the session's old local directory, as the same name in its current attachments; anything else unchanged. */
   rebase(sessionId: string, rel: string): string {
@@ -171,10 +189,36 @@ export class UploadInbox {
     return { ok: failed === 0, rolled_back: rolledBack, failed }
   }
 
+  /**
+   * TAL-3113: sanitize an upload filename and transcode HEIC/HEIF/AVIF bytes to PNG so native vision turns include
+   * them. Fails closed with `UploadInvalid` (HTTP 400) when the codec is unavailable or the file is corrupt/oversized.
+   */
+  async prepareUpload(filename: string, bytes: Buffer): Promise<{ safeName: string; bytes: Buffer }> {
+    const safeName = sanitizeUploadName(filename)
+    const sniffedHeif = sniffHeifMime(bytes)
+    if (sniffedHeif) {
+      if (!this.transcodeHeif) {
+        throw new UploadInvalid(`Could not convert ${sniffedHeif} image because image conversion is unavailable; save it as PNG or JPEG first.`)
+      }
+      const png = await this.transcodeHeif(bytes, sniffedHeif)
+      if (!isCompleteRaster('image/png', png) || png.length > this.maxTranscodedBytes) {
+        throw new UploadInvalid(`Could not convert ${sniffedHeif} image to a valid PNG within the upload limit; save it as PNG or JPEG first.`)
+      }
+      return { safeName: replaceExtensionWithPng(safeName), bytes: png }
+    }
+    const guessed = guessMime(safeName)
+    if (HEIF_MIMES.has(guessed) && !sniffImageMime(bytes)) {
+      throw new UploadInvalid(`Could not convert ${guessed} image because the file is invalid or corrupt; save it as PNG or JPEG first.`)
+    }
+    return { safeName, bytes }
+  }
+
   /** Store one upload with an exclusive put under a name free in the session's attachments. */
   async store(sessionId: string, filename: string, bytes: Buffer): Promise<{ filename: string; path: string; size: number; mime: string; is_image: boolean; kind: DisplayMedia['kind']; rollback_token: string; named_in_prompt: true; max_attachments_per_message: number }> {
-    const safeName = sanitizeUploadName(filename)
     this.sessionDir(sessionId)
+    const prepared = await this.prepareUpload(filename, bytes)
+    const { safeName } = prepared
+    const storedBytes = prepared.bytes
     // Python `_upload_destination`: a name already in the inbox gets `-1`, `-2`, ... (every clipboard paste is
     // `image.png`); the 409 below is reserved for a duplicate that raced past this check.
     const stored = await uploadDestinationName(safeName, async (name) => Boolean(await this.blobs.stat(attachmentKey(sessionId, name))))
@@ -182,7 +226,7 @@ export class UploadInbox {
     const mime = guessMime(stored)
     let stat: BlobStat
     try {
-      stat = await this.blobs.put(key, bytes, { contentType: mime, exclusive: true })
+      stat = await this.blobs.put(key, storedBytes, { contentType: mime, exclusive: true })
     } catch (error) {
       if (error instanceof BlobExists) throw new UploadConflict(`Upload destination already exists: ${safeName}`)
       if (error instanceof BlobKeyRejected) throw new UploadRejected('Upload destination rejected')
@@ -192,7 +236,7 @@ export class UploadInbox {
     // The response reports the name actually stored (Python `test_duplicate_upload_response_reports_actual_stored_filename`).
     // The server names every attached file in the turn's prompt (TAL-276) and keeps at most
     // MAX_CHAT_ATTACHMENTS per message, so clients send the bare draft and stage no more (TAL-635).
-    return { filename: stored, path: await this.blobs.localPath(key), size: bytes.length, mime, is_image: mime.startsWith('image/'), kind: attachmentKind({ mime }), rollback_token: token, named_in_prompt: true, max_attachments_per_message: MAX_CHAT_ATTACHMENTS }
+    return { filename: stored, path: await this.blobs.localPath(key), size: storedBytes.length, mime, is_image: mime.startsWith('image/'), kind: attachmentKind({ mime }), rollback_token: token, named_in_prompt: true, max_attachments_per_message: MAX_CHAT_ATTACHMENTS }
   }
 
   /** Python `handle_upload_extract`: unpack into `<session inbox>/<stem>`, store every file, and return a tree receipt. */
@@ -241,6 +285,10 @@ export function uploadDestination(destDir: string, safeName: string): string {
 }
 
 export class UploadRejected extends Error {}
+export class UploadInvalid extends Error {}
+export class UploadBusy extends Error {
+  constructor(message: string, readonly code = 'heif_transcode_busy') { super(message) }
+}
 
 /** Python `mimetypes.guess_type` for the common cases plus the media map. */
 export function guessMime(name: string): string {
