@@ -12,7 +12,8 @@ import { SidebarFold, SidebarRowContent } from '../../shell/SidebarRowContent'
 import { useActiveProfileName } from '../../shell/ProfileMenu'
 import { SectionHeader } from '../../ui/List'
 import { MessageSquare, AudioLines, Bell, SunMedium, PanelLeft, Cpu, KeyRound, Wrench, Puzzle, Lock, Server, Info, UserRound, FolderOpen, FileText, type LucideIcon } from 'lucide-react'
-import { PAGE_TITLE, searchSettings, type SettingsIndexEntry } from './settingsIndex'
+import { PAGE_TITLE, searchSettings, sidebarSourceEntries, type SettingsIndexEntry } from './settingsIndex'
+import { useSettingsQuery } from '../../app/settings'
 
 const SECTION_ICON: Record<Section, LucideIcon> = {
   appearance: SunMedium, chat: MessageSquare, navigation: PanelLeft, notifications: Bell, speech: AudioLines,
@@ -72,7 +73,9 @@ export function SectionMenu() {
   const isDesktop = useIsDesktop()
   const rail = useIsSidebarRail()
   // The rail has no search field, so it always shows the sections; the query waits for the way back.
-  const results = query.trim() && !rail ? searchSettings(query) : null
+  // TAL-3121: the chat sources the server discovered have rows of their own.
+  const sources = useSettingsQuery(['sidebar_sources']).data?.sidebar_sources
+  const results = query.trim() && !rail ? searchSettings(query, sidebarSourceEntries(sources)) : null
   const choose = (entry: SettingsIndexEntry) => {
     setQuery('')
     setSearchOpen(false)

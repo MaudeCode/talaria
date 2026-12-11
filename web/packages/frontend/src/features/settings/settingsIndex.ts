@@ -140,9 +140,18 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   ]),
 ]
 
-/** Case-insensitive substring match on each row's localized label and group title, in page order. */
-export function searchSettings(query: string): SettingsIndexEntry[] {
+/** TAL-3121: the control id of a chat source the server discovered (`source:<raw>`) on Settings › Navigation. */
+export const customSourceRowId = (id: string) => `settingsSidebarSource-${id}`
+
+/** TAL-3121: a Settings › Navigation row for each chat source the server discovered, after the built-in sources' rows. */
+export function sidebarSourceEntries(sources: readonly { id: string; label: string; builtin: boolean }[] | undefined): SettingsIndexEntry[] {
+  return (sources ?? []).filter((s) => !s.builtin).map((s) => ({ section: 'navigation', group: m.settings_group_outside_chats, id: customSourceRowId(s.id), label: () => s.label, scope: 'interface' }))
+}
+
+/** Case-insensitive substring match on each row's localized label and group title, in page order; `extra` holds `sidebarSourceEntries`. */
+export function searchSettings(query: string, extra: readonly SettingsIndexEntry[] = []): SettingsIndexEntry[] {
   const q = query.trim().toLocaleLowerCase()
   if (!q) return []
-  return SETTINGS_INDEX.filter((entry) => entry.label().toLocaleLowerCase().includes(q) || entry.group().toLocaleLowerCase().includes(q))
+  const index = extra.length ? SETTINGS_INDEX.flatMap((entry) => entry.id === key('show_kanban_sessions') ? [entry, ...extra] : [entry]) : SETTINGS_INDEX
+  return index.filter((entry) => entry.label().toLocaleLowerCase().includes(q) || entry.group().toLocaleLowerCase().includes(q))
 }

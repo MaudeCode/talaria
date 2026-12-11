@@ -32,7 +32,8 @@ test('Settings search finds a row on another section and focuses its control', a
   await page.screenshot({ path: testInfo.outputPath('settings-search.png') })
   await field.press('Enter')
   await expect(page).toHaveURL(/\/settings\/navigation#settings-show_cron_sessions$/)
-  await expect(page.getByRole('switch', { name: 'Scheduled tasks' })).toBeFocused()
+  // TAL-3121: each outside source is a three-way choice; its chosen mode takes focus.
+  await expect(page.getByRole('radiogroup', { name: 'Scheduled tasks' }).getByRole('radio', { checked: true })).toBeFocused()
   await expect(page.locator('.sidebar.mobile-open')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('settings-search-jump.png') })
 

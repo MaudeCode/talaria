@@ -20,6 +20,7 @@ import { renderRouted } from '../../test/router'
 import { deferred, testQueryClient } from '../../test/fixtures'
 import { sessionRow, sessionSearch, sessionsList } from '../../test/responses'
 import { showToast } from '../toast/toast'
+import type { SidebarSourceDisplayMode } from '@maudecode/talaria-web-contracts'
 import { SettingsSection } from './SettingsSection'
 
 /** The destinations `shell/nav.ts` places in the sidebar, in its order, then its two buttons: what the drawing must toggle. */
@@ -179,4 +180,48 @@ it('re-reads the open chat list and sidebar searches when an outside-chats switc
   await userEvent.click(outside.getByRole('switch', { name: 'Messaging apps' }))
   await waitFor(() => { expect(list).toHaveTextContent(/^web$/); expect(search).toHaveTextContent(/^web$/) })
   expect([vi.mocked(fetchSessions).mock.calls.length, vi.mocked(searchSessions).mock.calls.length]).toEqual([2, 2])
+})
+
+/** TAL-3121: the server's `sidebar_sources`, the six built-ins in their order then the source it discovered, in the given modes. */
+const SOURCE_LABELS = { cli: 'Terminal and desktop apps', claude_code: 'Claude Code', messaging: 'Messaging apps', cron: 'Scheduled tasks', webhook: 'Webhooks', kanban: 'Kanban', 'source:cowtail': 'Cowtail' }
+const sourced = (modes: Record<keyof typeof SOURCE_LABELS, SidebarSourceDisplayMode>) => {
+  const sources = Object.entries(SOURCE_LABELS).map(([id, label]) => ({ id, label, builtin: !id.startsWith('source:'), mode: modes[id as keyof typeof SOURCE_LABELS], session_count: 1 }))
+  return { sidebar_sources: sources, sidebar_source_display: modes, outside_chats_shown: sources.filter((s) => s.mode !== 'hidden').length, outside_chats_total: sources.length, sidebar_items_shown: 8, sidebar_items_total: 10 }
+}
+const MODES = { cli: 'inline', claude_code: 'inline', messaging: 'hidden', cron: 'grouped', webhook: 'grouped', kanban: 'hidden', 'source:cowtail': 'grouped' } as const
+const checked = (scope: ReturnType<typeof within>) => scope.getAllByRole('radiogroup').map((g: HTMLElement) => [g.getAttribute('aria-label'), within(g).getByRole('radio', { checked: true }).textContent])
+
+it('shows Hidden, Section and In Recents for every source the server lists, a discovered one included, and saves only the changed one (TAL-3121)', async () => {
+  const { outside } = await renderNavigation(sourced(MODES))
+  expect(checked(outside)).toEqual([['Terminal and desktop apps', 'In Recents'], ['Claude Code', 'In Recents'], ['Messaging apps', 'Hidden'], ['Scheduled tasks', 'Section'], ['Webhooks', 'Section'], ['Kanban', 'Hidden'], ['Cowtail', 'Section']])
+  expect(outside.getAllByRole('switch')).toHaveLength(1)
+  expect(outside.getByRole('switch', { name: 'Only the latest chat per contact' })).toHaveAttribute('aria-disabled', 'true')
+  expect(outside.getByText('5 of 7 shown')).toBeInTheDocument()
+
+  const confirmed = deferred<Record<string, unknown>>()
+  vi.mocked(saveSettings).mockReturnValue(confirmed.promise)
+  const lists = vi.mocked(fetchSessions).mock.calls.length
+  await userEvent.click(within(outside.getByRole('radiogroup', { name: 'Cowtail' })).getByRole('radio', { name: 'Hidden' }))
+  expect(saveSettings).toHaveBeenLastCalledWith({ sidebar_source_display: { 'source:cowtail': 'hidden' } })
+  expect(within(outside.getByRole('radiogroup', { name: 'Cowtail' })).getByRole('radio', { checked: true })).toHaveTextContent('Hidden')
+  expect(outside.getByText('4 of 7 shown')).toBeInTheDocument()
+  const stored = sourced({ ...MODES, 'source:cowtail': 'hidden' })
+  vi.mocked(fetchSettings).mockResolvedValue(stored)
+  confirmed.resolve(stored)
+  await waitFor(() => expect(vi.mocked(fetchSessions).mock.calls.length).toBeGreaterThan(lists))
+  expect(outside.getByText('4 of 7 shown')).toBeInTheDocument()
+
+  // A built-in source turned on shows at once and enables its sub-option; a refusal puts both back.
+  const refused = deferred<Record<string, unknown>>()
+  vi.mocked(saveSettings).mockReturnValue(refused.promise)
+  await userEvent.click(within(outside.getByRole('radiogroup', { name: 'Messaging apps' })).getByRole('radio', { name: 'Section' }))
+  expect(saveSettings).toHaveBeenLastCalledWith({ sidebar_source_display: { messaging: 'grouped' } })
+  expect(outside.getByText('5 of 7 shown')).toBeInTheDocument()
+  expect(outside.getByRole('switch', { name: 'Only the latest chat per contact' })).not.toHaveAttribute('aria-disabled')
+  const message = 'config.yaml is package-managed. Update the declarative configuration instead.'
+  refused.reject(new ApiError({ kind: 'http', status: 409, path: 'api/settings', message, body: { error: message, condition: 'config_write_refused' } }))
+  expect(await outside.findByText('4 of 7 shown')).toBeInTheDocument()
+  expect(within(outside.getByRole('radiogroup', { name: 'Messaging apps' })).getByRole('radio', { checked: true })).toHaveTextContent('Hidden')
+  expect(outside.getByRole('switch', { name: 'Only the latest chat per contact' })).toHaveAttribute('aria-disabled', 'true')
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith(message, 4000, 'error'))
 })

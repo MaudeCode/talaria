@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Show each chat source from outside Talaria, plugin sources included, as hidden, its own collapsible sidebar section, or inline in Recents from Settings › Navigation.",
+      "highlight": true,
+      "components": ["web"],
+      "announcement": {
+        "title": "Per-source sidebar display",
+        "description": "Hide, group into expandable sections, or show inline any built-in or plugin chat source in Settings.",
+        "icon": "settings"
+      }
+    }
+  ]
+}

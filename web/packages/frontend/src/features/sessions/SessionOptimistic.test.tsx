@@ -28,7 +28,7 @@ import * as api from '../../api/endpoints'
 import { SessionListPanel } from './SessionListPanel'
 import { keys } from '../../api/queryKeys'
 import { teardownAll } from '../../stream/connection'
-import { useSaveSettings } from '../../app/settings'
+import { partialSetting, useSaveSettings } from '../../app/settings'
 import { testQueryClient } from '../../test/fixtures'
 import { projectsList, sessionRow, sessionRowResult, sessionsList, worktreeStatus } from '../../test/responses'
 
@@ -373,6 +373,82 @@ describe('project writes show their result while the server is held (TAL-1179)',
     refuse(refusal('Project in use'))
     await within(menu).findByRole('menuitemradio', { name: 'Proj' })
     expect(toast).toHaveBeenCalledWith('Project in use', 4000, 'error')
+  })
+})
+
+describe('a source\'s display mode files its chats while its save is held (TAL-3121)', () => {
+  const cow = Array.from({ length: 6 }, (_, i) => row(`cow-${String(i)}`, `Cowtail run ${String(i)}`, { source_kind: 'other', sidebar_group: 'source:cowtail', source_display_id: 'source:cowtail', sort_ts: now - i }))
+  const telegram = row('tg', 'Telegram chat', { source_kind: 'messaging', sidebar_group: 'recent', source_display_id: 'messaging', visibility_setting: 'show_messaging_sessions' })
+  const groups = [{ kind: 'recent', title: 'Recents' }, { kind: 'source:cowtail', title: 'Cowtail', collapsible: true, count: 6, truncated: true, source_id: 'source:cowtail' }]
+  /** Rows a collapsed disclosure keeps mounted are hidden; this lists what the user sees. */
+  const visible = () => [...document.querySelectorAll<HTMLElement>('[data-sid]')].filter((el) => el.closest<HTMLElement>('.session-date-body')?.style.display !== 'none').map((el) => el.dataset.sid)
+  function Switcher() {
+    const save = useSaveSettings()
+    return <>{(['hidden', 'grouped', 'inline'] as const).flatMap((mode) => ['source:cowtail', 'messaging'].map((id) =>
+      <button key={id + mode} type="button" onClick={() => { save.mutate({ sidebar_source_display: partialSetting({ [id]: mode }) }) }}>{`${id} ${mode}`}</button>))}</>
+  }
+  async function listed() {
+    vi.mocked(api.fetchSettings).mockResolvedValue({ sidebar_source_display: { messaging: 'inline', 'source:cowtail': 'grouped' } })
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, telegram, ...cow], sidebar_groups: groups }))
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /><Switcher /></QueryClientProvider>)
+    await screen.findByText('Telegram chat')
+    await waitFor(() => expect(api.fetchSettings).toHaveBeenCalled())
+  }
+
+  it('keeps the server\'s filing when another client changed the source and this tab has no write in flight', async () => {
+    // This tab's settings still say Section; the server's fresh list already files Cowtail in Recents.
+    vi.mocked(api.fetchSettings).mockResolvedValue({ sidebar_source_display: { messaging: 'inline', 'source:cowtail': 'grouped' } })
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, ...cow.map((r) => ({ ...r, sidebar_group: 'recent' as const }))], sidebar_groups: [{ kind: 'recent', title: 'Recents' }] }))
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
+    await screen.findByText('Cowtail run 5')
+    await waitFor(() => expect(api.fetchSettings).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: /Cowtail/ })).toBeNull()
+    expect(visible()).toEqual(['alpha', 'cow-0', 'cow-1', 'cow-2', 'cow-3', 'cow-4', 'cow-5'])
+  })
+
+  it('keeps a confirmed move shown until the chat list reread files it', async () => {
+    let confirm!: (value: Awaited<ReturnType<typeof api.saveSettings>>) => void
+    vi.mocked(api.saveSettings).mockReturnValue(new Promise((resolve) => { confirm = resolve }))
+    await listed()
+    let reread!: () => void
+    const inRecents = sessionsList({ sessions: [alpha, telegram, ...cow.map((r) => ({ ...r, sidebar_group: 'recent' as const }))], sidebar_groups: [{ kind: 'recent', title: 'Recents' }] })
+    vi.mocked(api.fetchSessions).mockReturnValue(new Promise((resolve) => { reread = () => resolve(inRecents) }))
+    await userEvent.click(screen.getByRole('button', { name: 'source:cowtail inline' }))
+    const all = ['alpha', 'tg', 'cow-0', 'cow-1', 'cow-2', 'cow-3', 'cow-4', 'cow-5']
+    await waitFor(() => expect(visible()).toEqual(all))
+    vi.mocked(api.fetchSettings).mockResolvedValue({ sidebar_source_display: { messaging: 'inline', 'source:cowtail': 'inline' } })
+    act(() => { confirm({ sidebar_source_display: { messaging: 'inline', 'source:cowtail': 'inline' } }) })
+    await waitFor(() => expect(api.fetchSessions).toHaveBeenCalledTimes(2))
+    expect(visible()).toEqual(all)
+    act(() => { reread() })
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Cowtail/ })).toBeNull())
+    expect(visible()).toEqual(all)
+  })
+
+  it('moves its chats into Recents at once and back into its group when the server refuses', async () => {
+    let refuse!: (error: unknown) => void
+    vi.mocked(api.saveSettings).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
+    await listed()
+    await userEvent.click(screen.getByRole('button', { name: 'source:cowtail inline' }))
+    await waitFor(() => expect(visible()).toEqual(['alpha', 'tg', 'cow-0', 'cow-1', 'cow-2', 'cow-3', 'cow-4', 'cow-5']))
+    expect(screen.queryByRole('button', { name: /Cowtail/ })).toBeNull()
+    expect(api.saveSettings).toHaveBeenLastCalledWith({ sidebar_source_display: { 'source:cowtail': 'inline' } })
+    act(() => { refuse(refusal('Settings are read-only')) })
+    await waitFor(() => expect(visible()).toEqual(['alpha', 'tg']))
+    expect(screen.getByRole('button', { name: /Cowtail/ })).toHaveTextContent('6+')
+  })
+
+  it('hides a hidden source\'s chats and files a grouped built-in under its own section at once', async () => {
+    vi.mocked(api.saveSettings).mockReturnValue(held())
+    await listed()
+    await userEvent.click(screen.getByRole('button', { name: 'source:cowtail hidden' }))
+    await waitFor(() => expect(shown()).toEqual(['alpha', 'tg']))
+    expect(screen.queryByRole('button', { name: /Cowtail/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'messaging grouped' }))
+    const messaging = await screen.findByRole('button', { name: /Messaging apps/ })
+    expect(messaging).toHaveAttribute('aria-expanded', 'false')
+    expect(messaging).toHaveTextContent('1')
+    expect(visible()).toEqual(['alpha'])
   })
 })
 
