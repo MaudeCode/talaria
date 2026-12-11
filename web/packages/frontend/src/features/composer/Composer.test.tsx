@@ -1165,6 +1165,183 @@ describe('Composer', () => {
     expect(api.startChat).not.toHaveBeenCalled()
   })
 
+  it('closes slash suggestions on blur without changing the draft, drops combobox ARIA, and ignores stale Enter on refocus (TAL-3098)', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValue(commandRows('help', 'history'))
+    vi.mocked(api.startChat).mockResolvedValue({ stream_id: 'run-blur', session_id: 's1' })
+    renderComposer({ ...writable, is_streaming: false })
+    const outside = document.body.appendChild(document.createElement('button'))
+    try {
+      const box = document.querySelector<HTMLTextAreaElement>('#msg')!
+      await userEvent.type(box, '/he')
+      await screen.findByRole('option', { name: '/help' })
+      await settled()
+      expect(box).toHaveAttribute('role', 'combobox')
+      expect(box).toHaveAttribute('aria-expanded', 'true')
+      expect(box).toHaveAttribute('aria-controls')
+      expect(box).toHaveAttribute('aria-activedescendant')
+      expect(box).toHaveAttribute('aria-autocomplete', 'list')
+
+      await userEvent.click(outside)
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(box).toHaveValue('/he')
+      expect(box).not.toHaveAttribute('role')
+      expect(box).not.toHaveAttribute('aria-expanded')
+      expect(box).not.toHaveAttribute('aria-controls')
+      expect(box).not.toHaveAttribute('aria-activedescendant')
+      expect(box).not.toHaveAttribute('aria-autocomplete')
+
+      await userEvent.click(box)
+      expect(screen.queryByRole('listbox')).toBeNull()
+      await userEvent.keyboard('{Enter}')
+      await waitFor(() => expect(api.startChat).toHaveBeenCalledWith(expect.objectContaining({ message: '/he' })))
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('reopens slash suggestions on edit after blur dismissal, including backspacing back to the dismissed draft (TAL-3098)', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValue(commandRows('help'))
+    renderComposer({ ...writable, is_streaming: false })
+    const outside = document.body.appendChild(document.createElement('button'))
+    try {
+      const box = document.querySelector<HTMLTextAreaElement>('#msg')!
+      await userEvent.type(box, '/he')
+      await screen.findByRole('option', { name: '/help' })
+      await settled()
+      await userEvent.click(outside)
+      expect(screen.queryByRole('listbox')).toBeNull()
+
+      await userEvent.type(box, 'l')
+      await screen.findByRole('listbox', { name: 'Commands' })
+      await settled()
+      await userEvent.keyboard('{Backspace}')
+      expect(box).toHaveValue('/he')
+      expect(screen.getByRole('listbox', { name: 'Commands' })).toBeInTheDocument()
+      await settled()
+      expect(screen.getByRole('option', { name: '/help' })).toBeInTheDocument()
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('does not open slash suggestions when a late fetchCommands response resolves after blur (TAL-3098)', async () => {
+    const pending = deferred<ReturnType<typeof commandRows>>()
+    vi.mocked(api.fetchCommands).mockImplementation((prefix?: unknown) => prefix === 'he' ? pending.promise : Promise.resolve(commandRows('help')))
+    renderComposer({ ...writable, is_streaming: false })
+    const outside = document.body.appendChild(document.createElement('button'))
+    try {
+      const box = document.querySelector<HTMLTextAreaElement>('#msg')!
+      await userEvent.type(box, '/he')
+      await waitFor(() => expect(api.fetchCommands).toHaveBeenCalledWith('he', writable.session_id, expect.any(AbortSignal)))
+      await userEvent.click(outside)
+      await act(async () => { pending.resolve(commandRows('help')); await pending.promise })
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(box).toHaveValue('/he')
+      expect(box).not.toHaveAttribute('role')
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('closes owner path completions on blur and ignores a late completePaths response for that draft (TAL-3098)', async () => {
+    const late = deferred<PathCompletions>()
+    vi.mocked(api.completePaths).mockReset().mockImplementation((_sid, before) =>
+      before === 'src/ma' ? Promise.resolve(pathRows(before, ['main.py', 'src/main.py', 'file']))
+        : before === 'src/mai' ? late.promise : Promise.resolve(noPath))
+    renderComposer(owned('owner-chat'))
+    const outside = document.body.appendChild(document.createElement('button'))
+    try {
+      const box = document.querySelector<HTMLTextAreaElement>('#msg')!
+      await userEvent.type(box, 'src/ma')
+      await screen.findByRole('listbox', { name: 'Files' })
+      await settled()
+      await userEvent.click(outside)
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(box).toHaveValue('src/ma')
+      expect(box).not.toHaveAttribute('role')
+      expect(box).not.toHaveAttribute('aria-expanded')
+
+      await userEvent.type(box, 'i')
+      await waitFor(() => expect(api.completePaths).toHaveBeenCalledWith('owner-chat', 'src/mai', expect.anything()))
+      await userEvent.click(outside)
+      await act(async () => { late.resolve(pathRows('src/mai', ['main.py', 'src/main.py', 'file'])); await late.promise })
+      expect(screen.queryByRole('listbox')).toBeNull()
+      expect(box).toHaveValue('src/mai')
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('keeps suggestions open when blur happens because the browser tab or window lost focus (TAL-3098)', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValue(commandRows('help'))
+    renderComposer({ ...writable, is_streaming: false })
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    try {
+      const box = document.querySelector<HTMLTextAreaElement>('#msg')!
+      await userEvent.type(box, '/he')
+      await screen.findByRole('option', { name: '/help' })
+      await settled()
+      act(() => box.blur())
+      expect(screen.getByRole('listbox', { name: 'Commands' })).toBeInTheDocument()
+      expect(box).toHaveValue('/he')
+    } finally {
+      hasFocus.mockRestore()
+    }
+  })
+
+  it('keeps focus when picking a suggestion, leaves the list open on scrollbar press without blocking scroll, and closes on outside press (TAL-3098)', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValue(commandRows('help', 'history'))
+    renderComposer({ ...writable, is_streaming: false })
+    const outside = document.body.appendChild(document.createElement('button'))
+    try {
+      const box = document.querySelector<HTMLTextAreaElement>('#msg')!
+      await userEvent.type(box, '/he')
+      await screen.findByRole('option', { name: '/help' })
+      await settled()
+      const list = screen.getByRole('listbox', { name: 'Commands' })
+      fireEvent.pointerDown(list)
+      expect(fireEvent.mouseDown(list)).toBe(true)
+      act(() => box.blur())
+      fireEvent.pointerUp(list)
+      expect(screen.getByRole('listbox', { name: 'Commands' })).toBeInTheDocument()
+
+      fireEvent.pointerDown(outside)
+      expect(screen.queryByRole('listbox')).toBeNull()
+
+      await userEvent.type(box, 'l')
+      const help = await screen.findByRole('option', { name: '/help' })
+      await settled()
+      fireEvent.mouseDown(help)
+      expect(box).toHaveValue('/help ')
+      expect(document.activeElement).toBe(box)
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('closes slash suggestions on Escape without altering the draft and reopens on edit (TAL-3098)', async () => {
+    vi.mocked(api.fetchCommands).mockResolvedValue(commandRows('help'))
+    renderComposer({ ...writable, is_streaming: false })
+    const box = document.querySelector<HTMLTextAreaElement>('#msg')!
+    await userEvent.type(box, '/he')
+    await screen.findByRole('option', { name: '/help' })
+    await settled()
+
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(box).toHaveValue('/he')
+    expect(box).not.toHaveAttribute('role')
+    expect(box).not.toHaveAttribute('aria-expanded')
+    expect(box).not.toHaveAttribute('aria-controls')
+    expect(box).not.toHaveAttribute('aria-activedescendant')
+    expect(box).not.toHaveAttribute('aria-autocomplete')
+
+    await userEvent.type(box, 'l')
+    await screen.findByRole('listbox', { name: 'Commands' })
+    await settled()
+    expect(screen.getByRole('option', { name: '/help' })).toBeInTheDocument()
+  })
+
   it.each([
     ['/agents', false],
     ['/agents foo', false],

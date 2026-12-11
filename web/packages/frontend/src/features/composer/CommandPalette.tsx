@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { AtSign, File, Folder } from 'lucide-react'
 import * as api from '../../api/endpoints'
@@ -44,14 +44,18 @@ export function useCommandPalette(text: string, sessionId: string | null, paths:
   const match = /^\/([\w-]*)$/.exec(text.trimStart())
   const slash = !!match
   const prefix = match?.[1] ?? ''
-  const commands = useQuery({ queryKey: keys.commandSuggestions(prefix, sessionId), queryFn: ({ signal }) => api.fetchCommands(prefix, sessionId, signal), enabled: slash, staleTime: 5 * 60_000, placeholderData: keepPreviousData })
-  const completions = usePathCompletions(slash ? null : paths)
-  // Escape closes path completions until the draft changes.
-  const [dismissed, setDismissed] = useState<string | null>(null)
-  const pathOpen = !slash && completions.items.length > 0 && dismissed !== text
-  const open = slash || pathOpen
-  const stale = slash ? !commands.isError && (commands.isPlaceholderData || !commands.isSuccess) : pathOpen && completions.stale
-  const items: CommandSuggestion[] = slash ? (commands.data?.commands ?? []).map(toSuggestion) : pathOpen ? completions.items : []
+  // Blur or Escape closes suggestions until the draft changes; clearing on edit keeps a later backspace back to the
+  // previously dismissed text open.
+  const [dismissed, setDismissed] = useState<{ text: string; sessionId: string | null } | null>(null)
+  if (dismissed && (dismissed.text !== text || dismissed.sessionId !== sessionId)) setDismissed(null)
+  const isDismissed = dismissed?.text === text && dismissed.sessionId === sessionId
+  const slashOpen = slash && !isDismissed
+  const commands = useQuery({ queryKey: keys.commandSuggestions(prefix, sessionId), queryFn: ({ signal }) => api.fetchCommands(prefix, sessionId, signal), enabled: slashOpen, staleTime: 5 * 60_000, placeholderData: keepPreviousData })
+  const completions = usePathCompletions(slash || isDismissed ? null : paths)
+  const pathOpen = !slash && completions.items.length > 0 && !isDismissed
+  const open = slashOpen || pathOpen
+  const stale = slashOpen ? !commands.isError && (commands.isPlaceholderData || !commands.isSuccess) : pathOpen && completions.stale
+  const items: CommandSuggestion[] = slashOpen ? (commands.data?.commands ?? []).map(toSuggestion) : pathOpen ? completions.items : []
   // The selection belongs to one completion target: the draft and, for path rows, the word before the caret. A list that
   // shrinks under it keeps its last row selected.
   const target = slash ? text : `${text}\n${paths?.before ?? ''}`
@@ -60,6 +64,7 @@ export function useCommandPalette(text: string, sessionId: string | null, paths:
   const setActive = (update: number | ((a: number) => number)) => setActiveState(() => ({ target, index: typeof update === 'function' ? update(active) : update }))
   const listId = useId()
   const activeId = open && !stale && items[active] ? `${listId}-${String(active)}` : undefined
+  const dismiss = () => { if (slash || paths) setDismissed({ text, sessionId }) }
   const handleKey = (e: React.KeyboardEvent<HTMLTextAreaElement>, apply: (s: CommandSuggestion) => void): boolean => {
     if (!open || e.key === 'Enter' && stale) return false
     if (stale && (e.key === 'Tab' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); return true }
@@ -67,14 +72,15 @@ export function useCommandPalette(text: string, sessionId: string | null, paths:
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % items.length); return true }
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a - 1 + items.length) % items.length); return true }
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { const s = items[active]; if (s) { e.preventDefault(); apply(s); return true } }
-    if (e.key === 'Escape') { e.preventDefault(); if (pathOpen) setDismissed(text); return true }
+    if (e.key === 'Escape') { e.preventDefault(); dismiss(); return true }
     return false
   }
-  return { open, items, stale, active, setActive, listId, activeId, handleKey }
+  return { open, items, stale, active, setActive, listId, activeId, handleKey, dismiss }
 }
 
-export function CommandPaletteList({ items, stale, active, listId, onPick, onHover }: { items: CommandSuggestion[]; stale: boolean; active: number; listId: string; onPick: (s: CommandSuggestion) => void; onHover: (i: number) => void }) {
-  const list = useRef<HTMLUListElement>(null)
+export function CommandPaletteList({ items, stale, active, listId, onPick, onHover, listRef, onPointerDown }: { items: CommandSuggestion[]; stale: boolean; active: number; listId: string; onPick: (s: CommandSuggestion) => void; onHover: (i: number) => void; listRef?: RefObject<HTMLUListElement | null>; onPointerDown?: () => void }) {
+  const fallback = useRef<HTMLUListElement>(null)
+  const list = listRef ?? fallback
   const [room, setRoom] = useState<number>()
   // TAL-2627: the list opens upward, so it is capped by the room between the card and the top of the chat stage (the
   // area under the header; `main` outside a chat), less its 4px margin and a 4px gap, and scrolls its rows there.
@@ -94,10 +100,10 @@ export function CommandPaletteList({ items, stale, active, listId, onPick, onHov
     const el = list.current
     const row = el?.children[active] as HTMLElement | undefined
     if (el && row) el.scrollTop = Math.min(Math.max(el.scrollTop, row.offsetTop + row.offsetHeight - el.clientHeight), row.offsetTop)
-  }, [active, room])
+  }, [active, list, room])
   if (items.length === 0) return null
   return (
-    <ul ref={list} id={listId} role="listbox" aria-label={items[0]?.path ? 'Files' : 'Commands'} aria-busy={stale || undefined} style={room === undefined ? undefined : { '--palette-room': `${String(room)}px` } as React.CSSProperties} className="absolute bottom-full left-0 right-0 z-20 mb-1 max-h-[min(--spacing(64),var(--palette-room,100vh))] overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-md">
+    <ul ref={list} id={listId} role="listbox" aria-label={items[0]?.path ? 'Files' : 'Commands'} aria-busy={stale || undefined} onPointerDown={onPointerDown} onMouseDown={onPointerDown} style={room === undefined ? undefined : { '--palette-room': `${String(room)}px` } as React.CSSProperties} className="absolute bottom-full left-0 right-0 z-20 mb-1 max-h-[min(--spacing(64),var(--palette-room,100vh))] overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-md">
       {items.map((s, i) => (
         <li key={s.path?.insert ?? s.name} id={`${listId}-${String(i)}`} role="option" aria-selected={!stale && i === active} onMouseEnter={() => { if (!stale) onHover(i) }} onMouseDown={(e) => { e.preventDefault(); if (!stale) onPick(s) }} className={cn('flex cursor-default items-baseline gap-2 rounded-md px-2 py-1.5 text-sm', stale ? 'opacity-60' : i === active && 'bg-hover')}>
           {s.path ? <PathLabel kind={s.path.kind} label={s.name} /> : <span className="font-mono text-text">/{s.name}</span>}
