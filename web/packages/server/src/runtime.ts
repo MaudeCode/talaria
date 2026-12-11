@@ -45,7 +45,7 @@ import { gatewayDrainDetail, ghcrExperimental, githubJson, normalizeChannel, nor
 import { describeRestartBlockers, UpdateNotificationStore } from './tools/update-notifications.js'
 import { appendContinuation, continueChat, UPDATE_CONTINUATION_PROMPT, UPDATE_CONTINUATION_SOURCE, type ContinuationRun } from './tools/update-continuation.js'
 import { RESTART_EXIT_CODE, RUN_SETTLE_MS } from './cli/supervise.js'
-import { displayBotName, pyBool, SettingsStore } from './settings.js'
+import { displayBotName, pyBool, resolveSidebarSourceDisplay, SettingsStore } from './settings.js'
 import { DISPLAY_SETTING_DEFAULTS, readDisplaySettings } from './sessions/display-settings.js'
 import { AssetCache, SpaShell } from './spa.js'
 import { StartupGate } from './startup.js'
@@ -331,7 +331,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
   const yoloSessions = new Set<string>()
   const attachmentDir = (sid: string): string => join(blobs.attachmentRoot(), attachmentSessionName(sid))
   const cliSessions = new CliSessionSource({ store, profileHome, profilesMatch, lastWorkspace: async (p) => (await workspaces.lastWorkspace(p)), backgroundProjectId: async (kind, p) => (await projects.ensureSystemProject(kind, p, { create: kind === 'webhook' || (await projects.hasUserProjects(p)) })), now, log })
-  const gatewayWatchers = new GatewayWatcherRegistry({ profileHome, rows: (profile) => cliSessions.read(profile), now, log, ...(opts.gatewayPollMs !== undefined ? { pollIntervalMs: opts.gatewayPollMs } : {}) })
+  const gatewayWatchers = new GatewayWatcherRegistry({ profileHome, rows: (profile) => cliSessions.readForDisplay(profile, resolveSidebarSourceDisplay(settings.peek())), now, log, ...(opts.gatewayPollMs !== undefined ? { pollIntervalMs: opts.gatewayPollMs } : {}) })
   const journal = storage.journals
   const contextLengths = new Map<string, { context_length: number | null; context_window_source: ContextWindowSource | null }>()
   const contextInflight = new Map<string, Promise<number | null>>()
@@ -408,6 +408,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     clearRelayCompletions: async (sid, profile, owner) => { (await notifications.clearDeleted(sid, profile, owner)) },
     store,
     cliSessions: async (profile, o) => (await cliSessions.read(profile, o)),
+    discoverCustomSources: (profile) => cliSessions.discoverCustomSources(profile),
     claudeCode: new ClaudeCodeSessionSource(() => claudeCodeProjectsDir(env, home)),
     callerIsOwner,
     profileHome,

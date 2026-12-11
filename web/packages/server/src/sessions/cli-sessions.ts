@@ -9,8 +9,9 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { AGENT_STORAGE_OK, cronSessionJobId, isCliSessionRow, normalizeAgentSessionSource, readImportableAgentSessionRowBatchesAsync, stateDbReadFailure, stateDbSessionReadAsync, withStateDbListingReads, type Dict, type ReadRowsOptions } from './state-db.js'
-import type { AgentStorage } from '@maudecode/talaria-web-contracts'
+import { AGENT_STORAGE_OK, cronSessionJobId, isCliSessionRow, normalizeAgentSessionSource, readImportableAgentSessionRowBatchesAsync, stateDbReadFailure, stateDbSessionReadAsync, stateDbSidebarSourceCountsAsync, withStateDbListingReads, type Dict, type DiscoveredCustomSource, type ReadRowsOptions, type SidebarSourceCounts } from './state-db.js'
+import { BUILTIN_GROUP_RAW_SOURCES } from './source-kind.js'
+import type { AgentStorage, SidebarSourceDisplayMode } from '@maudecode/talaria-web-contracts'
 import { latestLineageSidecar, sanitizeSessionRow, type ListParams } from './list.js'
 import type { SessionStore } from './store.js'
 import { str } from '../util.js'
@@ -52,6 +53,12 @@ export interface CliLoadOptions {
    * included and compression chains collapsed, as its listing passes do (TAL-923).
    */
   sidebarRows?: boolean
+  /** TAL-3120: discovered custom raw source names excluded from the 20-row interactive window. */
+  excludeCustomSources?: readonly string[]
+  /** TAL-3120: enabled custom raw source names queried in their own bounded `BACKGROUND_PROJECT_CHIP_LIMIT + 1` window. */
+  customSources?: readonly string[]
+  /** TAL-3120: interactive built-in source ids currently in `'grouped'` mode, each queried in its own bounded window. */
+  groupedBuiltins?: readonly ('cli' | 'messaging')[]
 }
 
 export interface CliSessionRead {
@@ -73,7 +80,18 @@ export function stateDbStamp(dbPath: string): string | null {
   return stamps.includes(null) ? null : stamps.join('\n')
 }
 
-interface CacheSlot { cacheKey: string; key: string | null; dbPath: string; sourceFilter: string | null; sessionIds: readonly string[] | null; keepEmpty: boolean; sidebarRows: boolean }
+interface CacheSlot {
+  cacheKey: string
+  key: string | null
+  dbPath: string
+  sourceFilter: string | null
+  sessionIds: readonly string[] | null
+  keepEmpty: boolean
+  sidebarRows: boolean
+  excludeCustomSources: readonly string[]
+  customSources: readonly string[]
+  groupedBuiltins: readonly ('cli' | 'messaging')[]
+}
 /** A query's rows, or the error a background kind's read failed with. */
 type QueryResult = Dict[] | Error
 /** Every query's result in `queries` order; null when there is no state.db, an Error when the interactive read failed. */
@@ -81,11 +99,53 @@ type QueryResults = QueryResult[] | null | Error
 
 export class CliSessionSource {
   private readonly cache = new Map<string, CliSessionRead & { key: string; until: number }>()
+  private readonly countsCache = new Map<string, { key: string; until: number; value: SidebarSourceCounts }>()
   constructor(private readonly deps: CliSessionsDeps) {}
 
   dbPath(profile: string): string { return join(this.deps.profileHome(profile), 'state.db') }
 
-  invalidate(): void { this.cache.clear() }
+  invalidate(): void {
+    this.cache.clear()
+    this.countsCache.clear()
+  }
+
+  /** TAL-3120: cached visible-session counts per built-in `state.db` source and per discovered custom source. */
+  async sidebarSourceCounts(profile: string): Promise<SidebarSourceCounts> {
+    const dbPath = this.dbPath(profile)
+    const empty: SidebarSourceCounts = { builtins: { cli: 0, messaging: 0, cron: 0, webhook: 0, kanban: 0 }, custom: [] }
+    if (!existsSync(dbPath)) return empty
+    const tombstones = [...(await this.deps.store.backend.tombstones.all())].sort()
+    const stamp = stateDbStamp(dbPath)
+    const now = this.deps.now()
+    const cacheKey = `${profile}\0${tombstones.join('\0')}`
+    const key = stamp === null ? null : `${dbPath}\n${stamp}\n${tombstones.join('\0')}`
+    const hit = this.countsCache.get(cacheKey)
+    if (key !== null && hit?.key === key && hit.until > now) {
+      return { builtins: { ...hit.value.builtins }, custom: hit.value.custom.map((entry) => ({ ...entry })) }
+    }
+    const counts = await stateDbSidebarSourceCountsAsync(dbPath, tombstones)
+    for (const [k, entry] of this.countsCache) if (entry.until <= now) this.countsCache.delete(k)
+    if (key === null) this.countsCache.delete(cacheKey)
+    else this.countsCache.set(cacheKey, { key, until: now + CACHE_TTL_S, value: counts })
+    return { builtins: { ...counts.builtins }, custom: counts.custom.map((entry) => ({ ...entry })) }
+  }
+
+  /** TAL-3120: cached discovery of non-built-in `sessions.source` values in `state.db`. */
+  async discoverCustomSources(profile: string): Promise<DiscoveredCustomSource[]> {
+    return (await this.sidebarSourceCounts(profile)).custom
+  }
+
+  /** TAL-3120: read `profile` with the discovered custom sources and grouped built-ins implied by `sourceDisplay`. */
+  async readForDisplay(profile: string, sourceDisplay: Readonly<Record<string, SidebarSourceDisplayMode>>, opts: CliLoadOptions = {}): Promise<CliSessionRead> {
+    if (opts.sourceFilter || opts.sessionIds !== undefined) return this.read(profile, opts)
+    const discovered = await this.discoverCustomSources(profile)
+    const excludeCustomSources = discovered.map((entry) => entry.raw)
+    const customSources = discovered.filter((entry) => (sourceDisplay[entry.id] ?? 'grouped') !== 'hidden').map((entry) => entry.raw)
+    const groupedBuiltins: ('cli' | 'messaging')[] = []
+    if (sourceDisplay.cli === 'grouped') groupedBuiltins.push('cli')
+    if (sourceDisplay.messaging === 'grouped') groupedBuiltins.push('messaging')
+    return this.read(profile, { ...opts, excludeCustomSources, customSources, groupedBuiltins })
+  }
 
   /** Python `get_cli_sessions(profile=...)` for one profile; Claude Code imports are not projected here. */
   async load(profile: string, opts: CliLoadOptions = {}): Promise<Dict[]> {
@@ -117,9 +177,26 @@ export class CliSessionSource {
     const dbPath = this.dbPath(profile)
     const sourceFilter = str(opts.sourceFilter).trim().toLowerCase() || null
     const sessionIds = opts.sessionIds ?? null
+    const excludeCustomSources = [...new Set((opts.excludeCustomSources ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean))].sort()
+    const customSources = [...new Set((opts.customSources ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean))].sort()
+    const groupedBuiltins = [...new Set(opts.groupedBuiltins ?? [])].sort()
     const stamp = stateDbStamp(dbPath)
     const revision = await this.deps.store.index().then((index) => index.revision, () => '')
-    return { cacheKey: JSON.stringify([profile, sourceFilter, sessionIds === null ? null : [...new Set(sessionIds)].sort(), opts.keepEmpty === true, opts.sidebarRows === true]), key: stamp === null ? null : `${dbPath}\n${stamp}\n${revision}`, dbPath, sourceFilter, sessionIds, keepEmpty: opts.keepEmpty === true, sidebarRows: opts.sidebarRows === true }
+    const extraKey = excludeCustomSources.length || customSources.length || groupedBuiltins.length
+      ? [excludeCustomSources, customSources, groupedBuiltins]
+      : null
+    return {
+      cacheKey: JSON.stringify([profile, sourceFilter, sessionIds === null ? null : [...new Set(sessionIds)].sort(), opts.keepEmpty === true, opts.sidebarRows === true, extraKey]),
+      key: stamp === null ? null : `${dbPath}\n${stamp}\n${revision}`,
+      dbPath,
+      sourceFilter,
+      sessionIds,
+      keepEmpty: opts.keepEmpty === true,
+      sidebarRows: opts.sidebarRows === true,
+      excludeCustomSources,
+      customSources,
+      groupedBuiltins,
+    }
   }
 
   private cached(slot: CacheSlot): CliSessionRead | null {
@@ -162,10 +239,22 @@ export class CliSessionSource {
     const log = this.deps.log
     if (slot.sessionIds !== null) return [{ sessionIds: slot.sessionIds, limit: null, excludeSources: slot.sidebarRows ? null : ['webui'], compressionChains: slot.sidebarRows, keepEmpty: slot.keepEmpty, log }]
     const interactiveLimit = sourceFilter === null ? CLI_VISIBLE_SESSION_LIMIT : BACKGROUND_PROJECT_CHIP_LIMIT
+    const interactiveExcluded = sourceFilter === null
+      ? [...new Set([
+          ...INTERACTIVE_WINDOW_EXCLUDED_SOURCES,
+          ...slot.excludeCustomSources,
+          ...slot.customSources,
+          ...slot.groupedBuiltins.flatMap((builtin) => [...BUILTIN_GROUP_RAW_SOURCES[builtin]]),
+        ])]
+      : null
     // A filtered read takes one row past its window too, so a single-source list knows more exist (TAL-482).
-    const out: ReadRowsOptions[] = [{ limit: sourceFilter === null ? interactiveLimit : interactiveLimit + 1, excludeSources: sourceFilter === null ? INTERACTIVE_WINDOW_EXCLUDED_SOURCES : null, includeSources: sourceFilter === null ? null : [sourceFilter], log }]
+    const out: ReadRowsOptions[] = [{ limit: sourceFilter === null ? interactiveLimit : interactiveLimit + 1, excludeSources: interactiveExcluded, includeSources: sourceFilter === null ? null : [sourceFilter], log }]
     // One row past the cap tells the sidebar that more sessions of this kind exist than it lists (TAL-482).
-    if (sourceFilter === null) for (const kind of BACKGROUND_KINDS) out.push({ limit: BACKGROUND_PROJECT_CHIP_LIMIT + 1, excludeSources: null, includeSources: [kind], log })
+    if (sourceFilter === null) {
+      for (const kind of BACKGROUND_KINDS) out.push({ limit: BACKGROUND_PROJECT_CHIP_LIMIT + 1, excludeSources: null, includeSources: [kind], log })
+      for (const builtin of slot.groupedBuiltins) out.push({ limit: BACKGROUND_PROJECT_CHIP_LIMIT + 1, excludeSources: null, includeSources: [...BUILTIN_GROUP_RAW_SOURCES[builtin]], log })
+      for (const raw of slot.customSources) out.push({ limit: BACKGROUND_PROJECT_CHIP_LIMIT + 1, excludeSources: null, includeSources: [raw], log })
+    }
     return out
   }
 
@@ -264,20 +353,58 @@ export class CliSessionSource {
     }
     if (sourceFilter !== null) return { rows: out, buildSucceeded: true }
     let buildSucceeded = true
-    for (const [i, kind] of BACKGROUND_KINDS.entries()) {
+    let offset = 1
+    for (const kind of BACKGROUND_KINDS) {
       try {
-        const rows = results[i + 1] ?? []
+        const rows = results[offset++] ?? []
         if (rows instanceof Error) throw rows
         if (rows.length > BACKGROUND_PROJECT_CHIP_LIMIT) truncated.add(kind)
         for (const row of rows.slice(0, BACKGROUND_PROJECT_CHIP_LIMIT)) {
           const sid = str(row.id)
-          if (seen.has(sid) || (str(row.source) || kind) !== kind) continue
+          if (seen.has(sid) || (str(row.source) || kind).trim().toLowerCase() !== kind) continue
           out.push(await toRow(row, kind, `${kind.charAt(0).toUpperCase()}${kind.slice(1)} Session`))
           seen.add(sid)
         }
       } catch (error) {
         buildSucceeded = false
         this.deps.log(`[webui] ${kind} sidebar second pass failed: ${(error as Error).message}`)
+      }
+    }
+    for (const builtin of slot.groupedBuiltins) {
+      try {
+        const rows = results[offset++] ?? []
+        if (rows instanceof Error) throw rows
+        if (rows.length > BACKGROUND_PROJECT_CHIP_LIMIT) truncated.add(builtin)
+        const allowed = BUILTIN_GROUP_RAW_SOURCES[builtin]
+        for (const row of rows.slice(0, BACKGROUND_PROJECT_CHIP_LIMIT)) {
+          const sid = str(row.id)
+          const raw = str(row.source) || builtin
+          if (seen.has(sid) || !allowed.has(raw.trim().toLowerCase())) continue
+          const meta = normalizeAgentSessionSource(raw)
+          out.push(await toRow(row, raw, `${meta.source_label} Session`))
+          seen.add(sid)
+        }
+      } catch (error) {
+        buildSucceeded = false
+        this.deps.log(`[webui] ${builtin} grouped sidebar pass failed: ${(error as Error).message}`)
+      }
+    }
+    for (const raw of slot.customSources) {
+      try {
+        const rows = results[offset++] ?? []
+        if (rows instanceof Error) throw rows
+        if (rows.length > BACKGROUND_PROJECT_CHIP_LIMIT) truncated.add(`source:${raw}`)
+        for (const row of rows.slice(0, BACKGROUND_PROJECT_CHIP_LIMIT)) {
+          const sid = str(row.id)
+          if (seen.has(sid) || (str(row.source) || raw).trim().toLowerCase() !== raw) continue
+          if (tombstone.has(sid) && !await this.deps.store.backend.exists(sid)) continue
+          const meta = normalizeAgentSessionSource(raw)
+          out.push(await toRow(row, raw, `${meta.source_label} Session`))
+          seen.add(sid)
+        }
+      } catch (error) {
+        buildSucceeded = false
+        this.deps.log(`[webui] ${raw} custom source sidebar pass failed: ${(error as Error).message}`)
       }
     }
     return { rows: out, buildSucceeded }

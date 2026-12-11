@@ -12,11 +12,11 @@ import { Worker } from 'node:worker_threads'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { startupTimingScope } from '../startup-timing.js'
 import { settledFileStatKey } from '../fs/stat.js'
-import type { AgentStorage, ExecutionMode } from '@maudecode/talaria-web-contracts'
+import type { AgentStorage, CustomSidebarSourceId, ExecutionMode } from '@maudecode/talaria-web-contracts'
 import { str } from '../util.js'
 import { stateDbMessageFingerprint, stateDbMessageKey } from './state-db-identity.js'
 import { userPromptText } from './prompt-text.js'
-import { INTERACTIVE_SOURCES, MESSAGING_SOURCES } from './source-kind.js'
+import { builtinSourceIdFromRaw, INTERACTIVE_SOURCES, MESSAGING_SOURCES, normalizeCustomSourceRaw } from './source-kind.js'
 import { looksLikeDefaultCliTitle, normalizeSourceName } from './titles.js'
 
 export type Dict = Record<string, unknown>
@@ -269,6 +269,8 @@ interface ReadonlyStateDb {
   receiptScans: Map<string, { key: string; value: unknown }[]>
   /** `stateDbWebDiagnosticIds`' answer, valid only for `dataVersion` (TAL-3096). */
   webDiagnosticIds: string[] | null
+  /** `stateDbSidebarSourceCounts` answers keyed by sorted tombstones, valid only for `dataVersion` (TAL-3120). */
+  sidebarSourceCounts: Map<string, SidebarSourceCounts>
 }
 
 /** Bound descriptors and page caches even when deleted profiles are never read again. */
@@ -298,7 +300,7 @@ function openStateDbReadonly(dbPath: string, busyTimeoutMs = STATE_DB_BUSY_TIMEO
   if (!cached) {
     if (readonlyStateDbs.size >= STATE_DB_HANDLE_CACHE_MAX) closeStateDbs([readonlyStateDbs.keys().next().value!])
     const db = new DatabaseSync(dbPath, { readOnly: true, timeout: busyTimeoutMs })
-    cached = { db, ino, dev, mtimeNs, schemaVersion: null, dataVersion: null, columns: new Map(), indexes: new Map(), receiptScans: new Map(), webDiagnosticIds: null }
+    cached = { db, ino, dev, mtimeNs, schemaVersion: null, dataVersion: null, columns: new Map(), indexes: new Map(), receiptScans: new Map(), webDiagnosticIds: null, sidebarSourceCounts: new Map() }
     schemaCaches.set(db, cached)
   }
   readonlyStateDbs.delete(dbPath)
@@ -313,6 +315,7 @@ function openStateDbReadonly(dbPath: string, busyTimeoutMs = STATE_DB_BUSY_TIMEO
     if (cached.schemaVersion !== version || cached.dataVersion !== dataVersion) {
       cached.receiptScans.clear()
       cached.webDiagnosticIds = null
+      cached.sidebarSourceCounts.clear()
     }
     if (cached.schemaVersion !== version) {
       cached.columns.clear()
@@ -616,12 +619,13 @@ export function readImportableAgentSessionRowBatches(dbPath: string, queries: Re
       }
       const superseded = [...local].filter(([id, lineage]) => id !== lineage.ids.at(-1)).map(([id]) => id)
       if (superseded.length) { where.push('s.id NOT IN (SELECT value FROM json_each(?))'); params.push(JSON.stringify(superseded)) }
-      const policySource = (id: string): string => `(SELECT CASE WHEN json_valid(value) THEN json_extract(value, '$.policy.source') END FROM state_meta WHERE key = '${LOCAL_POLICY_PREFIX}' || ${id})`
+      const policySource = (id: string): string => `(SELECT CASE WHEN json_valid(value) THEN NULLIF(TRIM(json_extract(value, '$.policy.source')), '') END FROM state_meta WHERE key = '${LOCAL_POLICY_PREFIX}' || ${id})`
       const sourceSql = hasPolicies ? `COALESCE(${policySource('s.id')}, ${sessionCols.has('chat_id') ? policySource('s.chat_id') : 'NULL'}, s.source)` : 's.source'
-      const included = (include ?? []).map(String).filter(Boolean)
-      if (included.length) { where.push(`${sourceSql} IN (${included.map(() => '?').join(', ')})`); params.push(...included) }
-      const excluded = (exclude ?? []).map(String).filter(Boolean)
-      if (excluded.length) { where.push(`${sourceSql} NOT IN (${excluded.map(() => '?').join(', ')})`); params.push(...excluded) }
+      const normalizedSourceSql = `LOWER(TRIM(${sourceSql}))`
+      const included = (include ?? []).map((v) => str(v).trim().toLowerCase()).filter(Boolean)
+      if (included.length) { where.push(`${normalizedSourceSql} IN (${included.map(() => '?').join(', ')})`); params.push(...included) }
+      const excluded = (exclude ?? []).map((v) => str(v).trim().toLowerCase()).filter(Boolean)
+      if (excluded.length) { where.push(`${normalizedSourceSql} NOT IN (${excluded.map(() => '?').join(', ')})`); params.push(...excluded) }
       const preaggregated = messagesHasSessionId && messagesHasTimestamp && included.length === 1 && included[0] === 'cron' && !messagesIndexPresent
       // TAL-1163: the Agent's activity index preselects the window; exact recency is computed for those candidates only.
       const activityIndexed = limit !== null && messagesHasSessionId && messagesHasTimestamp && sessionCols.has('last_activity_at')
@@ -681,9 +685,53 @@ export function readImportableAgentSessionRowBatches(dbPath: string, queries: Re
         return { ...r, title, started_at: root.started_at, last_activity: r.last_activity ?? r.started_at, parent_session_id: root.parent_session_id,
           _lineage_root_id: lineage.owner, _lineage_tip_id: r.id, _lineage_ids: [...lineage.ids], _compression_segment_count: lineage.ids.length }
       }), keepEmpty)
+      // TAL-3120: resolve non-subagent ancestor source directly from state.db when a subagent's parent sits in another
+      // window or was hidden/capped, so subagents always inherit their parent's canonical source key and display mode.
+      const parentSourceMemo = new Map<string, string | null>()
+      const parentLookup = sessionCols.has('parent_session_id')
+        ? db.prepare(`SELECT id, source, parent_session_id, ${sessionCols.has('chat_id') ? 'chat_id' : 'NULL AS chat_id'}, ${sessionCols.has('created_source') ? 'created_source' : 'NULL AS created_source'} FROM sessions WHERE id = ?`)
+        : null
+      const policyLookup = hasPolicies ? db.prepare('SELECT value FROM state_meta WHERE key = ?') : null
+      const effectiveRowSource = (row: Dict): string => {
+        if (lower(row.created_source) === 'kanban') return 'kanban'
+        if (policyLookup) {
+          for (const keyId of [str(row.id), str(row.chat_id)].filter(Boolean)) {
+            const saved = policyLookup.get(`${LOCAL_POLICY_PREFIX}${keyId}`) as { value?: string } | undefined
+            if (!saved?.value) continue
+            try {
+              const parsed = JSON.parse(saved.value) as { policy?: { source?: unknown } }
+              const s = str(parsed.policy?.source).trim()
+              if (s) return s
+            } catch { /* ignore malformed receipt */ }
+          }
+        }
+        return str(row.source)
+      }
+      const resolveAncestorSource = (startParentId: string): string | null => {
+        if (!parentLookup || !startParentId) return null
+        if (parentSourceMemo.has(startParentId)) return parentSourceMemo.get(startParentId)!
+        const seen = new Set<string>()
+        let currentId = startParentId
+        let resolved: string | null = null
+        for (let hop = 0; hop < 16 && currentId && !seen.has(currentId); hop += 1) {
+          seen.add(currentId)
+          const parentRow = parentLookup.get(currentId) as Dict | undefined
+          if (!parentRow) break
+          const src = effectiveRowSource(parentRow)
+          if (src && lower(src) !== 'subagent') { resolved = src; break }
+          currentId = str(parentRow.parent_session_id)
+        }
+        parentSourceMemo.set(startParentId, resolved)
+        return resolved
+      }
       projected = projected.map((r) => {
         const parent = local.get(str(r.parent_session_id))
-        return { ...r, ...normalizeAgentSessionSource(r.source), ...(parent ? { _parent_lineage_root_id: parent.owner, parent_title: parent.title, parent_source: parent.rows.at(-1)?.source ?? null } : {}) }
+        const base: Dict = { ...r, ...normalizeAgentSessionSource(r.source), ...(parent ? { _parent_lineage_root_id: parent.owner, parent_title: parent.title, parent_source: parent.rows.at(-1)?.source ?? null } : {}) }
+        if (lower(base.raw_source || base.source) === 'subagent' && !base.parent_source && str(base.parent_session_id)) {
+          const ancestorSource = resolveAncestorSource(str(base.parent_session_id))
+          if (ancestorSource) base.parent_source = ancestorSource
+        }
+        return base
       })
       if (!keepEmpty) projected = projected.filter(isCliSessionRowVisible)
       if (limit === null) return projected
@@ -1173,9 +1221,113 @@ export function stateDbSessionSourcesAsync(dbPath: string, sessionIds: Iterable<
   return stateDbSessionReadAsync(null, 'stateDbSessionSources', dbPath, [...sessionIds])
 }
 
+/** TAL-3120: a discovered non-built-in `sessions.source` in `state.db`. */
+export interface DiscoveredCustomSource {
+  raw: string
+  id: CustomSidebarSourceId
+  label: string
+  session_count: number
+}
+
+/** TAL-3120: cached visible-session counts per built-in `state.db` source and per discovered custom source. */
+export interface SidebarSourceCounts {
+  builtins: Record<'cli' | 'messaging' | 'cron' | 'webhook' | 'kanban', number>
+  custom: DiscoveredCustomSource[]
+}
+
+const emptySidebarSourceCounts = (): SidebarSourceCounts => ({
+  builtins: { cli: 0, messaging: 0, cron: 0, webhook: 0, kanban: 0 },
+  custom: [],
+})
+
+const cloneSidebarSourceCounts = (counts: SidebarSourceCounts): SidebarSourceCounts => ({
+  builtins: { ...counts.builtins },
+  custom: counts.custom.map((entry) => ({ ...entry })),
+})
+
+/**
+ * TAL-3120: count visible `state.db` sessions by built-in outside source and discover every non-built-in `sessions.source`
+ * with >= 1 visible session, honoring `state_meta` policy overrides, `created_source = 'kanban'`, local lineage
+ * supersession, and deleted tombstones. Cached on `ReadonlyStateDb` per SQLite `data_version`.
+ */
+export function stateDbSidebarSourceCounts(dbPath: string, tombstones?: ReadonlySet<string> | readonly string[]): SidebarSourceCounts {
+  if (!existsSync(dbPath)) return emptySidebarSourceCounts()
+  const deletedIds = tombstones ? [...new Set([...tombstones].map((id) => id.trim()).filter(Boolean))].sort() : []
+  const cacheKey = deletedIds.join('\0')
+  return withStateDb(dbPath, emptySidebarSourceCounts, (db) => {
+    const cache = schemaCaches.get(db)!.sidebarSourceCounts
+    const hit = cache.get(cacheKey)
+    if (hit) return cloneSidebarSourceCounts(hit)
+    const sessionCols = tableColumns(db, 'sessions')
+    if (!sessionCols.has('id') || !sessionCols.has('source')) return emptySidebarSourceCounts()
+    const messageCols = tableColumns(db, 'messages')
+    const hasPolicies = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state_meta'").get())
+    const local = localLineages(db)
+    const superseded = [...local].filter(([id, lineage]) => id !== lineage.ids.at(-1)).map(([id]) => id)
+    const excludedIds = [...new Set([...superseded, ...deletedIds])]
+    const policySource = (id: string): string => `(SELECT CASE WHEN json_valid(value) THEN NULLIF(TRIM(json_extract(value, '$.policy.source')), '') END FROM state_meta WHERE key = '${LOCAL_POLICY_PREFIX}' || ${id})`
+    const rawSourceSql = hasPolicies
+      ? `COALESCE(${policySource('s.id')}, ${sessionCols.has('chat_id') ? policySource('s.chat_id') : 'NULL'}, s.source)`
+      : 's.source'
+    const effectiveSourceSql = sessionCols.has('created_source')
+      ? `CASE WHEN LOWER(TRIM(COALESCE(s.created_source, ''))) = 'kanban' THEN 'kanban' ELSE ${rawSourceSql} END`
+      : rawSourceSql
+    const where: string[] = ['s.source IS NOT NULL']
+    const params: string[] = []
+    if (excludedIds.length) {
+      where.push('s.id NOT IN (SELECT value FROM json_each(?))')
+      params.push(JSON.stringify(excludedIds))
+    }
+    if (messageCols.has('session_id')) where.push('EXISTS(SELECT 1 FROM messages m WHERE m.session_id = s.id)')
+    else if (sessionCols.has('message_count')) where.push('COALESCE(s.message_count, 0) > 0')
+    const rows = db.prepare(`SELECT LOWER(TRIM(${effectiveSourceSql})) AS raw, COUNT(*) AS cnt FROM sessions s WHERE ${where.join(' AND ')} GROUP BY raw`).all(...params) as { raw: string | null; cnt: number }[]
+    const counts = emptySidebarSourceCounts()
+    const customMap = new Map<string, number>()
+    for (const row of rows) {
+      const raw = str(row.raw).trim().toLowerCase()
+      const cnt = Math.max(0, Math.trunc(row.cnt || 0))
+      if (!raw || cnt <= 0) continue
+      const builtin = builtinSourceIdFromRaw(raw)
+      if (builtin && builtin !== 'claude_code') {
+        counts.builtins[builtin] += cnt
+        continue
+      }
+      const normalized = normalizeCustomSourceRaw(raw)
+      if (!normalized) continue
+      customMap.set(normalized, (customMap.get(normalized) ?? 0) + cnt)
+    }
+    counts.custom = [...customMap.entries()]
+      .map(([raw, session_count]): DiscoveredCustomSource => ({
+        raw,
+        id: `source:${raw}`,
+        label: normalizeAgentSessionSource(raw).source_label,
+        session_count,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id))
+    if (cache.size >= 32) cache.clear()
+    cache.set(cacheKey, counts)
+    return cloneSidebarSourceCounts(counts)
+  })
+}
+
+/** TAL-3120: read-only cached discovery of arbitrary non-built-in `sessions.source` values in `state.db`. */
+export function discoverCustomSources(dbPath: string, tombstones?: ReadonlySet<string> | readonly string[]): DiscoveredCustomSource[] {
+  return stateDbSidebarSourceCounts(dbPath, tombstones).custom
+}
+
 /** `stateDbWebDiagnosticIds` on the listing worker; a failed read lists none, so the setting still governs every other row. */
 export function stateDbWebDiagnosticIdsAsync(dbPath: string): Promise<string[]> {
   return stateDbSessionReadAsync([], 'stateDbWebDiagnosticIds', dbPath)
+}
+
+/** TAL-3120: `stateDbSidebarSourceCounts` on the listing worker; degrades to empty counts when unreadable. */
+export function stateDbSidebarSourceCountsAsync(dbPath: string, tombstones?: readonly string[]): Promise<SidebarSourceCounts> {
+  return stateDbSessionReadAsync(emptySidebarSourceCounts(), 'stateDbSidebarSourceCounts', dbPath, tombstones)
+}
+
+/** TAL-3120: `discoverCustomSources` on the listing worker; degrades to an empty list when unreadable. */
+export function discoverCustomSourcesAsync(dbPath: string, tombstones?: readonly string[]): Promise<DiscoveredCustomSource[]> {
+  return stateDbSessionReadAsync([], 'discoverCustomSources', dbPath, tombstones)
 }
 
 /** `agentSessionRowsExisting` on the authority worker; a worker failure assumes every row present, so nothing is pruned. */
@@ -1190,12 +1342,13 @@ export function agentSessionRowsExistingAsync(dbPath: string, sessionIds: Iterab
  * TAL-1256: shared cron admission identities and completion links use this same dispatcher.
  * TAL-1745: the session recovery scan, which may wait out a writer for its full busy timeout.
  */
-export const SESSION_READS = { stateDbSessionSources, stateDbWebDiagnosticIds, agentSessionRowsExisting, stateDbHasSession, stateDbSessionHasMessages, stateDbSessionMessageSummary, insightsSessionRows, countConversationRounds, stateDbTailToolContent, stateDbLineageReport, stateDbCronJobIds, latestCronSessionInfo, stateDbLocalTargetRead, stateDbSessionRow, stateDbSessionMessages, stateDbCompressionLineage, stateDbSessionRead, stateDbSessionTailRead, stateDbSettlementRead, stateDbRecoveryCounts, stateDbRecoveryTranscript }
+export const SESSION_READS = { stateDbSessionSources, stateDbWebDiagnosticIds, stateDbSidebarSourceCounts, discoverCustomSources, agentSessionRowsExisting, stateDbHasSession, stateDbSessionHasMessages, stateDbSessionMessageSummary, insightsSessionRows, countConversationRounds, stateDbTailToolContent, stateDbLineageReport, stateDbCronJobIds, latestCronSessionInfo, stateDbLocalTargetRead, stateDbSessionRow, stateDbSessionMessages, stateDbCompressionLineage, stateDbSessionRead, stateDbSessionTailRead, stateDbSettlementRead, stateDbRecoveryCounts, stateDbRecoveryTranscript }
 type SessionReadName = keyof typeof SESSION_READS
 
 /** Exhaustive policy: authority never waits for transcript materialization; sidebar-scoped probes stay on listing. */
 const SESSION_READ_LANES = {
   stateDbSessionSources: 'authority', agentSessionRowsExisting: 'authority', stateDbWebDiagnosticIds: 'listing',
+  stateDbSidebarSourceCounts: 'listing', discoverCustomSources: 'listing',
   stateDbHasSession: 'authority', stateDbSessionHasMessages: 'authority', stateDbSessionMessageSummary: 'authority', stateDbLocalTargetRead: 'authority', stateDbSessionRow: 'authority',
   insightsSessionRows: 'session', countConversationRounds: 'session', stateDbTailToolContent: 'session', stateDbLineageReport: 'session',
   stateDbCronJobIds: 'session', latestCronSessionInfo: 'session', stateDbSessionMessages: 'session', stateDbCompressionLineage: 'session',

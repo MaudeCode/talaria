@@ -21,7 +21,7 @@ import { validateProfileName } from '../profiles/profiles.js'
 import { EnvWriteError } from '../providers/env-file.js'
 import { composerQuota, displayName, labelForModel, providerEnvVar, providerListing, searchedCatalog, stampAuxiliarySelections, type QuotaSourceRow } from '../providers/catalog.js'
 import { OAUTH_PROVIDERS, SUPPORTED_PROVIDER_SETUPS } from '../providers/tables.js'
-import { displayBotName, KANBAN_PINS_BY_PROFILE_KEY, PINNED_SESSIONS_LIMIT_RANGE, MODEL_FAVORITES_BY_PROFILE_KEY, HIDDEN_MODELS_BY_PROFILE_KEY, QUOTA_THRESHOLDS_BY_PROFILE_KEY, TTS_VOICE_NAMES_KEY, SETTINGS_SPEECH_KEYS, pyBool, sidebarQuotaProjection, composerControlCount, navigationCounts } from '../settings.js'
+import { buildSidebarSources, displayBotName, KANBAN_PINS_BY_PROFILE_KEY, PINNED_SESSIONS_LIMIT_RANGE, MODEL_FAVORITES_BY_PROFILE_KEY, HIDDEN_MODELS_BY_PROFILE_KEY, QUOTA_THRESHOLDS_BY_PROFILE_KEY, SIDEBAR_SOURCE_PRIOR_MODE_KEY, TTS_VOICE_NAMES_KEY, SETTINGS_SPEECH_KEYS, pyBool, resolveSidebarSourceDisplay, sidebarQuotaProjection, composerControlCount, navigationCounts } from '../settings.js'
 import { isDict, str } from '../util.js'
 import { checkExternalLink, linkPreferences } from '../links.js'
 import { titleGenerationEnabled } from '../sessions/turn.js'
@@ -138,7 +138,21 @@ export async function settingsPayload(ctx: RequestContext): Promise<Dict> {
 /** Fields computed from the environment or the settings, not stored: load and save both return them so a save never blanks them in the client cache. */
 async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   const deps = ctx.deps
-  Object.assign(into, composerControlCount(into), navigationCounts(into))
+  const profile = activeProfileName(ctx)
+  const [sourceCounts, claudeCount] = await Promise.all([
+    deps.cliSessions.sidebarSourceCounts(profile).catch(() => ({ builtins: {}, custom: [] })),
+    canManageServer(ctx).then(async (owner) => owner
+      ? (await deps.sessions.deps.claudeCode?.rows(await deps.workspaces.lastWorkspace(profile)).then((rows) => rows.length, () => 0)) ?? 0
+      : 0, () => 0),
+  ])
+  const sidebarSources = buildSidebarSources(into, {
+    builtins: { ...sourceCounts.builtins, claude_code: claudeCount },
+    custom: sourceCounts.custom,
+  })
+  into.sidebar_source_display = resolveSidebarSourceDisplay(into)
+  into.sidebar_sources = sidebarSources
+  Reflect.deleteProperty(into, SIDEBAR_SOURCE_PRIOR_MODE_KEY)
+  Object.assign(into, composerControlCount(into), navigationCounts(into, sidebarSources))
   into.password_env_var = Boolean((deps.config.env.TALARIA_WEB_PASSWORD ?? '').trim())
   // TAL-2143: Settings › Access shows the normalized host count on its closed Trusted link hosts row.
   into.trusted_link_hosts_count = Array.isArray(into.trusted_link_hosts) ? into.trusted_link_hosts.length : 0

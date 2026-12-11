@@ -20,7 +20,7 @@ import type { GatewayWatcher } from '../sessions/gateway-watcher.js'
 import type { SessionsChangedEvent } from '../sessions/events.js'
 import { RELAY_CLOSE_EVENTS, type WebAudioCompletion } from '@maudecode/talaria-web-contracts'
 import { filterAsync, str } from '../util.js'
-import { outsideSourcesShown } from '../settings.js'
+import { outsideSourcesShown, resolveSidebarSourceDisplay } from '../settings.js'
 import { notificationRequester } from './sessions-router.js'
 import { resolveStreamOwner, streamRunSummary, streamVisibleToRequest } from './session-visibility.js'
 import { publicToolFrame, redactedRunStatus, withDisplaySettings } from '../redact.js'
@@ -476,7 +476,11 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
 
 /** Python `_gateway_sse_probe_payload`: status of the optional gateway stream only, never of `/api/session/stream`. */
 export async function gatewayProbePayload(ctx: RequestContext, watcher: GatewayWatcher | null): Promise<[Record<string, unknown>, number]> {
-  const enabled = outsideSourcesShown(await ctx.deps.settings.load())
+  const [settings, discovered] = await Promise.all([
+    ctx.deps.settings.load(),
+    ctx.deps.cliSessions.discoverCustomSources(ctx.deps.activeProfile()).catch(() => []),
+  ])
+  const enabled = outsideSourcesShown(settings, discovered)
   const alive = watcher?.isAlive() ?? false
   const payload: Record<string, unknown> = { enabled, fallback_poll_ms: 30000, ok: enabled && alive, watcher_running: alive, scope: 'gateway_sessions', session_stream_available: true, session_stream_path: '/api/session/stream' }
   if (!enabled) { payload.error = 'agent sessions not enabled'; return [payload, 404] }
@@ -487,7 +491,8 @@ export async function gatewayProbePayload(ctx: RequestContext, watcher: GatewayW
 const MERGED_SIDEBAR_DRAIN_MS = 250
 
 async function initialGatewaySessions(ctx: RequestContext): Promise<Record<string, unknown>[]> {
-  return visibleGatewayRows(ctx, await ctx.deps.cliSessions.load(ctx.deps.activeProfile(), {}))
+  const settings = await ctx.deps.settings.load()
+  return visibleGatewayRows(ctx, (await ctx.deps.cliSessions.readForDisplay(ctx.deps.activeProfile(), resolveSidebarSourceDisplay(settings))).rows)
 }
 
 /** TAL-48: the gateway feeds name only sessions the request's person may see, like `/api/sessions`. */

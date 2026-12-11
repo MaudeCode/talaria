@@ -20,7 +20,7 @@ import { addSkillUses, inheritedSkillUses, orderedSkillCounts, resetSkillUses, s
 import type { DraftStore } from './drafts.js'
 import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
-import { allSessions, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
+import { allSessions, buildSidebarGroups, effectiveListSourceMode, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
 import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, normalizeAnchorSceneMessageRef, readAnchorSceneRows, storeAnchorScene, withTurnIds } from './anchor.js'
 import { activeSubmissionId, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
@@ -29,7 +29,8 @@ import { DraftDeleteFailed, SessionBusy, SessionNotFound, type SessionOwnership,
 import { UNSETTLED_TODO_KEY, attachTodoSnapshot, attachTodoState, tsFloat } from './todo.js'
 import { isClaudeCodeSessionId, type ClaudeCodeSessionSource } from './claude-code.js'
 import { auditSessionRecovery, repairSafeSessionRecovery, type RecoveryDeps } from './recovery.js'
-import { stateDbWebDiagnosticIdsAsync, agentSessionRowsExistingAsync, CANONICAL_READ_ONLY_REASON, OWNERSHIP_UNAVAILABLE_REASON, CONVERSATION_ROUND_THRESHOLD, emptyLineageReport, stateDbSessionReadAsync, stateDbSessionSourcesAsync, stateDbTimestampSeconds, withStateDbListingReads, type stateDbSessionRow, type StateDbMessageSummary, type StateDbRead, type StateDbSessionSource, type StateDbSettlementRead } from './state-db.js'
+import { stateDbWebDiagnosticIdsAsync, agentSessionRowsExistingAsync, CANONICAL_READ_ONLY_REASON, OWNERSHIP_UNAVAILABLE_REASON, CONVERSATION_ROUND_THRESHOLD, emptyLineageReport, stateDbSessionReadAsync, stateDbSessionSourcesAsync, stateDbTimestampSeconds, withStateDbListingReads, type DiscoveredCustomSource, type stateDbSessionRow, type StateDbMessageSummary, type StateDbRead, type StateDbSessionSource, type StateDbSettlementRead } from './state-db.js'
+import type { CliLoadOptions } from './cli-sessions.js'
 import { completionIncomplete, fallbackHandoffSummary, HANDOFF_SYSTEM_PROMPT, handoffMarker, handoffPayload, handoffTranscript, messageHandoffPayload, sameHandoff } from './handoff.js'
 import { sessionOutline } from './outline.js'
 import { sessionFindMatches } from './find.js'
@@ -293,7 +294,9 @@ export interface SessionServiceDeps {
   yolo: { isEnabled: (sid: string) => boolean; set: (sid: string, enabled: boolean) => void }
   /** state.db sidebar rows for a profile (Python `get_cli_sessions`); null when the projection is unavailable. */
   /** `truncated`: source kinds whose rows stopped at the per-kind window on this read (TAL-482). */
-  cliSessions: (profile: string, opts: { sourceFilter: string | null; sessionIds?: readonly string[]; keepEmpty?: boolean; sidebarRows?: boolean }) => Promise<{ rows: Row[]; truncated: ReadonlySet<string>; storage: AgentStorage }>
+  cliSessions: (profile: string, opts: CliLoadOptions & { sourceFilter: string | null }) => Promise<{ rows: Row[]; truncated: ReadonlySet<string>; storage: AgentStorage }>
+  /** TAL-3120: cached discovery of non-built-in `sessions.source` values in the active profile's `state.db`. */
+  discoverCustomSources?: (profile: string) => Promise<DiscoveredCustomSource[]>
   /** TAL-551: read-only Claude Code transcripts, listed with the CLI rows when both toggles are on. */
   claudeCode?: ClaudeCodeSessionSource
   /** Whether the request's login has server-owner authority (`sessionCanManageServer`); absent means no. */
@@ -1019,9 +1022,9 @@ export class SessionService {
     return (await this.deps.callerIsOwner?.()) === true
   }
 
-  private async claudeCodeRows(): Promise<Row[]> {
-    if (!(await this.callerIsOwner())) return []
-    return (await this.deps.claudeCode?.rows(await this.deps.workspaces.lastWorkspace(this.deps.activeProfile()))) ?? []
+  private async claudeCodeRead(): Promise<{ rows: Row[]; truncated: boolean }> {
+    if (!(await this.callerIsOwner())) return { rows: [], truncated: false }
+    return (await this.deps.claudeCode?.read(await this.deps.workspaces.lastWorkspace(this.deps.activeProfile()))) ?? { rows: [], truncated: false }
   }
 
   /** Python `_session_index_marks_was_webui`: an index row that once owned a WebUI sidecar (self-heal 404). */
@@ -1771,11 +1774,21 @@ export class SessionService {
   async list(params: Omit<ListParams, 'activeProfile' | 'profilesMatch' | 'rowVisible' | 'cliRows' | 'gatewayIdentity' | 'stateDbSources' | 'truncatedSources' | 'agentStorage' | 'pruneOrphanedImports' | 'webuiRows' | 'webDiagnosticIds'>): Promise<{ body: ListResponse; etag: string }> {
     const activeProfile = this.deps.activeProfile()
     const webuiRows = (await allSessions(this.store, { sidebarMetadataOnly: true }))
-    // TAL-2159: the Agent's database holds every outside source but Claude Code; it is read while any of them is shown.
-    const wantState = params.showCliSessions || params.showMessagingSessions || params.showCronSessions || params.showWebhookSessions || params.showKanbanSessions
+    // TAL-2159, TAL-3120: the Agent's database holds every outside source but Claude Code; it is read while any built-in
+    // or discovered custom source is not `'hidden'`.
+    const discoveredCustom = params.sourceFilter ? [] : (await this.deps.discoverCustomSources?.(activeProfile)) ?? []
+    const excludeCustomSources = discoveredCustom.map((entry) => entry.raw)
+    const enabledCustomSources = discoveredCustom.filter((entry) => effectiveListSourceMode(entry.id, params) !== 'hidden').map((entry) => entry.raw)
+    const groupedBuiltins: ('cli' | 'messaging')[] = []
+    if (effectiveListSourceMode('cli', params) === 'grouped') groupedBuiltins.push('cli')
+    if (effectiveListSourceMode('messaging', params) === 'grouped') groupedBuiltins.push('messaging')
+    const wantState = params.showCliSessions || params.showMessagingSessions || params.showCronSessions || params.showWebhookSessions || params.showKanbanSessions || enabledCustomSources.length > 0
     // Python reads every profile's state.db under all_profiles; this port projects the active profile only.
-    const cliRead = wantState ? await this.deps.cliSessions(activeProfile, { sourceFilter: params.sourceFilter ?? null }) : undefined
-    const claudeCodeRows = params.showClaudeCodeSessions ? (await this.claudeCodeRows()) : []
+    const cliRead = wantState
+      ? await this.deps.cliSessions(activeProfile, { sourceFilter: params.sourceFilter ?? null, excludeCustomSources, customSources: enabledCustomSources, groupedBuiltins })
+      : undefined
+    const claudeRead = params.showClaudeCodeSessions ? (await this.claudeCodeRead()) : { rows: [], truncated: false }
+    const claudeCodeRows = claudeRead.rows
     let cliRows = cliRead || claudeCodeRows.length ? [...cliRead?.rows ?? [], ...claudeCodeRows] : undefined
     let agentStorage = cliRead?.storage
     // TAL-1040: diagnostic chats Web started are Web chats, read even when external Agent sessions are hidden.
@@ -1787,7 +1800,9 @@ export class SessionService {
       agentStorage ??= extra.storage
     }
     const gatewayIdentity = loadGatewaySessionIdentityMap(join(this.deps.profileHome(activeProfile), 'sessions', 'sessions.json'))
-    const truncatedSources = cliRead?.truncated
+    const truncatedSources = claudeRead.truncated
+      ? new Set([...(cliRead?.truncated ?? []), 'claude_code'])
+      : cliRead?.truncated
     if (cliRows) {
       const expanded = await this.persistedAliasMetadata(webuiRows, cliRows)
       cliRows = expanded.rows
@@ -1930,11 +1945,13 @@ export class SessionService {
    * path and name, model, provider, profile, source label), then message content.
    */
   async sidebarSearch(q: string, params: Parameters<SessionService['list']>[0], opts: { content: boolean; depth: number }): Promise<Record<string, unknown>> {
-    const rows = (await this.list(params)).body.sessions
+    const listed = (await this.list(params)).body
+    const rows = listed.sessions
+    const truncatedSources = new Set(listed.sidebar_groups.filter((g) => g.truncated && g.source_id).map((g) => g.source_id!))
     const query = q.toLowerCase().trim()
     const base = { all_profiles: params.allProfiles, active_profile: this.deps.activeProfile(), include_archived: params.includeArchived, sidebar_filtered: true }
     // TAL-1151: a match nests only under a parent that is also listed.
-    if (!query) return { ...base, sessions: withSidebarChildren(rows) }
+    if (!query) return { ...base, sessions: withSidebarChildren(rows), sidebar_groups: listed.sidebar_groups }
     const terms = sessionSearchTerms(query)
     const metadataMatch = (row: Row) => ['workspace', 'workspace_name', 'model', 'model_provider', 'profile', 'source_label'].some((k) => sessionSearchMatches(str(row[k]), terms))
     const matches = opts.content ? await this.store.searchMessages(rows.filter((row) => !sessionSearchMatches(str(row.title), terms) && !metadataMatch(row)).map((row) => str(row.session_id)), terms, opts.depth) : new Map<string, MessageMatch>()
@@ -1947,7 +1964,8 @@ export class SessionService {
         if (hit) results.push({ ...row, ...this.contentMatch(hit, terms) })
       }
     }
-    return { ...base, sessions: withSidebarChildren(results), query, count: results.length }
+    const nested = withSidebarChildren(results)
+    return { ...base, sessions: nested, sidebar_groups: buildSidebarGroups(nested, truncatedSources), query, count: nested.length }
   }
 
   /**

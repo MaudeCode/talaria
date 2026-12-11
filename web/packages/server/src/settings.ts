@@ -12,7 +12,9 @@ import { withDocumentQueue } from './sessions/storage/document.js'
 import { resolveDefaultWorkspace, type Env } from './config.js'
 import { normalizeTrustedLinkHosts } from './links.js'
 import { DISPLAY_SETTING_DEFAULTS } from './sessions/display-settings.js'
-import { KanbanPinnedBoardsSchema, MODEL_FAVORITES_MAX, ModelFavoritesSchema, HiddenModelsSchema, OUTSIDE_SOURCE_SETTING_KEYS, QuotaChipWindowSchema, WebUpdateChannelSchema, type ModelFavorite } from '@maudecode/talaria-web-contracts'
+import { KanbanPinnedBoardsSchema, MODEL_FAVORITES_MAX, ModelFavoritesSchema, HiddenModelsSchema, QuotaChipWindowSchema, SidebarSourceDisplayModeSchema, WebUpdateChannelSchema, type BuiltinSidebarSourceId, type CustomSidebarSourceId, type ModelFavorite, type OutsideSourceSettingKey, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId, type SidebarSourceSetting } from '@maudecode/talaria-web-contracts'
+import { isBuiltinSidebarSourceId, isValidSidebarSourceId } from './sessions/source-kind.js'
+import { normalizeAgentSessionSource, type DiscoveredCustomSource } from './sessions/state-db.js'
 
 export type Settings = Record<string, unknown>
 
@@ -46,9 +48,124 @@ export const SETTINGS_SKIN_VALUES = new Set([
   'geist-contrast', 'zeus', 'verdigris', 'neon-soft', 'neon-paint',
 ])
 
-/** TAL-2159: whether any outside source is listed; the gateway live stream runs only then. */
-export function outsideSourcesShown(settings: Settings): boolean {
-  return OUTSIDE_SOURCE_SETTING_KEYS.some((key) => Boolean(settings[key]))
+export interface BuiltinSidebarSourceSpec {
+  id: BuiltinSidebarSourceId
+  label: string
+  groupKind: SidebarGroupKind
+  groupTitle: string
+  legacySetting: OutsideSourceSettingKey
+  defaultShownMode: Exclude<SidebarSourceDisplayMode, 'hidden'>
+}
+
+/** TAL-3120: the six built-in outside sources in canonical Settings › Navigation order. */
+export const BUILTIN_SIDEBAR_SOURCES: readonly BuiltinSidebarSourceSpec[] = [
+  { id: 'cli', label: 'Terminal and desktop apps', groupKind: 'cli', groupTitle: 'Terminal and desktop apps', legacySetting: 'show_cli_sessions', defaultShownMode: 'inline' },
+  { id: 'claude_code', label: 'Claude Code', groupKind: 'claude_code', groupTitle: 'Claude Code', legacySetting: 'show_claude_code_sessions', defaultShownMode: 'inline' },
+  { id: 'messaging', label: 'Messaging apps', groupKind: 'messaging', groupTitle: 'Messaging apps', legacySetting: 'show_messaging_sessions', defaultShownMode: 'inline' },
+  { id: 'cron', label: 'Scheduled tasks', groupKind: 'scheduled', groupTitle: 'Scheduled sessions', legacySetting: 'show_cron_sessions', defaultShownMode: 'grouped' },
+  { id: 'webhook', label: 'Webhooks', groupKind: 'webhook', groupTitle: 'Webhook sessions', legacySetting: 'show_webhook_sessions', defaultShownMode: 'grouped' },
+  { id: 'kanban', label: 'Kanban', groupKind: 'kanban', groupTitle: 'Kanban', legacySetting: 'show_kanban_sessions', defaultShownMode: 'inline' },
+] as const
+
+export const BUILTIN_SIDEBAR_SOURCE_BY_ID: Readonly<Record<BuiltinSidebarSourceId, BuiltinSidebarSourceSpec>> =
+  Object.fromEntries(BUILTIN_SIDEBAR_SOURCES.map((spec) => [spec.id, spec])) as Record<BuiltinSidebarSourceId, BuiltinSidebarSourceSpec>
+
+/** TAL-3120: internal settings key remembering each built-in's last non-hidden mode across legacy boolean toggles. */
+export const SIDEBAR_SOURCE_PRIOR_MODE_KEY = 'sidebar_source_prior_mode'
+
+const SIDEBAR_DISPLAY_MODES: ReadonlySet<string> = new Set(SidebarSourceDisplayModeSchema.options)
+
+function isSidebarDisplayMode(value: unknown): value is SidebarSourceDisplayMode {
+  return typeof value === 'string' && SIDEBAR_DISPLAY_MODES.has(value)
+}
+
+/** TAL-3120: keep only valid canonical source ids and display modes from a stored or patched map. */
+export function normalizeSidebarSourceDisplay(value: unknown): Record<string, SidebarSourceDisplayMode> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const out: Record<string, SidebarSourceDisplayMode> = {}
+  for (const [key, mode] of Object.entries(value as Record<string, unknown>)) {
+    if (!isValidSidebarSourceId(key) || !isSidebarDisplayMode(mode)) continue
+    out[key] = mode
+  }
+  return out
+}
+
+function normalizePriorShownModes(value: unknown): Partial<Record<BuiltinSidebarSourceId, Exclude<SidebarSourceDisplayMode, 'hidden'>>> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const out: Partial<Record<BuiltinSidebarSourceId, Exclude<SidebarSourceDisplayMode, 'hidden'>>> = {}
+  for (const [key, mode] of Object.entries(value as Record<string, unknown>)) {
+    if (isBuiltinSidebarSourceId(key) && (mode === 'grouped' || mode === 'inline')) out[key] = mode
+  }
+  return out
+}
+
+/** TAL-3120: the shown mode a built-in restores when turned on by a legacy boolean (`prior` if remembered, else default). */
+export function priorShownModeForBuiltin(settings: Settings, id: BuiltinSidebarSourceId): Exclude<SidebarSourceDisplayMode, 'hidden'> {
+  return normalizePriorShownModes(settings[SIDEBAR_SOURCE_PRIOR_MODE_KEY])[id] ?? BUILTIN_SIDEBAR_SOURCE_BY_ID[id].defaultShownMode
+}
+
+/** TAL-3120: resolved per-source display map with missing built-ins derived from legacy `show_*_sessions` booleans. */
+export function resolveSidebarSourceDisplay(settings: Settings): Record<string, SidebarSourceDisplayMode> {
+  const stored = normalizeSidebarSourceDisplay(settings.sidebar_source_display)
+  const resolved: Record<string, SidebarSourceDisplayMode> = { ...stored }
+  for (const spec of BUILTIN_SIDEBAR_SOURCES) {
+    if (!(spec.id in resolved)) {
+      resolved[spec.id] = Boolean(settings[spec.legacySetting]) ? spec.defaultShownMode : 'hidden'
+    }
+  }
+  return resolved
+}
+
+/** TAL-3120: effective display mode for any canonical outside-source id (newly discovered custom sources default to `'grouped'`). */
+export function effectiveSidebarSourceMode(settings: Settings, id: SidebarSourceId): SidebarSourceDisplayMode {
+  const display = resolveSidebarSourceDisplay(settings)
+  if (id in display) return display[id]!
+  return isBuiltinSidebarSourceId(id) ? (Boolean(settings[BUILTIN_SIDEBAR_SOURCE_BY_ID[id].legacySetting]) ? BUILTIN_SIDEBAR_SOURCE_BY_ID[id].defaultShownMode : 'hidden') : 'grouped'
+}
+
+/** TAL-3120: build `sidebar_sources` for `GET/POST /api/settings`: 6 built-ins in canonical order + custom sources sorted by label. */
+export function buildSidebarSources(
+  settings: Settings,
+  counts: { builtins?: Partial<Record<BuiltinSidebarSourceId, number>>; custom?: readonly DiscoveredCustomSource[] } = {},
+): SidebarSourceSetting[] {
+  const display = resolveSidebarSourceDisplay(settings)
+  const builtins: SidebarSourceSetting[] = BUILTIN_SIDEBAR_SOURCES.map((spec) => ({
+    id: spec.id,
+    label: spec.label,
+    builtin: true,
+    mode: display[spec.id] ?? (Boolean(settings[spec.legacySetting]) ? spec.defaultShownMode : 'hidden'),
+    session_count: counts.builtins?.[spec.id] ?? 0,
+    legacy_setting: spec.legacySetting,
+  }))
+  const customById = new Map<CustomSidebarSourceId, SidebarSourceSetting>()
+  for (const entry of counts.custom ?? []) {
+    customById.set(entry.id, {
+      id: entry.id,
+      label: entry.label,
+      builtin: false,
+      mode: display[entry.id] ?? 'grouped',
+      session_count: entry.session_count,
+    })
+  }
+  for (const [id, mode] of Object.entries(display)) {
+    if (isBuiltinSidebarSourceId(id) || customById.has(id as CustomSidebarSourceId)) continue
+    const raw = id.slice('source:'.length)
+    const customId = id as CustomSidebarSourceId
+    customById.set(customId, {
+      id: customId,
+      label: normalizeAgentSessionSource(raw).source_label,
+      builtin: false,
+      mode,
+      session_count: 0,
+    })
+  }
+  const custom = [...customById.values()].sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id))
+  return [...builtins, ...custom]
+}
+
+/** TAL-2159, TAL-3120: whether any built-in or discovered/configured custom outside source is visible; the gateway live stream runs only then. */
+export function outsideSourcesShown(settings: Settings, discoveredCustomSources: readonly DiscoveredCustomSource[] = []): boolean {
+  return buildSidebarSources(settings, { custom: discoveredCustomSources }).some((entry) => entry.mode !== 'hidden')
 }
 
 /** The `bot_name` setting as clients show it: trimmed, "Hermes" when unset or blank. */
@@ -81,6 +198,7 @@ export function settingsDefaults(opts: { defaultWorkspace: string; botName: stri
     show_webhook_sessions: false,
     show_kanban_sessions: false,
     show_previous_messaging_sessions: false,
+    sidebar_source_display: {},
     sync_to_insights: false,
     check_for_updates: true,
     summarize_updates_automatically: true,
@@ -233,15 +351,16 @@ const SIDEBAR_HIDEABLE_DESTINATIONS: ReadonlySet<string> = new Set(['tasks', 'ka
 /** TAL-2175: the sidebar's buttons a setting shows while true (TAL-1588 Feedback, TAL-2099 profile switcher). */
 const SIDEBAR_BUTTON_KEYS = ['show_sidebar_feedback', 'show_titlebar_profile'] as const
 
-/** TAL-2175: how many sidebar items and outside chats are shown, for Settings › Navigation's Sidebar and Chats from outside Talaria headers. */
-export function navigationCounts(settings: Record<string, unknown>): { sidebar_items_shown: number; sidebar_items_total: number; outside_chats_shown: number; outside_chats_total: number } {
+/** TAL-2175, TAL-3120: how many sidebar items and outside chats are shown, for Settings › Navigation's Sidebar and Chats from outside Talaria headers. */
+export function navigationCounts(settings: Record<string, unknown>, sidebarSources?: readonly SidebarSourceSetting[]): { sidebar_items_shown: number; sidebar_items_total: number; outside_chats_shown: number; outside_chats_total: number } {
   const hidden = new Set(Array.isArray(settings.hidden_tabs) ? settings.hidden_tabs.filter((id) => SIDEBAR_HIDEABLE_DESTINATIONS.has(id as string)) : [])
   const buttonsShown = SIDEBAR_BUTTON_KEYS.filter((key) => settings[key] === true).length
+  const sources = sidebarSources ?? buildSidebarSources(settings)
   return {
     sidebar_items_shown: SIDEBAR_HIDEABLE_DESTINATIONS.size - hidden.size + buttonsShown,
     sidebar_items_total: SIDEBAR_HIDEABLE_DESTINATIONS.size + SIDEBAR_BUTTON_KEYS.length,
-    outside_chats_shown: OUTSIDE_SOURCE_SETTING_KEYS.filter((key) => settings[key] === true).length,
-    outside_chats_total: OUTSIDE_SOURCE_SETTING_KEYS.length,
+    outside_chats_shown: sources.filter((entry) => entry.mode !== 'hidden').length,
+    outside_chats_total: sources.length,
   }
 }
 
@@ -518,6 +637,7 @@ export class SettingsStore {
     }
     settings.trusted_link_hosts = normalizeTrustedLinkHosts(settings.trusted_link_hosts)
     settings.sidebar_quota_sources = normalizeSidebarQuotaSources(settings.sidebar_quota_sources)
+    settings.sidebar_source_display = resolveSidebarSourceDisplay(settings)
     const hasStoredAppearance = 'theme' in stored || 'skin' in stored
     ;[settings.theme, settings.skin] = normalizeAppearance(
       hasStoredAppearance ? stored.theme : settings.theme,
@@ -612,6 +732,27 @@ export class SettingsStore {
         for (const [k, v] of Object.entries(dashboardPlugins as Record<string, unknown>)) merged[k] = pyBool(v)
         current.dashboard_plugins = merged
       }
+      // TAL-3120: two-way sync between `sidebar_source_display` and legacy `show_*_sessions` booleans.
+      const nextSourceDisplay = resolveSidebarSourceDisplay(current)
+      const priorShownModes = normalizePriorShownModes(raw[SIDEBAR_SOURCE_PRIOR_MODE_KEY])
+      for (const spec of BUILTIN_SIDEBAR_SOURCES) {
+        const existingMode = nextSourceDisplay[spec.id]
+        if (existingMode === 'grouped' || existingMode === 'inline') priorShownModes[spec.id] = existingMode
+      }
+      const explicitSourceDisplayKeys = new Set<string>()
+      const sourceDisplayPatch = settings.sidebar_source_display
+      if (sourceDisplayPatch && typeof sourceDisplayPatch === 'object' && !Array.isArray(sourceDisplayPatch)) {
+        for (const [k, v] of Object.entries(sourceDisplayPatch as Record<string, unknown>)) {
+          if (!isValidSidebarSourceId(k) || !isSidebarDisplayMode(v)) continue
+          nextSourceDisplay[k] = v
+          explicitSourceDisplayKeys.add(k)
+          if (isBuiltinSidebarSourceId(k)) {
+            current[BUILTIN_SIDEBAR_SOURCE_BY_ID[k].legacySetting] = v !== 'hidden'
+            if (v !== 'hidden') priorShownModes[k] = v
+          }
+        }
+      }
+      const legacySourceSpecByKey = new Map<string, BuiltinSidebarSourceSpec>(BUILTIN_SIDEBAR_SOURCES.map((spec) => [spec.legacySetting, spec]))
       for (const [k, rawValue] of Object.entries(settings)) {
         let v: unknown = rawValue
         if (['auto_apply_updates', 'summarize_updates_automatically', 'continue_interrupted_chats'].includes(k) && typeof v !== 'boolean') continue
@@ -628,7 +769,24 @@ export class SettingsStore {
         }
         // TAL-1828: no default, so `settings.json` gains the key only once Group Chat limits are edited.
         if (k === 'group_discussion_restart_baseline') { current[k] = v; continue }
-        if (k === 'dashboard_plugins' || !allowed.has(k)) continue
+        if (k === 'dashboard_plugins' || k === 'sidebar_source_display' || !allowed.has(k)) continue
+        const legacySourceSpec = legacySourceSpecByKey.get(k)
+        if (legacySourceSpec) {
+          if (explicitSourceDisplayKeys.has(legacySourceSpec.id)) continue
+          const on = pyBool(v)
+          current[k] = on
+          if (!on) {
+            nextSourceDisplay[legacySourceSpec.id] = 'hidden'
+          } else {
+            const currentMode = nextSourceDisplay[legacySourceSpec.id]
+            const restored = currentMode === 'grouped' || currentMode === 'inline'
+              ? currentMode
+              : (priorShownModes[legacySourceSpec.id] ?? legacySourceSpec.defaultShownMode)
+            nextSourceDisplay[legacySourceSpec.id] = restored
+            priorShownModes[legacySourceSpec.id] = restored
+          }
+          continue
+        }
         if (k === 'theme') {
           if (typeof v === 'string' && v.trim()) pendingTheme = v
           continue
@@ -692,6 +850,8 @@ export class SettingsStore {
         current[k] = v
         if (CHOSEN_ONLY_KEYS.has(k)) appliedChosenKeys.add(k)
       }
+      current.sidebar_source_display = nextSourceDisplay
+      if (Object.keys(priorShownModes).length) current[SIDEBAR_SOURCE_PRIOR_MODE_KEY] = priorShownModes
       ;[current.theme, current.skin] = normalizeAppearance(pendingTheme, pendingSkin)
       current.default_workspace = resolveDefaultWorkspace(typeof current.default_workspace === 'string' ? current.default_workspace : null, { env: this.env, stateDir: this.stateDir })
       const chosenKeys = new Set([...storedChosenKeys, ...appliedChosenKeys])

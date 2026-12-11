@@ -282,7 +282,12 @@ describe('sidebar groups (TAL-1534)', () => {
     ]
     expect(groups(stored)).toEqual({
       rows: [['cron-pinned', 'scheduled'], ['pin', 'pinned'], ['chat', 'recent'], ['cron_job_20261031_120000', 'scheduled'], ['hook', 'webhook'], ['hook-archived', 'webhook']],
-      groups: [PINNED, RECENT, { kind: 'scheduled', title: 'Scheduled sessions' }, { kind: 'webhook', title: 'Webhook sessions' }],
+      groups: [
+        PINNED,
+        RECENT,
+        { kind: 'scheduled', title: 'Scheduled sessions', collapsible: true, count: 2, truncated: false, source_id: 'cron' },
+        { kind: 'webhook', title: 'Webhook sessions', collapsible: true, count: 2, truncated: false, source_id: 'webhook' },
+      ],
     })
   })
 })
@@ -341,7 +346,7 @@ describe('parent snapshot lookup (TAL-1219)', () => {
         showKanbanSessions: false, sidebarSource: null,
         archivedLimit: null, archivedOffset: 0, countOtherProfiles: true, profilesMatch: () => true,
       }
-      const expected = (snapshot ? [...rows].reverse() : [rows[49]!]).map((row) => ({ ...row, is_cli_session: false, sidebar_parent_session_id: null, sidebar_source: 'webui', visibility_setting: 'show_messaging_sessions' }))
+      const expected = (snapshot ? [...rows].reverse() : [rows[49]!]).map((row) => ({ ...row, is_cli_session: false, sidebar_parent_session_id: null, sidebar_source: 'webui', visibility_setting: 'show_messaging_sessions', source_display_id: 'messaging' }))
       expect((await buildSessionListPayload(store, params)).sessions).toEqual(expected)
       expect(load).toHaveBeenCalledTimes(indexed && !legacy ? 0 : 1)
       if (!indexed || legacy) expect(load).toHaveBeenCalledWith(legacy ? 'legacy_parent' : 'missing_parent')

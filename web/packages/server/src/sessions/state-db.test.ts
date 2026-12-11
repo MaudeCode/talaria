@@ -1684,7 +1684,15 @@ describe.each(['oneshot', 'tool'])('%s Agent runs and the interactive window (TA
   it('keeps older CLI, TUI and Desktop chats listed past a burst of newer runs', async () => {
     const rows = await listed()
     expect(rows.map((r) => r.session_id)).toEqual(expect.arrayContaining(ordinary))
-    expect(rows.filter((r) => r.raw_source === source)).toEqual([])
+    // TAL-3120: discovered custom sources (oneshot, tool) stay isolated from the 20-row interactive window and default
+    // to their own collapsible sidebar group rather than crowding Recents; hiding the source drops them.
+    expect(rows.filter((r) => r.raw_source === source).every((r) => r.sidebar_group === `source:${source}`)).toBe(true)
+    await s.deps.settings.save({ sidebar_source_display: { [`source:${source}`]: 'hidden' } })
+    try {
+      expect((await listed()).filter((r) => r.raw_source === source)).toEqual([])
+    } finally {
+      await s.deps.settings.save({ sidebar_source_display: { [`source:${source}`]: 'grouped' } })
+    }
   })
 
   it('still lists the runs for an explicit source filter, with the truncation flag', async () => {

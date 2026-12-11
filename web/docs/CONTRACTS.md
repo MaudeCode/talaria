@@ -236,6 +236,24 @@ contract, the affected docs and tests, and the compatibility or migration
 reason. Contract tests and their docs move together; a test must not silently
 redefine a contract by asserting the opposite behavior.
 
+Sidebar outside-source discovery and display (TAL-3120): the server discovers
+every non-built-in `sessions.source` in `state.db` with at least one visible
+session (honoring `state_meta` policy overrides and deleted tombstones) under
+canonical id `source:<normalized-raw>` (`^source:[a-z0-9][a-z0-9._-]{0,63}$`).
+`settings.json` persists `sidebar_source_display` (`hidden`, `grouped`, or
+`inline`) per canonical source id, with two-way sync against the six legacy
+`show_*_sessions` booleans (`cron`/`webhook` default to `grouped`, other
+built-ins to `inline`, newly discovered custom sources to `grouped`). `GET` and
+`POST /api/settings` return `sidebar_sources` (the six built-ins in canonical
+order followed by discovered and configured custom sources sorted by label) and
+count all entries in `outside_chats_shown`/`outside_chats_total`. Discovered
+custom sources and grouped built-ins are excluded from the 20-row interactive
+window and queried in bounded per-source windows. `GET /api/sessions` and
+sidebar-filtered `GET /api/sessions/search` stamp `source_display_id` on rows
+and emit generalized `sidebar_groups` with `collapsible`, `count`, `truncated`,
+and `source_id` (`scheduled` for `cron`, `webhook` for `webhook`, built-in id,
+or `source:<raw>`). Shared example: `contracts/fixtures/sidebar-sources.json`.
+
 ## PR checklist
 
 Before opening or updating a PR, verify the body against the root PR template

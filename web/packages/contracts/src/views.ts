@@ -762,15 +762,56 @@ export const TodoStateSchema = z.looseObject({
 })
 export type TodoState = z.infer<typeof TodoStateSchema>
 
+/** TAL-2159: the settings for chats from outside Talaria, one switch per source; the server lists each source by its own key. */
+export const OUTSIDE_SOURCE_SETTING_KEYS = ['show_cli_sessions', 'show_claude_code_sessions', 'show_messaging_sessions', 'show_cron_sessions', 'show_webhook_sessions', 'show_kanban_sessions'] as const
+export type OutsideSourceSettingKey = (typeof OUTSIDE_SOURCE_SETTING_KEYS)[number]
+
+/** TAL-3120: the six built-in outside sources in canonical Settings › Navigation order. */
+export const BUILTIN_SIDEBAR_SOURCE_IDS = ['cli', 'claude_code', 'messaging', 'cron', 'webhook', 'kanban'] as const
+export type BuiltinSidebarSourceId = (typeof BUILTIN_SIDEBAR_SOURCE_IDS)[number]
+export const BuiltinSidebarSourceIdSchema = z.enum(BUILTIN_SIDEBAR_SOURCE_IDS)
+
+/** TAL-3120: custom discovered source ids use a `source:` prefix so they never collide with built-in ids or `pinned`/`recent`. */
+export const CUSTOM_SIDEBAR_SOURCE_ID_RE = /^source:[a-z0-9][a-z0-9._-]{0,63}$/
+export const CustomSidebarSourceIdSchema = z.string().regex(CUSTOM_SIDEBAR_SOURCE_ID_RE)
+export type CustomSidebarSourceId = `source:${string}`
+export const SidebarSourceIdSchema = z.union([BuiltinSidebarSourceIdSchema, CustomSidebarSourceIdSchema])
+export type SidebarSourceId = z.infer<typeof SidebarSourceIdSchema>
+
+/** TAL-3120: per-source sidebar display mode. */
+export const SidebarSourceDisplayModeSchema = z.enum(['hidden', 'grouped', 'inline'])
+export type SidebarSourceDisplayMode = z.infer<typeof SidebarSourceDisplayModeSchema>
+
+/** TAL-3120: one outside-source row in `GET /api/settings` and `POST /api/settings`. */
+export const SidebarSourceSettingSchema = z.object({
+  id: SidebarSourceIdSchema,
+  label: z.string(),
+  builtin: z.boolean(),
+  mode: SidebarSourceDisplayModeSchema,
+  session_count: z.number().int().nonnegative(),
+  legacy_setting: z.enum(OUTSIDE_SOURCE_SETTING_KEYS).optional(),
+})
+export type SidebarSourceSetting = z.infer<typeof SidebarSourceSettingSchema>
+
 /**
  * TAL-1534: the sidebar group a listed row belongs to; `pinned` rows come first in the canonical order. TAL-1639: cron
  * and webhook rows belong to `scheduled` and `webhook` instead, pinned or archived, and count in `scheduled_session_count`
- * and `webhook_session_count`.
+ * and `webhook_session_count`. TAL-3120: any built-in or discovered custom source in `'grouped'` mode files under its own
+ * collapsible group (`scheduled` for `cron`, `webhook` for `webhook`, the built-in id, or `source:<raw>`).
  */
-export const SidebarGroupKindSchema = z.enum(['pinned', 'recent', 'scheduled', 'webhook'])
+export const BUILTIN_SIDEBAR_GROUP_KINDS = ['pinned', 'recent', 'scheduled', 'webhook', 'cli', 'claude_code', 'messaging', 'kanban'] as const
+export const BuiltinSidebarGroupKindSchema = z.enum(BUILTIN_SIDEBAR_GROUP_KINDS)
+export const SidebarGroupKindSchema = z.union([BuiltinSidebarGroupKindSchema, CustomSidebarSourceIdSchema])
 export type SidebarGroupKind = z.infer<typeof SidebarGroupKindSchema>
-/** One group present in a session list, with its English caption; clients localize the known kinds. */
-export const SidebarGroupSchema = z.object({ kind: SidebarGroupKindSchema, title: z.string() })
+/** One group present in a session list, with its English caption and optional collapsible source metadata; clients localize the known kinds. */
+export const SidebarGroupSchema = z.object({
+  kind: SidebarGroupKindSchema,
+  title: z.string(),
+  collapsible: z.boolean().optional(),
+  count: z.number().int().nonnegative().optional(),
+  truncated: z.boolean().optional(),
+  source_id: SidebarSourceIdSchema.optional(),
+})
 export type SidebarGroup = z.infer<typeof SidebarGroupSchema>
 
 export const SessionSchema = z.looseObject({
@@ -824,14 +865,12 @@ export const SessionSchema = z.looseObject({
   focus_path: NullableString.optional().describe('TAL-1458: the last non-null `focus_path` of the session\'s persisted tool calls, so a reopened chat shows its file before any stream event; null when none. TAL-1537: absolute paths inside the session workspace count.'),
   branched_from: BranchedFromSchema.nullable().optional().describe('TAL-454: the chat this one was branched from while it still loads (archived included); null for a compression continuation, a deleted or missing parent, and every other chat.'),
   unread_from_message_id: NullableString.optional().describe('TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: \'row\'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it.'),
-  sidebar_group: SidebarGroupKindSchema.extract(['scheduled', 'webhook']).nullable().optional().describe('TAL-2518: the automated group a cron or webhook session files under, the one `GET /api/sessions` gives its row; null for every other session, whose pinned or recent group only the list sets.'),
+  sidebar_group: BuiltinSidebarGroupKindSchema.extract(['scheduled', 'webhook']).nullable().optional().describe('TAL-2518: the automated group a cron or webhook session files under, the one `GET /api/sessions` gives its row; null for every other session, whose pinned or recent group only the list sets.'),
 })
 export type Session = z.infer<typeof SessionSchema>
 export const SessionEnvelopeSchema = z.looseObject({ session: SessionSchema })
 
 /** Sidebar row from `GET /api/sessions`. */
-/** TAL-2159: the settings for chats from outside Talaria, one switch per source; the server lists each source by its own key. */
-export const OUTSIDE_SOURCE_SETTING_KEYS = ['show_cli_sessions', 'show_claude_code_sessions', 'show_messaging_sessions', 'show_cron_sessions', 'show_webhook_sessions', 'show_kanban_sessions'] as const
 
 export const SessionRowSchema = z.looseObject({
   session_id: SessionIdSchema, title: z.string(), workspace: z.string().optional(), model: NullableString.optional(), created_at: UnixSeconds.optional(), updated_at: UnixSeconds.optional(), last_message_at: NullableNumber.optional(),
@@ -849,6 +888,7 @@ export const SessionRowSchema = z.looseObject({
   sidebar_parent_session_id: NullableString.optional().describe('TAL-1151: the listed row this subagent row nests under (its nearest non-subagent ancestor, a compressed parent by its lineage tip, same profile); null when that row is not in the same response. A nested row files in its parent\'s project and source tab. `GET /api/sessions` and its sidebar search set it; older servers and other routes omit it.'),
   meta: z.array(z.union([z.string(), z.number().int()])).optional().describe('TAL-2153: the detailed row\'s second line, in display order: the model\'s name, the message count (the one number part, which clients format as a localized plural), the source when the chat did not start in Talaria, and the profile when the list spans profiles. `GET /api/sessions` and its sidebar search send it only while `sidebar_density` is `detailed`; clients join the parts as one line.'),
   visibility_setting: z.enum(OUTSIDE_SOURCE_SETTING_KEYS).nullable().optional().describe('TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent\'s); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it.'),
+  source_display_id: SidebarSourceIdSchema.nullable().optional().describe('TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent\'s); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it.'),
   access_provisional: z.boolean().optional().describe('TAL-2508: true when `read_only` and `can_branch` can change once `GET /api/session` claims or imports the session (CLI, Claude Code and messaging rows), so a client reloads that detail before trusting them; absent or false means they are final.'),
   sidebar_source: z.enum(['webui', 'cli']).optional().describe('TAL-1863: the source tab the row files in, the one verdict `webui_session_count`, `cli_session_count` and the `sidebar_source` request filter read. A subagent row takes its parent\'s tab, listed or not, in its own profile; with no resolvable parent it keeps its own (`webui`). `is_cli_session` stays false for a subagent. `GET /api/sessions` and its sidebar search set it; other routes omit it.'),
   ...ContextUsageFields,
@@ -1300,8 +1340,10 @@ export const SettingsSchema = z.looseObject({
   composer_controls_total: z.number().int().nonnegative().optional().describe('TAL-2172, every settings read and save: how many composer controls Settings › Chat draws.'),
   sidebar_items_shown: z.number().int().nonnegative().optional().describe('TAL-2175, every settings read and save: how many of the sidebar items Settings › Navigation draws are shown (each hideable destination `hidden_tabs` does not name, `show_sidebar_feedback` and `show_titlebar_profile` while true).'),
   sidebar_items_total: z.number().int().nonnegative().optional().describe('TAL-2175, every settings read and save: how many hideable sidebar items Settings › Navigation draws.'),
-  outside_chats_shown: z.number().int().nonnegative().optional().describe('TAL-2175, every settings read and save: how many of the six `show_*_sessions` kinds of chats from outside Talaria are shown.'),
-  outside_chats_total: z.number().int().nonnegative().optional().describe('TAL-2175, every settings read and save: how many kinds of chats from outside Talaria Settings › Navigation lists.'),
+  outside_chats_shown: z.number().int().nonnegative().optional().describe('TAL-2175, TAL-3120, every settings read and save: how many of the outside sources in `sidebar_sources` have a display mode other than `hidden`.'),
+  outside_chats_total: z.number().int().nonnegative().optional().describe('TAL-2175, TAL-3120, every settings read and save: how many outside sources `sidebar_sources` lists (the 6 built-ins plus discovered and configured custom sources).'),
+  sidebar_source_display: z.record(z.string(), SidebarSourceDisplayModeSchema).optional().describe('TAL-3120: per-source sidebar display modes (`hidden`, `grouped`, or `inline`) keyed by canonical outside-source id.'),
+  sidebar_sources: z.array(SidebarSourceSettingSchema).optional().describe('TAL-3120, every settings read and save: the 6 built-in outside sources in canonical order followed by discovered and configured custom sources sorted alphabetically by label.'),
   hidden_tabs: z.array(z.string()).optional(), composer_control_order: z.array(z.string()).optional(), show_cli_sessions: z.boolean().optional(), show_claude_code_sessions: z.boolean().optional(),
   show_messaging_sessions: z.boolean().optional().describe('TAL-2159: list chats from messaging apps (default true); `show_cli_sessions` lists terminal, desktop, API and other Agent chats only.'),
   show_cron_sessions: z.boolean().optional(), show_sidebar_feedback: z.boolean().optional().describe('TAL-1588: show Send feedback in the Web rail above Notifications.'), sidebar_quota_sources: z.array(z.string()).optional().describe('TAL-1870: the provider quota source ids the expanded Web sidebar pins, in order; the server keeps at most two unique ids.'), sidebar_source_ids: z.array(z.string()).optional().describe('TAL-1870, a save of `sidebar_quota_sources` only: the quota projection for the saved pins, as `/api/provider/quotas` ships it; absent if the read failed.'), sidebar_can_pin: z.boolean().optional().describe('TAL-1870, a save of `sidebar_quota_sources` only: whether another source can be pinned.'), show_webhook_sessions: z.boolean().optional(), show_kanban_sessions: z.boolean().optional(), check_for_updates: z.boolean().optional(), summarize_updates_automatically: z.boolean().optional(), ignore_agent_updates: z.boolean().optional(), continue_interrupted_chats: z.boolean().optional().describe('TAL-2270: continue each local chat a Web shutdown or restart saved as interrupted once Web starts again; off by default, owner-managed.'),

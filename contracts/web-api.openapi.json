@@ -648,13 +648,93 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991,
-                              "description": "TAL-2175, every settings read and save: how many of the six `show_*_sessions` kinds of chats from outside Talaria are shown."
+                              "description": "TAL-2175, TAL-3120, every settings read and save: how many of the outside sources in `sidebar_sources` have a display mode other than `hidden`."
                             },
                             "outside_chats_total": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991,
-                              "description": "TAL-2175, every settings read and save: how many kinds of chats from outside Talaria Settings › Navigation lists."
+                              "description": "TAL-2175, TAL-3120, every settings read and save: how many outside sources `sidebar_sources` lists (the 6 built-ins plus discovered and configured custom sources)."
+                            },
+                            "sidebar_source_display": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "enum": [
+                                  "hidden",
+                                  "grouped",
+                                  "inline"
+                                ],
+                                "type": "string"
+                              },
+                              "description": "TAL-3120: per-source sidebar display modes (`hidden`, `grouped`, or `inline`) keyed by canonical outside-source id."
+                            },
+                            "sidebar_sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "cli",
+                                          "claude_code",
+                                          "messaging",
+                                          "cron",
+                                          "webhook",
+                                          "kanban"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "string",
+                                        "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                      }
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "builtin": {
+                                    "type": "boolean"
+                                  },
+                                  "mode": {
+                                    "enum": [
+                                      "hidden",
+                                      "grouped",
+                                      "inline"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "session_count": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "legacy_setting": {
+                                    "enum": [
+                                      "show_cli_sessions",
+                                      "show_claude_code_sessions",
+                                      "show_messaging_sessions",
+                                      "show_cron_sessions",
+                                      "show_webhook_sessions",
+                                      "show_kanban_sessions"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "builtin",
+                                  "mode",
+                                  "session_count"
+                                ]
+                              },
+                              "description": "TAL-3120, every settings read and save: the 6 built-in outside sources in canonical order followed by discovered and configured custom sources sorted alphabetically by label."
                             },
                             "hidden_tabs": {
                               "type": "array",
@@ -3504,13 +3584,25 @@
                           "sidebar_group": {
                             "anyOf": [
                               {
-                                "enum": [
-                                  "pinned",
-                                  "recent",
-                                  "scheduled",
-                                  "webhook"
-                                ],
-                                "type": "string"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "pinned",
+                                      "recent",
+                                      "scheduled",
+                                      "webhook",
+                                      "cli",
+                                      "claude_code",
+                                      "messaging",
+                                      "kanban"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                  }
+                                ]
                               },
                               {
                                 "type": "null"
@@ -3570,6 +3662,33 @@
                               }
                             ],
                             "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                          },
+                          "source_display_id": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "cli",
+                                      "claude_code",
+                                      "messaging",
+                                      "cron",
+                                      "webhook",
+                                      "kanban"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                           },
                           "access_provisional": {
                             "type": "boolean",
@@ -4773,13 +4892,25 @@
                           "sidebar_group": {
                             "anyOf": [
                               {
-                                "enum": [
-                                  "pinned",
-                                  "recent",
-                                  "scheduled",
-                                  "webhook"
-                                ],
-                                "type": "string"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "pinned",
+                                      "recent",
+                                      "scheduled",
+                                      "webhook",
+                                      "cli",
+                                      "claude_code",
+                                      "messaging",
+                                      "kanban"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                  }
+                                ]
                               },
                               {
                                 "type": "null"
@@ -4839,6 +4970,33 @@
                               }
                             ],
                             "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                          },
+                          "source_display_id": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "cli",
+                                      "claude_code",
+                                      "messaging",
+                                      "cron",
+                                      "webhook",
+                                      "kanban"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                           },
                           "access_provisional": {
                             "type": "boolean",
@@ -5861,13 +6019,25 @@
                           "sidebar_group": {
                             "anyOf": [
                               {
-                                "enum": [
-                                  "pinned",
-                                  "recent",
-                                  "scheduled",
-                                  "webhook"
-                                ],
-                                "type": "string"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "pinned",
+                                      "recent",
+                                      "scheduled",
+                                      "webhook",
+                                      "cli",
+                                      "claude_code",
+                                      "messaging",
+                                      "kanban"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                  }
+                                ]
                               },
                               {
                                 "type": "null"
@@ -5927,6 +6097,33 @@
                               }
                             ],
                             "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                          },
+                          "source_display_id": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "cli",
+                                      "claude_code",
+                                      "messaging",
+                                      "cron",
+                                      "webhook",
+                                      "kanban"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                           },
                           "access_provisional": {
                             "type": "boolean",
@@ -6097,16 +6294,58 @@
                         "type": "object",
                         "properties": {
                           "kind": {
-                            "enum": [
-                              "pinned",
-                              "recent",
-                              "scheduled",
-                              "webhook"
-                            ],
-                            "type": "string"
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "pinned",
+                                  "recent",
+                                  "scheduled",
+                                  "webhook",
+                                  "cli",
+                                  "claude_code",
+                                  "messaging",
+                                  "kanban"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                              }
+                            ]
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "collapsible": {
+                            "type": "boolean"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "truncated": {
+                            "type": "boolean"
+                          },
+                          "source_id": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "cli",
+                                  "claude_code",
+                                  "messaging",
+                                  "cron",
+                                  "webhook",
+                                  "kanban"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -7256,13 +7495,25 @@
                           "sidebar_group": {
                             "anyOf": [
                               {
-                                "enum": [
-                                  "pinned",
-                                  "recent",
-                                  "scheduled",
-                                  "webhook"
-                                ],
-                                "type": "string"
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "pinned",
+                                      "recent",
+                                      "scheduled",
+                                      "webhook",
+                                      "cli",
+                                      "claude_code",
+                                      "messaging",
+                                      "kanban"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                  }
+                                ]
                               },
                               {
                                 "type": "null"
@@ -7322,6 +7573,33 @@
                               }
                             ],
                             "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                          },
+                          "source_display_id": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "cli",
+                                      "claude_code",
+                                      "messaging",
+                                      "cron",
+                                      "webhook",
+                                      "kanban"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                           },
                           "access_provisional": {
                             "type": "boolean",
@@ -7418,6 +7696,72 @@
                           "can_share"
                         ],
                         "additionalProperties": {}
+                      }
+                    },
+                    "sidebar_groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "pinned",
+                                  "recent",
+                                  "scheduled",
+                                  "webhook",
+                                  "cli",
+                                  "claude_code",
+                                  "messaging",
+                                  "kanban"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "collapsible": {
+                            "type": "boolean"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "truncated": {
+                            "type": "boolean"
+                          },
+                          "source_id": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "cli",
+                                  "claude_code",
+                                  "messaging",
+                                  "cron",
+                                  "webhook",
+                                  "kanban"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "title"
+                        ]
                       }
                     },
                     "query": {
@@ -30586,13 +30930,25 @@
                         "sidebar_group": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "pinned",
-                                "recent",
-                                "scheduled",
-                                "webhook"
-                              ],
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "pinned",
+                                    "recent",
+                                    "scheduled",
+                                    "webhook",
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
                             },
                             {
                               "type": "null"
@@ -30652,6 +31008,33 @@
                             }
                           ],
                           "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                        },
+                        "source_display_id": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "cron",
+                                    "webhook",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                         },
                         "access_provisional": {
                           "type": "boolean",
@@ -31722,13 +32105,25 @@
                         "sidebar_group": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "pinned",
-                                "recent",
-                                "scheduled",
-                                "webhook"
-                              ],
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "pinned",
+                                    "recent",
+                                    "scheduled",
+                                    "webhook",
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
                             },
                             {
                               "type": "null"
@@ -31788,6 +32183,33 @@
                             }
                           ],
                           "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                        },
+                        "source_display_id": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "cron",
+                                    "webhook",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                         },
                         "access_provisional": {
                           "type": "boolean",
@@ -32865,13 +33287,25 @@
                         "sidebar_group": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "pinned",
-                                "recent",
-                                "scheduled",
-                                "webhook"
-                              ],
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "pinned",
+                                    "recent",
+                                    "scheduled",
+                                    "webhook",
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
                             },
                             {
                               "type": "null"
@@ -32931,6 +33365,33 @@
                             }
                           ],
                           "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                        },
+                        "source_display_id": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "cron",
+                                    "webhook",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                         },
                         "access_provisional": {
                           "type": "boolean",
@@ -40711,13 +41172,25 @@
                             "sidebar_group": {
                               "anyOf": [
                                 {
-                                  "enum": [
-                                    "pinned",
-                                    "recent",
-                                    "scheduled",
-                                    "webhook"
-                                  ],
-                                  "type": "string"
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "pinned",
+                                        "recent",
+                                        "scheduled",
+                                        "webhook",
+                                        "cli",
+                                        "claude_code",
+                                        "messaging",
+                                        "kanban"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                    }
+                                  ]
                                 },
                                 {
                                   "type": "null"
@@ -40777,6 +41250,33 @@
                                 }
                               ],
                               "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                            },
+                            "source_display_id": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "cli",
+                                        "claude_code",
+                                        "messaging",
+                                        "cron",
+                                        "webhook",
+                                        "kanban"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                             },
                             "access_provisional": {
                               "type": "boolean",
@@ -41933,13 +42433,25 @@
                         "sidebar_group": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "pinned",
-                                "recent",
-                                "scheduled",
-                                "webhook"
-                              ],
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "pinned",
+                                    "recent",
+                                    "scheduled",
+                                    "webhook",
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
                             },
                             {
                               "type": "null"
@@ -41999,6 +42511,33 @@
                             }
                           ],
                           "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                        },
+                        "source_display_id": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "cron",
+                                    "webhook",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                         },
                         "access_provisional": {
                           "type": "boolean",
@@ -50298,13 +50837,25 @@
                         "sidebar_group": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "pinned",
-                                "recent",
-                                "scheduled",
-                                "webhook"
-                              ],
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "pinned",
+                                    "recent",
+                                    "scheduled",
+                                    "webhook",
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
                             },
                             {
                               "type": "null"
@@ -50364,6 +50915,33 @@
                             }
                           ],
                           "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                        },
+                        "source_display_id": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "cron",
+                                    "webhook",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                         },
                         "access_provisional": {
                           "type": "boolean",
@@ -51432,13 +52010,25 @@
                         "sidebar_group": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "pinned",
-                                "recent",
-                                "scheduled",
-                                "webhook"
-                              ],
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "pinned",
+                                    "recent",
+                                    "scheduled",
+                                    "webhook",
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
                             },
                             {
                               "type": "null"
@@ -51498,6 +52088,33 @@
                             }
                           ],
                           "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                        },
+                        "source_display_id": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "cron",
+                                    "webhook",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                         },
                         "access_provisional": {
                           "type": "boolean",
@@ -84158,13 +84775,25 @@
                         "sidebar_group": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "pinned",
-                                "recent",
-                                "scheduled",
-                                "webhook"
-                              ],
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "pinned",
+                                    "recent",
+                                    "scheduled",
+                                    "webhook",
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
                             },
                             {
                               "type": "null"
@@ -84224,6 +84853,33 @@
                             }
                           ],
                           "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                        },
+                        "source_display_id": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "cron",
+                                    "webhook",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                         },
                         "access_provisional": {
                           "type": "boolean",
@@ -85291,13 +85947,25 @@
                         "sidebar_group": {
                           "anyOf": [
                             {
-                              "enum": [
-                                "pinned",
-                                "recent",
-                                "scheduled",
-                                "webhook"
-                              ],
-                              "type": "string"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "pinned",
+                                    "recent",
+                                    "scheduled",
+                                    "webhook",
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
                             },
                             {
                               "type": "null"
@@ -85357,6 +86025,33 @@
                             }
                           ],
                           "description": "TAL-2159: the Settings › Navigation switch that lists this row (its source, or for a subagent its parent's); null for a Talaria chat, which no switch hides. Clients hide the row at once while the user turns that switch off, and converge on the next list. `GET /api/sessions` and its sidebar search set it; other routes omit it."
+                        },
+                        "source_display_id": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "cli",
+                                    "claude_code",
+                                    "messaging",
+                                    "cron",
+                                    "webhook",
+                                    "kanban"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3120: the canonical outside-source id (`cli`, `claude_code`, `messaging`, `cron`, `webhook`, `kanban`, or `source:<raw>`) governing this row (or for a subagent, its parent's); null for Talaria chats. Clients use it for optimistic updates on Settings changes. `GET /api/sessions` and its sidebar search set it; other routes omit it."
                         },
                         "access_provisional": {
                           "type": "boolean",
@@ -124157,13 +124852,93 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "TAL-2175, every settings read and save: how many of the six `show_*_sessions` kinds of chats from outside Talaria are shown."
+                      "description": "TAL-2175, TAL-3120, every settings read and save: how many of the outside sources in `sidebar_sources` have a display mode other than `hidden`."
                     },
                     "outside_chats_total": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "TAL-2175, every settings read and save: how many kinds of chats from outside Talaria Settings › Navigation lists."
+                      "description": "TAL-2175, TAL-3120, every settings read and save: how many outside sources `sidebar_sources` lists (the 6 built-ins plus discovered and configured custom sources)."
+                    },
+                    "sidebar_source_display": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "enum": [
+                          "hidden",
+                          "grouped",
+                          "inline"
+                        ],
+                        "type": "string"
+                      },
+                      "description": "TAL-3120: per-source sidebar display modes (`hidden`, `grouped`, or `inline`) keyed by canonical outside-source id."
+                    },
+                    "sidebar_sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "cli",
+                                  "claude_code",
+                                  "messaging",
+                                  "cron",
+                                  "webhook",
+                                  "kanban"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                              }
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "builtin": {
+                            "type": "boolean"
+                          },
+                          "mode": {
+                            "enum": [
+                              "hidden",
+                              "grouped",
+                              "inline"
+                            ],
+                            "type": "string"
+                          },
+                          "session_count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "legacy_setting": {
+                            "enum": [
+                              "show_cli_sessions",
+                              "show_claude_code_sessions",
+                              "show_messaging_sessions",
+                              "show_cron_sessions",
+                              "show_webhook_sessions",
+                              "show_kanban_sessions"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "builtin",
+                          "mode",
+                          "session_count"
+                        ]
+                      },
+                      "description": "TAL-3120, every settings read and save: the 6 built-in outside sources in canonical order followed by discovered and configured custom sources sorted alphabetically by label."
                     },
                     "hidden_tabs": {
                       "type": "array",
@@ -124582,6 +125357,20 @@
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
                     }
+                  },
+                  "sidebar_source_display": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "enum": [
+                        "hidden",
+                        "grouped",
+                        "inline"
+                      ],
+                      "type": "string"
+                    }
                   }
                 },
                 "additionalProperties": {}
@@ -124758,13 +125547,93 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "TAL-2175, every settings read and save: how many of the six `show_*_sessions` kinds of chats from outside Talaria are shown."
+                      "description": "TAL-2175, TAL-3120, every settings read and save: how many of the outside sources in `sidebar_sources` have a display mode other than `hidden`."
                     },
                     "outside_chats_total": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "TAL-2175, every settings read and save: how many kinds of chats from outside Talaria Settings › Navigation lists."
+                      "description": "TAL-2175, TAL-3120, every settings read and save: how many outside sources `sidebar_sources` lists (the 6 built-ins plus discovered and configured custom sources)."
+                    },
+                    "sidebar_source_display": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "enum": [
+                          "hidden",
+                          "grouped",
+                          "inline"
+                        ],
+                        "type": "string"
+                      },
+                      "description": "TAL-3120: per-source sidebar display modes (`hidden`, `grouped`, or `inline`) keyed by canonical outside-source id."
+                    },
+                    "sidebar_sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "cli",
+                                  "claude_code",
+                                  "messaging",
+                                  "cron",
+                                  "webhook",
+                                  "kanban"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^source:[a-z0-9][a-z0-9._-]{0,63}$"
+                              }
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "builtin": {
+                            "type": "boolean"
+                          },
+                          "mode": {
+                            "enum": [
+                              "hidden",
+                              "grouped",
+                              "inline"
+                            ],
+                            "type": "string"
+                          },
+                          "session_count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "legacy_setting": {
+                            "enum": [
+                              "show_cli_sessions",
+                              "show_claude_code_sessions",
+                              "show_messaging_sessions",
+                              "show_cron_sessions",
+                              "show_webhook_sessions",
+                              "show_kanban_sessions"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "builtin",
+                          "mode",
+                          "session_count"
+                        ]
+                      },
+                      "description": "TAL-3120, every settings read and save: the 6 built-in outside sources in canonical order followed by discovered and configured custom sources sorted alphabetically by label."
                     },
                     "hidden_tabs": {
                       "type": "array",
