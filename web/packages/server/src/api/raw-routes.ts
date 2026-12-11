@@ -25,7 +25,7 @@ import { REMOTE_WORKSPACE_UNSUPPORTED_CODE, REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE
 import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
 import { ZipWriter } from '../workspace/zip.js'
 import { anchoredAt } from '../workspace/escape.js'
-import { guessMime, parseMultipart, sanitizeUploadName, uploadDestination, UploadConflict, UploadInvalid, UploadRejected, type MultipartResult } from '../workspace/upload.js'
+import { guessMime, parseMultipart, sanitizeUploadName, uploadDestination, UploadBusy, UploadConflict, UploadInvalid, UploadRejected, type MultipartResult } from '../workspace/upload.js'
 import { ArchiveRejected, CorruptArchive, extractArchive, isArchiveName } from '../workspace/extract.js'
 import { OfficeError, officeFormat, officeRequestBudget, previewOffice, type OfficeBudget } from '../workspace/office.js'
 import { writeFully } from '../fs/atomic.js'
@@ -543,6 +543,7 @@ async function handleUpload(ctx: RequestContext): Promise<void> {
   } catch (error) {
     if (error instanceof UploadConflict) { (await ctx.json({ error: error.message }, { status: 409 })); return }
     if (error instanceof UploadRejected) { (await ctx.json({ error: error.message }, { status: 403 })); return }
+    if (error instanceof UploadBusy) { (await ctx.json({ error: error.message, code: error.code }, { status: 503 })); return }
     if (error instanceof UploadInvalid) { (await ctx.json({ error: error.message }, { status: 400 })); return }
     if (error instanceof Error && error.message === 'Invalid filename') { (await ctx.json({ error: error.message }, { status: 400 })); return }
     if (storageFull(error)) throw error

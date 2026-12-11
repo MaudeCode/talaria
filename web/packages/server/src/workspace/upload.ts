@@ -286,6 +286,9 @@ export function uploadDestination(destDir: string, safeName: string): string {
 
 export class UploadRejected extends Error {}
 export class UploadInvalid extends Error {}
+export class UploadBusy extends Error {
+  constructor(message: string, readonly code = 'heif_transcode_busy') { super(message) }
+}
 
 /** Python `mimetypes.guess_type` for the common cases plus the media map. */
 export function guessMime(name: string): string {

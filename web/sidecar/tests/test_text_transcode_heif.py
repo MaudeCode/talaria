@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import base64
 import sys
+import threading
 import types
 
 import pytest
 
-from talaria_sidecar.errors import InvalidParams
+from talaria_sidecar.errors import Cancelled, InvalidParams, RpcError
 from talaria_sidecar.methods import Registry
 from talaria_sidecar.methods import text as text_methods
 from talaria_sidecar.rpc import CallContext
@@ -209,3 +210,85 @@ def test_rpc_handler_validates_params() -> None:
     ):
         with pytest.raises(InvalidParams):
             handler(ctx, bad)
+
+
+def test_rpc_handler_serializes_decodes_bounds_queue_and_cancels_waiters(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _StubRuntime:
+        def load(self) -> None:
+            return None
+
+        def ensure_current(self) -> None:
+            return None
+
+    registry = Registry(_StubRuntime())  # type: ignore[arg-type]
+    text_methods.register(registry)
+    handler = registry.methods["text.transcode_heif"]
+    payload = {"data_base64": base64.b64encode(_SAMPLE_HEIC).decode(), "source_mime": "image/heic"}
+
+    entered = threading.Event()
+    release = threading.Event()
+    active = 0
+    max_active = 0
+    calls = 0
+    lock = threading.Lock()
+
+    def _blocking_transcode(_data: bytes, *, source_mime: str | None = None) -> dict:
+        nonlocal active, max_active, calls
+        with lock:
+            active += 1
+            calls += 1
+            max_active = max(max_active, active)
+        entered.set()
+        assert release.wait(timeout=10.0)
+        with lock:
+            active -= 1
+        return {"ok": True, "png_base64": base64.b64encode(_SAMPLE_PNG).decode("ascii"), "reason": "ok", "error": ""}
+
+    monkeypatch.setattr(text_methods, "transcode_heif", _blocking_transcode)
+    monkeypatch.setattr(text_methods, "_HEIF_MAX_IN_FLIGHT", 2)
+
+    outcomes: dict[str, object] = {}
+    waiter_ctx = CallContext(None, 2, "text.transcode_heif")  # type: ignore[arg-type]
+
+    def _run(name: str, ctx: CallContext) -> None:
+        try:
+            outcomes[name] = handler(ctx, payload)
+        except Exception as exc:  # noqa: BLE001
+            outcomes[name] = exc
+
+    first = threading.Thread(target=_run, args=("first", CallContext(None, 1, "text.transcode_heif")))  # type: ignore[arg-type]
+    second = threading.Thread(target=_run, args=("second", waiter_ctx))
+    threads = [first, second]
+    try:
+        first.start()
+        assert entered.wait(timeout=10.0)
+
+        # Second call queues behind the active decode and takes the last in-flight slot (cap=2).
+        second.start()
+        with text_methods._HEIF_SLOT_AVAILABLE:
+            assert text_methods._HEIF_SLOT_AVAILABLE.wait_for(lambda: text_methods._heif_in_flight == 2, timeout=10.0)
+
+        # Third concurrent call fails fast with heif_transcode_busy without waiting.
+        with pytest.raises(RpcError) as busy:
+            handler(CallContext(None, 3, "text.transcode_heif"), payload)  # type: ignore[arg-type]
+        assert busy.value.data.get("condition") == "heif_transcode_busy"
+
+        # Cancelling the queued waiter wakes it immediately without entering transcode_heif.
+        waiter_ctx.cancel_event.set()
+        second.join(timeout=10.0)
+        assert not second.is_alive()
+        assert isinstance(outcomes["second"], Cancelled)
+        assert calls == 1
+
+        release.set()
+        first.join(timeout=10.0)
+        assert not first.is_alive()
+        assert isinstance(outcomes["first"], dict) and outcomes["first"]["ok"] is True
+        assert max_active == 1
+        assert (text_methods._heif_in_flight, text_methods._heif_decoding) == (0, 0)
+    finally:
+        waiter_ctx.cancel_event.set()
+        release.set()
+        for thread in threads:
+            if thread.is_alive():
+                thread.join(timeout=10.0)

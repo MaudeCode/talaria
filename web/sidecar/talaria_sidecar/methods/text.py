@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 from io import BytesIO
 import logging
+import threading
 
 from ..agent_speech import agent_speech
-from ..errors import InvalidParams
+from ..errors import Cancelled, InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
 
@@ -22,8 +24,54 @@ _HEIF_MAX_DECODE_PIXELS = 100_000_000
 _HEIF_DOWNSCALE_PIXELS = 4_000_000
 _HEIF_MAX_EDGE = 2048
 _HEIF_MAX_INPUT_BYTES = 32 * 1024 * 1024
+_HEIF_MAX_CONCURRENT_DECODES = 1
+_HEIF_MAX_IN_FLIGHT = 4
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _HEIF_SOURCE_MIMES = frozenset({"image/heic", "image/heif", "image/avif"})
+
+_HEIF_STATE_LOCK = threading.Lock()
+_HEIF_SLOT_AVAILABLE = threading.Condition(_HEIF_STATE_LOCK)
+_heif_in_flight = 0
+_heif_decoding = 0
+
+
+@contextlib.contextmanager
+def _heif_decode_slot(ctx: CallContext | None = None):
+    """Serialize HEIF/AVIF decodes (1 active, bounded queue) and wake queued waiters immediately on RPC cancel."""
+    global _heif_in_flight, _heif_decoding
+    if ctx is not None:
+        ctx.check_cancelled()
+    with _HEIF_SLOT_AVAILABLE:
+        if _heif_in_flight >= _HEIF_MAX_IN_FLIGHT:
+            raise RpcError("Image conversion is busy; try again in a moment.", condition="heif_transcode_busy")
+        _heif_in_flight += 1
+        _HEIF_SLOT_AVAILABLE.notify_all()
+
+    acquired = False
+    try:
+        if ctx is not None:
+            def _wake() -> None:
+                with _HEIF_SLOT_AVAILABLE:
+                    _HEIF_SLOT_AVAILABLE.notify_all()
+
+            ctx.cancel_event.add_waker(_wake)
+
+        with _HEIF_SLOT_AVAILABLE:
+            while _heif_decoding >= _HEIF_MAX_CONCURRENT_DECODES:
+                if ctx is not None and ctx.cancelled:
+                    raise Cancelled()
+                _HEIF_SLOT_AVAILABLE.wait()
+            if ctx is not None and ctx.cancelled:
+                raise Cancelled()
+            _heif_decoding += 1
+            acquired = True
+        yield
+    finally:
+        with _HEIF_SLOT_AVAILABLE:
+            if acquired:
+                _heif_decoding -= 1
+            _heif_in_flight -= 1
+            _HEIF_SLOT_AVAILABLE.notify_all()
 
 
 def image_mode(*, provider: str, model: str, cfg: dict | None, requested_provider: str) -> dict:
@@ -201,4 +249,7 @@ def register(registry) -> None:
         if source_mime is not None:
             if not isinstance(source_mime, str) or source_mime not in _HEIF_SOURCE_MIMES:
                 raise InvalidParams("source_mime must be image/heic, image/heif, or image/avif")
-        return transcode_heif(raw, source_mime=source_mime)
+        with _heif_decode_slot(ctx):
+            result = transcode_heif(raw, source_mime=source_mime)
+        ctx.check_cancelled()
+        return result

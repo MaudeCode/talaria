@@ -7083,6 +7083,12 @@ describe('image attachments in user messages (review round 14)', () => {
       expect(offline.status).toBe(400)
       expect(String((await json(offline)).error)).toMatch(/conversion is unavailable/i)
 
+      // Saturated decode queue answers 503 heif_transcode_busy without storing anything.
+      sidecar.respond('text.transcode_heif', () => { throw new SidecarError('busy', { condition: 'heif_transcode_busy' }) })
+      const busy = await upload('busy.heic', heicHeader)
+      expect(busy.status).toBe(503)
+      expect(await json(busy)).toMatchObject({ code: 'heif_transcode_busy' })
+
       expect(existsSync(join(s.state, 'attachments', sid))).toBe(false)
     } finally {
       sidecar.respond('text.transcode_heif', prior)

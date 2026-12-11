@@ -79,10 +79,10 @@ import { accessSync, constants as fsConstants, existsSync, statSync } from 'node
 import { basename, delimiter, dirname, join } from 'node:path'
 import { GitRunner, GitWorkspaceError, pathsOverlap } from './workspace/git.js'
 import { RollbackStore } from './workspace/rollback.js'
-import { UploadInbox, UploadInvalid } from './workspace/upload.js'
+import { UploadBusy, UploadInbox, UploadInvalid } from './workspace/upload.js'
 import { MAX_VISION_IMAGE_BYTES } from './raster-image.js'
 import { EscapeGrants } from './workspace/escape.js'
-import type { SidecarLike } from './sidecar/client.js'
+import { SidecarError, type SidecarLike } from './sidecar/client.js'
 import { TurnRunner } from './sessions/turn.js'
 import { SessionChannels, StreamRegistry } from './sessions/streams.js'
 import { TalkCheckins } from './sessions/talk-checkins.js'
@@ -579,6 +579,9 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       try {
         reply = await sidecar.call('text.transcode_heif', { data_base64: bytes.toString('base64'), source_mime: sourceMime }, { timeoutMs: 30_000 })
       } catch (error) {
+        if (error instanceof SidecarError && error.condition === 'heif_transcode_busy') {
+          throw new UploadBusy('Image conversion is busy; try again in a moment.')
+        }
         log(`[webui] heif transcode error: ${error instanceof Error ? error.message : String(error)}`)
         throw new UploadInvalid(`Could not convert ${sourceMime} image because image conversion is unavailable; save it as PNG or JPEG first.`)
       }

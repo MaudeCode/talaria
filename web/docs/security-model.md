@@ -364,10 +364,12 @@ description and closes it. No route returns a script's contents.
   `raster-image.ts` `sniffHeifMime` bounded to the declared `ftyp` box size, or
   `.heic`/`.heif`/`.avif` filenames whose bytes are not another supported image)
   are transcoded to PNG via `text.transcode_heif` on the Agent interpreter with
-  a 100 MP pre-decode cap and 2048 px downscale above 4 MP, verified as valid
-  PNG within the upload and 20 MB vision caps, and stored as `.png`
-  (`image/png`); missing codecs, oversized images, and corrupt files fail closed
-  with HTTP 400 (`workspace/upload.ts` `UploadInbox.prepareUpload`).
+  a 100 MP pre-decode cap, 2048 px downscale above 4 MP, strict process-wide
+  decode serialization (one active decode and at most four in-flight requests,
+  with cancel-aware queue waits and HTTP 503 `heif_transcode_busy` on excess),
+  verified as complete PNG within the upload and 20 MB vision caps, and stored
+  as `.png` (`image/png`); missing codecs, oversized images, and corrupt files
+  fail closed with HTTP 400 (`workspace/upload.ts` `UploadInbox.prepareUpload`).
 - A canonical owner chat's inbox takes only a PNG, JPEG, GIF or WebP image of at
   most 20 MB whose bytes are one complete image of the kind its name says,
   checked at upload and again at send (`sessions/owner-images.ts`). A send names
