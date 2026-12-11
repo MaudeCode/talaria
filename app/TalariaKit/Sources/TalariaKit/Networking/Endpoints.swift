@@ -216,6 +216,7 @@ public enum Endpoint: Sendable {
     case upload
     case transcribe
     case transcribeCapability
+    case transcribeStream
     case transcribeWarm
     case tts
     case speechPrepare
@@ -423,6 +424,7 @@ public enum Endpoint: Sendable {
         case .upload: "/api/upload"
         case .transcribe: "/api/transcribe"
         case .transcribeCapability: "/api/transcribe/capability"
+        case .transcribeStream: "/api/transcribe/stream"
         case .transcribeWarm: "/api/transcribe/warm"
         case .tts: "/api/tts"
         case .speechPrepare: "/api/speech/prepare"

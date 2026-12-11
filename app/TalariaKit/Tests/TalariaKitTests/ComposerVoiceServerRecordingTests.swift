@@ -119,6 +119,78 @@ final class ComposerVoiceServerRecordingTests: APIClientTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: recordingURL.path))
     }
 
+    // MARK: - Live transcription (TAL-3137)
+
+    /// A Talk turn streaming to the server shows the provider's words while the user speaks.
+    @MainActor
+    func testATalkTurnShowsTheStreamsPartialsWhileItRecords() async throws {
+        let frames = try TranscribeStreamFrames()
+        let socket = ScriptedTranscriptionSocket()
+        let controller = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        controller.beginTalkServerStreamingForTesting(recordingURL: try syntheticRecording(), socket: socket)
+        defer { controller.cancelTalkCapture() }
+
+        frames.partials.forEach(socket.reply)
+
+        try await waitUntil { controller.talkTranscript == "Ship the release notes" }
+    }
+
+    /// The stream's final is the turn's text: the clip is never uploaded, and it is gone once the turn ends.
+    @MainActor
+    func testATalkTurnTakesTheStreamsFinalWithoutUploadingTheClip() async throws {
+        let recordingURL = try syntheticRecording()
+        let socket = ScriptedTranscriptionSocket(answerToEnd: try TranscribeStreamFrames().final)
+        let uploads = LockedTestValue(0)
+        let controller = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        controller.apiClient = makeClient { request in
+            uploads.value += 1
+            return apiTestJSONResponse(#"{"error":"not expected"}"#, statusCode: 500, for: request)
+        }
+        controller.beginTalkServerStreamingForTesting(recordingURL: recordingURL, socket: socket)
+
+        let text = await controller.finishTalkCapture()
+
+        XCTAssertEqual(text, "Ship the release notes.")
+        XCTAssertEqual(socket.sent.last, .text(#"{"eos":true}"#))
+        XCTAssertEqual(uploads.value, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recordingURL.path))
+    }
+
+    /// A stream that closes without its final leaves the turn to the clip, which uploads as before.
+    @MainActor
+    func testATalkTurnUploadsTheClipWhenTheStreamClosesWithoutAFinal() async throws {
+        let heard = try transcribeFixture("heard")
+        let socket = ScriptedTranscriptionSocket()
+        let uploads = LockedTestValue<[String]>([])
+        let controller = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        controller.apiClient = makeClient { request in
+            uploads.value.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
+            return apiTestJSONResponse(heard, for: request)
+        }
+        controller.beginTalkServerStreamingForTesting(recordingURL: try syntheticRecording(), socket: socket)
+        socket.hangUp()
+
+        let text = await controller.finishTalkCapture()
+
+        XCTAssertEqual(text, "Ship the release notes.")
+        XCTAssertEqual(uploads.value, ["POST /api/transcribe"])
+    }
+
+    /// Cancelling a Talk turn closes its stream, which cancels the server's session, and drops the clip.
+    @MainActor
+    func testCancellingATalkTurnClosesTheStreamAndDropsTheClip() throws {
+        let recordingURL = try syntheticRecording()
+        let socket = ScriptedTranscriptionSocket()
+        let controller = ComposerVoiceInputController(speechRecognizerFactory: { _ in nil }, speechLocale: { nil })
+        controller.beginTalkServerStreamingForTesting(recordingURL: recordingURL, socket: socket)
+
+        controller.cancelTalkCapture()
+
+        XCTAssertTrue(socket.closed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recordingURL.path))
+        XCTAssertEqual(controller.state, .idle)
+    }
+
     // MARK: - Leaving the foreground (TAL-970)
 
     /// Auto-Lock, Control Center or a call takes the app out of the active state mid-recording: the clip stays, nothing

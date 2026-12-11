@@ -282,7 +282,7 @@ public final class TalkModeController {
             if voiced || text != lastText {
                 heard = heard || voiced || !text.isEmpty
                 heardSpeech = heard
-                // Server speech-to-text has no words until the turn ends, so the voice itself counts.
+                // Server speech-to-text without a live stream has no words until the turn ends, so the voice itself counts.
                 if !prepared, voiced || !text.isEmpty {
                     prepared = true
                     conversation?.prepareSpokenTurn()

@@ -15,8 +15,9 @@ public struct TranscribeResponse: Codable, Sendable {
     public let noSpeech: Bool?
 }
 
-/// Tolerant `GET /api/transcribe/capability`. Only `warm_supported` is read; a server
-/// without the field never asks the client to warm.
+/// Tolerant `GET /api/transcribe/capability`. A server without `warm_supported` never asks the client to warm, and one
+/// without `streaming` never transcribes live.
 struct TranscribeCapability: Decodable {
     let warmSupported: Bool?
+    let streaming: Bool?
 }

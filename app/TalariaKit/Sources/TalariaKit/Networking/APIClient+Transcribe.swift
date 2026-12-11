@@ -15,6 +15,25 @@ extension APIClient {
         _ = try? await sendData(endpoint: .transcribeWarm, method: "POST", body: EmptyBody())
     }
 
+    /// Whether the server transcribes this profile's speech live (`GET /api/transcribe/capability`'s `streaming`);
+    /// false when it cannot say within 2 s, so a slow server never holds back the recording.
+    func transcriptionStreams() async -> Bool {
+        let capability: TranscribeCapability? = try? await send(
+            endpoint: .transcribeCapability,
+            method: "GET",
+            body: Optional<EmptyBody>.none,
+            timeout: 2
+        )
+        return capability?.streaming == true
+    }
+
+    /// A started socket for one live transcription (`GET /api/transcribe/stream`).
+    func openTranscriptionStream() throws -> any TranscriptionStreamSocket {
+        let task = try openWebSocket(.transcribeStream)
+        task.resume()
+        return task
+    }
+
     /// Uploads an audio clip to the server's speech-to-text endpoint and returns
     /// the tolerant `{ok, transcript, error}` payload: `uploadFile`'s multipart
     /// shape with only the `file` field (no `session_id`).

@@ -17,18 +17,7 @@ extension APIClient: ScreenServing {
     }
 
     func openScreen(viewID: String) throws -> any RFBSocket {
-        let endpoint = Endpoint.screenStream(viewID: viewID).url(relativeTo: baseURL)
-        guard var url = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
-              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http"
-        else { throw APIError.invalidServerURL }
-        url.scheme = scheme == "https" ? "wss" : "ws"
-        guard let socketURL = url.url else { throw APIError.invalidServerURL }
-        var request = URLRequest(url: socketURL)
-        customHeaderProvider().apply(to: &request)
-        AppConfig.applyClientIdentity(to: &request)
-        // The same server's session supplies its login and profile cookies.
-        let task = session.webSocketTask(with: request)
-        task.delegate = ScreenRedirectGuard()
+        let task = try openWebSocket(.screenStream(viewID: viewID))
         task.maximumMessageSize = 64 * 1024 * 1024
         task.resume()
         return NativeRFBSocket(task: task)
@@ -44,18 +33,5 @@ extension APIClient: ScreenServing {
             let action: ScreenLeaseAction
         }
         return try await send(endpoint: .screenLease, method: "POST", body: Lease(viewId: viewID, action: action), timeout: 10)
-    }
-}
-
-/// Never send the login, custom headers, pictures or input to a redirected socket.
-private final class ScreenRedirectGuard: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
     }
 }
