@@ -58,10 +58,15 @@ def _discoverable_plugin_dirs(roots: dict[Path, str]) -> set[Path]:
 def _hosted_plugin_profiles(roots: dict[Path, str]) -> dict[Path, list] | None:
     """Resolve enabled directories through the Agent's host metadata and scoped provider registry."""
     import providers
+    from hermes_cli import plugin_isolation
     from hermes_cli.plugin_isolation import ISOLATION_HOST, isolation_mode
 
     if isolation_mode() != ISOLATION_HOST:
         return None
+    # agent-shim: in-process-provider-fallback
+    # Agent v1.0.0 and older import a profile that cannot cross the host boundary in-process, so its name is its
+    # directory's registration; v1.0.1+ refuses that profile, which then owns nothing.
+    in_process_registers = not hasattr(plugin_isolation, "in_process_provider_refusal")
     from hermes_cli.plugin_host_profiles import load_hosted_profiles
     from hermes_constants import get_hermes_home, hermes_home_key
 
@@ -71,9 +76,9 @@ def _hosted_plugin_profiles(roots: dict[Path, str]) -> dict[Path, list] | None:
     for root in _discoverable_plugin_dirs(roots):
         try:
             # Reuse the Agent's cached extraction; provider ids need not match manifest or directory names.
-            # Hosted proxies, and {name: reason} for the profiles the Agent loads in-process.
+            # Hosted proxies, and {name: reason} for the profiles that cannot cross the host boundary.
             hosted, in_process = load_hosted_profiles(root, providers._user_module_name(root, home_key))
-            for name in [*(profile.name for profile in hosted), *in_process]:
+            for name in [*(profile.name for profile in hosted), *(in_process if in_process_registers else ())]:
                 owners.setdefault(name, set()).add(root)
         except Exception:  # noqa: BLE001 - failed extraction keeps the manifest's not_loaded row
             log.debug("reading hosted provider plugin %s failed", root, exc_info=True)

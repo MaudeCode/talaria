@@ -62,6 +62,14 @@
       "tests": [
         "web/sidecar/tests/test_agent_backup.py"
       ]
+    },
+    {
+      "id": "in-process-provider-fallback",
+      "lastRequired": "1.0.0",
+      "summary": "Agent v1.0.0 and older import a hosted model-provider profile that overrides create_client in-process under plugins.isolation: host, so that profile's name counts as its directory's registration there; v1.0.1+ refuses it.",
+      "tests": [
+        "web/sidecar/tests/test_plugin_providers.py"
+      ]
     }
   ]
 }

@@ -9,12 +9,13 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
 import textwrap
 import time
 
 import pytest
 
-from conftest import AGENT_PYTHON, SidecarProcess, load_schema, requires_agent, validate
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, load_schema, requires_agent, validate
 
 PROFILE = textwrap.dedent(
     """
@@ -260,28 +261,69 @@ CREATE_CLIENT_PROFILE = textwrap.dedent(
             raise AssertionError("listing must never build a client")
 
     register_provider(ClientProfile(
-        name="fake-client", display_name="Fake Client", auth_type="external_process", base_url="acp://fake-client",
+        name={name!r}, display_name="Fake Client", auth_type="external_process", base_url="acp://{name}",
         process_command={command!r}, fallback_models=("client-1",),
     ))
     """
 )
-@requires_agent
-def test_a_hosted_plugin_profile_that_overrides_create_client_reports_its_own_name(tmp_path: pathlib.Path) -> None:
-    home = tmp_path / "home" / ".hermes"
-    root = home / "plugins" / "fake-client"
+
+
+def _refuses_in_process_providers(home: pathlib.Path) -> bool:
+    """Agent v1.0.1+ refuses, under ``plugins.isolation: host``, a provider profile that cannot cross the host boundary."""
+    # agent-shim: in-process-provider-fallback
+    probe = "import hermes_cli.plugin_isolation as m; print(hasattr(m, 'in_process_provider_refusal'))"
+    return subprocess.run([AGENT_PYTHON, "-c", probe], env=isolated_env(home, PYTHONPATH=str(AGENT_DIR)), check=True,
+                          capture_output=True, text=True, timeout=60).stdout.strip() == "True"
+
+
+def _client_plugin(home: pathlib.Path, directory: str, cli: pathlib.Path, *, name: str = "fake-client") -> None:
+    root = home / "plugins" / directory
     root.mkdir(parents=True)
+    (root / "plugin.yaml").write_text(f"name: {directory}-provider\nkind: model-provider\nversion: 0.0.1\n")
+    (root / "__init__.py").write_text(CREATE_CLIENT_PROFILE.format(name=name, command=str(cli)))
+
+
+def _stub_cli(tmp_path: pathlib.Path) -> pathlib.Path:
     cli = tmp_path / "fake-client-cli"
     cli.write_text("#!/bin/sh\nexit 97\n")  # Listing must never run it.
     cli.chmod(0o755)
-    (root / "plugin.yaml").write_text("name: fake-client-provider\nkind: model-provider\nversion: 0.0.1\n")
-    (root / "__init__.py").write_text(CREATE_CLIENT_PROFILE.format(command=str(cli)))
-    (home / "config.yaml").write_text("plugins:\n  isolation: host\n")
+    return cli
+
+
+@requires_agent
+@pytest.mark.parametrize("isolation", ["in_process", "host"])
+def test_a_plugin_profile_that_overrides_create_client_loads_only_where_its_agent_imports_it(tmp_path: pathlib.Path, isolation: str) -> None:
+    home = tmp_path / "home" / ".hermes"
+    _client_plugin(home, "fake-client", _stub_cli(tmp_path))
+    (home / "config.yaml").write_text(f"plugins:\n  isolation: {isolation}\n")
+    refused = isolation == "host" and _refuses_in_process_providers(home)
     sidecar = SidecarProcess(home)
     try:
         rows = sidecar.result("plugins.providers", {"profile_home": str(home)})["providers"]
-        # The Agent loads a profile that cannot cross the host boundary in-process, under the profile's own name.
-        assert [(row["name"], row["setup"]) for row in rows] == [("fake-client", "ready")], rows
-        assert sidecar.result("providers.model_ids", {"profile_home": str(home), "provider": "fake-client"})["model_ids"] == ["client-1"]
+        models = sidecar.result("providers.model_ids", {"profile_home": str(home), "provider": "fake-client"})["model_ids"]
+        if refused:  # The profile cannot cross the host boundary and never registers: its manifest row stays not_loaded.
+            assert ([(row["name"], row["setup"]) for row in rows], models) == ([("fake-client-provider", "not_loaded")], []), rows
+        else:  # Imported in-process, under the profile's own name.
+            assert ([(row["name"], row["setup"]) for row in rows], models) == ([("fake-client", "ready")], ["client-1"]), rows
+    finally:
+        sidecar.close()
+
+
+@requires_agent
+def test_a_refused_client_profile_leaves_a_hosted_plugin_with_the_same_name_its_own(tmp_path: pathlib.Path) -> None:
+    home = tmp_path / "home" / ".hermes"
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("plugins:\n  isolation: host\n")
+    if not _refuses_in_process_providers(home):
+        pytest.skip("this Agent imports the client profile in-process, so both plugins really register the name")
+    cli = _stub_cli(tmp_path)
+    _client_plugin(home, "a-client", cli, name="shared")
+    _plugin(home / "plugins", "z-hosted", "z-hosted-provider", name="shared", display="Plugin z", command=str(cli), models=("z-model",))
+    sidecar = SidecarProcess(home)
+    try:
+        rows = sidecar.result("plugins.providers", {"profile_home": str(home)})["providers"]
+        models = sidecar.result("providers.model_ids", {"profile_home": str(home), "provider": "shared"})["model_ids"]
+        assert ([(row["name"], row["setup"]) for row in rows], models) == ([("a-client-provider", "not_loaded"), ("shared", "ready")], ["z-model"]), rows
     finally:
         sidecar.close()
 
