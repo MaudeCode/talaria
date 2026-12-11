@@ -134,7 +134,7 @@ public extension TalkModeController {
         audioSession: TalkAudioSession(),
         thinkingTone: TalkThinkingTone(),
         holdScreen: { PlatformHooks.holdScreenForTalkMode($0) },
-        makeStreamPlayer: { TalkStreamPlayer() },
+        makeStreamPlayer: { TalkStreamPlayer(format: $0) },
         makeDataPlayer: { try ListenAudioPlayer(data: $0) },
         locksBackgroundWork: { AppLockModel.shared.locksBackgroundWork() }
     )

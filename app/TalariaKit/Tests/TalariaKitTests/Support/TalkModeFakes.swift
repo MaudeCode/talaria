@@ -141,11 +141,11 @@ final class FakeTalkSpeech: TalkSpeechProviding {
     private(set) var streamClosed = false
 
     /// Makes the next opened stream one the test feeds with `yield(_:)` and `finishStream()`.
-    func useLiveStream() {
+    func useLiveStream(format: TalkAudioFormat = .mp3) {
         let (parts, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
         continuation.onTermination = { [weak self] _ in Task { @MainActor in self?.streamClosed = true } }
         self.parts = continuation
-        stream = .audio(parts)
+        stream = .audio(parts, format)
     }
 
     func yield(_ part: String) { parts?.yield(Data(part.utf8)) }
@@ -201,6 +201,8 @@ final class FakeThinkingTone: TalkThinkingTonePlaying {
 @MainActor
 final class FakeTalkStreamPlayer: TalkStreamingAudioPlaying {
     var onFinish: (@MainActor () -> Void)?
+    /// The format the controller made it for (TAL-3141).
+    var format = TalkAudioFormat.mp3
     var didFail = false
     var currentTime: TimeInterval = 0
     var duration: TimeInterval = 0

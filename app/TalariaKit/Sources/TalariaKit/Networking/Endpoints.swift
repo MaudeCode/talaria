@@ -438,7 +438,8 @@ public enum Endpoint: Sendable {
     var queryItems: [URLQueryItem] {
         switch self {
         case let .sessionSpeech(_, turnID):
-            return [URLQueryItem(name: "turn", value: turnID)]
+            // TAL-3141: raw PCM when the voice can stream it; the answer's Content-Type says which came.
+            return [URLQueryItem(name: "turn", value: turnID), URLQueryItem(name: "format", value: "pcm")]
         case let .updateNotifications(tabID, cronCompletions):
             var query = tabID.map { [URLQueryItem(name: "tab_id", value: $0)] } ?? []
             if cronCompletions { query.append(URLQueryItem(name: "cron_completions", value: "1")) }

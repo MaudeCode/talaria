@@ -40,24 +40,30 @@ final class APIClientTTSTests: APIClientTestCase {
 
     // MARK: - Speech stream (TAL-1474)
 
-    func testSpeechStreamYieldsTheReplysAudioFromTheSessionsSpeechPath() async throws {
+    /// TAL-3141: the stream asks for raw PCM and plays whichever format the server answers with.
+    func testSpeechStreamYieldsTheReplysAudioInTheFormatTheServerAnswered() async throws {
         let audio = Data([0xFF, 0xF3, 0x18, 0xC4])
-        let client = makeClient { request in
-            XCTAssertEqual(request.url?.path, "/api/sessions/session-1/speech")
-            XCTAssertEqual(request.url?.query, "turn=spoken-turn")
-            XCTAssertEqual(request.httpMethod, "GET")
-            let response = HTTPURLResponse(
-                url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "audio/mpeg"]
-            )!
-            return (response, audio)
-        }
+        let cases: [([String: String], TalkAudioFormat)] = [
+            (["Content-Type": "audio/mpeg"], .mp3),
+            (["Content-Type": "audio/pcm", "X-Audio-Sample-Rate": "24000", "X-Audio-Channels": "1"], .pcm(sampleRate: 24_000, channels: 1)),
+        ]
+        for (headers, expected) in cases {
+            let client = makeClient { request in
+                XCTAssertEqual(request.url?.path, "/api/sessions/session-1/speech")
+                XCTAssertEqual(request.url?.query, "turn=spoken-turn&format=pcm")
+                XCTAssertEqual(request.httpMethod, "GET")
+                let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: headers)!
+                return (response, audio)
+            }
 
-        guard case .audio(let parts) = try await client.openSpeechStream(sessionID: "session-1", turnID: "spoken-turn") else {
-            return XCTFail("Expected audio")
+            guard case .audio(let parts, let format) = try await client.openSpeechStream(sessionID: "session-1", turnID: "spoken-turn") else {
+                return XCTFail("Expected audio")
+            }
+            var received = Data()
+            for try await part in parts { received.append(part) }
+            XCTAssertEqual(received, audio)
+            XCTAssertEqual(format, expected)
         }
-        var received = Data()
-        for try await part in parts { received.append(part) }
-        XCTAssertEqual(received, audio)
     }
 
     /// Nothing to speak is `.empty`; a failure that names its condition is `.failed` (TAL-3085); every other refusal

@@ -61,7 +61,7 @@ public final class TalkModeController {
     @ObservationIgnored private let audioSession: any TalkAudioSessionControlling
     @ObservationIgnored private let thinkingTone: any TalkThinkingTonePlaying
     @ObservationIgnored private let holdScreen: @MainActor (Bool) -> Void
-    @ObservationIgnored private let makeStreamPlayer: @MainActor () -> any TalkStreamingAudioPlaying
+    @ObservationIgnored private let makeStreamPlayer: @MainActor (TalkAudioFormat) -> any TalkStreamingAudioPlaying
     @ObservationIgnored private let makeDataPlayer: @MainActor (Data) throws -> any ListenAudioPlaying
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private let defaults: UserDefaults
@@ -114,7 +114,7 @@ public final class TalkModeController {
         audioSession: any TalkAudioSessionControlling,
         thinkingTone: any TalkThinkingTonePlaying,
         holdScreen: @escaping @MainActor (Bool) -> Void,
-        makeStreamPlayer: @escaping @MainActor () -> any TalkStreamingAudioPlaying,
+        makeStreamPlayer: @escaping @MainActor (TalkAudioFormat) -> any TalkStreamingAudioPlaying,
         makeDataPlayer: @escaping @MainActor (Data) throws -> any ListenAudioPlaying,
         clock: any Clock<Duration> = ContinuousClock(),
         defaults: UserDefaults = .standard,
@@ -387,8 +387,8 @@ public final class TalkModeController {
         let stream = (try? await conversation.talkSpeech.openSpeechStream(sessionID: sessionID, turnID: turnID)) ?? .unsupported
         guard self.generation == generation else { return }
         switch stream {
-        case .audio(let parts):
-            let player = makeStreamPlayer()
+        case .audio(let parts, let format):
+            let player = makeStreamPlayer(format)
             streamedTurn = (turnID, false, nil)
             speechFeed = Task { [weak self] in
                 var started = false

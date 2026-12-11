@@ -489,6 +489,11 @@ read-aloud script itself, as `text.spoken` would, so no segment costs a separate
 normalizer call or a `config.yaml` read: a speech stream reads the profile's config
 once. ElevenLabs' MP3 chunks are
 written to the response as they arrive, and its delivery carries across sentences.
+TAL-3141: a `format=pcm` request asks the socket for `pcm_24000` and answers
+`audio/pcm` with `X-Audio-Sample-Rate: 24000` and `X-Audio-Channels: 1`; per-segment
+synthesis, its fallback included, still answers `audio/mpeg`. A voice turn's socket
+opens in PCM, the format both Talk clients ask for, so an `mp3` request drops it and
+opens its own.
 A failure before the first chunk (refused, unreachable, rejected key, an older
 sidecar) is logged privately, and the same turn is spoken per segment from its
 start, unless the provider refused for good (`tts_quota_exceeded`,
@@ -1222,6 +1227,11 @@ Archive callback diagnostics expose one payload-free warning instead of raw exce
 frames bumps it. The sidecar refuses to start on a mismatch. Both the fake
 sidecar and the real one are tested against the same fixtures, so a drift
 between them is a failing test, not a runtime surprise.
+
+RPC v118 adds `output_format` to `tts.dialogue_stream` (TAL-3141): `pcm_24000` asks
+ElevenLabs for 16-bit signed little-endian mono PCM at 24 kHz instead of the default
+`mp3_44100_128`, and the `audio` frames carry it as they arrive. Any other value is
+refused as invalid params.
 
 RPC v117 adds `flush` to `tts.dialogue_push`, which now takes the reply as written
 and speaks the Agent's read-aloud script of it, and lets `tts.dialogue_stream` open

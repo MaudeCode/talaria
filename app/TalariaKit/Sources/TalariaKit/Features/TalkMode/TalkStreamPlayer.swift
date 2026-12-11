@@ -3,9 +3,9 @@ import AVFoundation
 import Foundation
 import os
 
-/// Plays the speech stream's MP3 while it arrives (TAL-1474): each part is parsed into packets, decoded to PCM and
-/// queued on an `AVAudioPlayerNode`, so the first sentence plays as soon as it lands. `onFinish` runs once every part
-/// has arrived and played.
+/// Plays the speech stream's audio while it arrives (TAL-1474): each MP3 part is parsed into packets, decoded to PCM and
+/// queued on an `AVAudioPlayerNode`, so the first sentence plays as soon as it lands. TAL-3141: a PCM stream's samples
+/// are queued as they are, with no parser or converter. `onFinish` runs once every part has arrived and played.
 @MainActor
 final class TalkStreamPlayer: TalkStreamingAudioPlaying {
     var onFinish: (@MainActor () -> Void)?
@@ -16,7 +16,10 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
     private let outputFormat: @MainActor (AVAudioEngine) -> AVAudioFormat
     private var routeWatch: AudioEngineConfigurationWatch?
     private let node = AVAudioPlayerNode()
-    private let parser = MP3PacketParser()
+    private let format: TalkAudioFormat
+    private lazy var parser = MP3PacketParser()
+    /// TAL-3141: a PCM part's bytes after its last whole frame, finished by the next part.
+    private var carry = Data()
     private let meter = OSAllocatedUnfairLock<Float>(initialState: 0)
     private var converter: AVAudioConverter?
     private var pcmFormat: AVAudioFormat?
@@ -31,7 +34,11 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
     private var didFinish = false
     private var meterInstalled = false
 
-    init(outputFormat: @escaping @MainActor (AVAudioEngine) -> AVAudioFormat = { $0.mainMixerNode.outputFormat(forBus: 0) }) {
+    init(
+        format: TalkAudioFormat = .mp3,
+        outputFormat: @escaping @MainActor (AVAudioEngine) -> AVAudioFormat = { $0.mainMixerNode.outputFormat(forBus: 0) }
+    ) {
+        self.format = format
         self.outputFormat = outputFormat
     }
 
@@ -54,7 +61,14 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
 
     func append(_ data: Data) {
         guard !didFinish else { return }
-        for packets in parser.parse(data) { schedule(packets) }
+        switch format {
+        case .mp3:
+            for packets in parser.parse(data) {
+                if let buffer = decode(packets) { schedule(buffer) }
+            }
+        case let .pcm(sampleRate, channels):
+            if let buffer = samples(data, sampleRate: sampleRate, channels: max(1, channels)) { schedule(buffer) }
+        }
     }
 
     func finishInput() {
@@ -124,8 +138,7 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
         if !startIfReady() { fail() }
     }
 
-    private func schedule(_ packets: MP3PacketParser.Packets) {
-        guard let buffer = decode(packets) else { return }
+    private func schedule(_ buffer: AVAudioPCMBuffer) {
         if node.engine == nil {
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: buffer.format)
@@ -156,6 +169,31 @@ final class TalkStreamPlayer: TalkStreamingAudioPlaying {
         guard inputFinished, playedBuffers == scheduledBuffers, !didFinish else { return }
         stop()
         onFinish?()
+    }
+
+    /// TAL-3141: the whole frames of 16-bit signed little-endian `data`, after the bytes the last part left, as float
+    /// samples; the bytes after them wait for the next part.
+    private func samples(_ data: Data, sampleRate: Double, channels: Int) -> AVAudioPCMBuffer? {
+        let bytes = carry + data
+        let frameBytes = 2 * channels
+        let frames = bytes.count / frameBytes
+        carry = Data(bytes.suffix(bytes.count - frames * frameBytes))
+        guard frames > 0,
+              let output = pcmFormat ?? AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: AVAudioChannelCount(channels)),
+              let buffer = AVAudioPCMBuffer(pcmFormat: output, frameCapacity: AVAudioFrameCount(frames)),
+              let planes = buffer.floatChannelData
+        else { return nil }
+        pcmFormat = output
+        bytes.withUnsafeBytes { raw in
+            for frame in 0..<frames {
+                for channel in 0..<channels {
+                    let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: (frame * channels + channel) * 2, as: Int16.self))
+                    planes[channel][frame] = Float(sample) / 32_768
+                }
+            }
+        }
+        buffer.frameLength = AVAudioFrameCount(frames)
+        return buffer
     }
 
     private func decode(_ packets: MP3PacketParser.Packets) -> AVAudioPCMBuffer? {

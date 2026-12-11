@@ -19,7 +19,7 @@ final class CarPlayTalkTests: XCTestCase {
             audioSession: audioSession,
             thinkingTone: FakeThinkingTone(),
             holdScreen: { _ in },
-            makeStreamPlayer: { FakeTalkStreamPlayer() },
+            makeStreamPlayer: { _ in FakeTalkStreamPlayer() },
             makeDataPlayer: { _ in SpyListenAudioPlayer() },
             clock: clock,
             defaults: .ephemeral("carplay-talk")

@@ -1,13 +1,14 @@
 import Foundation
 
 extension APIClient {
-    /// TAL-2853: `GET /api/sessions/{id}/speech?turn=…`, the specified turn's reply as MP3 parts. Resolves once
-    /// the server answers: 200 streams audio, 204 has nothing to speak, a failure naming its condition (TAL-3085) is
+    /// TAL-2853: `GET /api/sessions/{id}/speech?turn=…&format=pcm`, the specified turn's reply as it is written: raw PCM
+    /// from a voice that streams it, else MP3 (TAL-3141). Resolves once the server answers: 200 streams audio in the
+    /// format its `Content-Type` names, 204 has nothing to speak, a failure naming its condition (TAL-3085) is
     /// `.failed`, and any other refusal (409 `speech_stream_unsupported`, 503 `tts_unconfigured`, 429, 404) asks for the
     /// finished reply instead.
     public func openSpeechStream(sessionID: String, turnID: String) async throws -> TalkSpeechStream {
         let url = Endpoint.sessionSpeech(sessionID: sessionID, turnID: turnID).url(relativeTo: baseURL)
-        let request = downloadRequest(from: url, accept: "audio/mpeg")
+        let request = downloadRequest(from: url, accept: "audio/pcm, audio/mpeg")
         let (parts, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
         let delegate = SpeechStreamDelegate(parts: continuation, redirects: redirectHeaderStripper)
         let task = session.dataTask(with: request)
@@ -21,7 +22,7 @@ extension APIClient {
         }
         switch response.statusCode {
         case 200..<204, 205..<300:
-            return .audio(parts)
+            return .audio(parts, Self.speechFormat(response))
         case 401:
             throw APIError.unauthorized
         case 204:
@@ -31,6 +32,16 @@ extension APIClient {
             let body = refusal.map { String(decoding: $0, as: UTF8.self) }
             return APIError.http(statusCode: response.statusCode, body: body).voiceFailure.map(TalkSpeechStream.failed) ?? .unsupported
         }
+    }
+}
+
+extension APIClient {
+    /// `audio/pcm` with its rate and channels (24 kHz mono unless the headers say otherwise); anything else is MP3.
+    static func speechFormat(_ response: HTTPURLResponse) -> TalkAudioFormat {
+        guard response.mimeType == "audio/pcm" else { return .mp3 }
+        let rate = response.value(forHTTPHeaderField: "X-Audio-Sample-Rate").flatMap(Double.init) ?? 24_000
+        let channels = response.value(forHTTPHeaderField: "X-Audio-Channels").flatMap(Int.init) ?? 1
+        return .pcm(sampleRate: rate, channels: channels)
     }
 }
 

@@ -133,8 +133,8 @@ public protocol TalkSpeechProviding {
 }
 
 public enum TalkSpeechStream: Sendable {
-    /// MP3 parts, sentence by sentence, while the reply is written.
-    case audio(AsyncThrowingStream<Data, Error>)
+    /// The reply's audio as it is written, in the format the server answered with (TAL-3141).
+    case audio(AsyncThrowingStream<Data, Error>, TalkAudioFormat)
     /// The provider cannot stream (`409 speech_stream_unsupported`), or the stream is otherwise unavailable: speak the
     /// finished reply.
     case unsupported
@@ -142,6 +142,13 @@ public enum TalkSpeechStream: Sendable {
     case failed(TalkVoiceFailure)
     /// Nothing to speak (`204`).
     case empty
+}
+
+/// TAL-3141: how the speech stream's bytes play. `pcm`: 16-bit signed little-endian samples, interleaved, which a part
+/// may end inside; `mp3`: MP3 frames.
+public enum TalkAudioFormat: Equatable, Sendable {
+    case mp3
+    case pcm(sampleRate: Double, channels: Int)
 }
 
 /// TAL-3085: why the server's voice failed, from a refused speech request or `speech_failed`. Quota and key refusals are
@@ -171,7 +178,7 @@ public struct TalkModeNotice: Equatable, Sendable {
     public let text: String
 }
 
-/// A player fed audio while it plays: the speech stream's MP3 parts.
+/// A player fed audio while it plays: the speech stream's parts.
 @MainActor
 public protocol TalkStreamingAudioPlaying: ListenAudioPlaying {
     /// Whether the reply has audio queued, including any currently playing audio.

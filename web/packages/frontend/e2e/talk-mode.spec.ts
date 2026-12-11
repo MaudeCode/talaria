@@ -25,6 +25,14 @@ function wav(seconds: number): Buffer {
   return out
 }
 
+/** TAL-3141: `seconds` of a quiet tone as 24 kHz mono 16-bit little-endian PCM, a websocket voice's raw speech. */
+function pcm(seconds: number): Buffer {
+  const rate = 24000
+  const out = Buffer.alloc(Math.round(rate * seconds) * 2)
+  for (let i = 0; i < out.length / 2; i++) out.writeInt16LE(Math.round(Math.sin(i / rate * 2 * Math.PI * 220) * 6000), i * 2)
+  return out
+}
+
 /** An independent 44.1 kHz, 128 kbps MP3 silence frame with no bit reservoir. */
 function mp3Silence(frames: number): Buffer {
   const frame = Buffer.alloc(417)
@@ -84,7 +92,7 @@ async function fakeDevices(page: Page) {
 }
 
 /** A chat whose turns come from a fixture stream; `reply` writes the answer's first words, `finish` ends the turn. */
-async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs = 400, speechSeconds = 0.6, holdSpeech = false } = {}) {
+async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs = 400, speechSeconds = 0.6, holdSpeech = false, speechFormat = undefined as 'pcm' | undefined, answerPcm = false } = {}) {
   const messages: { role: string; id: number; content: string; _turn_id?: string }[] = [
     { role: 'user', id: 1, content: 'Plan the weekend' }, { role: 'assistant', id: 2, content: 'Saturday is free.' },
   ]
@@ -113,7 +121,7 @@ async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs
   }) : undefined
   if (speechServer) await new Promise<void>((resolve) => speechServer.listen(0, '127.0.0.1', resolve))
   const address = speechServer?.address()
-  const withTalk = (settings: Record<string, unknown>) => ({ ...settings, hide_composer_voice_mode: false, talk: { end_of_speech_ms: endOfSpeechMs, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true } })
+  const withTalk = (settings: Record<string, unknown>) => ({ ...settings, hide_composer_voice_mode: false, talk: { end_of_speech_ms: endOfSpeechMs, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true, ...(speechFormat ? { speech_format: speechFormat } : {}) } })
   await page.route('**/api/settings', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
     const response = await route.fetch()
@@ -144,6 +152,7 @@ async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs
     const url = new URL(route.request().url())
     speech.push(url.pathname + url.search)
     if (address && typeof address !== 'string') return route.continue({ url: `http://127.0.0.1:${String(address.port)}/speech` })
+    if (answerPcm && url.searchParams.get('format') === 'pcm') return route.fulfill({ status: 200, headers: { 'Content-Type': 'audio/pcm', 'X-Audio-Sample-Rate': '24000', 'X-Audio-Channels': '1' }, body: pcm(speechSeconds) })
     return route.fulfill({ status: 200, contentType: 'audio/wav', body: wav(speechSeconds) })
   })
   return {
@@ -329,6 +338,29 @@ async function turn(page: Page, devices: Awaited<ReturnType<typeof fakeDevices>>
   await expect(view).toHaveAttribute('data-state', 'listening')
   await expect.poll(devices.started).toBe(listens + 1)
 }
+
+test.describe('raw PCM speech (TAL-3141)', () => {
+  test.use({ reducedMotion: 'no-preference' })
+  for (const [name, answerPcm, speech] of [
+    ['a websocket voice\'s reply plays as PCM through the worklet, never through <audio>', true, ['?format=pcm']],
+    ['an MP3 answer to a PCM request plays through <audio>', false, ['?format=pcm', '']],
+  ] as const) {
+    test(name, async ({ page, liveStream }, info) => {
+      const { events } = await trackReplyAudio(page)
+      const devices = await fakeDevices(page)
+      const chat = await talkChat(page, liveStream, { speechFormat: 'pcm', answerPcm, speechSeconds: 1 })
+      try {
+        await page.goto(`/session/${SESSION}`)
+        await settle(page)
+        await page.locator('#btnTalk').click()
+        await expect.poll(devices.started).toBe(1)
+        await turn(page, devices, chat, full(page), 'What is on Saturday?', 'Saturday you have the market at nine.', (shot) => settledShot(page, info.outputPath(`${shot}.png`)))
+        expect(chat.speech).toEqual(speech.map((query) => `/api/sessions/${SESSION}/speech${query}`))
+        expect((await events()).includes('playing')).toBe(!answerPcm)
+      } finally { chat.close() }
+    })
+  }
+})
 
 // With motion, so the recording shows the ring and the meter as people see them.
 test.describe('walkthrough', () => {

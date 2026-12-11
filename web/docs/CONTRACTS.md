@@ -1260,7 +1260,13 @@ timing: `barge_in`, `barge_in_grace_ms` (`voice.barge_in_grace_seconds` × 1000)
 and `barge_in_threshold_multiplier`. A missing or malformed key takes the
 Agent's `VOICE_DEFAULTS` value (true, 500, 3.0). `thinking_sound` is the
 `talk_thinking_sound` setting (default true), saved like any other setting and
-never written to the Agent's `voice.thinking_sound` (TAL-2915). The
+never written to the Agent's `voice.thinking_sound` (TAL-2915).
+`speech_format` (TAL-3141) is `pcm` when the profile's voice streams over an
+ElevenLabs websocket, else `mp3`: the `format` Web Talk mode asks the speech
+stream for. A `pcm` answer is `audio/pcm`, 24 kHz mono 16-bit little-endian
+samples; the stream still answers `audio/mpeg` from a voice synthesized per
+segment, and clients play whichever `Content-Type` names. The App always asks
+for `pcm`. The
 retired `voice_mode_button`, `voice_continuous` and `voice_silence_ms` settings
 are ignored on read and dropped on the next save; `hide_composer_voice_mode`
 controls the Talk mode button.

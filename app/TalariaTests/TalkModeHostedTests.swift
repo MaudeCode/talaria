@@ -145,7 +145,7 @@ final class TalkModeHostedTests: XCTestCase {
 
     func testTheChatPlaysASpokenWakeupAndReturnsToListening() async throws {
         let reply = ScriptedReplyPlayer()
-        talk = TalkModeHostedDoubles.controller(makeStreamPlayer: { reply })
+        talk = TalkModeHostedDoubles.controller(makeStreamPlayer: { _ in reply })
         let window = try await hostChat()
         let button = try await awaitValue { self.talkElement(in: window) }
         XCTAssertTrue(HostedAccessibility.activate(button))
