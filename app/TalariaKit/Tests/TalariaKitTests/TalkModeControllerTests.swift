@@ -8,8 +8,8 @@ final class TalkModeControllerTests: XCTestCase {
     var clock: ManualTestClock!
     var conversation: FakeTalkConversation!
     var recognizer: FakeTalkRecognizer!
-    private var session: FakeTalkAudioSession!
-    private var tone: FakeThinkingTone!
+    var session: FakeTalkAudioSession!
+    var tone: FakeThinkingTone!
     private var defaults: UserDefaults!
     private var screenHolds: [Bool] = []
     var appLocked = false
@@ -459,11 +459,14 @@ final class TalkModeControllerTests: XCTestCase {
         XCTAssertEqual(conversation.activityStates.last, .some(nil), "\(name) removes the Live Activity")
     }
 
-    /// TAL-2858: the Live Activity shows each state as it comes, once.
+    /// TAL-2858: the Live Activity shows each state as it comes, once; a mute mid-reply keeps Speaking with Mute filled
+    /// (TAL-3135).
     func testTheLiveActivityShowsEachStateOnce() async throws {
         _ = try await speakStreamedReply()
         controller.toggleMute()
-        XCTAssertEqual(conversation.activityStates, [.listening, .thinking, .speaking, .muted])
+        XCTAssertTrue(controller.isMuted)
+        XCTAssertEqual(conversation.activityStates, [.listening, .thinking, .speaking, .speaking])
+        XCTAssertEqual(conversation.activityMuted, [false, false, false, true])
     }
 
     func testEndStopsTheReplyAndALatePartChangesNothing() async throws {
@@ -538,8 +541,10 @@ final class TalkModeControllerTests: XCTestCase {
         try await startListening()
         controller.toggleMute()
         XCTAssertEqual(controller.state, .muted)
+        XCTAssertTrue(controller.isMuted)
         XCTAssertEqual(recognizer.cancelCount, 1)
         controller.toggleMute()
+        XCTAssertFalse(controller.isMuted)
         try await waitForListening(after: 1)
     }
 

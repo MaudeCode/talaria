@@ -16,7 +16,7 @@ final class CarPlayTemplateTests: XCTestCase {
         let log = CallLog()
         let expected: [String] = [
             "mute", "end", "mute", "end", "mute", "end", "resume", "end", "talk",
-            "openChats", "selectChat(c-1)", "list completion", "dismissAlert", "template change completion",
+            "openChats", "resume", "selectChat(c-1)", "list completion", "dismissAlert", "template change completion",
         ]
         let reached = expectation(description: "every handler reaches the main actor")
         reached.expectedFulfillmentCount = expected.count
@@ -31,7 +31,7 @@ final class CarPlayTemplateTests: XCTestCase {
             default: record("\(action)")
             }
         }
-        let voice = try XCTUnwrap(CarPlayTemplates.make(.voiceControl, ring: Self.still, onAction: onAction) as? CPVoiceControlTemplate)
+        let voice = try XCTUnwrap(CarPlayTemplates.make(.voiceControl, ring: Self.still, resumes: true, onAction: onAction) as? CPVoiceControlTemplate)
         let chats = try XCTUnwrap(
             CarPlayTemplates.make(.chats([CarPlayChatRow(id: "c-1", title: "Plans")]), ring: Self.still, onAction: onAction) as? CPListTemplate
         )

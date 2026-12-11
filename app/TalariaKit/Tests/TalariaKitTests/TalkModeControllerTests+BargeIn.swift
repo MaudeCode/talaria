@@ -143,6 +143,22 @@ extension TalkModeControllerTests {
         XCTAssertEqual(conversation.stopTurnCount, 0)
     }
 
+    /// Mute closes the barge-in microphone and leaves the reply playing; unmute opens it again for the same reply
+    /// (TAL-3135).
+    func testUnmuteDuringAReplyReopensTheBargeInMicrophone() async throws {
+        let player = try await playReplyWithBargeIn()
+        controller.toggleMute()
+        XCTAssertEqual(conversation.stopCount, 0)
+        controller.toggleMute()
+        XCTAssertEqual(recognizer.monitorStarts, 2, "only a closed barge-in microphone opens again")
+        XCTAssertEqual(controller.state, .speaking)
+
+        try await read(500)
+        try await talkOverReply()
+        XCTAssertEqual(conversation.stopCount, 1)
+        XCTAssertEqual(player.parts, ["part-1"])
+    }
+
     func testWithBargeInOffNothingCapturesWhileTheReplyPlays() async throws {
         _ = try await speakStreamedReply()
 

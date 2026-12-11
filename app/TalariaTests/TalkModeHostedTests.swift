@@ -268,6 +268,11 @@ final class TalkModeHostedTests: XCTestCase {
         }
         XCTAssertTrue(items, "Items: \(HostedAccessibility.toolbarItems(in: window).map { $0.accessibilityLabel ?? $0.title ?? "?" })")
         attachHostedScreenshot(window, name: "talk-duo-bar")
+        // TAL-3135: a reply plays on through Mute, and the bar's Mute stays filled while it does.
+        talk.stage(.speaking, isMuted: true, caption: "You have three things tomorrow.")
+        let unmute = await awaitCondition { HostedAccessibility.toolbarItem("Unmute", in: window) != nil }
+        XCTAssertTrue(unmute, "Items: \(HostedAccessibility.toolbarItems(in: window).map { $0.accessibilityLabel ?? $0.title ?? "?" })")
+        attachHostedScreenshot(window, name: "talk-duo-bar-muted-reply")
         XCTAssertTrue(HostedAccessibility.activate(try XCTUnwrap(HostedAccessibility.toolbarItem("End Talk mode", in: window))))
         let ended = await awaitCondition { !self.talk.isActive && HostedAccessibility.toolbarItem("End Talk mode", in: window) == nil }
         XCTAssertTrue(ended)

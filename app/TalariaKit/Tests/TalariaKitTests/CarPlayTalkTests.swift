@@ -125,6 +125,30 @@ final class CarPlayTalkTests: XCTestCase {
         XCTAssertEqual(talk.conversationID, ObjectIdentifier(chat))
     }
 
+    /// A reply plays on through Mute: the screen keeps Speaking with Resume in the bar, and shows Paused once the reply
+    /// has ended (TAL-3135).
+    func testMuteDuringAReplyKeepsSpeakingAndOffersResume() async throws {
+        try await connect()
+        chat.speech.useLiveStream()
+        try await say("What's on today")
+        try await waitUntil { self.chat.sentTurns.count == 1 }
+        chat.speech.yield("part")
+        try await waitUntil { self.car.states.last == .speaking }
+
+        car.tap(.mute)
+        XCTAssertEqual(car.states.last, .speaking)
+        XCTAssertTrue(car.offersResume)
+        XCTAssertEqual(chat.stopCount, 0)
+
+        chat.speech.finishStream()
+        chat.talkTurnIsRunning = false
+        chat.finishPlayback()
+        try await waitUntil { self.car.states.last == .paused }
+        XCTAssertFalse(car.offersResume)
+        car.tap(.resume)
+        try await waitForListening(after: 1)
+    }
+
     // MARK: - Chats
 
     /// Chats lists the server's titles in its order one level down, stops recording while it shows, and Back resumes.
@@ -309,6 +333,8 @@ private final class FakeCarPlayInterface: CarPlayInterfaceControlling {
 
     func dismissPresented() { presented = nil }
     func show(_ state: CarPlayVoiceState) { states.append(state) }
+    private(set) var offersResume = false
+    func offerResume(_ offered: Bool) { offersResume = offered }
     func tap(_ action: CarPlayAction) { onAction?(action) }
 
     /// The car's Back button on Chats.

@@ -42,6 +42,7 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
     /// TAL-2858: Talk mode's state while it runs, its chat ("" until its first turn creates the session) and when it
     /// started, which the activity's timer counts from. Talk mode and the chat's turns share one activity.
     private(set) var talk: TalkModeState?
+    private var talkMuted = false
     private var talkSessionID: String?
     private var talkStartedAt: Date?
 
@@ -363,9 +364,10 @@ final class AgentLiveActivityManager: AgentLiveActivityManaging {
         }
     }
 
-    func showTalk(_ next: TalkModeState?, sessionID: String?, sessionTitle: String) {
+    func showTalk(_ next: TalkModeState?, muted: Bool = false, sessionID: String?, sessionTitle: String) {
         guard let next else { return endTalk() }
         let sessionID = sessionID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        talkMuted = muted
         if talk != nil {
             talk = next
             // Coalesced: a burst of state changes reaches ActivityKit once per update interval.
@@ -513,7 +515,7 @@ private extension AgentLiveActivityManager {
         currentStreamID = nil
         currentPublisherURL = nil
         activeConnectedStreamID = nil
-        let state = AgentRunActivityStateReducer.talking(talk, state: AgentRunActivityAttributes.ContentState(
+        let state = AgentRunActivityStateReducer.talking(talk, muted: talkMuted, state: AgentRunActivityAttributes.ContentState(
             sessionID: sessionID, sessionTitle: sessionTitle, status: .responding, currentActivity: "",
             startedAt: startedAt, updatedAt: startedAt
         ))
@@ -555,10 +557,11 @@ private extension AgentLiveActivityManager {
     func endTalk() {
         guard talk != nil else { return }
         talk = nil
+        talkMuted = false
         talkSessionID = nil
         talkStartedAt = nil
         if currentStreamID != nil, currentState != nil {
-            updateCurrentState { AgentRunActivityStateReducer.talking(nil, state: $0) }
+            updateCurrentState { AgentRunActivityStateReducer.talking(nil, muted: false, state: $0) }
             return
         }
         let ending = activity
@@ -724,7 +727,7 @@ private extension AgentLiveActivityManager {
         guard let currentState else { return }
 
         var updatedState = transform(currentState)
-        if talk != nil { updatedState = AgentRunActivityStateReducer.talking(talk, state: updatedState) }
+        if talk != nil { updatedState = AgentRunActivityStateReducer.talking(talk, muted: talkMuted, state: updatedState) }
         let changed = !updatedState.hasSameContent(as: currentState)
         self.currentState = updatedState
 

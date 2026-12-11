@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Mute in Talk mode turns off only the microphone: the reply in progress keeps playing to its end, check-ins still speak, and the Mute button stays filled while Talaria thinks or speaks.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

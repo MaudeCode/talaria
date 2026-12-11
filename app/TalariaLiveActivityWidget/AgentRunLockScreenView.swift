@@ -23,7 +23,7 @@ struct AgentRunLockScreenView: View {
             if !showsApprovalText {
                 // TAL-2858: Talk mode's row takes the activity line's place.
                 if let talk = state.talk {
-                    TalkModeActivityRow(talk: talk)
+                    TalkModeActivityRow(talk: talk, isMuted: state.talkMuted == true)
                 } else {
                     activityRow
                 }
@@ -186,6 +186,7 @@ struct AgentRunToolLine: View {
 struct TalkModeActivityRow: View {
     @Environment(\.liveActivityPalette) private var palette
     let talk: TalkModeState
+    let isMuted: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -211,8 +212,6 @@ struct TalkModeActivityRow: View {
             .accessibilityLabel(Text(TalkModeControl.end.label(isMuted: isMuted)))
         }
     }
-
-    private var isMuted: Bool { talk == .muted }
 
     @ViewBuilder private var meter: some View {
         if talk == .thinking {

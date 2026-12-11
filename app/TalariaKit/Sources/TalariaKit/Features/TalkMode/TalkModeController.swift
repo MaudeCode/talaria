@@ -12,6 +12,11 @@ public final class TalkModeController {
     public private(set) var state: TalkModeState = .listening {
         didSet { if state != oldValue { showActivity() } }
     }
+    /// The microphone is off (TAL-3135). A reply being prepared or spoken carries on, so `state` shows Thinking or
+    /// Speaking until it ends and Muted where it would listen; the Mute controls read this.
+    public private(set) var isMuted = false {
+        didSet { if isMuted != oldValue { showActivity() } }
+    }
     /// Listening hears a voice now, so the ring and the meter swell.
     public private(set) var isVoiced = false
     /// The live recognized text while listening, the sent question while thinking, the reply while speaking.
@@ -90,6 +95,9 @@ public final class TalkModeController {
     /// Time on the barge-in watch's clock, counted in its ticks.
     @ObservationIgnored private var bargeInTime = Duration.zero
     @ObservationIgnored private var mutedByInterruption = false
+    /// The interruption or lost route that took the audio session, until listening activates it again: nothing the
+    /// user did not ask for plays meanwhile, muted or not (TAL-3135).
+    @ObservationIgnored private var suspendedBy: TalkAudioEvent?
     /// The provider refused the server's voice for good this session, so `POST /api/tts` is not tried again (TAL-3086).
     @ObservationIgnored private var voiceRefused = false
     @ObservationIgnored private var noticedFailures: Set<TalkVoiceFailure> = []
@@ -140,6 +148,7 @@ public final class TalkModeController {
         isPausedForAttention = false
         spokeAttentionNotice = false
         mutedByInterruption = false
+        suspendedBy = nil
         voiceRefused = false
         noticedFailures = []
         notice = nil
@@ -176,8 +185,9 @@ public final class TalkModeController {
         followCheckins(at: nil)
         isActive = false
         isPausedForAttention = false
+        isMuted = false
         endReason = reason
-        conversation?.showTalkActivity(nil)
+        conversation?.showTalkActivity(nil, muted: false)
         stopSpeaking()
         recognizer?.cancelTalkCapture()
         thinkingTone.stop()
@@ -196,9 +206,13 @@ public final class TalkModeController {
     }
 
     #if DEBUG
-    /// Shows a state with no audio behind it, for visual references.
-    public func stage(_ state: TalkModeState, isVoiced: Bool = false, caption: String = "", captionIsDimmed: Bool = false) {
+    /// Shows a state with no audio behind it, for visual references; Muted mutes unless `isMuted` says otherwise. A
+    /// running session's step stops first, so nothing it does replaces the staged state.
+    public func stage(_ state: TalkModeState, isMuted: Bool? = nil, isVoiced: Bool = false, caption: String = "",
+                      captionIsDimmed: Bool = false) {
+        _ = advance()
         self.state = state
+        self.isMuted = isMuted ?? (state == .muted)
         self.isVoiced = isVoiced
         self.caption = caption
         self.captionIsDimmed = captionIsDimmed
@@ -211,15 +225,11 @@ public final class TalkModeController {
         defaults.set(size.rawValue, forKey: TalkModeSize.storageKey)
     }
 
-    /// Mute stops the microphone and any reply in progress; a cut-off reply is never replayed. Unmute listens again.
+    /// Mute turns off the microphone only: a reply being prepared or spoken plays to its end, then Talk mode shows Muted
+    /// instead of listening (TAL-3135). Unmute listens again, or during a reply opens its barge-in microphone again.
     public func toggleMute() {
         guard isActive, !isPausedForAttention else { return }
-        if state == .muted {
-            mutedByInterruption = false
-            resumeListening()
-        } else {
-            mute()
-        }
+        isMuted ? unmute() : muteMicrophone()
     }
 
     // MARK: - Listening
@@ -229,12 +239,13 @@ public final class TalkModeController {
         guard self.generation == generation, isActive, let recognizer, !endedByAppLock() else { return }
         disarmBargeIn()
         thinkingTone.stop()
-        state = .listening
+        state = isMuted ? .muted : .listening
         caption = ""
         captionIsDimmed = false
         isVoiced = false
         heardSpeech = replaying != nil
         if !heardSpeech, playNextWakeup(checkCapture: false) { return }
+        guard !isMuted else { return }
         do {
             try await recognizer.startTalkCapture(replaying: replaying)
         } catch let error as TalkCaptureError {
@@ -324,15 +335,16 @@ public final class TalkModeController {
         guard isActive, conversationID == ObjectIdentifier(conversation), conversation.talkSessionID == sessionID,
               seenWakeups.insert(turnID).inserted else { return }
         wakeups.append((streamID, turnID))
-        if checkinResume == .listening || state == .listening { stopCheckin() }
+        if checkinResume.map(Self.waitsForTheUser) == true || Self.waitsForTheUser(state) { stopCheckin() }
         _ = playNextWakeup()
     }
 
     @discardableResult
     private func playNextWakeup(checkCapture: Bool = true) -> Bool {
-        guard isActive, state == .listening, !isPausedForAttention, !heardSpeech, !wakeups.isEmpty,
+        guard isActive, Self.waitsForTheUser(state), suspendedBy == nil, !isPausedForAttention, !heardSpeech, !wakeups.isEmpty,
               let recognizer, let conversation, !endedByAppLock() else { return false }
-        if checkCapture && (listeningFloor.isVoice(recognizer.talkInputLevel) || !recognizer.talkTranscript.isEmpty) { return false }
+        if checkCapture, !isMuted,
+           listeningFloor.isVoice(recognizer.talkInputLevel) || !recognizer.talkTranscript.isEmpty { return false }
         let wakeup = wakeups.removeFirst()
         let generation = advance()
         recognizer.cancelTalkCapture()
@@ -500,7 +512,7 @@ public final class TalkModeController {
     /// room before playback, then speaking over the reply interrupts it. A microphone that cannot open leaves the turn
     /// as it was.
     private func armBargeIn(_ generation: Int) {
-        guard let bargeIn = timing.bargeIn, bargeInWatch == nil, let recognizer else { return }
+        guard let bargeIn = timing.bargeIn, !isMuted, bargeInWatch == nil, let recognizer else { return }
         do { try recognizer.startTalkMonitor() } catch { return }
         bargeInDetector = TalkBargeInDetector(bargeIn, voiceLevel: Self.voiceThreshold)
         bargeInTime = .zero
@@ -540,15 +552,41 @@ public final class TalkModeController {
 
     // MARK: - Mute, interruptions and attention
 
-    private func mute() {
+    /// The microphone closes, listening's and the barge-in watch's; the turn, its tone and its reply carry on.
+    private func muteMicrophone() {
+        isMuted = true
+        disarmBargeIn()
+        recognizer?.cancelTalkCapture()
+        isVoiced = false
+        heardSpeech = false
+        if checkinResume == .listening { checkinResume = .muted }
+        guard state == .listening else { return }
+        _ = advance()
+        showMuted()
+    }
+
+    private func unmute() {
+        isMuted = false
+        mutedByInterruption = false
+        if checkinResume == .muted { checkinResume = .listening }
+        guard state != .muted else { return resumeListening() }
+        armBargeIn(generation)
+        if state == .speaking { bargeInDetector?.playbackStarted(at: bargeInTime) }
+    }
+
+    /// An interruption or a lost route took the audio session: speech stops along with the microphone.
+    private func stopForInterruption() {
         _ = advance()
         stopSpeaking()
-        recognizer?.cancelTalkCapture()
         thinkingTone.stop()
+        muteMicrophone()
+        showMuted()
+    }
+
+    private func showMuted() {
         state = .muted
         caption = ""
         captionIsDimmed = false
-        isVoiced = false
     }
 
     /// An interruption or a lost route may have deactivated the audio session, and capture in an inactive session hears
@@ -559,6 +597,7 @@ public final class TalkModeController {
         } catch {
             return end(.failed(error.localizedDescription))
         }
+        suspendedBy = nil
         let generation = advance()
         work = Task { [weak self] in await self?.listen(generation) }
         state = .listening
@@ -569,13 +608,19 @@ public final class TalkModeController {
         guard isActive else { return }
         switch event {
         case .interruptionBegan, .routeLost:
+            suspendedBy = event
             guard state != .muted else { return }
-            mutedByInterruption = event == .interruptionBegan
-            mute()
+            // A mute the user chose outlasts the interruption.
+            mutedByInterruption = event == .interruptionBegan && !isMuted
+            stopForInterruption()
         case .interruptionEnded(let shouldResume):
-            guard state == .muted, mutedByInterruption else { return }
+            guard state == .muted, suspendedBy == .interruptionBegan else { return }
+            let unmutes = mutedByInterruption
             mutedByInterruption = false
-            if shouldResume, !isPausedForAttention { resumeListening() }
+            guard shouldResume, !isPausedForAttention else { return }
+            // The session comes back either way; the user's own mute keeps the microphone off.
+            if unmutes { isMuted = false }
+            resumeListening()
         }
     }
 
@@ -645,8 +690,11 @@ public final class TalkModeController {
     /// The Live Activity follows every state while the session runs (TAL-2858); `end` removes it.
     private func showActivity() {
         guard isActive else { return }
-        conversation?.showTalkActivity(state)
+        conversation?.showTalkActivity(state, muted: isMuted)
     }
+
+    /// Talk mode waits for the user to speak, or would if the microphone were on.
+    private static func waitsForTheUser(_ state: TalkModeState) -> Bool { state == .listening || state == .muted }
 
     /// Starts a new step: earlier callbacks and tasks stop counting.
     private func advance() -> Int {
@@ -695,16 +743,17 @@ public final class TalkModeController {
     }
 
     private var canPlayCheckin: Bool {
-        guard isActive, !isPausedForAttention, let recognizer else { return false }
+        guard isActive, suspendedBy == nil, !isPausedForAttention, let recognizer else { return false }
         if state == .speaking {
             guard let stream = activePlayer as? any TalkStreamingAudioPlaying,
                   !stream.hasBufferedAudio, conversation?.talkTurnIsRunning == true else { return false }
-        } else if state == .muted { return false }
+        }
         if state == .listening, heardSpeech || !recognizer.talkTranscript.isEmpty { return false }
         // A heads-up written before tools run leaves the turn running with no reply audio, so a check-in still plays;
         // once the turn has finished, its reply is being prepared to speak.
         if state == .thinking, conversation?.talkTurnIsRunning != true { return false }
-        return !listeningFloor.isVoice(recognizer.talkInputLevel)
+        // A muted microphone hears no one, so only an open one can hold a check-in back.
+        return isMuted || !listeningFloor.isVoice(recognizer.talkInputLevel)
     }
 
     /// TAL-3085: the server cut a turn's speech stream off mid-reply. A permanent refusal also stops `POST /api/tts`
@@ -738,7 +787,7 @@ public final class TalkModeController {
         guard let conversation else { return }
         checkinResume = state
         checkinPreviousCaption = caption
-        if state == .listening {
+        if Self.waitsForTheUser(state) {
             let roomLevel = recognizer?.talkInputLevel ?? 0
             _ = advance()
             recognizer?.cancelTalkCapture()

@@ -24,6 +24,8 @@ final class FakeTalkConversation: TalkConversation {
     @ObservationIgnored private(set) var stopTurnCount = 0
     /// Every state Talk mode showed on the Live Activity; nil removed it.
     @ObservationIgnored private(set) var activityStates: [TalkModeState?] = []
+    /// Whether each of those showed the microphone muted.
+    @ObservationIgnored private(set) var activityMuted: [Bool] = []
     @ObservationIgnored private var finish: (@MainActor () -> Void)?
     /// Every reply's finish callback, kept after a stop so a test can fire a stale one.
     @ObservationIgnored private(set) var finishes: [@MainActor () -> Void] = []
@@ -71,7 +73,10 @@ final class FakeTalkConversation: TalkConversation {
 
     func stopTalkTurn() { stopTurnCount += 1 }
 
-    func showTalkActivity(_ state: TalkModeState?) { activityStates.append(state) }
+    func showTalkActivity(_ state: TalkModeState?, muted: Bool) {
+        activityStates.append(state)
+        activityMuted.append(muted)
+    }
 
     /// The playing reply ends on its own.
     func finishPlayback() {
