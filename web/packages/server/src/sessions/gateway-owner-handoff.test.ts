@@ -73,6 +73,12 @@ describe('native owner handoff (TAL-2641)', () => {
     expect(await handoff({ session_id: sid, action, ...(action === 'request' ? { platform: 'telegram' } : {}) })).toEqual(views[view])
   })
 
+  it('preserves a runtime_retired owner refusal on a handoff request', async () => {
+    answer = () => ({ state: 'refused', ...bare, reason: 'runtime_retired' })
+    expect(await handoff({ session_id: sid, action: 'request', platform: 'telegram' }))
+      .toMatchObject({ available: false, unavailable_reason: 'owner_unavailable', state: 'unknown', outcome: 'refused', refusal: 'runtime_retired', can_request: false, can_cancel: false })
+  })
+
   it('reaches no owner for a chat without one or a malformed request', async () => {
     expect(await handoff({ session_id: 'web-chat-without-owner', action: 'read' })).toMatchObject({ available: false, unavailable_reason: 'not_owned', state: 'none' })
     await handoff({ session_id: sid, action: 'request', platform: 'Telegram' }, 400)

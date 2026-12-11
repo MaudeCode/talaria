@@ -28,9 +28,12 @@ _ACTIONS = {"snapshot", "watch", "transcript", "context_detail", "submit", "rece
 _SIDE_EVENTS = {"background.complete", "btw.complete"}
 # TAL-1338: a review's summary (a ``/refine`` or a turn's own review) belongs to the session, not to a turn.
 _REVIEW_EVENT = "review.summary"
+# Pre-execution refusals the owner returns before running any command, handoff, or side launch.
+_PRE_EXEC_REFUSALS = {"permission_denied", "profile_mismatch", "not_found", "runtime_draining", "runtime_retired"}
 # The owner's own refusals of a command it never ran; any other failure after the dispatch was sent leaves its outcome unknown.
-_COMMAND_REFUSALS = {"unsupported_command", "command_unavailable", "permission_denied", "profile_mismatch", "invalid_params",
-                     "cwd_unavailable", "runtime_draining", "gateway_restarting", "read_only", "not_found", "mcp_servers_unavailable"}
+_COMMAND_REFUSALS = _PRE_EXEC_REFUSALS | {"unsupported_command", "command_unavailable", "invalid_params",
+                                          "cwd_unavailable", "gateway_restarting", "read_only", "mcp_servers_unavailable"}
+_LAUNCH_REFUSALS = _PRE_EXEC_REFUSALS | {"invalid_params"}
 _COMMAND_NAME = re.compile(r"[A-Za-z][\w-]{0,63}", re.ASCII)
 _COMMAND_OUTPUT_MAX = 64000
 _CONNECTION_ACTIONS = {action for action in _ACTIONS if action.startswith("connection_")}
@@ -39,7 +42,7 @@ _HANDOFF_ACTIONS = {action for action in _ACTIONS if action.startswith("handoff_
 # TAL-2641: the owner's ``handoff.*`` states; anything else it sends is not one of them.
 _HANDOFF_STATES = {"pending", "running", "completed", "failed"}
 # The owner's refusal codes Web words itself; any other refusal is ``refused``.
-_HANDOFF_REFUSALS = {"session_busy", "unknown_execution", "permission_denied", "not_found", "profile_mismatch", "runtime_draining"}
+_HANDOFF_REFUSALS = _PRE_EXEC_REFUSALS | {"session_busy", "unknown_execution"}
 # What a user's cancel records as the failed handoff's reason, and how long a watcher's reason may be.
 _HANDOFF_CANCELLED, _HANDOFF_ERROR_MAX = "cancelled from Talaria", 500
 # The owner's own refusals for a row it no longer lists for this session (a cold session, an exited child or process).
@@ -782,7 +785,7 @@ async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -
                 except GatewayRPCError as exc:
                     reason = str(exc)
                     state = "unsupported" if _rpc_missing(exc) or reason == "unsupported_projection" else (
-                        "failed" if reason in {"invalid_params", "permission_denied", "profile_mismatch", "not_found", "runtime_draining"} else "unknown")
+                        "failed" if reason in _LAUNCH_REFUSALS else "unknown")
                     launch = {"state": state, "task_id": None}
                 except Exception:  # noqa: BLE001 - no native idempotency key: an uncertain reply must never be resent
                     launch = {"state": "unknown", "task_id": None}

@@ -503,18 +503,20 @@ def test_native_side_launch_uses_subscribed_parent_and_only_native_text(native_o
     assert not any(method in {"prompt.submit", "session.create"} for method, _ in calls)
 
 
-@pytest.mark.parametrize("failure,state", [(RuntimeError("method_not_found"), "unsupported"),
-                                          (RuntimeError("permission_denied"), "failed"),
-                                          (RuntimeError("runtime_draining"), "failed"),
-                                          (RuntimeError("request_failed"), "unknown"),
-                                          (TimeoutError(), "unknown")])
-def test_native_side_launch_never_retries_an_uncertain_reply(native_owner_stub, failure, state):
+@pytest.mark.parametrize("kind,failure,state", [("background", RuntimeError("method_not_found"), "unsupported"),
+                                                ("background", RuntimeError("permission_denied"), "failed"),
+                                                ("background", RuntimeError("runtime_draining"), "failed"),
+                                                ("background", RuntimeError("runtime_retired"), "failed"),
+                                                ("btw", RuntimeError("runtime_retired"), "failed"),
+                                                ("background", RuntimeError("request_failed"), "unknown"),
+                                                ("background", TimeoutError(), "unknown")])
+def test_native_side_launch_never_retries_an_uncertain_reply(native_owner_stub, kind, failure, state):
     owner = native_owner_stub
     owner.launch = failure
-    result = owner.run(None, {"session_id": "native", "action": "launch_background",
+    result = owner.run(None, {"session_id": "native", "action": "launch_" + kind,
                               "authority_epoch": 1, "replay_epoch": "epoch", "text": "Check"})
     assert result.get("launch") == {"state": state, "task_id": None}
-    assert len([call for call in owner.calls if call[0] == "prompt.background"]) == 1
+    assert len([call for call in owner.calls if call[0] == "prompt." + kind]) == 1
 
 
 def test_native_side_launch_fences_owner_before_dispatch(native_owner_stub):
@@ -602,6 +604,7 @@ def test_native_command_refuses_a_stale_owner_before_dispatch(native_owner_stub,
     pytest.param(RuntimeError("unsupported_command"), ("refused", "unsupported_command"), id="unavailable"),
     pytest.param(RuntimeError("permission_denied"), ("refused", "permission_denied"), id="denied"),
     pytest.param(RuntimeError("cwd_unavailable"), ("refused", "cwd_unavailable"), id="workspace-gone"),
+    pytest.param(RuntimeError("runtime_retired"), ("refused", "runtime_retired"), id="retired"),
     pytest.param(RuntimeError("request_failed"), ("unavailable", "command_outcome_unknown"), id="unknown-refusal"),
     pytest.param(TimeoutError(), ("unavailable", "command_outcome_unknown"), id="lost-ack"),
     pytest.param({"type": "exec", "output": 7}, ("unavailable", "command_outcome_unknown"), id="invalid-reply"),
@@ -1906,6 +1909,7 @@ def test_handoff_request_queues_through_the_owner_and_reads_its_state(handoff_ow
     (OwnerRefusal("unknown_execution", reason="unknown_execution", detail="send /discard"), "unknown_execution"),
     (OwnerRefusal("invalid_params", reason="invalid_params", field="platform"), "destination_unavailable"),
     (OwnerRefusal("permission_denied", reason="permission_denied"), "permission_denied"),
+    (OwnerRefusal("runtime_retired", reason="runtime_retired"), "runtime_retired"),
     (OwnerRefusal("request_failed", reason="disk_full"), "refused")])
 def test_handoff_refusal_is_a_closed_code_and_leaves_the_owner_state(handoff_owner, refusal, code):
     handoff_owner.handoff["handoff.request"] = refusal

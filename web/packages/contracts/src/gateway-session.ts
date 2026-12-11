@@ -130,7 +130,7 @@ export const SideLaunchSchema = z.object({ state: SideLaunchStateSchema, task_id
 export const BackgroundCommandStartResultSchema = z.object({ ok: z.literal(true), task_id: z.string(), stream_id: z.string(), session_id: z.string(), launch: SideLaunchSchema.optional() })
 /** TAL-2641: why the owner did not take a handoff request or cancel. Clients word each code. */
 export const HandoffRefusalSchema = z.enum(['session_busy', 'handoff_in_flight', 'unknown_execution', 'destination_unavailable',
-  'permission_denied', 'not_found', 'profile_mismatch', 'runtime_draining', 'refused'])
+  'permission_denied', 'not_found', 'profile_mismatch', 'runtime_draining', 'runtime_retired', 'refused'])
 /** TAL-2641: what the owner did with one handoff request or cancel. `unknown` is never sent again; the state read reconciles it. */
 export const HandoffOutcomeSchema = z.enum(['queued', 'refused', 'unknown', 'cancelled', 'not_pending'])
 /** TAL-2641: the owner's `handoff.*` answer as the sidecar bounds it. `state` null: the owner's record could not be read. */
