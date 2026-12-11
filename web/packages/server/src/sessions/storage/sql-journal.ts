@@ -473,9 +473,10 @@ export class SqlJournalWriter implements JournalWriter {
   constructor(private readonly journal: SqlJournal, readonly sessionId: string, readonly runId: string, private readonly durability: 'eager' | 'terminal-only', private seq: number, private readonly now: () => number = () => Date.now() / 1000) {}
   async append(row: JournalInput, opts: { terminal: boolean }): Promise<JournalEvent> { return await this.write(row.event, row.payload, { ...(row.redacted === undefined ? {} : { redacted: row.redacted }), ...(row.created_at === undefined ? {} : { createdAt: row.created_at }) }, opts.terminal) }
   async appendSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): Promise<JournalEvent> { return await this.write(eventName, payload, meta) }
-  stageSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): StagedJournalEvent { return this.stage(eventName, payload, meta) }
-  private async write(eventName: string, payload: unknown, meta: JournalEventMeta, terminal?: boolean): Promise<JournalEvent> { return await this.stage(eventName, payload, meta, terminal).written }
-  private stage(eventName: string, payload: unknown, meta: JournalEventMeta, terminal?: boolean): StagedJournalEvent {
+  /** A staged row's id is already out (TAL-3140): a failed commit keeps the row held for the next one, never reusing its seq. */
+  stageSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): StagedJournalEvent { return this.stage(eventName, payload, meta, undefined, false) }
+  private async write(eventName: string, payload: unknown, meta: JournalEventMeta, terminal?: boolean): Promise<JournalEvent> { return await this.stage(eventName, payload, meta, terminal, true).written }
+  private stage(eventName: string, payload: unknown, meta: JournalEventMeta, terminal: boolean | undefined, reuseOnFailure: boolean): StagedJournalEvent {
     if (this.closed) throw new Error('run journal writer is closed')
     const name = eventName.trim()
     if (!name) throw new Error('event_name is required')
@@ -485,7 +486,7 @@ export class SqlJournalWriter implements JournalWriter {
     if (this.durability === 'eager' || event.terminal) {
       return { event, written: this.flush().then(() => event, (error: unknown) => {
         // The failed row was never written: drop it and reuse its seq, unless a later row already follows it.
-        if (this.buffer.at(-1) === event && this.seq === event.seq) { this.buffer.pop(); this.seq -= 1 }
+        if (reuseOnFailure && this.buffer.at(-1) === event && this.seq === event.seq) { this.buffer.pop(); this.seq -= 1 }
         throw error
       }) }
     }

@@ -178,3 +178,17 @@ it('keeps the database and its WAL side files owner-only, including a database c
     expect(modes()).toEqual([0o600, 0o600, 0o600])
   } finally { await reopened.close() }
 })
+
+it('keeps a staged row\'s id when its eager commit fails, and commits the row with the next one (TAL-3140)', async () => {
+  const test = open()
+  const writer = await test.storage.journals.open('session', 'run', { durability: 'eager' })
+  test.failNextWrite()
+  const first = writer.stageSseEvent('token', { text: 'a' })
+  await expect(first.written).rejects.toThrow('injected publication failure')
+  // The live stream already sent the first id, so the next row never takes it again.
+  const second = writer.stageSseEvent('token', { text: 'b' })
+  await second.written
+  expect([first.event.event_id, second.event.event_id]).toEqual(['run:1', 'run:2'])
+  expect((await test.storage.journals.readRunEvents('session', 'run')).map((row) => [row.event_id, row.payload])).toEqual([['run:1', { text: 'a' }], ['run:2', { text: 'b' }]])
+  await writer.close()
+})
