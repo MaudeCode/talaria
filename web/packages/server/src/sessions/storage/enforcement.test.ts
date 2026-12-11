@@ -3,32 +3,83 @@ import { join, relative } from 'node:path'
 import { parseSync, visitorKeys, type Node } from 'oxc-parser'
 import { expect, it } from 'vitest'
 
-it('keeps Web-owned state file access inside the storage adapter', () => {
+const OWNED_STORAGE_FILE = /(?:^|[/\\])(?:settings\.json|projects\.json|workspaces\.json|last_workspace\.txt|passkeys\.json|\.passkey_challenges\.json|\.sessions\.json|\.login_attempts\.json|\.pbkdf2_key|\.signing_key|\.quota_scope_id|\.talaria-relay-profile-id|talaria-relay[^/\\]*|deleted-profiles\.json|update-notifications\.json|extension-overrides\.json|extension-install-manifest\.json|recovery_stamping_since|_drafts|_background|_wakeup_held\.json|_run_journal|_turn_journal)(?:$|[/\\])/
+
+const children = (node: Node): Node[] =>
+  (visitorKeys[node.type] ?? []).flatMap((key) => (node as unknown as Record<string, Node | (Node | null)[] | null>)[key] ?? []).filter((child) => child !== null)
+
+const stringValue = (node: Node): string | undefined =>
+  node.type === 'Literal' && typeof node.value === 'string' ? node.value : undefined
+
+const memberName = (node: Node): string | undefined =>
+  node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier' ? node.property.name : undefined
+
+function parseModule(name: string, text: string): { program: Node; source: (node: { start: number; end: number }) => string } {
+  const { program, errors } = parseSync(name, text)
+  // A file that fails to parse has no nodes left to check, so it must not pass as clean.
+  if (errors.length > 0) throw new Error(`${name}: ${errors.map((error) => error.message).join('; ')}`)
+  return { program, source: (node) => text.slice(node.start, node.end) }
+}
+
+function containsOwnedStorage(value: Node, source: (node: { start: number; end: number }) => string): boolean {
+  const literal = value.type === 'TemplateLiteral' && value.expressions.length === 0 ? value.quasis[0]?.value.cooked ?? '' : stringValue(value)
+  if (literal !== undefined) return OWNED_STORAGE_FILE.test(literal)
+  if (value.type === 'TemplateLiteral') return OWNED_STORAGE_FILE.test(source(value)) || /talaria-relay|_run_journal|_turn_journal/.test(source(value))
+  return children(value).some((child) => containsOwnedStorage(child, source))
+}
+
+function scanTree(filter: (name: string) => boolean, check: (name: string, text: string) => string[]): string[] {
   const root = join(import.meta.dirname, '../..')
   const violations: string[] = []
   const scan = (directory: string): void => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name)
       const name = relative(root, path)
-      if (name.startsWith('sessions/storage') || name.startsWith('test/') || entry.name.endsWith('.test.ts')) continue
+      if (name.startsWith('sessions/storage') || name.startsWith('test/')) continue
       if (entry.isDirectory()) { scan(path); continue }
-      if (!entry.name.endsWith('.ts')) continue
-      violations.push(...sourceViolations(name, readFileSync(path, 'utf8')))
+      if (!filter(name)) continue
+      violations.push(...check(name, readFileSync(path, 'utf8')))
     }
   }
   scan(root)
-  expect(violations).toEqual([])
+  return violations
+}
+
+it('keeps Web-owned state file access inside the storage adapter', () => {
+  expect(scanTree((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'), sourceViolations)).toEqual([])
 })
+
+it('keeps server tests off Web-owned storage files unless they opt into JSON storage', () => {
+  expect(scanTree((name) => name.endsWith('.test.ts'), testStorageViolations)).toEqual([])
+})
+
+function testStorageViolations(name: string, text: string): string[] {
+  const { program, source } = parseModule(name, text)
+  let bootsServer = false
+  let optsIntoJson = false
+  const violations: string[] = []
+  const referencesServerState = (value: Node): boolean =>
+    memberName(value) === 'state' || children(value).some(referencesServerState)
+  const visit = (node: Node): void => {
+    if (node.type === 'CallExpression') {
+      const callee = source(node.callee)
+      if (callee === 'bootTestServer') bootsServer = true
+      if (callee === 'useJsonStorage') optsIntoJson = true
+      if (/(?:join|resolve|readFile(?:Sync)?|writeFile(?:Sync)?|atomicWrite(?:Text|SecretJson)|unlink(?:Sync)?|rm(?:Sync)?|open(?:Sync)?|chmod(?:Sync)?)$/.test(callee)) {
+        if (node.arguments.some(referencesServerState) && node.arguments.some((arg) => containsOwnedStorage(arg, source))) {
+          violations.push(`${name}: ${source(node)}`)
+        }
+      }
+    }
+    for (const child of children(node)) visit(child)
+  }
+  visit(program)
+  return bootsServer && !optsIntoJson ? violations : []
+}
 
 function sourceViolations(name: string, text: string): string[] {
   const violations: string[] = []
-  const { program, errors } = parseSync(name, text)
-  // A file that fails to parse has no nodes left to check, so it must not pass as clean.
-  if (errors.length > 0) throw new Error(`${name}: ${errors.map((error) => error.message).join('; ')}`)
-  const source = (node: { start: number, end: number }): string => text.slice(node.start, node.end)
-  const children = (node: Node): Node[] => (visitorKeys[node.type] ?? []).flatMap((key) => (node as unknown as Record<string, Node | (Node | null)[] | null>)[key] ?? []).filter((child) => child !== null)
-  const stringValue = (node: Node): string | undefined => node.type === 'Literal' && typeof node.value === 'string' ? node.value : undefined
-  const memberName = (node: Node): string | undefined => node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier' ? node.property.name : undefined
+  const { program, source } = parseModule(name, text)
   const visit = (node: Node, parent?: Node): void => {
     const member = memberName(node)
     if (node.type === 'MemberExpression' && member !== undefined && /(?:store|sessionStore)$/.test(source(node.object)) && ['pathFor', 'sessionDir', 'indexFile'].includes(member)) violations.push(`${name}: ${source(node)}`)
@@ -44,16 +95,9 @@ function sourceViolations(name: string, text: string): string[] {
     if (node.type === 'MemberExpression' && member !== undefined && /(?:journal|drafts)$/.test(source(node.object)) && ['path', 'pathFor', 'dir', 'root', 'sessionDir'].includes(member)) violations.push(`${name}: ${source(node)}`)
     if (member === 'settingsFile') violations.push(`${name}: settings file access`)
     if (node.type === 'CallExpression' && /(?:join|resolve|readFile(?:Sync)?|writeFile(?:Sync)?|atomicWrite(?:Text|SecretJson)|unlink(?:Sync)?|rm(?:Sync)?|open(?:Sync)?)$/.test(source(node.callee))) {
-      const owned = /(?:^|[/\\])(?:settings\.json|projects\.json|workspaces\.json|last_workspace\.txt|passkeys\.json|\.passkey_challenges\.json|\.sessions\.json|\.login_attempts\.json|\.pbkdf2_key|\.signing_key|\.quota_scope_id|\.talaria-relay-profile-id|talaria-relay[^/\\]*|deleted-profiles\.json|update-notifications\.json|extension-overrides\.json|extension-install-manifest\.json|recovery_stamping_since|_drafts|_background|_wakeup_held\.json|_run_journal|_turn_journal)(?:$|[/\\])/
-      const containsOwned = (value: Node): boolean => {
-        const literal = value.type === 'TemplateLiteral' && value.expressions.length === 0 ? value.quasis[0]?.value.cooked ?? '' : stringValue(value)
-        if (literal !== undefined) return owned.test(literal)
-        if (value.type === 'TemplateLiteral') return /talaria-relay|_run_journal|_turn_journal/.test(source(value))
-        return children(value).some(containsOwned)
-      }
       // Config exposes a location for diagnostics and old callers; it performs no file access through it.
       const locationOnly = name === 'config.ts' && parent?.type === 'Property' && source(parent.key) === 'settingsFile'
-      if (!locationOnly && node.arguments.some(containsOwned)) violations.push(`${name}: ${source(node)}`)
+      if (!locationOnly && node.arguments.some((arg) => containsOwnedStorage(arg, source))) violations.push(`${name}: ${source(node)}`)
     }
     if (name === 'sessions/store.ts' && node.type === 'ImportDeclaration' && /node:(fs|path)/.test(source(node.source))) violations.push(`${name}: filesystem import`)
     for (const child of children(node)) visit(child, node)
@@ -86,4 +130,11 @@ it.each([
   "journal.pathFor(sid, stream)",
 ])('rejects reintroduced document or journal access: %s', (source) => {
   expect(sourceViolations('sessions/rogue.ts', source)).not.toEqual([])
+})
+
+it('rejects server tests that touch Web-owned storage files without useJsonStorage', () => {
+  expect(testStorageViolations('sessions/rogue.test.ts', "const s = await bootTestServer(); writeFileSync(join(s.state, 'settings.json'), '{}')")).not.toEqual([])
+  expect(testStorageViolations('sessions/rogue.test.ts', "const s = await bootTestServer(); const p = join(s.state, '.quota_scope_id'); writeFileSync(p, '0')")).not.toEqual([])
+  expect(testStorageViolations('sessions/json-only.test.ts', "useJsonStorage(); const s = await bootTestServer(); writeFileSync(join(s.state, 'settings.json'), '{}')")).toEqual([])
+  expect(testStorageViolations('sessions/standalone.test.ts', "const s = await bootTestServer(); writeFileSync(join(dir, 'settings.json'), '{}')")).toEqual([])
 })

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -463,15 +463,17 @@ describe('per-source window isolation and truncation flags (TAL-3120)', () => {
       insertSession(freshDb, { id: 'cron-chan', source: 'cron', started_at: 110, title: 'Cron chat' })
       fresh.deps.cliSessions.invalidate()
 
-      // Save non-default modes with this version, then simulate an older server toggling legacy booleans directly in settings.json.
+      // Save non-default modes with this version, then simulate an older server toggling legacy booleans directly in stored settings.
       await post(fresh, '/api/settings', { sidebar_source_display: { cli: 'grouped', cron: 'inline' } })
       await post(fresh, '/api/settings', { sidebar_source_display: { cron: 'hidden' } })
-      const raw = await fresh.deps.settings.readRaw()
-      writeFileSync(join(fresh.state, 'settings.json'), JSON.stringify({
-        ...raw,
+      const documents = fresh.deps.sessionStore.deps.storage.documents
+      const current = await documents.get('settings', 'settings')
+      expect(current).not.toBeNull()
+      await documents.put('settings', 'settings', {
+        ...(current!.value as Record<string, unknown>),
         show_cli_sessions: false,
         show_cron_sessions: true,
-      }, null, 2))
+      }, current!.revision)
 
       const settings = await json(await fresh.get('/api/settings'))
       expect(settings.show_cli_sessions).toBe(false)
