@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Muting Talk mode on Web only turns off the microphone: check-ins and spoken updates from background work still play.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
