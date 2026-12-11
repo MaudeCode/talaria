@@ -703,7 +703,7 @@ export class SettingsStore {
     for (const key of CHOSEN_ONLY_KEYS) if (!chosenKeys.has(key)) Reflect.deleteProperty(persisted, key)
     const agentTrack = normalizeAgentChannel(persisted.agent_update_channel)
     persisted.agent_update_channel = legacyStableAgentChannel(agentTrack)
-    persisted[AGENT_UPDATE_TRACK_KEY] = agentTrack
+    if (agentTrack !== 'stable') persisted[AGENT_UPDATE_TRACK_KEY] = agentTrack
     return { ...persisted, ...stableCompatMarkers(persisted) }
   }
 
