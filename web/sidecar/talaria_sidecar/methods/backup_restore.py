@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import inspect
 import json
 import os
 import platform
@@ -35,11 +36,21 @@ def _native():
     from gateway.runtime_ownership import OwnershipConflict, exclusive_maintenance
     from hermes_cli import backup
     from hermes_cli.archive_safe import normalize_archive_parts
+    import hermes_constants
     from hermes_constants import get_default_hermes_root
     from hermes_cli.backup_restore import _safe_restore_db
 
+    # Agent v1.0.0 and older classify a member without the root, have no archived-record helper and no restore context.
+    # agent-shim: pre-retired-profile-restore
+    rel = backup._import_member_rel
+    rooted = "hermes_root" in inspect.signature(rel).parameters
     return SimpleNamespace(backup=backup, root=get_default_hermes_root, normalize=normalize_archive_parts, sqlite_restore=_safe_restore_db,
-                           sqlite_check=backup.verify_sqlite_integrity, conflict=OwnershipConflict, maintenance=exclusive_maintenance)
+                           sqlite_check=backup.verify_sqlite_integrity, conflict=OwnershipConflict, maintenance=exclusive_maintenance,
+                           member_rel=rel if rooted else lambda member, prefix, _root: rel(member, prefix),
+                           record_name=getattr(hermes_constants, "archived_tombstone_name", None) or (
+                               lambda parts: parts[2] if len(parts) == 3 and parts[:2] == ("profiles", ".deleted") else None),
+                           profile_is_live=hermes_constants.named_profile_is_live,
+                           restoring=getattr(hermes_constants, "restoring_profile_homes", contextlib.nullcontext))
 
 
 def supported() -> bool:
@@ -120,7 +131,7 @@ def command(home: Path, incoming: Path, output: Path, state_dir: Path, worker_fd
     return ["/usr/bin/sandbox-exec", "-p", policy, *cmd]
 
 
-def _members(native, archive: zipfile.ZipFile, state_parts: tuple[str, ...] | None) -> tuple[str, list[str], list[Path]]:
+def _members(native, archive: zipfile.ZipFile, home: Path, state_parts: tuple[str, ...] | None) -> tuple[str, list[str], list[Path]]:
     entries = archive.infolist()
     if len(entries) > _MAX_FILES or sum(info.file_size for info in entries) > _MAX_EXPANDED_BYTES:
         raise InvalidArchive("archive limits exceeded")
@@ -138,13 +149,16 @@ def _members(native, archive: zipfile.ZipFile, state_parts: tuple[str, ...] | No
             raise InvalidArchive("archive contains external or special files")
         if info.is_dir():
             continue
-        relative, skip = native.backup._import_member_rel(info.filename, prefix)
-        parts = native.normalize(relative)
+        relative, skip = native.member_rel(info.filename, prefix, home)
+        parts = tuple(native.normalize(relative))
         key = tuple(part.casefold() for part in parts)
         if key[0] == "_external":
             raise InvalidArchive("archive contains external files")
+        # A record of a profile deleted or renamed in the archive never retires the profile live here under that name.
+        record = native.record_name(parts)
         if (skip or key[0] in _RUNTIME_ROOTS or key[-1] in _RUNTIME_NAMES
-                or (state_parts is not None and key[:len(state_parts)] == state_parts)):
+                or (state_parts is not None and key[:len(state_parts)] == state_parts)
+                or (record is not None and native.profile_is_live(home / "profiles" / record))):
             continue
         if key in seen:
             raise InvalidArchive("archive contains duplicate files")
@@ -187,7 +201,7 @@ def _restore(home: Path, incoming: Path, output: Path, state_dir: Path) -> dict:
         with tempfile.TemporaryDirectory(dir=output.parent, prefix="restore-") as scratch:
             stage = Path(scratch)
             with zipfile.ZipFile(incoming) as archive:
-                prefix, members, paths = _members(native, archive, state_parts)
+                prefix, members, paths = _members(native, archive, home, state_parts)
                 if native.backup._import_members(archive, members, prefix, stage, len(members))[2]:
                     return {"status": "invalid_archive"}
             for path in paths:
@@ -195,14 +209,16 @@ def _restore(home: Path, incoming: Path, output: Path, state_dir: Path) -> dict:
                     return {"status": "invalid_archive"}
             homes = {home}
             for path in paths:
-                if path.parts[0].casefold() == "profiles" and len(path.parts) > 2:
+                # profiles/.deleted holds delete records, not a profile home to reserve.
+                if path.parts[0].casefold() == "profiles" and len(path.parts) > 2 and not path.parts[1].startswith("."):
                     homes.add(home.joinpath(*path.parts[:2]))
                 if path.suffix == ".db":
                     homes.add(home / path.parent)
             with _directory(home) as root_fd:
                 for path in paths:
                     _preflight(root_fd, path)
-                with native.maintenance(homes, purpose="talaria-restore"):
+                # The Agent refuses to recreate a deleted or renamed profile's home outside its restore context.
+                with native.restoring(), native.maintenance(homes, purpose="talaria-restore"):
                     for path in paths:
                         _preflight(root_fd, path)
                     # The worker's input and scratch are kept under the Web cache. Publish only a complete backup.

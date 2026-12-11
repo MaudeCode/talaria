@@ -1179,7 +1179,10 @@ refused. Ordinary files use directory-relative writes. SQLite uses Hermes
 restore so existing connections converge on the same database. The worker
 requires OS filesystem confinement and the Agent's native helpers. It
 leaves the gateway, aliases, and Talaria Web state alone. External archive
-members are refused. A failure after publication begins may be partial.
+members are refused. A profile deleted or renamed on the host is restored
+under the Agent's restore context. An archived `profiles/.deleted` record of
+a profile live on the host is skipped. A failure after publication begins may
+be partial.
 
 ## Talk mode turns
 

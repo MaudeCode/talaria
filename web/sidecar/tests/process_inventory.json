@@ -18,6 +18,11 @@
       "reason": "The confined native worker must refuse a corrupt archive, a linked live destination and a real native gateway lock before writing live data or publishing a recovery snapshot.",
       "cases": ["[corrupt]", "[outside-destination]", "[active-agent]"]
     },
+    "tests/test_agent_backup.py::test_native_restore_honours_profile_delete_records": {
+      "layer": "compatibility",
+      "reason": "Only the supported Agent's own retired-profile audit hook, its liveness check for profiles/.deleted records and its maintenance reservation decide whether the confined worker restores a profile deleted on the host and leaves an archived record of a live profile unpublished and unlocked. All homes are disposable.",
+      "cases": ["[retired-profile]", "[live-profile-record]"]
+    },
     "tests/test_agent_backup.py::test_native_backup_archives_every_profile_into_a_private_file": {
       "layer": "compatibility",
       "reason": "The supported Agent's own hermes backup, run through the sidecar for a disposable root, must archive every profile, a readable state.db snapshot and .env, publish an owner-only file into the Web server's private directory inside the home, leave no staging there and never archive that directory; only the release's collectors and atomic staging decide this. No network or providers.",
