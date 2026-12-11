@@ -3297,7 +3297,6 @@
         "[in_process]",
         "[host]"
       ]
-<<<<<<< HEAD
     },
     "tests/test_env_keys.py::test_env_catalog_returns_sections_and_boundaries_without_secrets": {
       "layer": "compatibility",

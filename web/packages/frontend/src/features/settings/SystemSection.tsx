@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, ChevronDown, ChevronUp, CircleArrowUp, Download, History, MessagesSquare, Pause, Power, RefreshCw, Repeat, RotateCw, Sparkles } from 'lucide-react'
-import { normalizeAgentChannel, type AgentUpdateChannel, type WebUpdateChannel } from '@maudecode/talaria-web-contracts'
+import type { AgentUpdateChannel, Settings, WebUpdateChannel } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
@@ -67,7 +67,7 @@ export function SystemSection() {
   const webChannels = (settings.data as { update_channels?: WebUpdateChannel[] } | undefined)?.update_channels ?? []
   const setChannel = (v: string) => { setChannelDraft(v); save.mutate({ update_channel: v }, { onError: fail, onSettled: () => { setChannelDraft(undefined); void qc.invalidateQueries({ queryKey: keys.updates.check }) } }) }
   const [agentChannelDraft, setAgentChannelDraft] = useState<string>()
-  const agentChannel = agentChannelDraft ?? normalizeAgentChannel(str('agent_update_channel', 'stable'))
+  const agentChannel = agentChannelDraft ?? str('agent_update_channel', 'stable')
   const agentChannels = (settings.data as { agent_update_channels?: AgentUpdateChannel[] } | undefined)?.agent_update_channels ?? []
   const agentChannelSelectable = (settings.data as { agent_channel_selectable?: boolean } | undefined)?.agent_channel_selectable !== false
   const setAgentChannel = (v: string) => { setAgentChannelDraft(v); save.mutate({ agent_update_channel: v }, { onError: fail, onSettled: () => { setAgentChannelDraft(undefined); void qc.invalidateQueries({ queryKey: keys.updates.check }) } }) }
@@ -86,7 +86,7 @@ export function SystemSection() {
   // The server reads persisted settings (channel, ignore-agent) for the forced check, so let every
   // in-flight settings save settle first; the cache then holds whatever actually persisted.
   const settledChannel = () => { const v = qc.getQueryData<Record<string, unknown>>(keys.settings)?.update_channel; return typeof v === 'string' ? v : undefined }
-  const settledAgentChannel = (): AgentUpdateChannel => normalizeAgentChannel(qc.getQueryData<Record<string, unknown>>(keys.settings)?.agent_update_channel)
+  const settledAgentChannel = (): AgentUpdateChannel | undefined => qc.getQueryData<Settings>(keys.settings)?.agent_update_channel
   const waitForSettings = async () => { while (qc.isMutating({ mutationKey: keys.settings })) await new Promise((r) => setTimeout(r, 50)) }
   const checkNow = useMutation({
     mutationFn: async () => {
@@ -103,8 +103,9 @@ export function SystemSection() {
     mutationFn: async (request: ApplyRequest) => {
       await waitForSettings()
       const version = request.version ? { version: request.version } : {}
+      const chosenAgentChannel = request.agentChannel ?? settledAgentChannel()
       return target === 'webui' ? api.applyUpdates('apply', settledChannel() ?? channel, 'webui', { ...version, ...(request.interruptToken ? { interrupt_token: request.interruptToken } : {}), ...(request.confirmedWebVersion ? { confirmed_web_version: request.confirmedWebVersion } : {}) })
-        : api.applyUpdates('apply', undefined, 'agent', { agent_channel: request.agentChannel ?? settledAgentChannel(), ...(request.confirmedRevision ? { confirmed_agent_revision: request.confirmedRevision } : {}), ...(request.refreshToken ? { agent_refresh_token: request.refreshToken } : {}), ...version })
+        : api.applyUpdates('apply', undefined, 'agent', { ...(chosenAgentChannel ? { agent_channel: chosenAgentChannel } : {}), ...(request.confirmedRevision ? { confirmed_agent_revision: request.confirmedRevision } : {}), ...(request.refreshToken ? { agent_refresh_token: request.refreshToken } : {}), ...version })
     },
     onMutate: () => { progress?.begin(target) },
     onSuccess: (r: z.infer<typeof UpdateApplySchema>, request: ApplyRequest) => {

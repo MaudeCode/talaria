@@ -2,10 +2,10 @@
   "runtime.handshake": [
     {
       "params": {
-        "rpc_version": 120
+        "rpc_version": 121
       },
       "result": {
-        "rpc_version": 120,
+        "rpc_version": 121,
         "python": "<python>",
         "python_version": "3.14.7",
         "agent_dir": "<agent>",

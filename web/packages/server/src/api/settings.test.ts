@@ -3690,12 +3690,22 @@ describe('settings save response keeps the derived fields a load returns', () =>
         params: { action: 'set', channel: 'canary' },
       })
       expect(await json(await s.get('/api/settings'))).toMatchObject({ agent_update_channel: 'canary' })
-      // Legacy client write of 'experimental' normalizes to 'main' and syncs 'main' to the Agent.
+      // Persisted settings keep Stable-readable `agent_update_channel` alongside additive `agent_update_track` (TAL-343).
+      const canaryRaw = (await s.deps.sessionStore.deps.storage.documents.get('settings', 'settings'))?.value as Record<string, unknown>
+      expect(canaryRaw).toMatchObject({ agent_update_channel: 'stable', agent_update_track: 'canary' })
+      expect('agent_update_track' in (await json(await s.get('/api/settings')))).toBe(false)
+      // Legacy client write of 'experimental' normalizes to 'main', syncs 'main' to the Agent, and stays Stable-readable on disk.
       expect(await json(await post(s, '/api/settings', { agent_update_channel: 'experimental' }))).toMatchObject({ agent_update_channel: 'main' })
       expect(fake.calls.filter((c) => c.method === 'runtime.agent_update_channel' && (c.params as { action: string }).action === 'set').at(-1)).toEqual({
         method: 'runtime.agent_update_channel',
         params: { action: 'set', channel: 'main' },
       })
+      const mainDoc = await s.deps.sessionStore.deps.storage.documents.get('settings', 'settings')
+      const mainRaw = (mainDoc?.value ?? {}) as Record<string, unknown>
+      expect(mainRaw).toMatchObject({ agent_update_channel: 'experimental', agent_update_track: 'main' })
+      // Switching back to Stable (`web-v1.27.0`) and selecting 'stable' is honored on upgrade back.
+      await s.deps.sessionStore.deps.storage.documents.put('settings', 'settings', { ...mainRaw, agent_update_channel: 'stable' }, mainDoc?.revision ?? null)
+      expect(await json(await s.get('/api/settings'))).toMatchObject({ agent_update_channel: 'stable' })
     } finally { await s.close() }
   })
 

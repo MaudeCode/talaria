@@ -12,7 +12,7 @@ import { withDocumentQueue } from './sessions/storage/document.js'
 import { resolveDefaultWorkspace, type Env } from './config.js'
 import { normalizeTrustedLinkHosts } from './links.js'
 import { DISPLAY_SETTING_DEFAULTS } from './sessions/display-settings.js'
-import { AgentUpdateChannelSchema, AutoTitleTimingSchema, KanbanPinnedBoardsSchema, MODEL_FAVORITES_MAX, ModelFavoritesSchema, HiddenModelsSchema, QuotaChipWindowSchema, SidebarSourceDisplayModeSchema, WebUpdateChannelSchema, normalizeAgentChannel, parseAgentChannelInput, type BuiltinSidebarSourceId, type CustomSidebarSourceId, type ModelFavorite, type OutsideSourceSettingKey, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId, type SidebarSourceSetting } from '@maudecode/talaria-web-contracts'
+import { AgentUpdateChannelSchema, AutoTitleTimingSchema, KanbanPinnedBoardsSchema, MODEL_FAVORITES_MAX, ModelFavoritesSchema, HiddenModelsSchema, QuotaChipWindowSchema, SidebarSourceDisplayModeSchema, WebUpdateChannelSchema, normalizeAgentChannel, parseAgentChannelInput, type AgentUpdateChannel, type BuiltinSidebarSourceId, type CustomSidebarSourceId, type ModelFavorite, type OutsideSourceSettingKey, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId, type SidebarSourceSetting } from '@maudecode/talaria-web-contracts'
 import { isBuiltinSidebarSourceId, isValidSidebarSourceId } from './sessions/source-kind.js'
 import { normalizeAgentSessionSource, type DiscoveredCustomSource } from './sessions/state-db.js'
 
@@ -41,6 +41,29 @@ const LEGACY_DROP_KEYS = new Set(['default_model', 'voice_mode_button', 'voice_c
  */
 function stableCompatMarkers(settings: Settings): Settings {
   return { virtualize_transcript_optin: settings.virtualize_transcript === true, chat_switches_migrated: true, stream_fade_migrated: true }
+}
+/**
+ * TAL-3125: additive persisted Agent update track (`stable` | `canary` | `main`), while `agent_update_channel`
+ * keeps writing the `web-v1.27.0`-readable value (`experimental` for `main`, `stable` otherwise) so switching Web
+ * channels back to Stable preserves the user's development-track choice (TAL-343). Delete once Stable reads `main`/`canary`.
+ */
+const AGENT_UPDATE_TRACK_KEY = 'agent_update_track'
+function legacyStableAgentChannel(track: AgentUpdateChannel): 'stable' | 'experimental' {
+  return track === 'main' ? 'experimental' : 'stable'
+}
+function resolveAgentUpdateChannel(stored: Settings): AgentUpdateChannel {
+  const rawTrack = stored[AGENT_UPDATE_TRACK_KEY]
+  const rawLegacy = stored.agent_update_channel
+  const parsedTrack = AgentUpdateChannelSchema.safeParse(rawTrack)
+  if (parsedTrack.success) {
+    // If Stable (`web-v1.27.0`) changed `agent_update_channel` away from the legacy mirror of `track`, honor that edit.
+    if ((rawLegacy === 'stable' || rawLegacy === 'experimental') && rawLegacy !== legacyStableAgentChannel(parsedTrack.data)) {
+      return normalizeAgentChannel(rawLegacy)
+    }
+    return parsedTrack.data
+  }
+  // TAL-3125: legacy 'experimental' (last written by web-v1.27.0) reads as 'main'.
+  return normalizeAgentChannel(rawLegacy)
 }
 export const SETTINGS_THEME_VALUES = new Set(['light', 'dark', 'system'])
 export const SETTINGS_SKIN_VALUES = new Set([
@@ -644,14 +667,13 @@ export class SettingsStore {
   private fromRaw(stored: Settings, modelDefaults = true): Settings {
     const settings = this.defaults()
     for (const [k, v] of Object.entries(stored)) {
-      if (LEGACY_DROP_KEYS.has(k) || k === PERSISTED_SPEECH_KEYS_FIELD) continue
+      if (LEGACY_DROP_KEYS.has(k) || k === PERSISTED_SPEECH_KEYS_FIELD || k === AGENT_UPDATE_TRACK_KEY) continue
       settings[k] = v
     }
     settings.trusted_link_hosts = normalizeTrustedLinkHosts(settings.trusted_link_hosts)
     settings.sidebar_quota_sources = normalizeSidebarQuotaSources(settings.sidebar_quota_sources)
     settings.sidebar_source_display = resolveSidebarSourceDisplay(settings)
-    // TAL-3125: legacy 'experimental' (last written by web-v1.27.0) reads as 'main'.
-    settings.agent_update_channel = normalizeAgentChannel(settings.agent_update_channel)
+    settings.agent_update_channel = resolveAgentUpdateChannel(stored)
     const hasStoredAppearance = 'theme' in stored || 'skin' in stored
     ;[settings.theme, settings.skin] = normalizeAppearance(
       hasStoredAppearance ? stored.theme : settings.theme,
@@ -677,8 +699,11 @@ export class SettingsStore {
 
   private payloadForWrite(settings: Settings, chosenKeys: Set<string>): Settings {
     const persisted: Settings = {}
-    for (const [k, v] of Object.entries(settings)) if (k !== 'default_model' && k !== PERSISTED_SPEECH_KEYS_FIELD) persisted[k] = v
+    for (const [k, v] of Object.entries(settings)) if (k !== 'default_model' && k !== PERSISTED_SPEECH_KEYS_FIELD && k !== AGENT_UPDATE_TRACK_KEY) persisted[k] = v
     for (const key of CHOSEN_ONLY_KEYS) if (!chosenKeys.has(key)) Reflect.deleteProperty(persisted, key)
+    const agentTrack = normalizeAgentChannel(persisted.agent_update_channel)
+    persisted.agent_update_channel = legacyStableAgentChannel(agentTrack)
+    persisted[AGENT_UPDATE_TRACK_KEY] = agentTrack
     return { ...persisted, ...stableCompatMarkers(persisted) }
   }
 

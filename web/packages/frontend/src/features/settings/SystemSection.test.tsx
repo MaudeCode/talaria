@@ -12,7 +12,7 @@ import { keys } from '../../api/queryKeys'
 
 let settingsState: Record<string, unknown> = {}
 /** Fields the server derives into every settings response (TAL-1569). */
-const SERVER_FIELDS = { update_channels: ['stable', 'nightly', 'experimental'], agent_update_channels: ['stable', 'canary', 'main'], agent_channel_selectable: true }
+const SERVER_FIELDS = { update_channels: ['stable', 'nightly', 'experimental'], agent_update_channel: 'stable', agent_update_channels: ['stable', 'canary', 'main'], agent_channel_selectable: true }
 vi.mock(import('../../api/endpoints'), async () => {
   const { agentHealth, contractOutput } = await import('../../test/responses')
   return {
