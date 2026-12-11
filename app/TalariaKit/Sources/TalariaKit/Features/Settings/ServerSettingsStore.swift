@@ -231,7 +231,7 @@ public final class ServerSettingsStore {
         save("compression_prepare_ahead", \.compressionPrepareAhead, value)
     }
     @discardableResult
-    public func setAutoTitleTiming(_ value: String) -> Task<Void, Never> {
+    public func setAutoTitleTiming(_ value: AutoTitleTiming) -> Task<Void, Never> {
         save("auto_title_timing", \.autoTitleTiming, value)
     }
     @discardableResult

@@ -221,7 +221,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .thinkingSound: .bool(store.settings?.talkThinkingSound ?? true)
             case .approval: .bool(store.settings?.agentApprovals ?? false)
             case .channel: .string(store.settings?.updateChannel ?? "")
-            case .titleTiming: .string(store.settings?.autoTitleTiming ?? "")
+            case .titleTiming: .string(store.settings?.autoTitleTiming?.rawValue ?? "")
             case .maximum, .noLimit: store.settings?.maxTokens.map { .number(Double($0)) } ?? .null
             }
         }
@@ -236,7 +236,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .thinkingSound: store.setTalkThinkingSound(false)
             case .approval: store.setAgentApprovals(false)
             case .channel: store.setUpdateChannel("nightly")
-            case .titleTiming: store.setAutoTitleTiming("on_send")
+            case .titleTiming: store.setAutoTitleTiming(.onSend)
             case .maximum: store.setMaxTokensText("4096")!
             case .noLimit: store.setMaxTokensText("")!
             }
@@ -350,7 +350,11 @@ final class ServerSettingsStoreTests: XCTestCase {
         let settings = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(full.utf8))
         XCTAssertEqual(settings.agentApprovals, false)
         XCTAssertEqual(settings.compressionPrepareAhead, true)
-        XCTAssertEqual(settings.autoTitleTiming, "after_reply")
+        XCTAssertEqual(settings.autoTitleTiming, .afterReply)
+        // TAL-3130: a timing a newer server adds reads as the fallback, and a wrong JSON type fails the validated response.
+        let future = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"auto_title_timing":"on_idle"}"#.utf8))
+        XCTAssertEqual(future.autoTitleTiming, .other)
+        XCTAssertThrowsError(try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"auto_title_timing":1}"#.utf8)))
         XCTAssertEqual(settings.autoTitleRefreshEvery, "20")
         XCTAssertEqual(settings.checkForUpdates, true)
         XCTAssertEqual(settings.autoApplyUpdates, false)
