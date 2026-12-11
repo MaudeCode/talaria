@@ -193,17 +193,6 @@ def publish_image(archive, tag, digest):
             raise ValueError(f"published {tag} manifest digest differs from the build")
 
 
-def bridge(plan, build, directory, output):
-    """Publish the Relay release's feedback bridge image after the Relay deployment."""
-    component = plan["components"]["relay"]
-    image = build.get("bridgeImage") or {}
-    if (build.get("result") != "success" or build.get("gate") != "buildBridge" or build.get("sourceRevision") != plan["releaseSet"]
-            or build.get("tag") != component["tag"] or image.get("ref") != f"{BRIDGE_IMAGE}:{component['version']}"):
-        raise ValueError("feedback bridge build receipt does not match the plan")
-    publish_image(directory / "bridge.oci.tar", image["ref"], image["digest"])
-    write(output, receipt("publishBridge", plan["releaseSet"], tag=component["tag"], bridgeImage=image))
-
-
 def _npm_json(stdout):
     """`npm view --json` output; npm 12 wraps a single version's value in a one-element array."""
     value = json.loads(stdout)
@@ -465,7 +454,7 @@ def tag_components(plan, artifacts):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("relay", "bridge", "web-npm", "web", "build-app-receipt", "verify-app", "app", "finalize", "tag-components"))
+    parser.add_argument("operation", choices=("relay", "web-npm", "web", "build-app-receipt", "verify-app", "app", "finalize", "tag-components"))
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--build", type=Path)
     parser.add_argument("--directory", type=Path)
@@ -478,13 +467,11 @@ def main():
     args = parser.parse_args()
     plan = load(args.plan)
     authorize(plan, source_checkout=args.operation not in ("finalize", "tag-components"))
-    component_name = {"relay": "relay", "bridge": "relay", "web-npm": "web", "web": "web"}.get(args.operation, "app")
+    component_name = {"relay": "relay", "web-npm": "web", "web": "web"}.get(args.operation, "app")
     if args.operation not in ("finalize", "tag-components") and not plan["changed"][component_name]:
         raise ValueError("unchanged components must not be republished")
     if args.operation == "relay":
         relay(plan, args.output)
-    elif args.operation == "bridge":
-        bridge(plan, load(args.build), args.directory, args.output)
     elif args.operation == "web-npm":
         print(web_npm(plan, load(args.build), args.directory))
     elif args.operation == "web":

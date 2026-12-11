@@ -70,7 +70,6 @@ WORKFLOWS = {
     "web-verify.yml": {"web_server", "web_frontend", "web_sidecar", "tooling"},
     "web-docker-smoke.yml": {"docker", "tooling"},
     "relay-verify.yml": {"relay", "tooling"},
-    "relay-bridge-image.yml": {"relay", "tooling"},
     "repository-tooling.yml": {"tooling"},
     "web-docs.yml": {"tooling"},
     "release-set.yml": {"tooling"},
@@ -304,7 +303,7 @@ def path_suites(path):
     if component == "relay":
         # No App, Web or contracts test runs Relay code. Consumers meet Relay only through contracts/ fixtures, which
         # relay/tests/sharedContracts.test.ts holds Relay to and whose changes select every consumer above (TAL-1644).
-        return {"relay", "tooling"} if path == "relay/bridge/Dockerfile" else {"relay"}
+        return {"relay"}
     return SUITES
 
 

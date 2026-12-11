@@ -542,9 +542,9 @@ plain-HTTP fallback (`config.ts` `loadConfig`; `server.ts` `startServer`).
   digest and size (`tools/updates.ts` `ghcrExperimental`).
 - Releases ship an `npm-shrinkwrap.json` with an integrity hash for every
   transitive dependency (`releases/build.py` `web_shrinkwrap`).
-- Images pin Node and uv by digest (`web/Dockerfile` `NODE_IMAGE`,
-  `relay/bridge/Dockerfile`), and `scripts/check-hosted-runners.py` refuses
-  unpinned images and piped install scripts in them.
+- Images pin Node and uv by digest (`web/Dockerfile` `NODE_IMAGE`),
+  and `scripts/check-hosted-runners.py` refuses unpinned images and piped
+  install scripts in them.
 - Applying an update is owner-only (`auth/gate.ts` `OPERATOR_ONLY_PATHS`).
 - Updates carry no signature or attestation check; integrity rests on the
   GitHub release and GHCR digests.
@@ -565,9 +565,9 @@ plain-HTTP fallback (`config.ts` `loadConfig`; `server.ts` `startServer`).
   verifies the signature (`relay/convex/http.ts` `authenticatePublisher`;
   `relay/convex/publishers.ts` `authorizePublisherMutation`).
 - The feedback operator token is stored only as a SHA-256
-  (`relay/convex/lib/feedback.ts` `operatorAccess`). The bridge's Kanvil and
-  sanitizer credentials never reach the Relay (`relay/bridge/bridge.ts`
-  `readConfig`).
+  (`relay/convex/lib/feedback.ts` `operatorAccess`). The shared feedback bridge's
+  Kanvil and sanitizer credentials (`MaudeCode/feedback-intake`) never reach the
+  Relay.
 
 **Invitations.** A signed-in user creates a single-use invitation for one
 origin, valid 10 minutes (`relay/convex/pairing.ts`
@@ -596,10 +596,10 @@ See the [device enrollment contract](../../relay/docs/http-api.md#server-registr
 - Push tokens must be 64 to 200 hex characters
   (`relay/convex/lib/validators.ts` `apnsToken`).
 - Feedback is budgeted per owner, origin and install, unsigned reports cannot
-  attach files, and ticket titles are plain text of at most 120 characters
-  (`relay/convex/feedback.ts` `submit`; `relay/bridge/bridge.ts` `ticketTitle`).
-- Only a separate sanitizer process decodes feedback media; it holds no Relay
-  or Kanvil credential (`relay/bridge/sanitizer.ts` `main`).
+  attach files, and ticket titles are sanitized to plain text of at most 120
+  characters (`relay/convex/feedback.ts` `submit`; `MaudeCode/feedback-intake`).
+- Only the separate sanitizer process in `MaudeCode/feedback-intake` decodes
+  feedback media; it holds no Relay or Kanvil credential.
 
 **What the Relay stores.** It has no application-level encryption.
 

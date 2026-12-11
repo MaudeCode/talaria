@@ -17,8 +17,7 @@ def main():
         trial = Path(temporary)
         project = trial / "relay"
         project.mkdir()
-        # Convex also imports the failure-stage contract shared with the bridge image.
-        for name in ("package.json", "pnpm-lock.yaml", "tsconfig.json", "bridge/delivery-status.ts"):
+        for name in ("package.json", "pnpm-lock.yaml", "tsconfig.json"):
             destination = project / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / "relay" / name, destination)

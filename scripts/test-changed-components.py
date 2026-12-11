@@ -61,7 +61,6 @@ class RoutingTests(unittest.TestCase):
             (["scripts/phone-test-server", "scripts/test-phone-test-server.py"], {"tooling"}),
             # Its scenarios too (TAL-2622).
             (["scripts/phone-test-scenarios/example.json"], {"tooling"}),
-            ([".github/workflows/relay-bridge-image.yml"], {"relay", "tooling"}),
             (["scripts/generate-brand-icons.py"], {"web_frontend", "tooling"}),
             (["app/changelog.d/TAL-123.json"], set()),
             (["README.md", "docs/guide.md", "app/DEVELOPMENT.md", "web/docs/guide.md", "relay/README.md"], set()),
@@ -127,7 +126,6 @@ class RoutingTests(unittest.TestCase):
             # The tooling job checks the release images' digest pins (TAL-2215).
             (["web/Dockerfile"], {"docker", "web_server", "tooling"}),
             (["web/docker_init.bash"], {"docker", "web_server", "tooling"}),
-            (["relay/bridge/Dockerfile"], {"relay", "tooling"}),
             (["web/.env.example"], {"web_server"}),
             (["app/Talaria/Features/Chat/ChatView.swift"], {"app", "app_tooling"}),
             (["app/Talaria/Resources/Guide.md"], {"app"}),

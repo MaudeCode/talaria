@@ -7,9 +7,9 @@ from pathlib import Path
 from cli import load, write
 
 
-RECEIPTS = ("app-build", "web-build", "relay-build", "bridge-build", "app-publish", "web-publish", "relay-publish", "bridge-publish")
+RECEIPTS = ("app-build", "web-build", "relay-build", "app-publish", "web-publish", "relay-publish")
 # The handoffs assembly reads: the plan (with its notes), receipts, and web-build's npm tarballs; never the
-# web-image or bridge-image OCI archives.
+# web-image OCI archive.
 HANDOFFS = ("release-plan", *RECEIPTS)
 
 
@@ -19,7 +19,7 @@ def collect(source, destination):
         path = source / bucket / "receipt.json"
         if path.is_file():
             paths.append(path)
-    gates = {"buildApp", "buildWeb", "buildRelay", "buildBridge", "uploadApp", "publishWeb", "deployRelay", "publishBridge"}
+    gates = {"buildApp", "buildWeb", "buildRelay", "uploadApp", "publishWeb", "deployRelay"}
     for path in paths:
         value = load(path)
         if value.get("gate") not in gates:

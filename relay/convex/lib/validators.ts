@@ -1,5 +1,5 @@
 import { v, type GenericValidator, type VObject } from "convex/values";
-import { reportFailureStages } from "../../bridge/delivery-status";
+import { reportFailureStages } from "./deliveryStatus";
 import { sessionPhases } from "./model";
 
 // TAL-2985: each shape below is defined once; `lib/model.ts` infers its types from these and `schema.ts` stores them.

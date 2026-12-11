@@ -184,8 +184,7 @@ def image_digest(metadata):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("component", choices=("app", "web", "relay", "bridge"),
-                        help="bridge: the Relay release's feedback bridge image")
+    parser.add_argument("component", choices=("app", "web", "relay"))
     parser.add_argument("--plan", type=Path)
     parser.add_argument("--experimental", action="store_true",
                         help="Web only: pack the npm package for the Experimental channel from HEAD, without a plan or Docker image.")
@@ -201,11 +200,9 @@ def main():
         if not args.plan:
             parser.error("--plan is required")
         plan = load(args.plan)
-        # The bridge ships with Relay: it builds from the Relay release's tag and version.
-        planned = "relay" if name == "bridge" else name
-        if not plan["changed"][planned] or git(ROOT, "rev-parse", "HEAD") != plan["releaseSet"]:
+        if not plan["changed"][name] or git(ROOT, "rev-parse", "HEAD") != plan["releaseSet"]:
             raise ValueError("build requires a changed component at the release-set source")
-        component = plan["components"][planned]
+        component = plan["components"][name]
     workflow = os.environ.get("GITHUB_ACTIONS") == "true" and not experimental
     if workflow:
         run_url()
@@ -216,16 +213,10 @@ def main():
     stamp = ["python3", str(ROOT / "scripts/stamp-release.py"), name, "--version", component["version"],
              "--source-revision", component["sourceRevision"]]
     values = {"tag": component["tag"]}
-    if name == "bridge":
-        # Plain X.Y.Z, so registry consumers order tags as SemVer; the archive holds exactly the checked bytes.
-        ref = f"{BRIDGE_IMAGE}:{component['version']}"
-        subprocess.run([str(ROOT / "relay/bridge/build-image.sh"), ref, str(output), *labels], check=True)
-        values["bridgeImage"] = {"ref": ref, "digest": image_digest(output / "image-metadata.json")}
-    elif name == "relay":
+    if name == "relay":
         # scripts/check relay without its local validation, which must follow the stamp: the tests expect the
-        # unstamped release info. The bridge's own npm lockfile feeds the typecheck (TAL-1646).
+        # unstamped release info.
         subprocess.run(["pnpm", "install", "--frozen-lockfile"], cwd=ROOT / "relay", check=True)
-        subprocess.run(["npm", "ci", "--prefix", "bridge", "--no-audit", "--no-fund"], cwd=ROOT / "relay", check=True)
         subprocess.run(["pnpm", "check"], cwd=ROOT / "relay", check=True)
         subprocess.run([*stamp, "--deployment-id", component["deploymentId"]], cwd=ROOT, check=True)
         subprocess.run(["python3", str(ROOT / "scripts/check-relay-local.py")], cwd=ROOT, check=True)

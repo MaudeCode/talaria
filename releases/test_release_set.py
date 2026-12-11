@@ -26,10 +26,6 @@ def workflow(name):
     """A workflow file parsed as Actions reads it (YAML 1.1, through Ruby's loader); each call returns a fresh copy."""
     return json.loads(_workflow_json(name))
 
-# The image the Relay release publishes; spelled out so the tests pin the registry contract independently.
-BRIDGE_IMAGE = "ghcr.io/maudecode/talaria-feedback-bridge"
-
-
 def candidate(sha="a" * 40):
     components = {
         name: {"tag": f"{name}-v{index}.0.0", "version": f"{index}.0.0", "sourceRevision": sha, "releaseSet": sha}
@@ -37,11 +33,10 @@ def candidate(sha="a" * 40):
     }
     components["app"]["buildNumber"] = 1
     components["web"].update(image="ghcr.io/maudecode/talaria-web@sha256:" + "b" * 64, npm="@maudecode/talaria-web@2.0.0")
-    components["relay"].update(deploymentId="synthetic-relay", deployedRevision=None,
-                               bridgeImage={"ref": f"{BRIDGE_IMAGE}:3.0.0", "digest": "sha256:" + "c" * 64})
+    components["relay"].update(deploymentId="synthetic-relay", deployedRevision=None)
     notes = {name: f"{name} release notes" for name in COMPONENTS}
     notes["combined"] = "\n\n".join(f"## {name.title()}\n\n{notes[name]}" for name in COMPONENTS)
-    gates = {f"build{name.title()}" for name in COMPONENTS} | {"buildBridge"}
+    gates = {f"build{name.title()}" for name in COMPONENTS}
     return {
         "schemaVersion": 1, "releaseSet": sha, "status": "candidate", "previousReleaseSet": None,
         "components": components, "agent": {"releaseTag": "v2026.9.21", "version": "0.21.4", "sourceRevision": "d" * 40},
@@ -61,16 +56,20 @@ def receipt(gate, sha):
 def complete(document):
     document["status"] = "complete"
     document["components"]["relay"]["deployedRevision"] = document["components"]["relay"]["sourceRevision"]
-    document["evidence"].extend(receipt(gate, document["releaseSet"]) for gate in [*PUBLISH_GATES.values(), "publishBridge"])
+    document["evidence"].extend(receipt(gate, document["releaseSet"]) for gate in PUBLISH_GATES.values())
     return document
 
 
 class ReleaseSetTests(unittest.TestCase):
     def test_published_manifests_from_before_tal_245_still_validate(self):
-        # Published manifests are immutable; sets released before TAL-245 still record the Web upstreamBase.
+        # Published manifests are immutable; earlier sets may still carry Web's upstreamBase or Relay's retired bridgeImage.
         from cli import VALIDATOR
         legacy = complete(candidate())
         legacy["components"]["web"]["upstreamBase"] = "f" * 40
+        legacy["components"]["relay"]["bridgeImage"] = {
+            "ref": "ghcr.io/maudecode/talaria-feedback-bridge:3.0.0", "digest": "sha256:" + "c" * 64,
+        }
+        legacy["evidence"].extend(receipt(gate, legacy["releaseSet"]) for gate in ("buildBridge", "publishBridge"))
         VALIDATOR.validate(legacy)
         VALIDATOR.validate(complete(candidate()))
         for key, value in (("upstreamBase", "not-a-sha"), ("unexpected", "x")):
@@ -196,13 +195,12 @@ class ReleaseSetTests(unittest.TestCase):
             lambda d: d["components"]["web"].update(image=d["components"]["web"]["image"] + "\n"),
             lambda d: d["components"]["app"].update(tag="app-v1.0.0\n", version="1.0.0\n"),
             lambda d: d["evidence"][0].update(runUrl=d["evidence"][0]["runUrl"] + "\n"),
-            lambda d: d["components"]["relay"].pop("bridgeImage"),
-            lambda d: d["components"]["relay"]["bridgeImage"].update(ref=f"{BRIDGE_IMAGE}:2.0.0"),
-            lambda d: d["components"]["relay"]["bridgeImage"].update(ref=f"{BRIDGE_IMAGE}:sha-0123456789ab"),
-            lambda d: d["components"]["relay"]["bridgeImage"].update(ref="ghcr.io/maudecode/talaria-web:3.0.0"),
-            lambda d: d["components"]["relay"]["bridgeImage"].update(digest="sha256:short"),
-            lambda d: d["components"]["relay"]["bridgeImage"].pop("digest"),
-            lambda d: d.update(evidence=[r for r in d["evidence"] if r["gate"] != "buildBridge"]),
+            lambda d: d["components"]["relay"].update(
+                bridgeImage={"ref": "ghcr.io/maudecode/talaria-feedback-bridge:2.0.0", "digest": "sha256:" + "c" * 64}),
+            lambda d: d["components"]["relay"].update(
+                bridgeImage={"ref": "ghcr.io/maudecode/talaria-web:3.0.0", "digest": "sha256:" + "c" * 64}),
+            lambda d: d["components"]["relay"].update(
+                bridgeImage={"ref": "ghcr.io/maudecode/talaria-feedback-bridge:3.0.0", "digest": "sha256:short"}),
         ]
         for change in changes:
             with self.subTest(change=change):
@@ -217,10 +215,6 @@ class ReleaseSetTests(unittest.TestCase):
             document["evidence"].append(receipt(gate, document["releaseSet"]))
             with self.subTest(gate=gate), self.assertRaisesRegex(ValueError, "cannot contain publication"):
                 validate(document)
-        document = complete(candidate())
-        document["evidence"] = [r for r in document["evidence"] if r["gate"] != "publishBridge"]
-        with self.assertRaisesRegex(ValueError, "missing successful gates: publishBridge"):
-            validate(document)
         document = candidate()
         document["components"]["relay"]["deployedRevision"] = document["releaseSet"]
         with self.assertRaisesRegex(ValueError, "cannot claim"):
@@ -240,13 +234,13 @@ class ReleaseSetTests(unittest.TestCase):
         for name in ("app", "relay"):
             document["components"][name] = deepcopy(previous["components"][name])
         document["components"]["web"].update(tag="web-v2.1.0", version="2.1.0")
-        document["evidence"] = [r for r in document["evidence"] if r["gate"] not in ("buildApp", "buildRelay", "buildBridge")]
+        document["evidence"] = [r for r in document["evidence"] if r["gate"] not in ("buildApp", "buildRelay")]
         self.assertEqual(validate(document, previous), ["web"])
-        # The bridge image ships only with a changed Relay.
+        # Retired bridge gates are never accepted on new release sets.
         for gate in ("buildBridge", "publishBridge"):
             republished = complete(deepcopy(document))
             republished["components"]["relay"] = deepcopy(previous["components"]["relay"])
-            republished["evidence"] = [r for r in republished["evidence"] if r["gate"] not in ("deployRelay", "uploadApp", "publishBridge")]
+            republished["evidence"] = [r for r in republished["evidence"] if r["gate"] not in ("deployRelay", "uploadApp")]
             republished["evidence"].append(receipt(gate, document["releaseSet"]))
             with self.subTest(gate=gate), self.assertRaisesRegex(ValueError, "cannot be republished"):
                 validate(republished, previous)
