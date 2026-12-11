@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A model-provider plugin the Agent refuses to load no longer hides another plugin that offers the same provider.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

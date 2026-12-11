@@ -2073,9 +2073,17 @@
         "[manifestless]"
       ]
     },
-    "tests/test_plugin_providers.py::test_a_hosted_plugin_profile_that_overrides_create_client_reports_its_own_name": {
+    "tests/test_plugin_providers.py::test_a_plugin_profile_that_overrides_create_client_loads_only_where_its_agent_imports_it": {
       "layer": "compatibility",
-      "reason": "Supported-Agent API compatibility: under host isolation a provider profile that overrides create_client reports its own name and setup. Uses the real installed release; the synthetic plugin CLI is never spawned.",
+      "reason": "Supported-Agent API compatibility: a provider profile that overrides create_client loads in-process under its own name, and under host isolation either loads in-process (Agent v1.0.0 and older) or stays a not_loaded manifest row (v1.0.1+ refuses it). Uses the real installed release; the synthetic plugin CLI is never spawned.",
+      "cases": [
+        "[in_process]",
+        "[host]"
+      ]
+    },
+    "tests/test_plugin_providers.py::test_a_refused_client_profile_leaves_a_hosted_plugin_with_the_same_name_its_own": {
+      "layer": "compatibility",
+      "reason": "The real Agent v1.0.1+ host-isolation refusal: a create_client profile it never registers must not count as a second owner of a hosted plugin's provider id. Synthetic plugins; the CLI is never spawned.",
       "cases": [
         ""
       ]
