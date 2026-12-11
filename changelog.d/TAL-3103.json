@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Reviewed plugin catalog installs now refuse plugins that would activate immediately on swap, including default-on model-provider plugins not listed in plugins.disabled.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

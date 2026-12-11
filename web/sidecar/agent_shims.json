@@ -70,6 +70,15 @@
       "tests": [
         "web/sidecar/tests/test_plugin_providers.py"
       ]
+    },
+    {
+      "id": "staged-plugin-active",
+      "lastRequired": "1.0.0",
+      "summary": "Agent v1.0.0 and older have no pm.workspace.staged_plugin_active, so catalog install falls back to enabled_plugin_dirs there.",
+      "tests": [
+        "web/sidecar/tests/probe_plugin_catalog.py",
+        "web/sidecar/tests/test_plugin_catalog_consent.py"
+      ]
     }
   ]
 }

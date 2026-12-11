@@ -19,26 +19,42 @@ def call(method, **params):
     return registry.methods[method](None, {'profile_home': str(home), **params})
 
 from hermes_cli import plugin_catalog as catalog, plugins_cmd as pc, plugins_cmd_catalog as native
+from pm import workspace
 
-repo = home.parent / 'source'
-repo.mkdir()
-def git(*args):
-    return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
-git('init', '-q')
-git('config', 'user.name', 'Synthetic')
-git('config', 'user.email', 'test@example.invalid')
-(repo / 'plugin.yaml').write_text('name: catalog-probe\nversion: 1.0.0\n')
-(repo / '__init__.py').write_text('def register(ctx):\n    pass\n')
-(repo / 'pyproject.toml').write_text('[project]\nname="catalog-probe"\nversion="1.0.0"\ndependencies=[]\n')
-git('add', '.')
-git('commit', '-qm', 'synthetic reviewed package')
-sha = git('rev-parse', 'HEAD')
+def make_repo(dirname, manifest_yaml, deps):
+    repo = home.parent / dirname
+    repo.mkdir()
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
+    git('init', '-q')
+    git('config', 'user.name', 'Synthetic')
+    git('config', 'user.email', 'test@example.invalid')
+    (repo / 'plugin.yaml').write_text(manifest_yaml)
+    (repo / '__init__.py').write_text('def register(ctx):\n    pass\n')
+    deps_toml = ', '.join(json.dumps(d) for d in deps)
+    (repo / 'pyproject.toml').write_text(f'[project]\nname={json.dumps(dirname)}\nversion="1.0.0"\ndependencies=[{deps_toml}]\n')
+    git('add', '.')
+    git('commit', '-qm', 'synthetic reviewed package')
+    return repo, git('rev-parse', 'HEAD')
+
+repo, sha = make_repo('source', 'name: catalog-probe\nversion: 1.0.0\n', [])
+mp_nodeps_repo, mp_nodeps_sha = make_repo(
+    'mp-nodeps', 'name: mp-nodeps\nkind: model-provider\nversion: 1.0.0\n', [])
+mp_deps_repo, mp_deps_sha = make_repo(
+    'mp-withdeps', 'name: mp-withdeps\nkind: model-provider\nversion: 1.0.0\n', ['synthetic-never-install==1'])
+
 entry = catalog.PluginCatalogEntry(name='catalog-probe', repo=repo.as_uri(), sha=sha,
                                    description='Synthetic pinned plugin', maintainer='Fixture', tier='official', category='tools')
-with patch.object(catalog, 'load_catalog_live', return_value=[entry]), \
-     patch.object(native, 'get_live_catalog_entry', return_value=entry), \
+mp_nodeps_entry = catalog.PluginCatalogEntry(name='mp-nodeps', repo=mp_nodeps_repo.as_uri(), sha=mp_nodeps_sha,
+                                             description='Synthetic model-provider plugin', maintainer='Fixture', tier='official', category='providers')
+mp_deps_entry = catalog.PluginCatalogEntry(name='mp-withdeps', repo=mp_deps_repo.as_uri(), sha=mp_deps_sha,
+                                           description='Synthetic model-provider plugin with deps', maintainer='Fixture', tier='official', category='providers')
+entries = {'catalog-probe': entry, 'mp-nodeps': mp_nodeps_entry, 'mp-withdeps': mp_deps_entry}
+
+with patch.object(catalog, 'load_catalog_live', return_value=list(entries.values())), \
+     patch.object(native, 'get_live_catalog_entry', side_effect=lambda name: entries.get(name)), \
      patch.object(native, 'raise_if_removed'):
-    rows = call('plugins.catalog', query='probe', offset=0, limit=20)
+    rows = call('plugins.catalog', query='catalog-probe', offset=0, limit=20)
     assert [r['name'] for r in rows['entries']] == ['catalog-probe'], 'Plugins RPC must expose the reviewed native catalog'
     assert not (home / 'plugins' / 'catalog-probe').exists(), 'A read installed a plugin'
     review = call('plugins.install', name='catalog-probe')
@@ -59,9 +75,35 @@ with patch.object(catalog, 'load_catalog_live', return_value=[entry]), \
     listed = call('plugins.list', selected_providers={})
     installed_row = next(row for row in listed['plugins'] if row['key'] == 'catalog-probe')
     assert installed_row['enabled'] is False, installed_row
-    assert call('plugins.catalog', query='', offset=0, limit=20)['entries'][0]['installed_key'] == 'catalog-probe'
+    assert call('plugins.catalog', query='catalog-probe', offset=0, limit=20)['entries'][0]['installed_key'] == 'catalog-probe'
+    # On Agent v1.0.1+ (which exposes staged_plugin_active), an unlisted kind: model-provider plugin
+    # would activate immediately on swap and must be refused during review before swap (with or without deps).
+    # agent-shim: staged-plugin-active
+    mp_blocked = None
+    if hasattr(workspace, 'staged_plugin_active'):
+        mp_blocked = call('plugins.install', name='mp-nodeps')
+        assert mp_blocked['status'] == 'blocked' and 'activate immediately' in mp_blocked['findings'], mp_blocked
+        assert not (home / 'plugins' / 'mp-nodeps').exists(), 'Default-on model-provider was installed without disabled config'
+        mp_deps_blocked = call('plugins.install', name='mp-withdeps')
+        assert mp_deps_blocked['status'] == 'blocked' and 'activate immediately' in mp_deps_blocked['findings'], mp_deps_blocked
+        assert 'Install declined' not in mp_deps_blocked['findings'], mp_deps_blocked
+        assert not (home / 'plugins' / 'mp-withdeps').exists()
+    # Explicitly disabling both model-provider plugins in profile config allows reviewed disabled install
+    # across all supported Agent releases, without installing declared Python dependencies.
+    (home / 'config.yaml').write_text('plugins:\n  disabled:\n    - mp-nodeps\n    - mp-withdeps\n')
+    from hermes_cli.plugins import get_plugin_manager
+    for mp_name in ('mp-nodeps', 'mp-withdeps'):
+        mp_review = call('plugins.install', name=mp_name)
+        assert mp_review['status'] == 'needs_consent', mp_review
+        mp_installed = call('plugins.install', name=mp_name, consent_token=mp_review['consent_token'])
+        assert mp_installed['status'] == 'installed' and mp_installed['enabled'] is False, mp_installed
+        get_plugin_manager().discover_and_load(force=True)
+        mp_listed = call('plugins.list', selected_providers={})
+        mp_row = next(row for row in mp_listed['plugins'] if row['key'] == mp_name)
+        assert mp_row['enabled'] is False, mp_row
     # Use the native dependency-consent boundary; never run the package resolver for this fixture.
     (repo / 'pyproject.toml').write_text('[project]\nname="dependency-probe"\nversion="1.0.0"\ndependencies=["synthetic-never-install==1"]\n')
     consented, _reason = pc._install_plugin_python_deps({'name': 'dependency-probe'}, repo, pc._console(), assume_yes=False)
     assert consented is False, 'Nonempty dependencies were approved without owner consent'
-print('TYPED_CATALOG=' + json.dumps({'catalog': rows, 'review': review, 'blocked': blocked, 'installed': result}))
+print('TYPED_CATALOG=' + json.dumps({'catalog': rows, 'review': review, 'blocked': blocked, 'installed': result,
+                                     **({'mp_blocked': mp_blocked} if mp_blocked is not None else {})}))

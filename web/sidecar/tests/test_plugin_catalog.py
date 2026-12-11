@@ -22,3 +22,5 @@ def test_native_catalog_install(tmp_path: Path):
     assert outputs['catalog']['supported'] is True
     for key in ('review', 'blocked', 'installed'):
         assert validate(outputs[key], load_schema('plugins.install')) == []
+    if 'mp_blocked' in outputs:
+        assert validate(outputs['mp_blocked'], load_schema('plugins.install')) == []

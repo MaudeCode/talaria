@@ -115,6 +115,82 @@ def test_unknown_or_incompatible_or_selected_plugin_is_not_published(catalog, re
     assert effects == []
 
 
+def test_staged_plugin_active_refuses_default_on_model_provider_until_disabled(catalog, monkeypatch):
+    state, effects, _ = catalog
+    state['manifest'] = {'name': 'probe', 'kind': 'model-provider'}
+    state['tree'] = 'name: probe\nkind: model-provider\n'
+    state['deps'] = ['synthetic-dep==1']
+    disabled: set[str] = set()
+
+    def staged_plugin_active(staged, target):
+        assert staged.is_dir() and target == state['home'] / 'plugins' / 'probe'
+        return 'kind: model-provider' in (staged / 'plugin.yaml').read_text() and target.name not in disabled
+
+    fake_module(monkeypatch, 'pm.workspace',
+                enabled_plugin_dirs=lambda **_: set(),
+                staged_plugin_active=staged_plugin_active)
+
+    blocked = subject.install('probe')
+    assert blocked['status'] == 'blocked'
+    assert 'activate immediately' in blocked['findings']
+    assert effects == []
+
+    # Explicitly disabling the plugin in profile config allows reviewed disabled installation,
+    # even when it declares Python dependencies (which stay unapproved and uninstalled).
+    disabled.add('probe')
+    review = subject.install('probe')
+    assert review['status'] == 'needs_consent'
+    assert 'synthetic-dep==1' in review['findings']
+
+    # Re-enabling between review and confirmation still blocks before swap.
+    disabled.clear()
+    reblocked = subject.install('probe', review['consent_token'])
+    assert reblocked['status'] == 'blocked'
+    assert 'activate immediately' in reblocked['findings']
+    assert effects == []
+
+    disabled.add('probe')
+    review = subject.install('probe')
+    installed = subject.install('probe', review['consent_token'])
+    assert installed['status'] == 'installed' and installed['enabled'] is False
+    assert effects == ['probe']
+
+
+# agent-shim: staged-plugin-active
+@pytest.mark.parametrize('variant', ['with_staged_param', 'installing_only'])
+def test_staged_activation_falls_back_to_enabled_plugin_dirs(catalog, monkeypatch, variant):
+    state, effects, _ = catalog
+    target_dir = state['home'] / 'plugins' / 'probe'
+    seen = []
+
+    if variant == 'with_staged_param':
+        def enabled_plugin_dirs(*, installing=None, staged=None):
+            seen.append((installing, staged))
+            return [target_dir] if state['selected'] else []
+    else:
+        def enabled_plugin_dirs(*, installing=None):
+            seen.append((installing, None))
+            return [target_dir] if state['selected'] else []
+
+    fake_module(monkeypatch, 'pm.workspace', enabled_plugin_dirs=enabled_plugin_dirs)
+
+    state['selected'] = True
+    blocked = subject.install('probe')
+    assert blocked['status'] == 'blocked'
+    assert 'activate immediately' in blocked['findings']
+    assert effects == []
+    assert len(seen) == 1 and seen[0][0] == target_dir
+    if variant == 'with_staged_param':
+        assert seen[0][1] is not None and seen[0][1].is_dir()
+
+    state['selected'] = False
+    review = subject.install('probe')
+    assert review['status'] == 'needs_consent'
+    installed = subject.install('probe', review['consent_token'])
+    assert installed['status'] == 'installed' and installed['enabled'] is False
+    assert effects == ['probe']
+
+
 def test_read_is_bounded_searchable_and_uses_installer_identity(catalog):
     state, effects, Entry = catalog
     state['entries'] += [Entry(name='alpha'), Entry(name='omega', category='memory')]
