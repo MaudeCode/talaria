@@ -21,9 +21,9 @@ extension SessionListMutationTests {
             XCTAssertTrue(loaded)
             for _ in 0..<10 {
                 XCTAssertEqual(viewModel.visibleSessions(searchText: "", selectedProjectID: nil).count, 2_000)
-                let groups = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
-                XCTAssertEqual(groups.scheduled.count, 1_000)
-                XCTAssertEqual(groups.webhook.count, 1_000)
+                let groups = viewModel.sidebarSections(searchText: "", selectedProjectID: nil)
+                XCTAssertEqual(groups["scheduled"].sessions.count, 1_000)
+                XCTAssertEqual(groups["webhook"].sessions.count, 1_000)
                 XCTAssertTrue(groups.ordinary.isEmpty)
             }
             XCTAssertEqual(visits, change * 2_000, "Repeated display reads must reuse one filter pass per rows change")
@@ -46,23 +46,23 @@ extension SessionListMutationTests {
         viewModel.sessionFilterDidVisit = { visits += 1 }
 
         XCTAssertEqual(viewModel.visibleSessions(searchText: "", selectedProjectID: nil).count, 4)
-        let searched = viewModel.scheduledSessionGroups(searchText: "needle", selectedProjectID: nil)
+        let searched = viewModel.sidebarSections(searchText: "needle", selectedProjectID: nil)
         XCTAssertEqual(searched.ordinary.compactMap(\.sessionId), ["ordinary", "other-project"])
-        XCTAssertEqual(searched.scheduled.compactMap(\.sessionId), ["cron"])
-        XCTAssertTrue(searched.webhook.isEmpty)
-        XCTAssertEqual(viewModel.scheduledSessionGroups(searchText: "  NEEDLE  ", selectedProjectID: nil), searched)
+        XCTAssertEqual(searched["scheduled"].sessions.compactMap(\.sessionId), ["cron"])
+        XCTAssertTrue(searched["webhook"].sessions.isEmpty)
+        XCTAssertEqual(viewModel.sidebarSections(searchText: "  NEEDLE  ", selectedProjectID: nil), searched)
         XCTAssertEqual(visits, 8, "Equivalent normalized queries must reuse the stored result")
 
-        let project = viewModel.scheduledSessionGroups(searchText: "needle", selectedProjectID: "a")
+        let project = viewModel.sidebarSections(searchText: "needle", selectedProjectID: "a")
         XCTAssertEqual(project.ordinary.compactMap(\.sessionId), ["ordinary"])
-        XCTAssertEqual(project.scheduled.compactMap(\.sessionId), ["cron"])
-        let hidden = viewModel.scheduledSessionGroups(
+        XCTAssertEqual(project["scheduled"].sessions.compactMap(\.sessionId), ["cron"])
+        let hidden = viewModel.sidebarSections(
             searchText: "needle", selectedProjectID: "a",
             automatedVisibility: AutomatedSessionVisibility(showsCron: false, showsCli: true)
         )
         XCTAssertEqual(hidden.ordinary.compactMap(\.sessionId), ["ordinary"])
-        XCTAssertTrue(hidden.scheduled.isEmpty)
-        XCTAssertEqual(hidden.totalScheduledCount, 0)
+        XCTAssertTrue(hidden["scheduled"].sessions.isEmpty)
+        XCTAssertEqual(hidden["scheduled"].totalCount, 0)
         XCTAssertEqual(visits, 16)
     }
 
@@ -77,22 +77,22 @@ extension SessionListMutationTests {
             """, for: request)
         }
         await viewModel.load()
-        _ = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
+        _ = viewModel.sidebarSections(searchText: "", selectedProjectID: nil)
         let changed = expectation(description: "A cache hit keeps observing subsequent server changes")
         let cached = withObservationTracking {
-            viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
+            viewModel.sidebarSections(searchText: "", selectedProjectID: nil)
         } onChange: {
             changed.fulfill()
         }
-        XCTAssertEqual(cached.totalScheduledCount, 1)
-        XCTAssertFalse(cached.scheduledCountIsPartial)
+        XCTAssertEqual(cached["scheduled"].totalCount, 1)
+        XCTAssertFalse(cached["scheduled"].countIsPartial)
 
         await viewModel.load()
         await fulfillment(of: [changed], timeout: 10)
-        let refreshed = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
-        XCTAssertEqual(refreshed.scheduled.first?.title, "Job 2")
-        XCTAssertEqual(refreshed.totalScheduledCount, 2)
-        XCTAssertTrue(refreshed.scheduledCountIsPartial)
+        let refreshed = viewModel.sidebarSections(searchText: "", selectedProjectID: nil)
+        XCTAssertEqual(refreshed["scheduled"].sessions.first?.title, "Job 2")
+        XCTAssertEqual(refreshed["scheduled"].totalCount, 2)
+        XCTAssertTrue(refreshed["scheduled"].countIsPartial)
     }
 
     /// The server classifies every row (`source_kind`, TAL-310); the app reads that kind and
@@ -117,7 +117,7 @@ extension SessionListMutationTests {
     }
 
     /// An older server sends no `source_kind`: the row is ordinary. A kind this build
-    /// does not know is `.other`, also ordinary.
+    /// does not know is `.other`, which the CLI switch lists (TAL-3122).
     func testSourceKindDecodesAbsentAndUnknownValuesAsOrdinary() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -126,7 +126,7 @@ extension SessionListMutationTests {
         XCTAssertFalse(absent.isCronSession)
         let unknown = try decoder.decode(SessionSummary.self, from: Data(#"{"session_id":"s","source_kind":"future_kind"}"#.utf8))
         XCTAssertEqual(unknown.sourceKind, .other)
-        XCTAssertTrue(AutomatedSessionVisibility(showsCron: false, showsCli: false).shows(unknown))
+        XCTAssertTrue(AutomatedSessionVisibility(showsCron: false, showsCli: true).shows(unknown))
     }
 
     func testAutomatedVisibilityShowAllKeepsEveryKind() {
@@ -206,7 +206,7 @@ extension SessionListMutationTests {
     }
 
     @MainActor
-    func testScheduledSessionGroupsSeparatesAndCapsNewestNonArchivedCronSessions() async throws {
+    func testSessionSidebarSectionsSeparatesAndCapsNewestNonArchivedCronSessions() async throws {
         let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
@@ -226,26 +226,21 @@ extension SessionListMutationTests {
             """))
 
         await viewModel.load()
-        let groups = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
+        let groups = viewModel.sidebarSections(searchText: "", selectedProjectID: nil)
 
         XCTAssertEqual(groups.ordinary.compactMap(\.sessionId), ["ordinary"])
-        XCTAssertEqual(groups.totalScheduledCount, 7)
+        XCTAssertEqual(groups["scheduled"].totalCount, 7)
         XCTAssertEqual(
-            groups.scheduled.compactMap(\.sessionId),
+            groups["scheduled"].sessions.compactMap(\.sessionId),
             ["cron_7", "cron_6", "cron_5", "cron_4", "cron_3", "cron_2", "cron_1"]
         )
-        XCTAssertEqual(
-            groups.scheduledPreview.compactMap(\.sessionId),
-            ["cron_7", "cron_6", "cron_5", "cron_4", "cron_3"]
-        )
-        XCTAssertTrue(groups.hasAdditionalScheduledSessions)
-        XCTAssertTrue(groups.showsDisclosure(isSearchActive: false))
+        XCTAssertTrue(groups["scheduled"].showsDisclosure(isSearchActive: false))
     }
 
     /// The server files each row under its `sidebar_group` and counts each group; its 200-row window would make a
     /// loaded-row count stop at 200 (TAL-482).
     @MainActor
-    func testScheduledSessionGroupsShowServerCountsOverLoadedRows() async throws {
+    func testSessionSidebarSectionsShowServerCountsOverLoadedRows() async throws {
         let viewModel = try makeViewModel { request in
             apiTestJSONResponse("""
             {
@@ -263,26 +258,26 @@ extension SessionListMutationTests {
         }
 
         await viewModel.load()
-        let groups = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
+        let groups = viewModel.sidebarSections(searchText: "", selectedProjectID: nil)
 
-        XCTAssertEqual(groups.totalScheduledCount, 200)
-        XCTAssertTrue(groups.scheduledCountIsPartial)
-        XCTAssertEqual(groups.totalWebhookCount, 3)
-        XCTAssertFalse(groups.webhookCountIsPartial)
-        XCTAssertEqual(groups.scheduled.compactMap(\.sessionId), ["cron_2", "cron_1"])
-        XCTAssertEqual(groups.webhook.compactMap(\.sessionId), ["hook-1"])
+        XCTAssertEqual(groups["scheduled"].totalCount, 200)
+        XCTAssertTrue(groups["scheduled"].countIsPartial)
+        XCTAssertEqual(groups["webhook"].totalCount, 3)
+        XCTAssertFalse(groups["webhook"].countIsPartial)
+        XCTAssertEqual(groups["scheduled"].sessions.compactMap(\.sessionId), ["cron_2", "cron_1"])
+        XCTAssertEqual(groups["webhook"].sessions.compactMap(\.sessionId), ["hook-1"])
         XCTAssertEqual(groups.ordinary, [])
 
-        let hidden = viewModel.scheduledSessionGroups(
+        let hidden = viewModel.sidebarSections(
             searchText: "",
             selectedProjectID: nil,
             automatedVisibility: AutomatedSessionVisibility(showsCron: false, showsCli: true, showsWebhook: true, showsClaudeCode: true)
         )
-        XCTAssertEqual(hidden.totalScheduledCount, 0)
+        XCTAssertEqual(hidden["scheduled"].totalCount, 0)
     }
 
     @MainActor
-    func testScheduledSessionGroupsRespectCronVisibilityAndSearchWithoutCappingMatches() async throws {
+    func testSessionSidebarSectionsRespectCronVisibilityAndSearchWithoutCappingMatches() async throws {
         let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
@@ -300,32 +295,32 @@ extension SessionListMutationTests {
             """))
 
         await viewModel.load()
-        let matches = viewModel.scheduledSessionGroups(searchText: "needle", selectedProjectID: nil)
+        let matches = viewModel.sidebarSections(searchText: "needle", selectedProjectID: nil)
         XCTAssertEqual(matches.ordinary.compactMap(\.sessionId), ["ordinary"])
-        XCTAssertEqual(matches.scheduled.count, 6)
-        XCTAssertEqual(matches.totalScheduledCount, 6)
-        XCTAssertTrue(matches.showsDisclosure(isSearchActive: true))
+        XCTAssertEqual(matches["scheduled"].sessions.count, 6)
+        XCTAssertEqual(matches["scheduled"].totalCount, 6)
+        XCTAssertTrue(matches["scheduled"].showsDisclosure(isSearchActive: true))
 
-        let noScheduledMatches = viewModel.scheduledSessionGroups(
+        let noScheduledMatches = viewModel.sidebarSections(
             searchText: "ordinary",
             selectedProjectID: nil
         )
-        XCTAssertFalse(noScheduledMatches.showsDisclosure(isSearchActive: true))
-        XCTAssertTrue(noScheduledMatches.showsDisclosure(isSearchActive: false))
+        XCTAssertFalse(noScheduledMatches["scheduled"].showsDisclosure(isSearchActive: true))
+        XCTAssertTrue(noScheduledMatches["scheduled"].showsDisclosure(isSearchActive: false))
 
-        let hidden = viewModel.scheduledSessionGroups(
+        let hidden = viewModel.sidebarSections(
             searchText: "",
             selectedProjectID: nil,
             automatedVisibility: AutomatedSessionVisibility(showsCron: false, showsCli: true)
         )
-        XCTAssertTrue(hidden.scheduled.isEmpty)
-        XCTAssertEqual(hidden.totalScheduledCount, 0)
+        XCTAssertTrue(hidden["scheduled"].sessions.isEmpty)
+        XCTAssertEqual(hidden["scheduled"].totalCount, 0)
         XCTAssertEqual(hidden.ordinary.compactMap(\.sessionId), ["ordinary"])
-        XCTAssertFalse(hidden.showsDisclosure(isSearchActive: false))
+        XCTAssertFalse(hidden["scheduled"].showsDisclosure(isSearchActive: false))
     }
 
     @MainActor
-    func testScheduledSessionGroupsApplyProjectFilterToScheduledAndOrdinaryRows() async throws {
+    func testSessionSidebarSectionsApplyProjectFilterToScheduledAndOrdinaryRows() async throws {
         let viewModel = try makeViewModel(handler: expectRequest(path: "/api/sessions", reply: """
             {
               "sessions": [
@@ -340,16 +335,16 @@ extension SessionListMutationTests {
             """))
 
         await viewModel.load()
-        let groups = viewModel.scheduledSessionGroups(
+        let groups = viewModel.sidebarSections(
             searchText: "",
             selectedProjectID: "project-1"
         )
 
         XCTAssertEqual(groups.ordinary.compactMap(\.sessionId), ["ordinary-1"])
-        XCTAssertEqual(groups.scheduled.compactMap(\.sessionId), ["cron_1"])
+        XCTAssertEqual(groups["scheduled"].sessions.compactMap(\.sessionId), ["cron_1"])
         // The badge is intentionally global even when rows are project-filtered:
         // issue #125 requires the total number of non-archived scheduled sessions.
-        XCTAssertEqual(groups.totalScheduledCount, 2)
+        XCTAssertEqual(groups["scheduled"].totalCount, 2)
     }
 
     @MainActor
@@ -374,23 +369,18 @@ extension SessionListMutationTests {
             """))
 
         await viewModel.load()
-        let groups = viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
+        let groups = viewModel.sidebarSections(searchText: "", selectedProjectID: nil)
 
         XCTAssertEqual(groups.ordinary.compactMap(\.sessionId), ["ordinary"])
-        XCTAssertEqual(groups.scheduled.compactMap(\.sessionId), ["cron_1"])
-        XCTAssertEqual(groups.totalWebhookCount, 7)
+        XCTAssertEqual(groups["scheduled"].sessions.compactMap(\.sessionId), ["cron_1"])
+        XCTAssertEqual(groups["webhook"].totalCount, 7)
         XCTAssertEqual(
-            groups.webhook.compactMap(\.sessionId),
+            groups["webhook"].sessions.compactMap(\.sessionId),
             ["webhook_7", "webhook_6", "webhook_5", "webhook_4", "webhook_3", "webhook_2", "webhook_1"]
         )
-        XCTAssertEqual(
-            groups.webhookPreview.compactMap(\.sessionId),
-            ["webhook_7", "webhook_6", "webhook_5", "webhook_4", "webhook_3"]
-        )
-        XCTAssertTrue(groups.hasAdditionalWebhookSessions)
-        XCTAssertTrue(groups.showsWebhookDisclosure(isSearchActive: false))
+        XCTAssertTrue(groups["webhook"].showsDisclosure(isSearchActive: false))
 
-        let hiddenGroups = viewModel.scheduledSessionGroups(
+        let hiddenGroups = viewModel.sidebarSections(
             searchText: "",
             selectedProjectID: nil,
             automatedVisibility: AutomatedSessionVisibility(
@@ -400,9 +390,9 @@ extension SessionListMutationTests {
             )
         )
         XCTAssertEqual(hiddenGroups.ordinary.compactMap(\.sessionId), ["ordinary"])
-        XCTAssertTrue(hiddenGroups.webhook.isEmpty)
-        XCTAssertEqual(hiddenGroups.totalWebhookCount, 0)
-        XCTAssertFalse(hiddenGroups.showsWebhookDisclosure(isSearchActive: false))
+        XCTAssertTrue(hiddenGroups["webhook"].sessions.isEmpty)
+        XCTAssertEqual(hiddenGroups["webhook"].totalCount, 0)
+        XCTAssertFalse(hiddenGroups["webhook"].showsDisclosure(isSearchActive: false))
     }
 
     @MainActor
@@ -420,22 +410,22 @@ extension SessionListMutationTests {
             """))
 
         await viewModel.load()
-        let matches = viewModel.scheduledSessionGroups(
+        let matches = viewModel.sidebarSections(
             searchText: "needle",
             selectedProjectID: "project-1"
         )
 
         XCTAssertEqual(matches.ordinary.compactMap(\.sessionId), ["ordinary-1"])
-        XCTAssertEqual(matches.webhook.compactMap(\.sessionId), ["webhook-1"])
-        XCTAssertEqual(matches.totalWebhookCount, 2)
-        XCTAssertTrue(matches.showsWebhookDisclosure(isSearchActive: true))
+        XCTAssertEqual(matches["webhook"].sessions.compactMap(\.sessionId), ["webhook-1"])
+        XCTAssertEqual(matches["webhook"].totalCount, 2)
+        XCTAssertTrue(matches["webhook"].showsDisclosure(isSearchActive: true))
 
-        let noWebhookMatches = viewModel.scheduledSessionGroups(
+        let noWebhookMatches = viewModel.sidebarSections(
             searchText: "ordinary",
             selectedProjectID: "project-1"
         )
-        XCTAssertFalse(noWebhookMatches.showsWebhookDisclosure(isSearchActive: true))
-        XCTAssertTrue(noWebhookMatches.showsWebhookDisclosure(isSearchActive: false))
+        XCTAssertFalse(noWebhookMatches["webhook"].showsDisclosure(isSearchActive: true))
+        XCTAssertTrue(noWebhookMatches["webhook"].showsDisclosure(isSearchActive: false))
     }
 
     @MainActor

@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Choose how each chat source shows in the iOS sidebar: hidden, in its own expandable section, or in Recents, for built-in sources and plugins alike.",
+      "highlight": true,
+      "components": ["app"],
+      "announcement": {
+        "title": "Per-source sidebar display",
+        "description": "Hide, group into expandable sections, or show inline any built-in or plugin chat source in Settings.",
+        "icon": "settings"
+      }
+    }
+  ]
+}

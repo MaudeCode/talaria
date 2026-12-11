@@ -306,15 +306,46 @@ public final class ServerSettingsStore {
         return save("max_tokens", \.maxTokens, text.isEmpty ? nil : Int(text))
     }
 
-    private func save<Value: Encodable>(
+    /// TAL-3122: shows the source's new mode at once (optimistic update with rollback) and tells the session list, which
+    /// regroups or hides the source's rows until its next list read after the write settles.
+    @discardableResult
+    public func setSidebarSourceDisplay(sourceID: String, mode: SidebarSourceDisplayMode) -> Task<Void, Never> {
+        let title = settings?.sidebarSources?.first { $0.id == sourceID }?.label ?? sourceID
+        let write = save("sidebar_source_display:\(sourceID)", ["sidebar_source_display": [sourceID: mode]]) { settings in
+            guard let index = settings.sidebarSources?.firstIndex(where: { $0.id == sourceID }) else { return }
+            settings.sidebarSources?[index].mode = mode
+        }
+        let server = client.baseURL
+        let writeID = UUID()
+        func announce(settled: Bool) {
+            let change = SidebarSourceDisplayChange(
+                sourceID: sourceID, mode: mode, title: title, settled: settled, writeID: writeID
+            )
+            NotificationCenter.default.post(name: .talariaSidebarSourceDisplayChanged, object: server,
+                                            userInfo: [SidebarSourceDisplayChange.userInfoKey: change])
+        }
+        announce(settled: false)
+        return Task {
+            await write.value
+            announce(settled: true)
+        }
+    }
+
+    private func save<Value: Encodable & Sendable>(
         _ key: String, _ path: WritableKeyPath<SettingsResponse, Value>, _ value: Value
     ) -> Task<Void, Never> {
+        save(key, [key: value]) { $0[keyPath: path] = value }
+    }
+
+    private func save<Body: Encodable & Sendable>(
+        _ key: String, _ body: Body, apply: @escaping (inout SettingsResponse) -> Void
+    ) -> Task<Void, Never> {
         let id = UUID()
-        overrides[key] = (id, { $0[keyPath: path] = value })
+        overrides[key] = (id, apply)
         generation += 1
         isLoading = false
         return enqueueWrite(id, snapshot: \.confirmedSettings) {
-            try await self.client.send(endpoint: .settings, method: "POST", body: [key: value])
+            try await self.client.send(endpoint: .settings, method: "POST", body: body)
         } reconcile: {
             try await self.client.settings()
         }

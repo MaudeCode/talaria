@@ -26262,6 +26262,8 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
     [1]: SessionSummary
       sessionId: "tal306-pinned-old"
       title: "Pinned chat"
@@ -26311,6 +26313,8 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
     [2]: SessionSummary
       sessionId: "tal306-streaming"
       title: "Streaming chat"
@@ -26360,6 +26364,8 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
     [3]: SessionSummary
       sessionId: "tal306-newest"
       title: "Newest idle chat"
@@ -26409,6 +26415,8 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
     [4]: SessionSummary
       sessionId: "tal306-created-only"
       title: "Chat with only a creation time"
@@ -26458,6 +26466,8 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
     [5]: SessionSummary
       sessionId: "tal306-tie"
       title: "Tie with the created-only chat"
@@ -26507,6 +26517,8 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
     [6]: SessionSummary
       sessionId: "tal306-updated-only"
       title: "Chat with no message time"
@@ -26556,6 +26568,8 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
     [7]: SessionSummary
       sessionId: "tal306-old"
       title: "Oldest chat"
@@ -26605,11 +26619,14 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
   cliCount: nil
   archivedCount: nil
   automatedSessionCounts: nil
   agentStorage: nil
   sidebarGroups: nil
+  drivesSourceDisplay: false
   serverTime: nil
   serverTz: nil
 ## nested_session_list
@@ -26664,6 +26681,8 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
     [1]: SessionSummary
       sessionId: "tal1151-child"
       title: "Subagent Session"
@@ -26713,6 +26732,8 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
     [2]: SessionSummary
       sessionId: "tal1151-orphan"
       title: "Subagent Session"
@@ -26762,11 +26783,14 @@ SessionsResponse
       matchPreview: nil
       matchMessageIdx: nil
       attention: nil
+      sourceDisplayId: nil
+      visibilitySetting: nil
   cliCount: nil
   archivedCount: nil
   automatedSessionCounts: nil
   agentStorage: nil
   sidebarGroups: nil
+  drivesSourceDisplay: false
   serverTime: nil
   serverTz: nil
 ## pending_steers_session.events.0.data

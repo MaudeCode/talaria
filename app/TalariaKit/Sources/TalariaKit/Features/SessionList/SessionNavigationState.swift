@@ -16,7 +16,7 @@ public enum SessionNavigationDestination: Hashable, Identifiable, Sendable {
     /// while they are on screen (TAL-434).
     public var showsSessionListRows: Bool {
         switch self {
-        case .utility(.scheduled), .utility(.webhook):
+        case .utility(.scheduled), .utility(.webhook), .utility(.sessionGroup):
             return true
         default:
             return false

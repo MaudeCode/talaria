@@ -127,6 +127,12 @@ final class ContractReadinessTests: APIClientTestCase {
                 ]
             ),
             .init(
+                name: "session search within a server-driven sidebar",
+                endpoint: .sessionsSearch(query: "billing plan", content: true, depth: 5, sidebarRows: true),
+                path: "/api/sessions/search",
+                query: ["q": "billing plan", "content": "1", "depth": "5", "include_archived": "0"]
+            ),
+            .init(
                 name: "session detail",
                 endpoint: .session(id: "session-123", includeMessages: true, messageLimit: 50, messageBefore: 100),
                 path: "/api/session",

@@ -9,6 +9,7 @@ struct NavigationSettingsView: View {
     @AppStorage private var showsClaudeCodeSessions: Bool
     @AppStorage(SessionRowDisplaySettings.showSubagentSessionsKey)
     private var showsSubagentSessions = SessionRowDisplaySettings.defaultShowsSubagentSessions
+    @Environment(ServerSettingsStore.self) private var store: ServerSettingsStore?
 
     init(server: URL) {
         _showsCliSessions = AppStorage(
@@ -62,30 +63,28 @@ struct NavigationSettingsView: View {
             }
 
             SettingsSection(title: String(localized: "Included chats")) {
-                SettingsToggleRow(
-                    title: SettingsIndex.navigationCronSessions.title,
-                    systemImage: "clock.arrow.2.circlepath",
-                    isOn: $showsCronSessions
-                )
-
-                SettingsToggleRow(
-                    title: SettingsIndex.navigationWebhookSessions.title,
-                    systemImage: "bolt.horizontal.circle",
-                    isOn: $showsWebhookSessions
-                )
-
-                SettingsToggleRow(
-                    title: SettingsIndex.navigationCLISessions.title,
-                    systemImage: "terminal",
-                    isOn: $showsCliSessions
-                )
-
-                SettingsToggleRow(
-                    title: SettingsIndex.navigationClaudeCodeSessions.title,
-                    systemImage: "chevron.left.forwardslash.chevron.right",
-                    isOn: $showsClaudeCodeSessions
-                )
-                .disabled(!showsCliSessions)
+                if let sources = store?.settings?.sidebarSources {
+                    // TAL-3122: the server lists every outside source, discovered plugins included, and applies each
+                    // one's mode to the sidebar it sends.
+                    ForEach(sources) { source in
+                        SettingsPickerRow(
+                            title: source.label,
+                            systemImage: SidebarSourceIcon.systemImage(for: source.id),
+                            selection: Binding(
+                                get: { source.mode },
+                                set: { store?.setSidebarSourceDisplay(sourceID: source.id, mode: $0) }
+                            ),
+                            accessibilityIdentifier: "settings-navigation-source-\(source.id)"
+                        ) {
+                            Text("Hidden").tag(SidebarSourceDisplayMode.hidden)
+                            Text("Expandable section").tag(SidebarSourceDisplayMode.grouped)
+                            Text("In Recents").tag(SidebarSourceDisplayMode.inline)
+                        }
+                    }
+                } else if store == nil || store?.settings != nil {
+                    // Only an older server, which lists no sources, leaves these to the App's own switches.
+                    legacySourceToggles
+                }
 
                 SettingsToggleRow(
                     title: SettingsIndex.navigationSubagentSessions.title,
@@ -104,6 +103,37 @@ struct NavigationSettingsView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+extension NavigationSettingsView {
+    /// The App's own switches, which an older server without `sidebar_sources` leaves filtering the list.
+    @ViewBuilder
+    private var legacySourceToggles: some View {
+        SettingsToggleRow(
+            title: SettingsIndex.navigationCronSessions.title,
+            systemImage: SidebarSourceIcon.systemImage(for: "cron"),
+            isOn: $showsCronSessions
+        )
+
+        SettingsToggleRow(
+            title: SettingsIndex.navigationWebhookSessions.title,
+            systemImage: SidebarSourceIcon.systemImage(for: "webhook"),
+            isOn: $showsWebhookSessions
+        )
+
+        SettingsToggleRow(
+            title: SettingsIndex.navigationCLISessions.title,
+            systemImage: SidebarSourceIcon.systemImage(for: "cli"),
+            isOn: $showsCliSessions
+        )
+
+        SettingsToggleRow(
+            title: SettingsIndex.navigationClaudeCodeSessions.title,
+            systemImage: SidebarSourceIcon.systemImage(for: "claude_code"),
+            isOn: $showsClaudeCodeSessions
+        )
+        .disabled(!showsCliSessions)
     }
 }
 

@@ -141,17 +141,17 @@ extension SessionListMutationTests {
         }
         let relaunch = SessionListViewModel(server: server, client: relaunchClient, responseCache: cache)
         relaunch.paintCachedStateIfEmpty(modelContext: context)
-        let painted = relaunch.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
-        XCTAssertEqual(painted.totalScheduledCount, 240)
-        XCTAssertTrue(painted.scheduledCountIsPartial)
-        XCTAssertEqual(painted.totalWebhookCount, 3)
-        XCTAssertTrue(painted.showsDisclosure(isSearchActive: false))
-        XCTAssertTrue(painted.showsWebhookDisclosure(isSearchActive: false))
+        let painted = relaunch.sidebarSections(searchText: "", selectedProjectID: nil)
+        XCTAssertEqual(painted["scheduled"].totalCount, 240)
+        XCTAssertTrue(painted["scheduled"].countIsPartial)
+        XCTAssertEqual(painted["webhook"].totalCount, 3)
+        XCTAssertTrue(painted["scheduled"].showsDisclosure(isSearchActive: false))
+        XCTAssertTrue(painted["webhook"].showsDisclosure(isSearchActive: false))
 
         await relaunch.load(modelContext: context)
-        let live = relaunch.scheduledSessionGroups(searchText: "", selectedProjectID: nil)
-        XCTAssertEqual(live.totalScheduledCount, 1, "The server's answer replaces the cached counts")
-        XCTAssertEqual(live.totalWebhookCount, 0)
+        let live = relaunch.sidebarSections(searchText: "", selectedProjectID: nil)
+        XCTAssertEqual(live["scheduled"].totalCount, 1, "The server's answer replaces the cached counts")
+        XCTAssertEqual(live["webhook"].totalCount, 0)
     }
 
     /// A list that was in flight across a profile switch keeps its storage state out of the new profile's cache.

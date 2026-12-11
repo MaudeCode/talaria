@@ -7,6 +7,8 @@ public enum AppSection: Hashable, Sendable {
     case archived
     case scheduled
     case webhook
+    /// TAL-3122: another collapsible sidebar group's chats, by its `sidebar_groups` kind and caption.
+    case sessionGroup(kind: String, title: String)
     case memory
     case skills
     case tasks
@@ -21,6 +23,7 @@ public enum AppSection: Hashable, Sendable {
         case .archived: String(localized: "Archived Chats")
         case .scheduled: String(localized: "Scheduled sessions")
         case .webhook: String(localized: "Webhook sessions")
+        case .sessionGroup(_, let title): title
         case .memory: String(localized: "Memory")
         case .skills: String(localized: "Skills")
         case .tasks: String(localized: "Tasks")
@@ -42,6 +45,7 @@ public enum AppSection: Hashable, Sendable {
         case .archived: self = .archived
         case .scheduled: self = .scheduled
         case .webhook: self = .webhook
+        case .sessionGroup(let kind, let title): self = .sessionGroup(kind: kind, title: title)
         }
     }
 }

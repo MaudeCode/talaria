@@ -21,17 +21,19 @@ extension APIClient {
         )
     }
 
-    /// With `visibility`, the server searches the sidebar rows those toggles and
-    /// `projectID` select (TAL-308); without it, every stored session.
+    /// With `visibility` or `sidebarRows`, the server searches the sidebar rows `projectID` and those toggles, or its
+    /// own source settings (TAL-3122), select (TAL-308); without either, every stored session.
     public func searchSessions(
         query: String,
         projectID: String? = nil,
         visibility: AutomatedSessionVisibility? = nil,
+        sidebarRows: Bool = false,
         content: Bool = true,
         depth: Int = 5
     ) async throws -> SessionSearchResponse {
         try await send(
-            endpoint: .sessionsSearch(query: query, content: content, depth: depth, projectID: projectID, visibility: visibility),
+            endpoint: .sessionsSearch(query: query, content: content, depth: depth, projectID: projectID, visibility: visibility,
+                                      sidebarRows: sidebarRows),
             method: "GET"
         )
     }

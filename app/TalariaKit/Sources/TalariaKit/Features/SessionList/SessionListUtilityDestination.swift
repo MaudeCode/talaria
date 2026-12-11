@@ -17,6 +17,8 @@ public enum SessionListUtilityDestination: Hashable, Identifiable, Sendable {
     case archived
     case scheduled
     case webhook
+    /// TAL-3122: the chats of one other collapsible sidebar group, by its `sidebar_groups` kind and caption.
+    case sessionGroup(kind: String, title: String)
     /// TAL-1966: the Decisions list, and one review pushed once above the current root (its push alert).
     case decisions
     case decisionReview(String)
@@ -25,10 +27,19 @@ public enum SessionListUtilityDestination: Hashable, Identifiable, Sendable {
 
     public var id: Self { self }
 
+    /// The page a collapsible sidebar group's View all opens; Scheduled and Webhook keep their own (TAL-3122).
+    public static func groupedSessions(kind: String, title: String) -> Self {
+        switch kind {
+        case "scheduled": .scheduled
+        case "webhook": .webhook
+        default: .sessionGroup(kind: kind, title: title)
+        }
+    }
+
     /// Archived, scheduled and webhook are lists of chats; the rest are app sections.
     public var listsSessions: Bool {
         switch self {
-        case .archived, .scheduled, .webhook:
+        case .archived, .scheduled, .webhook, .sessionGroup:
             return true
         default:
             return false

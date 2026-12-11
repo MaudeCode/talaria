@@ -13,7 +13,8 @@ public enum Endpoint: Sendable {
         archivedLimit: Int? = nil,
         visibility: AutomatedSessionVisibility? = nil
     )
-    case sessionsSearch(query: String, content: Bool, depth: Int, projectID: String? = nil, visibility: AutomatedSessionVisibility? = nil)
+    case sessionsSearch(query: String, content: Bool, depth: Int, projectID: String? = nil, visibility: AutomatedSessionVisibility? = nil,
+                        sidebarRows: Bool = false)
     case sessionFind(id: String, query: String)
     case session(id: String, includeMessages: Bool, messageLimit: Int?, messageBefore: Int?, expandRenderable: Bool = false)
     case anchorScene(sessionID: String, messageRef: String?, messageIndex: Int, before: Int, limit: Int)
@@ -478,7 +479,7 @@ public enum Endpoint: Sendable {
             }
 
             return items
-        case let .sessionsSearch(query, content, depth, projectID, visibility):
+        case let .sessionsSearch(query, content, depth, projectID, visibility, sidebarRows):
             var items = [
                 URLQueryItem(name: "q", value: query),
                 URLQueryItem(name: "content", value: content ? "1" : "0"),
@@ -488,8 +489,11 @@ public enum Endpoint: Sendable {
             if let projectID {
                 items.append(URLQueryItem(name: "project_id", value: projectID))
             }
-            if let visibility {
+            // TAL-3122: a server that drives source display searches its own sidebar's rows without switches.
+            if sidebarRows || visibility != nil {
                 items.append(URLQueryItem(name: "include_archived", value: "0"))
+            }
+            if let visibility {
                 items.append(URLQueryItem(name: "show_cli_sessions", value: visibility.showsCli ? "1" : "0"))
                 items.append(URLQueryItem(name: "show_claude_code_sessions", value: visibility.showsClaudeCode ? "1" : "0"))
                 items.append(URLQueryItem(name: "show_cron_sessions", value: visibility.showsCron ? "1" : "0"))

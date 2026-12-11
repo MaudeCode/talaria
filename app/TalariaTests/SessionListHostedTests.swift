@@ -712,6 +712,56 @@ final class SessionListHostedTests: XCTestCase {
         }
     }
 
+    /// TAL-3122: a plugin source the server groups opens as a collapsed sidebar section of its own, and Settings ›
+    /// Navigation offers its display choice in place of the older servers' switches.
+    func testAPluginSourceIsACollapsedSidebarGroupWithItsOwnNavigationPicker() async throws {
+        let fixture = try FixtureApp([UITestFixtureEnvironment.sidebarSourcesArgument], for: self)
+        // Tall enough that Settings › Navigation realizes every row without scrolling while its settings load.
+        let window = try hostWindow(fixture.sessionList(), size: CGSize(width: 390, height: 1600))
+        try await openSidebar(in: window)
+        let isCowtailRow: (NSObject) -> Bool = { $0.accessibilityLabel?.hasPrefix("Fixture Session 04") == true }
+        let disclosure = try await requireElement(in: window, label: "Expand Cowtail")
+        XCTAssertTrue(HostedAccessibility.elements(in: window).filter(isCowtailRow).isEmpty,
+                      "A grouped source's chats stay out of Recents and inside their collapsed group")
+        HostedAccessibility.activate(disclosure)
+        _ = try await requireElement(in: window, label: "Collapse Cowtail")
+        _ = try await requireElement(in: window, where: isCowtailRow)
+        attachHostedScreenshot(window, name: "sidebar-cowtail-expanded")
+
+        HostedAccessibility.activate(try await requireElement(in: window, where: isSettingsAvatar))
+        HostedAccessibility.activate(try await requireElement(in: window) {
+            HostedAccessibility.identifier(of: $0) == "settings-category-navigation"
+        })
+        let cowtailPicker = try await requireElement(in: window) {
+            HostedAccessibility.identifier(of: $0) == "settings-navigation-source-source:cowtail"
+        }
+        // Each menu picker's chosen mode reads out right after the row's label.
+        let elements = HostedAccessibility.elements(in: window)
+        let modes = ["cli": "In Recents", "cron": "Expandable section", "source:cowtail": "Expandable section"]
+        for (source, mode) in modes {
+            let row = elements.firstIndex { HostedAccessibility.identifier(of: $0) == "settings-navigation-source-" + source }
+            XCTAssertEqual(row.map { elements[$0 + 1].accessibilityLabel }, mode, source)
+        }
+        XCTAssertNil(HostedAccessibility.element(in: window, label: SettingsIndex.navigationCronSessions.title),
+                     "A server that lists its sources replaces the older switches")
+        attachHostedScreenshot(window, name: "settings-navigation-sources")
+
+        // Hiding the source in Settings takes its group out of the sidebar.
+        let choices = try await hostedMenuActions(
+            try XCTUnwrap(cowtailPicker.accessibilityLabel), readyAction: "Hidden", in: window
+        )
+        XCTAssertEqual(choices.map(\.title), ["Hidden", "Expandable section", "In Recents"])
+        HostedAccessibility.activate(try XCTUnwrap(choices.first { $0.title == "Hidden" }))
+        HostedAccessibility.activate(try await requireElement(in: window, label: "Close"))
+        let hidden = await awaitNoElement(in: window) {
+            $0.accessibilityLabel == "Collapse Cowtail" || isCowtailRow($0)
+        }
+        XCTAssertTrue(hidden, "A hidden source's group and chats leave the sidebar")
+        _ = try await requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("Fixture Session 03") == true }
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
     func testFiltersAnnounceTheServerProfileModelLabel() async throws {
         let fixture = try FixtureApp(for: self)
         let window = try hostWindow(fixture.sessionList())
@@ -4893,7 +4943,7 @@ extension SessionListHostedTests {
             func rows() -> [String: SessionInteractiveRow] {
                 let sessions = scheduled
                     ? viewModel.visibleSessions(searchText: "", selectedProjectID: nil).filter { $0.isCronSession && $0.archived != true }
-                    : viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil).ordinary
+                    : viewModel.sidebarSections(searchText: "", selectedProjectID: nil).ordinary
                 let built = SessionInteractiveRow.rows(sessions, viewModel: viewModel, selectedSessionID: "row-b", actions: actions,
                                                        searchText: "", style: scheduled ? .regular : .sidebar)
                 return Dictionary(uniqueKeysWithValues: built.map { ($0.session.id, $0) })
@@ -4963,7 +5013,7 @@ private struct RecentsRows: View {
     let actions: SessionListRowActions
     var body: some View {
         List {
-            SessionListRowsSection(viewModel: viewModel, sessions: viewModel.scheduledSessionGroups(searchText: "", selectedProjectID: nil).ordinary,
+            SessionListRowsSection(viewModel: viewModel, sessions: viewModel.sidebarSections(searchText: "", selectedProjectID: nil).ordinary,
                                    emptyTitle: "", emptyDescription: nil, isSearchActive: false, searchText: "",
                                    selectedSessionID: "row-b", actions: actions)
         }

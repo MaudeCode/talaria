@@ -55,6 +55,15 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
     public internal(set) var talk: TalkTiming?
     /// TAL-2915: Talk mode plays its thinking tone; the server ships it as `talk.thinking_sound`. Nil from an older server.
     public internal(set) var talkThinkingSound: Bool?
+    /// TAL-3120: every outside chat source with its sidebar display mode, built-ins first; nil from an older server,
+    /// whose sidebar the App's own switches still filter.
+    public internal(set) var sidebarSources: [SidebarSourceSetting]?
+
+    /// TAL-3120: `sidebar_source_display`, read from `sidebar_sources`: the decoder's snake-case conversion would rewrite
+    /// the raw map's source-id keys (`claude_code`, `source:my_plugin`).
+    public var sidebarSourceDisplay: [String: SidebarSourceDisplayMode]? {
+        sidebarSources.map { Dictionary($0.map { ($0.id, $0.mode) }, uniquingKeysWith: { first, _ in first }) }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case agentApprovals, compressionPrepareAhead, autoTitleTiming, autoTitleRefreshEvery, autoApplyUpdates
@@ -71,6 +80,7 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
         case passwordAuthEnabled
         case providerQuotaThresholds
         case talk, talkThinkingSound
+        case sidebarSources
     }
 
     public init(from decoder: Decoder) throws {
@@ -105,6 +115,33 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
         providerQuotaThresholds = try? container.decodeIfPresent(ProviderQuotaThresholds.self, forKey: .providerQuotaThresholds)
         talk = try? container.decodeIfPresent(TalkTiming.self, forKey: .talk)
         talkThinkingSound = container.decodeLossyBoolIfPresent(forKey: .talkThinkingSound)
+        sidebarSources = container.decodeLossyArrayIfPresent(SidebarSourceSetting.self, forKey: .sidebarSources)
+    }
+}
+
+/// TAL-3120: how the sidebar shows one outside source's chats. A mode a newer server adds reads as `other`, which no
+/// picker offers.
+public enum SidebarSourceDisplayMode: String, Codable, Hashable, Sendable, DecodingFallback {
+    case hidden, grouped, inline, other
+    public static var fallback: Self { .other }
+}
+
+/// TAL-3120: one `sidebar_sources` row: a built-in or discovered outside source and its display mode.
+public struct SidebarSourceSetting: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let label: String
+    public let builtin: Bool
+    public internal(set) var mode: SidebarSourceDisplayMode
+    public let sessionCount: Int
+    public let legacySetting: String?
+
+    public init(id: String, label: String, builtin: Bool, mode: SidebarSourceDisplayMode, sessionCount: Int = 0, legacySetting: String? = nil) {
+        self.id = id
+        self.label = label
+        self.builtin = builtin
+        self.mode = mode
+        self.sessionCount = sessionCount
+        self.legacySetting = legacySetting
     }
 }
 

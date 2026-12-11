@@ -3,38 +3,31 @@ import Observation
 import SwiftData
 import SwiftUI
 
-public struct ScheduledSessionGroups: Equatable, Sendable {
+/// The sidebar's rows split into the ordinary list and its expandable groups (TAL-482, TAL-3122): the server's
+/// collapsible `sidebar_groups`, or Scheduled and Webhook on an older server.
+public struct SessionSidebarSections: Equatable, Sendable {
     public let ordinary: [SessionSummary]
-    public let scheduled: [SessionSummary]
-    public let webhook: [SessionSummary]
-    public let totalScheduledCount: Int
-    public let totalWebhookCount: Int
-    /// More scheduled / webhook sessions exist than the server lists (TAL-482).
-    public var scheduledCountIsPartial = false
-    public var webhookCountIsPartial = false
+    public let groups: [CollapsibleSessionGroup]
 
-    var scheduledPreview: [SessionSummary] {
-        Array(scheduled.prefix(5))
+    /// The group of `kind`, or an empty one when the list has none.
+    public subscript(kind: String) -> CollapsibleSessionGroup {
+        groups.first { $0.kind == kind } ?? CollapsibleSessionGroup(kind: kind, title: kind, sessions: [], totalCount: 0)
     }
+}
 
-    var hasAdditionalScheduledSessions: Bool {
-        scheduled.count > scheduledPreview.count
-    }
+/// One expandable sidebar group: its rows, and its server total, which can exceed them (TAL-482).
+public struct CollapsibleSessionGroup: Equatable, Identifiable, Sendable {
+    public let kind: String
+    public let title: String
+    public let sessions: [SessionSummary]
+    public let totalCount: Int
+    /// More sessions exist than the server lists, so the count reads "200+".
+    public var countIsPartial = false
 
-    var webhookPreview: [SessionSummary] {
-        Array(webhook.prefix(5))
-    }
-
-    var hasAdditionalWebhookSessions: Bool {
-        webhook.count > webhookPreview.count
-    }
+    public var id: String { kind }
 
     public func showsDisclosure(isSearchActive: Bool) -> Bool {
-        totalScheduledCount > 0 && (!isSearchActive || !scheduled.isEmpty)
-    }
-
-    public func showsWebhookDisclosure(isSearchActive: Bool) -> Bool {
-        totalWebhookCount > 0 && (!isSearchActive || !webhook.isEmpty)
+        totalCount > 0 && (!isSearchActive || !sessions.isEmpty)
     }
 }
 
@@ -107,7 +100,22 @@ public final class SessionListViewModel {
     public private(set) var agentStorage: AgentStorage?
     /// The groups the last successful list load fills, in display order (`sidebar_groups`, TAL-1534). nil until
     /// then or from an older server; the sidebar then captions every group its rows carry.
-    public private(set) var sidebarGroups: [SessionSidebarGroup]?
+    public private(set) var sidebarGroups: [SessionSidebarGroup]? {
+        didSet { cachedSessionGroups = nil }
+    }
+    /// TAL-3122: whether the server decides which outside sources the list holds and how it groups them
+    /// (`sidebar_sources`, TAL-3120). nil until known; false on an older server, whose rows the App's own switches filter.
+    public private(set) var sourceDisplayIsServerDriven: Bool? {
+        didSet { invalidateSessionPresentation() }
+    }
+    /// Source display choices made in Settings that the server's list has not answered yet (optimistic update with
+    /// rollback): each regroups or hides its source's rows until a list read that started after its write settled.
+    private var sourceDisplayOverrides: [String: SourceDisplayOverride] = [:] {
+        didSet { invalidateSessionPresentation() }
+    }
+    /// Counts the list reads that answered a Settings source display choice; a remote search runs again on each, so
+    /// its rows follow the server's new filtering once the choice gives way.
+    public private(set) var answeredSourceDisplayChanges = 0
     /// The latest archive the Chats list still offers to undo (TAL-443). A second
     /// archive replaces it, so only the latest one is undoable.
     public private(set) var archiveUndo: SessionArchiveUndo?
@@ -260,7 +268,7 @@ public final class SessionListViewModel {
     @ObservationIgnored private var cachedVisibleSessions: (
         query: String, projectID: String?, visibility: AutomatedSessionVisibility, rows: [SessionSummary]
     )?
-    @ObservationIgnored private var cachedSessionGroups: ScheduledSessionGroups?
+    @ObservationIgnored private var cachedSessionGroups: SessionSidebarSections?
 
     private func invalidateSessionPresentation() {
         cachedVisibleSessions = nil
@@ -278,6 +286,8 @@ public final class SessionListViewModel {
         _ = pendingChanges
         _ = activeRemoteSearch
         _ = remoteSearchResults
+        _ = sourceDisplayIsServerDriven
+        _ = sourceDisplayOverrides
         if let cachedVisibleSessions,
            cachedVisibleSessions.query == query,
            cachedVisibleSessions.projectID == selectedProjectID,
@@ -297,11 +307,11 @@ public final class SessionListViewModel {
         selectedProjectID: String?,
         automatedVisibility: AutomatedSessionVisibility
     ) -> [SessionSummary] {
-        let baseSessions = sessions.filter {
+        let baseSessions = sessions.compactMap {
             #if DEBUG
             sessionFilterDidVisit?()
             #endif
-            return automatedVisibility.shows($0)
+            return displayedRow($0, automatedVisibility: automatedVisibility)
         }
         let projectFilteredSessions = baseSessions.filter { session in
             guard let selectedProjectID else { return true }
@@ -329,7 +339,48 @@ public final class SessionListViewModel {
         )
         return remoteSearchResults
             .map { result in result.sessionId.flatMap { loadedByID[$0] } ?? result }
-            .filter { automatedVisibility.shows($0) }
+            .compactMap { displayedRow($0, automatedVisibility: automatedVisibility) }
+    }
+
+    /// The row as the list shows it, or nil when hidden. A server that drives source display (TAL-3122) already
+    /// filtered and grouped it, so only the device's delegated-subagent switch and the user's unanswered Settings
+    /// choices apply; an older server's rows go through the App's own switches.
+    private func displayedRow(_ session: SessionSummary, automatedVisibility: AutomatedSessionVisibility) -> SessionSummary? {
+        guard sourceDisplayIsServerDriven == true else { return automatedVisibility.shows(session) ? session : nil }
+        if session.isDelegatedSubagentSession, !automatedVisibility.showsSubagents { return nil }
+        guard let sourceID = session.sourceDisplayId, let mode = sourceDisplayOverrides[sourceID]?.change.mode else {
+            return session
+        }
+        var row = session
+        switch mode {
+        case .hidden: return nil
+        case .grouped: row.sidebarGroup = Self.sidebarGroupKind(forSource: sourceID)
+        case .inline: row.sidebarGroup = row.pinned == true ? "pinned" : "recent"
+        case .other: break
+        }
+        return row
+    }
+
+    /// The group a grouped source's rows file under until the server lists them: `cron` files under Scheduled, every
+    /// other source under its own id (TAL-3120).
+    static func sidebarGroupKind(forSource sourceID: String) -> String {
+        sourceID == "cron" ? "scheduled" : sourceID
+    }
+
+    /// Applies a Settings source display choice to the rows at once. Returns true once its write settled: the next list
+    /// read is the server's answer, and the choice gives way to it, rolled back if the server refused it.
+    @discardableResult
+    public func applySourceDisplayChange(_ change: SidebarSourceDisplayChange) -> Bool {
+        // An earlier write settling never replaces a later choice still being written, even one with the same mode.
+        if change.settled, let pending = sourceDisplayOverrides[change.sourceID],
+           pending.settledAtLoad == nil, pending.change.writeID != change.writeID {
+            return false
+        }
+        sourceDisplayIsServerDriven = true
+        sourceDisplayOverrides[change.sourceID] = SourceDisplayOverride(
+            change: change, settledAtLoad: change.settled ? loadGeneration : nil
+        )
+        return change.settled
     }
 
     /// The excerpt explaining why `session` is listed for `searchText`, or nil
@@ -354,31 +405,74 @@ public final class SessionListViewModel {
         return remoteSearchResults?.first { $0.sessionId == sessionID && $0.matchType == "content" }?.matchMessageIdx
     }
 
-    public func scheduledSessionGroups(
+    public func sidebarSections(
         searchText: String,
         selectedProjectID: String?,
         automatedVisibility: AutomatedSessionVisibility = .showAll
-    ) -> ScheduledSessionGroups {
+    ) -> SessionSidebarSections {
         let candidates = visibleSessions(
             searchText: searchText,
             selectedProjectID: selectedProjectID,
             automatedVisibility: automatedVisibility
         )
         _ = automatedSessionCounts
+        _ = sidebarGroups
         if let cachedSessionGroups { return cachedSessionGroups }
 
-        // The server files each row under its `sidebar_group` and counts each automated group (TAL-482, TAL-1534).
-        var groups = ScheduledSessionGroups(
-            ordinary: candidates.filter { $0.automatedSidebarGroup == nil },
-            scheduled: candidates.filter { $0.automatedSidebarGroup == "scheduled" },
-            webhook: candidates.filter { $0.automatedSidebarGroup == "webhook" },
-            totalScheduledCount: automatedVisibility.showsCron ? automatedSessionCounts?.scheduled ?? 0 : 0,
-            totalWebhookCount: automatedVisibility.showsWebhook ? automatedSessionCounts?.webhook ?? 0 : 0
+        // The server files each row under its `sidebar_group` and counts each collapsible group (TAL-482, TAL-3120).
+        let listed = collapsibleGroups(automatedVisibility: automatedVisibility)
+        let kinds = Set(listed.map(\.kind))
+        let sections = SessionSidebarSections(
+            ordinary: candidates.filter { !kinds.contains($0.sidebarGroup ?? "") },
+            groups: listed.map { group in
+                let rows = candidates.filter { $0.sidebarGroup == group.kind }
+                return CollapsibleSessionGroup(
+                    kind: group.kind, title: group.title, sessions: rows,
+                    totalCount: group.count ?? rows.count, countIsPartial: group.truncated ?? false
+                )
+            }
         )
-        groups.scheduledCountIsPartial = automatedSessionCounts?.scheduledIsPartial ?? false
-        groups.webhookCountIsPartial = automatedSessionCounts?.webhookIsPartial ?? false
-        cachedSessionGroups = groups
-        return groups
+        cachedSessionGroups = sections
+        return sections
+    }
+
+    /// The collapsible groups in display order: the server's, with the user's unanswered Settings choices applied, or
+    /// on an older server Scheduled and Webhook while the App's switches show them.
+    private func collapsibleGroups(automatedVisibility: AutomatedSessionVisibility) -> [SessionSidebarGroup] {
+        guard sourceDisplayIsServerDriven == true else {
+            let counts = automatedSessionCounts
+            return [
+                automatedVisibility.showsCron ? SessionSidebarGroup(
+                    kind: "scheduled", title: "", count: counts?.scheduled ?? 0, truncated: counts?.scheduledIsPartial
+                ) : nil,
+                automatedVisibility.showsWebhook ? SessionSidebarGroup(
+                    kind: "webhook", title: "", count: counts?.webhook ?? 0, truncated: counts?.webhookIsPartial
+                ) : nil,
+            ].compactMap { $0.map(Self.localized) }
+        }
+        var groups = (sidebarGroups ?? []).filter { $0.collapsible == true }
+        for override in sourceDisplayOverrides.values.sorted(by: { $0.change.sourceID < $1.change.sourceID }) {
+            let kind = Self.sidebarGroupKind(forSource: override.change.sourceID)
+            if override.change.mode == .grouped {
+                if !groups.contains(where: { $0.kind == kind }) {
+                    groups.append(SessionSidebarGroup(kind: kind, title: override.change.title, collapsible: true))
+                }
+            } else if override.change.mode != .other {
+                groups.removeAll { $0.kind == kind }
+            }
+        }
+        return groups.map(Self.localized)
+    }
+
+    /// The App's own captions for the groups it has always named; the server's English title for the rest.
+    private static func localized(_ group: SessionSidebarGroup) -> SessionSidebarGroup {
+        let title = switch group.kind {
+        case "scheduled": AppSection.scheduled.title
+        case "webhook": AppSection.webhook.title
+        default: group.title
+        }
+        return SessionSidebarGroup(kind: group.kind, title: title, collapsible: true, count: group.count,
+                                   truncated: group.truncated, sourceId: group.sourceId)
     }
 
     /// Shows the last rows, projects and active profile this device saw on the first frame of a
@@ -400,15 +494,22 @@ public final class SessionListViewModel {
         if agentStorage == nil {
             agentStorage = responseCache?.entry(ResponseCache.Kind.agentStorage).load(AgentStorage.self)
         }
-        restoreCachedAutomatedSessionCounts()
+        restoreCachedSidebarLayout()
     }
 
-    /// A cache written before the counts were cached has none, and the groups then show no total.
-    private func restoreCachedAutomatedSessionCounts() {
-        guard automatedSessionCounts == nil else { return }
-        automatedSessionCounts = responseCache?.entry(ResponseCache.Kind.automatedSessionCounts)
-            .load(AutomatedSessionCounts.self)
+    /// A cache written before the counts or groups were cached has none, and the groups then show no total.
+    private func restoreCachedSidebarLayout() {
+        if automatedSessionCounts == nil {
+            automatedSessionCounts = responseCache?.entry(ResponseCache.Kind.automatedSessionCounts)
+                .load(AutomatedSessionCounts.self)
+        }
+        guard sidebarGroups == nil, sourceDisplayIsServerDriven == nil,
+              let layout = responseCache?.entry(ResponseCache.Kind.sessionSidebarLayout).load(SessionSidebarLayout.self)
+        else { return }
+        sidebarGroups = layout.groups
+        sourceDisplayIsServerDriven = layout.sourceDisplayIsServerDriven
     }
+
 
     /// Whether the rows are the cached paint, not yet replaced by a server answer. A failed load
     /// that is not a connectivity failure clears them, as the chat reverts its own cached paint, so
@@ -504,10 +605,21 @@ public final class SessionListViewModel {
         // Resolved before the request, so a list in flight across a profile switch cannot cache for the new profile.
         let agentStorageEntry = responseCache?.entry(ResponseCache.Kind.agentStorage)
         let countsEntry = responseCache?.entry(ResponseCache.Kind.automatedSessionCounts)
+        let layoutEntry = responseCache?.entry(ResponseCache.Kind.sessionSidebarLayout)
         do {
             let needsYouGeneration = NeedsYouSnapshotStore.generation
-            let response = try await client.sessions(visibility: .showAll)
+            // A server that drives source display lists what its own settings choose (TAL-3122); an older one lists
+            // every kind, which the App's switches then filter. The answer shows which server this is, and a list
+            // asked the wrong way is asked again before it shows.
+            var serverDriven = sourceDisplayIsServerDriven == true
+            var response = try await sessionList(serverDriven: serverDriven)
+            if let drives = response.drivesSourceDisplay, drives != serverDriven {
+                guard generation == loadGeneration else { return true }
+                serverDriven = drives
+                response = try await sessionList(serverDriven: serverDriven)
+            }
             guard generation == loadGeneration else { return true }
+            if response.drivesSourceDisplay != nil { sourceDisplayIsServerDriven = serverDriven }
             let visibleSessions = (response.sessions ?? [])
                 .filter { Self.nonEmpty($0.sessionId) != nil && $0.archived != true }
             applySessions(
@@ -521,6 +633,17 @@ public final class SessionListViewModel {
                 countsEntry?.save(data)
             }
             sidebarGroups = response.sidebarGroups
+            let unanswered = sourceDisplayOverrides.filter { _, override in
+                override.settledAtLoad.map { generation <= $0 } ?? true
+            }
+            if unanswered.count != sourceDisplayOverrides.count {
+                sourceDisplayOverrides = unanswered
+                answeredSourceDisplayChanges += 1
+            }
+            let layout = SessionSidebarLayout(groups: response.sidebarGroups, sourceDisplayIsServerDriven: sourceDisplayIsServerDriven ?? false)
+            if let data = try? JSONEncoder().encode(layout) {
+                layoutEntry?.save(data)
+            }
             agentStorage = response.agentStorage
             if let data = try? JSONEncoder().encode(response.agentStorage) {
                 agentStorageEntry?.save(data)
@@ -561,7 +684,7 @@ public final class SessionListViewModel {
                     let cachedSessions = try CacheStore.cachedSessions(serverURL: server, in: modelContext)
                     if !cachedSessions.isEmpty {
                         sessions = cachedSessions
-                        restoreCachedAutomatedSessionCounts()
+                        restoreCachedSidebarLayout()
                         cachedDataReason = reason
                         errorMessage = nil
                     } else {
@@ -580,6 +703,10 @@ public final class SessionListViewModel {
 
             return false
         }
+    }
+
+    private func sessionList(serverDriven: Bool) async throws -> SessionsResponse {
+        serverDriven ? try await client.sessions() : try await client.sessions(visibility: .showAll)
     }
 
     /// Off the list's refresh queue, so a slow server never holds the list back. `generation` is read before the
@@ -726,7 +853,8 @@ public final class SessionListViewModel {
             let response = try await client.searchSessions(
                 query: query,
                 projectID: selectedProjectID,
-                visibility: automatedVisibility,
+                visibility: sourceDisplayIsServerDriven == true ? nil : automatedVisibility,
+                sidebarRows: true,
                 content: content,
                 depth: depth
             )
@@ -2075,3 +2203,16 @@ extension SessionListViewModel: UITestCacheOwner {
     }
 }
 #endif
+
+/// A Settings source display choice the list shows before the server's list answers it (TAL-3122).
+private struct SourceDisplayOverride {
+    let change: SidebarSourceDisplayChange
+    /// The load generation when its write settled; a successful load started after it carries the server's answer.
+    let settledAtLoad: Int?
+}
+
+/// TAL-3122: the list's groups and whether the server drives them, cached so an offline or cold paint shows them.
+struct SessionSidebarLayout: Codable {
+    let groups: [SessionSidebarGroup]?
+    let sourceDisplayIsServerDriven: Bool
+}

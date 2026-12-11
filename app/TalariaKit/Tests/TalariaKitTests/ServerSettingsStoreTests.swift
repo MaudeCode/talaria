@@ -16,6 +16,53 @@ final class ServerSettingsStoreTests: XCTestCase {
         })
     }
 
+    /// TAL-3122: a source's display mode moves at once, tells the session list before and after its write, and rolls
+    /// back when the server refuses it.
+    func testSidebarSourceDisplayRefusalRollsBackTheOptimisticMode() async throws {
+        let sources = String(decoding: try sharedContractFixture("sidebar-sources"), as: UTF8.self)
+        let writes = DeferredRequests()
+        let arrived = expectation(description: "Settings POST reached the transport")
+        let model = store { request in
+            switch (request.request.httpMethod, request.request.url?.path) {
+            case ("GET", "/api/settings"): request.complete(withJSON: sources)
+            case ("POST", "/api/settings"):
+                _ = writes.append(request)
+                arrived.fulfill()
+            default: request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }
+        await model.loadIfNeeded()
+        let changes = LockedTestValue<[SidebarSourceDisplayChange]>([])
+        let observer = NotificationCenter.default.addObserver(
+            forName: .talariaSidebarSourceDisplayChanged, object: nil, queue: nil
+        ) { notification in
+            guard let change = notification.userInfo?[SidebarSourceDisplayChange.userInfoKey] as? SidebarSourceDisplayChange
+            else { return }
+            changes.value.append(change)
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        func cowtailMode() -> SidebarSourceDisplayMode? { model.settings?.sidebarSources?.first { $0.id == "source:cowtail" }?.mode }
+        XCTAssertEqual(cowtailMode(), .grouped)
+
+        let write = model.setSidebarSourceDisplay(sourceID: "source:cowtail", mode: .hidden)
+        XCTAssertEqual(cowtailMode(), .hidden, "The picker moves before any server response")
+        XCTAssertEqual(model.settings?.sidebarSourceDisplay?["source:cowtail"], .hidden)
+        let announced = try XCTUnwrap(changes.value.first)
+        XCTAssertEqual(changes.value, [.init(sourceID: "source:cowtail", mode: .hidden, title: "Cowtail", settled: false,
+                                             writeID: announced.writeID)])
+        await fulfillment(of: [arrived], timeout: 10)
+        let post = writes.request(at: 0)
+        post.complete(withJSON: #"{"error":"Invalid source"}"#, statusCode: 400)
+        await write.value
+
+        let body = try JSONDecoder().decode([String: JSONValue].self, from: XCTUnwrap(apiTestBodyData(from: post.request)))
+        XCTAssertEqual(body, ["sidebar_source_display": .object(["source:cowtail": .string("hidden")])])
+        XCTAssertEqual(cowtailMode(), .grouped, "A refused choice rolls back to the server's mode")
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertEqual(changes.value.last, .init(sourceID: "source:cowtail", mode: .hidden, title: "Cowtail", settled: true,
+                                                 writeID: announced.writeID), "Both notices name the same write")
+    }
+
     func testToolsetRefusalRollsBackTheOptimisticToggle() async throws {
         try await assertToolsetWrite(refused: true)
     }
