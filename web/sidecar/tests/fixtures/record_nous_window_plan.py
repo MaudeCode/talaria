@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Print the Nous picker row from the Hermes Agent v0.23.6 source checkout.
+"""Print the Nous picker row from a supported Hermes Agent release's source checkout.
 
-Run with that checkout on PYTHONPATH and a disposable HOME. The account
+Write it to nous-window-plan-<release>.json. Run with that checkout on PYTHONPATH and a disposable HOME. The account
 snapshot and prices are synthetic. Hermes builds the picker wire payload.
 """
 

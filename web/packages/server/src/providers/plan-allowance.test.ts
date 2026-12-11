@@ -6,7 +6,7 @@ import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer } from '../test/harness.js'
 
 const native = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/plan-allowance.json', import.meta.url), 'utf8')) as Record<string, unknown>
-const windowPlan = JSON.parse(readFileSync(new URL('../../../../sidecar/tests/fixtures/nous-window-plan-v0.23.6.json', import.meta.url), 'utf8')) as {
+const windowPlan = JSON.parse(readFileSync(new URL('../../../../sidecar/tests/fixtures/nous-window-plan-v1.0.2.json', import.meta.url), 'utf8')) as {
   models: string[]
   plan_usage: Omit<PlanUsage, 'top_tier_model_ids'>
   usage_basis: string
@@ -51,7 +51,7 @@ describe('native plan allowance (TAL-1508)', () => {
     { remaining: 0.7, creditsPay: true, state: 'included' },
     { remaining: 0, creditsPay: true, state: 'credits' },
     { remaining: 0, creditsPay: false, state: 'blocked' },
-  ])('projects a cold v0.23.6 window catalog with $remaining left and credits=$creditsPay', async ({ remaining, creditsPay, state }) => {
+  ])('projects a cold recorded window catalog with $remaining left and credits=$creditsPay', async ({ remaining, creditsPay, state }) => {
     const { s, setSnapshot } = await setup()
     setSnapshot({
       model_ids: [...windowPlan.models, 'unavailable'], metadata_status: 'current',

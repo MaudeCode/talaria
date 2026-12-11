@@ -531,11 +531,16 @@ def test_failed_or_unknown_server_state_keeps_retrying_each_turn(settled, monkey
 def test_reload_mcp_forces_discovery_when_the_config_is_unchanged(settled, monkeypatch):
     assert settled.turn() == "ok"
     fake_module(monkeypatch, "agent.secret_scope", is_multiplex_active=lambda: False)
-    fake_module(monkeypatch, agent_mcp_name("client"),
-                _lock=threading.Lock(), _mcp_tool_server_names={}, _server_visible_in_scope=lambda key, scope: True, _servers={})
-    fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), reprobe_tool_availability=lambda: None)
-    fake_module(monkeypatch, agent_mcp_name("lifecycle"), shutdown_mcp_servers=lambda scope=None: None)
-    fake_module(monkeypatch, agent_mcp_name("scope"), _key_name=lambda key: key)
+    store = types.SimpleNamespace(lock=threading.Lock(), tool_server_names={}, servers={})
+    # Several roles share one Agent module (client and scope are both tools.mcp.models), so merge their stand-ins.
+    fakes: dict[str, dict] = {}
+    for role, attrs in (("client", {"get_runtime_store": lambda: store, "_server_visible_in_scope": lambda key, scope: True}),
+                        ("tool_snapshot", {"reprobe_tool_availability": lambda: None}),
+                        ("lifecycle", {"shutdown_mcp_servers": lambda scope=None: None}),
+                        ("scope", {"_key_name": lambda key: key})):
+        fakes.setdefault(agent_mcp_name(role), {}).update(attrs)
+    for name, attrs in fakes.items():
+        fake_module(monkeypatch, name, **attrs)
     fake_module(monkeypatch, "tools.registry", registry=None)
     commands._reload_mcp()
     assert len(settled.calls) == 2

@@ -1,6 +1,6 @@
 {
-  "agentRevision": "a6d60eda2aa6d0bf59189a79647ca8e35600a141",
-  "agentRelease": "v0.23.6",
+  "agentRevision": "750c82d8c6ea29fe0d431cd71d4baef86692eb64",
+  "agentRelease": "v1.0.2",
   "request": "  Inspect every shard\n    and keep the indentation.  ",
   "lookalike": "[STILL IN PROGRESS \u2014 this is the active request, restated after the compaction boundary because it was not finished yet. Continue it; do not start over.]\n  Inspect every shard\n    and keep the indentation.  ",
   "schema": [
@@ -103,6 +103,7 @@
     "    tool_names TEXT,",
     "    transcript_revision INTEGER NOT NULL DEFAULT 0,",
     "    prompt_cache_clock TEXT,",
+    "    project_id TEXT,",
     "    FOREIGN KEY (parent_session_id) REFERENCES sessions(id),",
     "    FOREIGN KEY (system_prompt_hash) REFERENCES system_prompts(hash)",
     ");",
@@ -145,6 +146,9 @@
     "    WHERE json_extract((CASE WHEN json_valid(model_config) THEN model_config ELSE json_object() END), '$.cron_inbox') IS NOT NULL",
     "      AND COALESCE(end_reason, '') != 'compression';",
     "CREATE INDEX idx_sessions_parent ON sessions(parent_session_id);",
+    "CREATE INDEX idx_sessions_project_id",
+    "    ON sessions(project_id)",
+    "    WHERE project_id IS NOT NULL;",
     "CREATE INDEX idx_sessions_session_key",
     "    ON sessions(session_key, started_at DESC);",
     "CREATE INDEX idx_sessions_source ON sessions(source);",
@@ -157,11 +161,11 @@
     "    ON sessions(tool_names);"
   ],
   "inserts": [
-    "INSERT INTO \"sessions\" VALUES('plain',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,4,1,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL);",
-    "INSERT INTO \"sessions\" VALUES('parts',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,4,1,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL);",
-    "INSERT INTO \"sessions\" VALUES('summary-tail',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,3,1,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL);",
-    "INSERT INTO \"sessions\" VALUES('carrier-prior',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,1,0,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL);",
-    "INSERT INTO \"sessions\" VALUES('lookalike',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,1,0,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL);",
+    "INSERT INTO \"sessions\" VALUES('plain',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,4,1,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL,NULL);",
+    "INSERT INTO \"sessions\" VALUES('parts',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,4,1,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL,NULL);",
+    "INSERT INTO \"sessions\" VALUES('summary-tail',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,3,1,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL,NULL);",
+    "INSERT INTO \"sessions\" VALUES('carrier-prior',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,1,0,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL,NULL);",
+    "INSERT INTO \"sessions\" VALUES('lookalike',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,1,0,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,0,0,0,0,0,NULL,NULL,0,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(1,'plain','user','Older request',NULL,NULL,NULL,NULL,1000.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,0,1,NULL,NULL,NULL,X'48622f68309b420c1559c4374730f2c8bed4b3e2c02d46b12e922e16620621b3',1,'plain-1',NULL,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(2,'plain','assistant','Older request done.',NULL,NULL,NULL,NULL,1001.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,0,1,NULL,NULL,NULL,X'49142c2aa9a38c44bf91c084294a1952c43a8440cc78ae64a0ada280a73db400',2,'plain-2',NULL,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(3,'plain','user','  Inspect every shard\n    and keep the indentation.  ',NULL,NULL,NULL,NULL,1002.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,0,1,NULL,NULL,NULL,X'd5fc532e1fb903d59bab5e6699939aa4f1d2c533160cecba22a098f5f31b8688',3,'plain-3',NULL,NULL,NULL);",

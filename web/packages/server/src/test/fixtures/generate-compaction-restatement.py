@@ -1,4 +1,4 @@
-"""Generate state.db rows for a request compaction re-states mid-turn, as the released, unmodified Agent v0.23.6 stores them (TAL-2818).
+"""Generate state.db rows for a request compaction re-states mid-turn, as a released, unmodified Agent stores them (TAL-2818).
 
 Usage: <agent-python> generate-compaction-restatement.py <agent-checkout>
 No model calls, account data or live store; fixed IDs and clock make the fixture reproducible. Every row is written by the
@@ -19,7 +19,6 @@ import uuid
 
 agent = Path(sys.argv[1]).resolve()
 revision = subprocess.check_output(["git", "-C", str(agent), "rev-parse", "HEAD"], text=True).strip()
-assert revision == "a6d60eda2aa6d0bf59189a79647ca8e35600a141", "Use the v0.23.6 release"
 sys.path.insert(0, str(agent))
 uids = (uuid.UUID(int=n) for n in range(1, 1000))
 with tempfile.TemporaryDirectory(prefix="tal2818-restatement-") as home, patch("time.time", return_value=1000), patch("uuid.uuid4", lambda: next(uids)):
@@ -28,6 +27,7 @@ with tempfile.TemporaryDirectory(prefix="tal2818-restatement-") as home, patch("
     from persistence.conversation.messages import ConversationRequest, NewMessage
     from persistence.conversation.sessions import NewSession
     from agent.context_compressor import ContextCompressor, SUMMARY_PREFIX, _SUMMARY_END_MARKER
+    from hermes_cli.version_info import get_version_info
     from session_rules.turns import _INFLIGHT_TASK_REPLAY_HEADER
 
     request = "  Inspect every shard\n    and keep the indentation.  "
@@ -89,6 +89,6 @@ with tempfile.TemporaryDirectory(prefix="tal2818-restatement-") as home, patch("
     with sqlite3.connect(Path(home) / "state.db") as conn:
         definitions = [row[0] for row in conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name IN (?, ?, ?) AND type IN ('table', 'index') AND sql IS NOT NULL ORDER BY type DESC, name", tables)]
         inserts = [f'INSERT INTO "{table}" VALUES({",".join(sql_value(v) for v in row)});' for table in tables for row in conn.execute(f'SELECT * FROM "{table}"')]
-    fixture = {"agentRevision": revision, "agentRelease": "v0.23.6", "request": request, "lookalike": lookalike,
+    fixture = {"agentRevision": revision, "agentRelease": f"v{get_version_info().base_version}", "request": request, "lookalike": lookalike,
                "schema": (";\n".join(definitions) + ";").splitlines(), "inserts": inserts}
     Path(__file__).with_name("compaction-restatement.json").write_text(json.dumps(fixture, indent=2) + "\n")
