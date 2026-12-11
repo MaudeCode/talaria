@@ -132,7 +132,7 @@ with patch.object(catalog, 'load_catalog_live', return_value=list(entries.values
         cap_review = call('plugins.install', name='cap-approved')
         assert cap_review['status'] == 'needs_consent', cap_review
         caps = cap_review.get('capabilities')
-        assert isinstance(caps, dict) and caps['declared'] == ['tools.override'] and caps['supported'] == ['tools.override'] and caps['unsupported'] == [], cap_review
+        assert isinstance(caps, dict) and caps['declared'] == ['tools.override'] and caps['supported'] == ['tools.override'] and caps['unsupported'] == [] and caps['can_grant'] is True, cap_review
         assert isinstance(caps['hash'], str) and caps['hash'] and caps['descriptions'].get('tools.override'), cap_review
         cap_installed = call('plugins.install', name='cap-approved', consent_token=cap_review['consent_token'], grant_capabilities=True)
         assert cap_installed['status'] == 'installed' and cap_installed['enabled'] is False, cap_installed

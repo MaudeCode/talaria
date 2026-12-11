@@ -74,6 +74,7 @@ it('TAL-3124: forwards capability disclosure and install-time capability consent
     unsupported: [],
     hash: '1'.repeat(64),
     descriptions: { 'tools.override': 'Replace built-in tools' },
+    can_grant: true,
   }
   sidecar.respond('plugins.install', (params) => {
     calls.push(params)

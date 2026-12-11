@@ -70,6 +70,8 @@ export const PluginInstallCapabilitiesSchema = z.object({
   unsupported: z.array(z.string()),
   hash: z.string(),
   descriptions: z.record(z.string(), z.string()),
+  /** Server-owned decision: whether the client may offer install-time host capability approval for this preview. */
+  can_grant: z.boolean(),
 })
 export type PluginInstallCapabilities = z.infer<typeof PluginInstallCapabilitiesSchema>
 export const PluginInstallInputSchema = z.object({

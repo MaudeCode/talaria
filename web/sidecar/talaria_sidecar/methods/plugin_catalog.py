@@ -193,6 +193,7 @@ def _capability_disclosure(manifest, raw_declared, cap_mod, pc):
         'unsupported': unsupported,
         'hash': cap_hash,
         'descriptions': descriptions,
+        'can_grant': bool(supported and not unsupported),
     }
 
 

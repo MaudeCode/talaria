@@ -575,7 +575,7 @@ confirmation token). It uses the native catalog installer staging hook to previe
 bind the profile, full catalog entry, staged bytes, requirements, capability disclosure hash
 (on Agent v1.0.1+), and scan. Publication remains Agent-owned with force and dependency consent
 disabled, and no enable or sidecar-proxy permission is performed. On Agent v1.0.1+, previews return
-structured `capabilities` (`declared`, `supported`, `unsupported`, `hash`, `descriptions`) from
+structured `capabilities` (`declared`, `supported`, `unsupported`, `hash`, `descriptions`, `can_grant`) from
 `hermes_cli.plugin_capabilities.capability_disclosure`, and confirming with `grant_capabilities: true`
 passes `capability_consent` to `install_catalog_entry` and records consent for the approved supported
 capabilities; omitting `grant_capabilities` or passing `false` keeps the zero-grant disabled install.

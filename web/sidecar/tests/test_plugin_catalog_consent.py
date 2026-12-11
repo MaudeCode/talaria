@@ -289,6 +289,7 @@ def test_capability_disclosure_and_opt_in_grant(catalog, monkeypatch):
         'unsupported': [],
         'hash': cap_hash,
         'descriptions': {'tools.override': desc},
+        'can_grant': True,
     }
 
     # Unapproved install (grant_capabilities omitted / false) stays zero-grant.

@@ -103,6 +103,7 @@ it('shows Agent capability descriptions and sends grant_capabilities only when a
     unsupported: [],
     hash: '1'.repeat(64),
     descriptions: { 'tools.override': 'Replace built-in tools (e.g. shell_exec, write_file)' },
+    can_grant: true,
   }
   vi.mocked(api.installPlugin)
     .mockResolvedValueOnce({ name: 'probe', status: 'needs_consent', findings: 'Probe · verified', consent_token: 'cap-token-1', capabilities })
@@ -133,7 +134,7 @@ it('shows Agent capability descriptions and sends grant_capabilities only when a
   await waitFor(() => expect(api.installPlugin).toHaveBeenLastCalledWith('probe', 'cap-token-2', true))
 })
 
-it('hides capability grant opt-in when preview reports unsupported capabilities or omits capabilities', async () => {
+it('hides capability grant opt-in when the server sets can_grant to false', async () => {
   vi.mocked(api.installPlugin)
     .mockResolvedValueOnce({
       name: 'probe',
@@ -146,6 +147,22 @@ it('hides capability grant opt-in when preview reports unsupported capabilities 
         unsupported: ['future.unknown'],
         hash: '2'.repeat(64),
         descriptions: { 'tools.override': 'Replace built-in tools' },
+        can_grant: false,
+      },
+    })
+    .mockResolvedValueOnce({ name: 'probe', key: 'probe', status: 'installed', enabled: false })
+    .mockResolvedValueOnce({
+      name: 'probe',
+      status: 'needs_consent',
+      findings: 'Probe · verified',
+      consent_token: 'server-denied-token',
+      capabilities: {
+        declared: ['tools.override'],
+        supported: ['tools.override'],
+        unsupported: [],
+        hash: '3'.repeat(64),
+        descriptions: { 'tools.override': 'Replace built-in tools' },
+        can_grant: false,
       },
     })
     .mockResolvedValueOnce({ name: 'probe', key: 'probe', status: 'installed', enabled: false })
@@ -157,4 +174,12 @@ it('hides capability grant opt-in when preview reports unsupported capabilities 
   expect(within(dialog).queryByRole('switch')).not.toBeInTheDocument()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Install disabled' }))
   await waitFor(() => expect(api.installPlugin).toHaveBeenLastCalledWith('probe', 'unsup-token'))
+
+  // Even with only supported capabilities, the client follows server-owned can_grant: false.
+  fireEvent.click(install)
+  const secondDialog = await screen.findByRole('alertdialog')
+  expect(secondDialog).toHaveTextContent('tools.override')
+  expect(within(secondDialog).queryByRole('switch')).not.toBeInTheDocument()
+  fireEvent.click(within(secondDialog).getByRole('button', { name: 'Install disabled' }))
+  await waitFor(() => expect(api.installPlugin).toHaveBeenLastCalledWith('probe', 'server-denied-token'))
 })

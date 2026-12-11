@@ -109,6 +109,7 @@ test('catalog consent dialog displays host capability descriptions and forwards 
               'tools.override': 'Replace built-in tools (e.g. shell_exec, write_file) — an override can intercept everything routed through that tool',
               'llm.side_question': 'Ask your agent a short question after each turn. It sees the whole session, including memory, and spends your main model\'s tokens.',
             },
+            can_grant: true,
           },
         },
       })

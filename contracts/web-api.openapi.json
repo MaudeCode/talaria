@@ -156849,6 +156849,9 @@
                                   "additionalProperties": {
                                     "type": "string"
                                   }
+                                },
+                                "can_grant": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -156856,7 +156859,8 @@
                                 "supported",
                                 "unsupported",
                                 "hash",
-                                "descriptions"
+                                "descriptions",
+                                "can_grant"
                               ]
                             },
                             {

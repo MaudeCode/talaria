@@ -53,7 +53,7 @@ export function usePluginInstall() {
   }
   const current = result?.context === streamContext ? result.value : null
   const capabilities = current?.status === 'needs_consent' ? (current.capabilities ?? null) : null
-  const canGrant = Boolean(capabilities && capabilities.supported.length > 0 && capabilities.unsupported.length === 0)
+  const canGrant = capabilities?.can_grant === true
   const consent = (
     <ConfirmDialog
       open={current?.status === 'needs_consent'}
