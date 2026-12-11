@@ -628,32 +628,44 @@ describe('anchor scenes over HTTP', () => {
     expect((messages[3]?._anchor_activity_scene as Json).final_answer).toBe('')
   })
 
-  it('ships each settled turn\'s file changes from its own calls, never from a stored scene', async () => {
+  it('lists and counts only successful file changes from each turn, never from a stored scene', async () => {
     const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
     const session = (await s.deps.sessionStore.get(sid))
     session.messages = [
       { role: 'user', content: 'Edit', _turn_id: 'run-edit' },
       { role: 'assistant', content: '', tool_calls: [
-        { id: 'w', function: { name: 'write_file', arguments: '{"path": "./src/a.swift", "content": "x"}' } },
-        { id: 'm', name: 'mcp_filesystem_move_file', args: { source: 'old.swift', destination: 'new.swift' } },
-        { id: 'r', name: 'read_file', args: { path: 'src/b.swift' } },
+        { id: 'w', function: { name: 'write_file', arguments: '{"path": "./a.txt", "content": "x"}' } },
+        { id: 'p', name: 'patch', args: { path: 'b.txt' } },
+        { id: 'unfinished', name: 'write_file', args: { path: 'c.txt' } },
       ], _turn_id: 'run-edit' },
+      { role: 'tool', tool_call_id: 'w', content: '{"success":true}', _turn_id: 'run-edit' },
+      { role: 'tool', tool_call_id: 'p', content: '{"error":"Could not find old_string"}', _turn_id: 'run-edit' },
       { role: 'assistant', content: 'Edited.', _turn_id: 'run-edit' },
       { role: 'user', content: 'Chat', _turn_id: 'run-chat' },
       { role: 'assistant', content: 'Hi.', _turn_id: 'run-chat' },
       { role: 'user', content: 'Delete', _turn_id: 'run-delete' },
-      { role: 'assistant', content: '', tool_calls: [{ id: 'd', name: 'delete_file', args: { path: 'c.swift' } }], _turn_id: 'run-delete' },
+      { role: 'assistant', content: '', tool_calls: [
+        { id: 'm', name: 'mcp_filesystem_move_file', args: { source: 'old.swift', destination: 'new.swift' } },
+        { id: 'r', name: 'read_file', args: { path: 'src/b.swift' } },
+        { id: 'd', name: 'delete_file', args: { path: 'c.swift' } },
+      ], _turn_id: 'run-delete' },
+      { role: 'tool', tool_call_id: 'm', content: 'Moved', _turn_id: 'run-delete' },
+      { role: 'tool', tool_call_id: 'r', content: 'Contents', _turn_id: 'run-delete' },
+      { role: 'tool', tool_call_id: 'd', content: 'Deleted', _turn_id: 'run-delete' },
     ]
     await s.deps.sessionStore.save(session)
     // A client-posted scene cannot claim changes its turn never made.
-    expect((await post(s, '/api/session/anchor-scene', { session_id: sid, message_index: 4, scene: { version: 'activity_scene_v1', activity_rows: [], file_changes: [{ path: 'forged', action: 'added' }], turn_summary: [{ key: 'messages_sent', count: 9 }] } })).status).toBe(200)
+    expect((await post(s, '/api/session/anchor-scene', { session_id: sid, message_index: 6, scene: { version: 'activity_scene_v1', activity_rows: [], file_changes: [{ path: 'forged', action: 'added' }], turn_summary: [{ key: 'messages_sent', count: 9 }] } })).status).toBe(200)
     const messages = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
-    const settled = messages.map((m) => (m._anchor_activity_scene as Json | undefined)?.file_changes)
-    expect(settled[2]).toEqual([{ path: 'src/a.swift', action: 'edited' }, { path: 'new.swift', action: 'renamed' }])
-    expect(settled[4]).toEqual([])
-    expect(settled[6]).toEqual([{ path: 'c.swift', action: 'deleted' }])
-    // TAL-2339: the footer summary is the turn's own too, and counts only calls that returned a result: none of these did.
-    expect(messages.map((m) => (m._anchor_activity_scene as Json | undefined)?.turn_summary)).toEqual([undefined, undefined, [], undefined, [], undefined, []])
+    expect(messages.map((m) => m._anchor_activity_scene)).toMatchObject([
+      undefined, undefined, undefined, undefined,
+      { file_changes: [{ path: 'a.txt', action: 'edited' }], turn_summary: [{ key: 'files_changed', count: 1 }] },
+      undefined,
+      { file_changes: [], turn_summary: [] },
+      undefined,
+      { file_changes: [{ path: 'new.swift', action: 'renamed' }, { path: 'c.swift', action: 'deleted' }], turn_summary: [{ key: 'files_changed', count: 2 }] },
+      undefined, undefined, undefined,
+    ])
   })
 
   it('keeps full tool results in scenes, clipping them only in a limited response like raw tool rows', async () => {

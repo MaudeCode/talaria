@@ -5,8 +5,16 @@
  */
 import type { TurnFileChange } from '@maudecode/talaria-web-contracts'
 import { isDict, str } from '../util.js'
+import type { SceneTool } from './anchor.js'
 
 type Action = TurnFileChange['action']
+
+export interface SummaryRow { tool?: Pick<SceneTool, 'name' | 'args' | 'done' | 'is_error' | 'result_view'> }
+
+/** A turn can end before a write returns, so completion alone does not confirm a change. */
+export function toolSucceeded({ tool }: SummaryRow): boolean {
+  return Boolean(tool?.done && tool.result_view && !tool.is_error)
+}
 
 /** Tools that change files. Reads, searches and shell commands are not attributed: their paths are not per-turn edits. */
 const ACTIONS = new Map<string, Action>([
@@ -46,7 +54,7 @@ function rawPaths(action: Action, args: Record<string, unknown>): string[] {
   ].filter(Boolean)
 }
 
-/** The turn's file changes from its scene rows' tool calls (raw arguments, before any snapshot or redaction). */
+/** The turn's file changes from successful calls (raw arguments, before any snapshot or redaction). */
 export function turnFileChanges(rows: readonly { tool?: { name: string; args: unknown } }[]): TurnFileChange[] {
   const changes = new Map<string, Action>()
   for (const { tool } of rows) {
