@@ -15,6 +15,7 @@ SCENARIOS: list[tuple[str, dict]] = [
     ('drafts.review', {'profile_home': '{home}', 'session_id': 'fixture-session', 'draft_id': 'd_1234abcd', 'card': 1, 'action': 'read'}),
     ("chat.context_detail", {"profile_home": "{home}", "session_id": "context-not-built", "model": None, "model_provider": None, "workspace": None}),
     ("chat.prompt_cache", {"profile_home": "{home}", "session_id": "context-not-built", "model": None, "model_provider": None}),
+    ("chat.plan_gauge", {"profile_home": "{home}", "session_id": "context-not-built"}),
     ("chat.session_open", {"profile_home": "{home}", "session_id": "opening-chat", "reason": "resume"}),
     ("chat.prompt_policy", {"profile_home": "{home}"}),
     ("chat.finalize_session", {"profile_home": "{home}", "session_id": "finalize-test", "reason": "clear"}),

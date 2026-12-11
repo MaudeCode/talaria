@@ -860,6 +860,8 @@ export const CHAT_METHODS = {
   /** TAL-1333: safe metadata from the existing matching resident Agent, never a new Agent. */
   'chat.context_detail': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), model: z.string().nullable(), model_provider: z.string().nullable(), workspace: z.string().nullable() }), result: ContextDetailSchema },
   'chat.prompt_cache': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), model: z.string().nullable(), model_provider: z.string().nullable(), base_url: z.string().optional() }), result: z.object(PromptCacheUsageFields) },
+  /** TAL-3119: cache-only Nous Plan gauge fallback for idle/fresh direct chats; live agent headers win, older Agents return null. */
+  'chat.plan_gauge': { params: ProfileHomeParams.extend({ session_id: z.string().min(1) }), result: z.object({ plan_gauge: PlanGaugeSchema.nullable() }) },
   /** TAL-255: second phase of `chat.compress`; `finalized: false` when the token is unknown or already expired. */
   'chat.compress_finalize': { params: z.object({ commit_token: z.string().min(1), committed: z.boolean() }), result: z.object({ finalized: z.boolean() }) },
   /**

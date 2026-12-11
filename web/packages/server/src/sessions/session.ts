@@ -286,6 +286,7 @@ export function forgetModelFigures(s: Session): void {
   s.last_prompt_tokens = 0
   s.post_compression_context_tokens_estimate = null
   s.next_turn_threshold_tokens = null
+  s.plan_gauge_suppressed = false
 }
 
 export function contextUsage(fields: { post_compression_context_tokens_estimate?: unknown; last_prompt_tokens?: unknown; context_length?: unknown; context_window_source?: unknown; threshold_tokens?: unknown }, windowFallback?: () => number | null, sourceFallback?: () => ContextWindowSource | null): ContextUsage {
@@ -338,6 +339,8 @@ export class Session {
   archived: boolean
   project_id: string | null
   plan_gauge: PlanGauge | null
+  /** TAL-3119: true after a completed turn reported no window-plan gauge, so eviction/restart keeps idle fallback off until the model/provider changes. */
+  plan_gauge_suppressed: boolean
   /** TAL-48: the opaque person who created this session under person isolation; null for an unowned session. */
   owner_person_id: string | null
   input_tokens: number
@@ -468,6 +471,7 @@ export class Session {
     const projectId = take('project_id', null)
     this.project_id = projectId ? str(projectId) : null
     this.plan_gauge = PlanGaugeSchema.safeParse(take('plan_gauge', null)).data ?? null
+    this.plan_gauge_suppressed = take('plan_gauge_suppressed', false) === true && this.plan_gauge === null
     const owner = take('owner_person_id', null)
     this.owner_person_id = typeof owner === 'string' && owner ? owner : null
     this.input_tokens = Number(take('input_tokens', 0) ?? 0) || 0
@@ -593,6 +597,7 @@ export class Session {
       meta.pending_user_source = null
     }
     if (this.plan_gauge !== null) meta.plan_gauge = this.plan_gauge
+    if (this.plan_gauge_suppressed && this.plan_gauge === null) meta.plan_gauge_suppressed = true
     // Written only when set, so an unowned session's document keeps its existing shape; it precedes `messages`, so
     // metadata-only reads see it.
     if (this.owner_person_id) meta.owner_person_id = this.owner_person_id
@@ -752,6 +757,10 @@ export function collapseAdjacentDuplicatePartials(messages: unknown): [unknown, 
 
 
 /** Complete snapshots clear omitted gauges; partial ticks keep the last confirmed value. */
-export function applyPlanGauge(target: { plan_gauge?: PlanGauge | null }, data: Record<string, unknown>, complete: boolean): void {
-  if (complete || Object.hasOwn(data, 'plan_gauge')) target.plan_gauge = PlanGaugeSchema.safeParse(data.plan_gauge).data ?? null
+export function applyPlanGauge(target: { plan_gauge?: PlanGauge | null; plan_gauge_suppressed?: boolean }, data: Record<string, unknown>, complete: boolean): void {
+  if (!complete && !Object.hasOwn(data, 'plan_gauge')) return
+  const gauge = PlanGaugeSchema.safeParse(data.plan_gauge).data ?? null
+  target.plan_gauge = gauge
+  if (gauge !== null) target.plan_gauge_suppressed = false
+  else if (complete) target.plan_gauge_suppressed = true
 }

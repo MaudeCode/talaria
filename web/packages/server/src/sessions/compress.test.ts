@@ -379,7 +379,7 @@ describe('manual session compression', () => {
     await job.done
     // The job reports done only after the eviction answered, so the next turn cannot reach the old agent first.
     expect(evicted).toBe(true)
-    expect(sidecar.calls.slice(before).map((c) => c.method)).toEqual(['runtime.ensure_current', 'chat.compress', 'chat.evict_agent', 'chat.compress_finalize'])
+    expect(sidecar.calls.slice(before).map((c) => c.method)).toEqual(['runtime.ensure_current', 'chat.compress', 'chat.evict_agent', 'chat.plan_gauge', 'chat.compress_finalize'])
     // The Agent's context-engine notification is committed only once the session holds the result.
     expect(finalized).toEqual([true])
   })

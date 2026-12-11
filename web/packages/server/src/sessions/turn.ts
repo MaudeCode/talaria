@@ -238,7 +238,7 @@ interface ErrorClassification { label: string; type: string; hint: string }
 const COMPRESSION_EXHAUSTED: ErrorClassification = { label: 'Context compression exhausted', type: 'compression_exhausted', hint: 'The conversation context is too large to compress safely. Start a new conversation or retry with a narrower task.' }
 
 type ChatUsage = SidecarResult<'chat.start'>['usage']
-type UsageCounters = Pick<Session, 'input_tokens' | 'output_tokens' | 'estimated_cost' | 'cache_read_tokens' | 'cache_write_tokens'> & Partial<Pick<Session, 'plan_gauge'>> & Pick<ChatUsage, 'prompt_cache_warm_until'>
+type UsageCounters = Pick<Session, 'input_tokens' | 'output_tokens' | 'estimated_cost' | 'cache_read_tokens' | 'cache_write_tokens'> & Partial<Pick<Session, 'plan_gauge' | 'plan_gauge_suppressed'>> & Pick<ChatUsage, 'prompt_cache_warm_until'>
 
 /** The Agent's session counters onto a session's: a zero or missing reading keeps the figure it already has. */
 function applyAgentUsage(target: UsageCounters, usage: ChatUsage): void {

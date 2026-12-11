@@ -108,3 +108,77 @@ def test_direct_usage_carries_native_gauge_and_omits_missing_capability(monkeypa
     assert 'plan_gauge' not in chat._usage(agent)
     monkeypatch.setitem(sys.modules, 'gateway.session_usage', None)
     assert 'plan_gauge' not in chat._usage(agent)
+
+
+def test_direct_idle_plan_gauge_uses_account_fallback_prefers_live_headers_and_handles_older_agents(monkeypatch, tmp_path):
+    from talaria_sidecar.methods import chat
+
+    home = (tmp_path / 'profile-a').resolve()
+    other = (tmp_path / 'profile-b').resolve()
+    home.mkdir()
+    other.mkdir()
+    cached = {'id': 'day', 'label': 'Today', 'used_bp': 4200, 'resets_at_ms': None}
+    live = {'id': 'day', 'label': 'Today', 'used_bp': 8100, 'resets_at_ms': 1_900_000_000_000}
+    active_home: list[Path | None] = [None]
+    seen_homes: list[Path | None] = []
+
+    def set_home(value: Path):
+        prev = active_home[0]
+        active_home[0] = Path(value).resolve()
+        return prev
+
+    def reset_home(prev):
+        active_home[0] = prev
+
+    fake_module(monkeypatch, 'hermes_constants',
+                set_hermes_home_override=set_home, reset_hermes_home_override=reset_home)
+
+    def account_gauge():
+        seen_homes.append(active_home[0])
+        return cached
+
+    registry = Registry(SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
+    chat.register(registry)
+    assert 'chat.plan_gauge' in registry.methods
+    call = lambda sid='idle-chat', profile=home: registry.methods['chat.plan_gauge'](None, {'profile_home': str(profile), 'session_id': sid})
+
+    native = fake_module(monkeypatch, 'gateway.session_usage',
+                         plan_gauge=lambda agent: getattr(agent, 'live_gauge', None),
+                         account_plan_gauge=account_gauge)
+    try:
+        # Fresh/idle chat with no resident agent falls back to account_plan_gauge() inside scoped profile home.
+        result = call()
+        assert validate(result, load_schema('chat.plan_gauge')) == []
+        assert result == {'plan_gauge': cached}
+        assert seen_homes == [home]
+        assert active_home[0] is None
+
+        # Resident agent with live reply headers takes precedence over cached account snapshot.
+        chat._AGENT_CACHE['idle-chat'] = (SimpleNamespace(live_gauge=live, session_api_calls=1), (), str(home))
+        assert call() == {'plan_gauge': live}
+
+        # Resident agent that ran on a non-window provider (calls > 0, no live gauge) stays null instead of misreporting.
+        chat._AGENT_CACHE['idle-chat'] = (SimpleNamespace(live_gauge=None, session_api_calls=1), (), str(home))
+        assert call() == {'plan_gauge': None}
+
+        # Resident agent built before its first API call still falls back to the cached account snapshot.
+        chat._AGENT_CACHE['idle-chat'] = (SimpleNamespace(live_gauge=None, session_api_calls=0), (), str(home))
+        assert call() == {'plan_gauge': cached}
+
+        # A cached agent from another profile home is ignored.
+        chat._AGENT_CACHE['idle-chat'] = (SimpleNamespace(live_gauge=live, session_api_calls=1), (), str(other))
+        assert call() == {'plan_gauge': cached}
+
+        # Malformed gauge payloads fail closed to None.
+        chat._AGENT_CACHE.pop('idle-chat', None)
+        native.account_plan_gauge = lambda: {'id': 'day', 'label': 'Today', 'used_bp': 10001, 'resets_at_ms': None}
+        assert call() == {'plan_gauge': None}
+
+        # Older supported releases (v0.23.6, v1.0.0) without account_plan_gauge return None cleanly.
+        fake_module(monkeypatch, 'gateway.session_usage', plan_gauge=lambda agent: None)
+        assert call() == {'plan_gauge': None}
+
+        monkeypatch.setitem(sys.modules, 'gateway.session_usage', None)
+        assert call() == {'plan_gauge': None}
+    finally:
+        chat._AGENT_CACHE.pop('idle-chat', None)

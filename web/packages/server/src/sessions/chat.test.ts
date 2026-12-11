@@ -933,6 +933,64 @@ describe('chat turns through the sidecar', () => {
     }
   })
 
+  it('falls back to cached account plan gauge on idle direct chats, prefers live turn headers, and returns null on older agents (TAL-3119)', async () => {
+    const cached = { id: 'day', label: 'Today', used_bp: 4200, resets_at_ms: null }
+    const live = { id: 'day', label: 'Today', used_bp: 8100, resets_at_ms: null }
+    let fallback: typeof cached | null = cached
+    sidecar.respond('chat.plan_gauge', () => ({ plan_gauge: fallback }))
+
+    const created = (await json(await post(s, '/api/session/new', {}))).session as Json
+    const sid = str(created.session_id)
+    expect(created.plan_gauge).toEqual(cached)
+    expect(((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).plan_gauge).toEqual(cached)
+    expect(await json(await s.get(`/api/session/usage?session_id=${sid}`))).toMatchObject({ plan_gauge: cached })
+
+    // Live turn headers take precedence over the cached fallback and avoid re-querying chat.plan_gauge.
+    let turnGauge: typeof live | null = live
+    sidecar.respond('chat.start', (params) => {
+      const result = completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Plan answer' }])
+      return { ...result, usage: { ...result.usage, ...(turnGauge ? { plan_gauge: turnGauge } : {}) } }
+    })
+    const { frames: liveFrames } = await runTurn(s, sid, 'live plan turn')
+    const liveDone = liveFrames.find((f) => f.event === 'done')?.data as Json
+    expect(liveDone.usage).toMatchObject({ plan_gauge: live })
+    expect((liveDone.session as Json).plan_gauge).toEqual(live)
+
+    const callsBeforeLiveRead = sidecar.calls.filter((c) => c.method === 'chat.plan_gauge').length
+    s.deps.sessionStore.sessions.delete(sid)
+    expect(((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).plan_gauge).toEqual(live)
+    expect(await json(await s.get(`/api/session/usage?session_id=${sid}`))).toMatchObject({ plan_gauge: live })
+    expect(sidecar.calls.filter((c) => c.method === 'chat.plan_gauge')).toHaveLength(callsBeforeLiveRead)
+
+    // A non-window turn clears the gauge on done and suppresses account fallback across reload and workspace changes.
+    turnGauge = null
+    const { frames: nonWindowFrames } = await runTurn(s, sid, 'non-window turn')
+    const nonWindowDone = nonWindowFrames.find((f) => f.event === 'done')?.data as Json
+    expect(nonWindowDone.usage).toMatchObject({ plan_gauge: null })
+    expect((nonWindowDone.session as Json).plan_gauge).toBeNull()
+    s.deps.sessionStore.sessions.delete(sid)
+    expect(((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).plan_gauge).toBeNull()
+    expect(await json(await s.get(`/api/session/usage?session_id=${sid}`))).toMatchObject({ plan_gauge: null })
+    const movedWorkspace = join(s.workspace, 'plan-gauge-ws-moved')
+    mkdirSync(movedWorkspace, { recursive: true })
+    try {
+      const workspaceUpdated = (await json(await post(s, '/api/session/update', { session_id: sid, workspace: movedWorkspace }))).session as Json
+      expect(workspaceUpdated.plan_gauge).toBeNull()
+      // Switching model/provider clears the non-window suppression so the cached fallback can return.
+      sidecar.respond('models.selection_warnings', () => ({ warnings: [], context_tokens: null, provider: 'nous', base_url: '' }))
+      const modelUpdated = (await json(await post(s, '/api/session/update', { session_id: sid, model: 'nous-window-model' }))).session as Json
+      expect(modelUpdated.plan_gauge).toEqual(cached)
+    } finally {
+      rmSync(movedWorkspace, { recursive: true, force: true })
+    }
+
+    // Older Agents without account_plan_gauge answer null cleanly on fresh/idle chats.
+    fallback = null
+    const olderSid = await newSession(s)
+    expect(((await json(await s.get(`/api/session?session_id=${olderSid}`))).session as Json).plan_gauge).toBeNull()
+    expect(await json(await s.get(`/api/session/usage?session_id=${olderSid}`))).toMatchObject({ plan_gauge: null })
+  })
+
   describe('per-turn usage on the reply (TAL-1076)', () => {
     type Counters = [prompt: number, completion: number, cacheRead: number, cacheWrite: number, cost: number | null, costStatus?: string]
     const counters = ([prompt, completion, cacheRead, cacheWrite, cost, costStatus = 'estimated']: Counters): ChatResult['usage'] => ({ prompt_tokens: prompt, completion_tokens: completion, cache_read_tokens: cacheRead, cache_write_tokens: cacheWrite, estimated_cost_usd: cost, cost_status: costStatus })

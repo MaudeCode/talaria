@@ -1,5 +1,7 @@
 # Sidecar RPC (TAL-245)
 
+RPC v118 adds `chat.plan_gauge` (TAL-3119): returns `{plan_gauge}` for idle or fresh direct chats using the resident Agent's live `gateway.session_usage.plan_gauge(agent)` when present (staying `null` when a resident Agent already completed API calls without window-plan headers) and otherwise falling back to the profile-scoped cache-only `gateway.session_usage.account_plan_gauge()` from Hermes Agent v1.0.1+. Older supported releases without `account_plan_gauge` answer `{plan_gauge: null}` cleanly.
+
 RPC v116 adds `text.transcode_heif` (TAL-3113): transcodes ISO-BMFF HEIC/HEIF/AVIF chat uploads to PNG on the Agent interpreter using `hermes_cli.web_routers.files._transcode_heif_to_png` when available, or an equivalent Pillow + optional `pillow_heif` fallback (100 MP pre-decode cap, 2048 px long-edge downscale above 4 MP). Decodes are serialized process-wide (1 active, at most 4 in-flight; excess fails fast with `heif_transcode_busy` / HTTP 503, and queued waits abort immediately on RPC cancellation). Missing codecs, oversized canvases, and corrupt files answer `{ok: false, reason, error}` so `/api/upload` fails closed with HTTP 400 instead of storing an attachment native vision silently drops.
 
 RPC v109 attaches without transcript rows wherever no rows are shown (TAL-2817). A chat's live rows can exceed the

@@ -1,6 +1,6 @@
 import { reasoningProjection } from './reasoning-display.js'
 import { validReasoningEffort, validServiceTier } from '../config/agent-config.js'
-import { AGENT_SESSION_LIST_LIMIT, SESSION_WAIT_MESSAGE_LIMIT, MAX_SOURCE_REFERENCES, SourceReferenceSchema, type SourceReference, type AcceptedSourceReference, unavailableContextDetail, type SessionActivityPhase, type ContextDetail } from '@maudecode/talaria-web-contracts'
+import { AGENT_SESSION_LIST_LIMIT, SESSION_WAIT_MESSAGE_LIMIT, MAX_SOURCE_REFERENCES, PlanGaugeSchema, SourceReferenceSchema, type PlanGauge, type SourceReference, type AcceptedSourceReference, unavailableContextDetail, type SessionActivityPhase, type ContextDetail } from '@maudecode/talaria-web-contracts'
 import { filterAsync, isDict, singleFlightRead, type SingleFlightEntry } from '../util.js'
 import { statSignature } from '../fs/stat.js'
 import { SessionPrefixIndex } from './prefix-index.js'
@@ -1154,7 +1154,7 @@ export class SessionService {
   /** `compact()` plus messages, redacted for the wire (Python `_public_session_projection`). */
   async publicSession(s: Session, withMessages = true, messages: Message[] = s.messages): Promise<Record<string, unknown>> {
     const payload = (await this.wireRow(s))
-    if (payload.read_only !== true) Object.assign(payload, await this.directPromptCache(s))
+    if (payload.read_only !== true) Object.assign(payload, await this.directIdleFields(s))
     // Mutation replies replace a client's transcript, so they carry the same server-built scenes as the detail.
     if (withMessages) {
       payload.messages = (await this.backgroundLinked(s, hydrateAnchorActivityScenes(withToolCallOutcomes((await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(messages), s))), s.tool_calls, s.active_stream_id), s.anchor_activity_scenes, { activeTurnId: s.active_stream_id, ...(await this.sceneDisplay(s.profile)), runningScene: !(await this.journaledActiveTurn(s)) })))
@@ -1431,10 +1431,10 @@ export class SessionService {
 
   /** Project an already settled session without reloading it or running endpoint recovery/profile gates. */
   async windowedDetail(s: Session, limit: number): Promise<Record<string, unknown>> {
-    return this.detailPayload(s, true, limit, null, await this.loadRevision(s))
+    return this.detailPayload(s, true, limit, null, await this.loadRevision(s), false)
   }
 
-  private async detailPayload(s: Session, loadMessages: boolean, msgLimit: number | null, msgBefore: number | null, revisionBefore: string | null): Promise<Record<string, unknown>> {
+  private async detailPayload(s: Session, loadMessages: boolean, msgLimit: number | null, msgBefore: number | null, revisionBefore: string | null, idlePlanGauge = true): Promise<Record<string, unknown>> {
     // TAL-1162: the full transcript read runs on the state.db worker before the lifecycle snapshots are taken, so they
     // describe the session the payload is built from.
     const stateRows = loadMessages && msgLimit === null ? await this.stateDbRows(s) : []
@@ -1541,7 +1541,7 @@ export class SessionService {
     raw.notices = this.deps.runtime.sessionNotices?.(s.session_id) ?? []
     raw.goal = this.deps.runtime.sessionGoal?.(s.session_id) ?? null
     raw.decision_review = (await this.deps.runtime.openDecisionReview?.(s.session_id)) ?? null
-    if (msgBefore === null && raw.read_only !== true) Object.assign(raw, await this.directPromptCache(s))
+    if (msgBefore === null && raw.read_only !== true) Object.assign(raw, await this.directIdleFields(s, { planGauge: idlePlanGauge }))
     const publicRow = await this.redactedRow(raw, s.profile)
     return this.publicProjection(this.owner ? await this.owner.project(publicRow, msgLimit, msgBefore, loadMessages) : publicRow, s.profile)
   }
@@ -2075,13 +2075,37 @@ export class SessionService {
     } catch { return {} }
   }
 
+  private async directPlanGauge(s: Session): Promise<PlanGauge | null> {
+    if (s.plan_gauge !== null) return s.plan_gauge
+    if (s.plan_gauge_suppressed || s.active_stream_id) return null
+    const sidecar = this.deps.sidecar?.()
+    if (sidecar?.status !== 'ready') return null
+    try {
+      const profile = s.profile ?? 'default'
+      const { plan_gauge } = await sidecar.call('chat.plan_gauge', { session_id: s.session_id, profile_home: this.deps.profileHome(profile) }, { timeoutMs: 1_000 })
+      return PlanGaugeSchema.safeParse(plan_gauge).data ?? null
+    } catch { return null }
+  }
+
+  private async directIdleFields(s: Session, { planGauge = true }: { planGauge?: boolean } = {}): Promise<{ prompt_cache?: PromptCacheStatus; plan_gauge?: PlanGauge | null }> {
+    const [cache, gauge] = await Promise.all([
+      this.directPromptCache(s),
+      planGauge ? this.directPlanGauge(s) : Promise.resolve(s.plan_gauge),
+    ])
+    return { ...cache, ...(gauge !== null ? { plan_gauge: gauge } : {}) }
+  }
+
   async usage(sid: string): Promise<Record<string, unknown>> {
     const s = (await this.get404(sid))
     const inp = Math.trunc(s.input_tokens) || 0
     const out = Math.trunc(s.output_tokens) || 0
-    const view = this.owner ? await this.owner.project(await this.wireRow(s), 0, null, false) : { plan_gauge: s.plan_gauge }
-    const cache = view.owner_attachment ? { prompt_cache: view.prompt_cache } : await this.directPromptCache(s)
-    return { ...cache, plan_gauge: view.plan_gauge ?? null, input_tokens: inp, output_tokens: out, total_tokens: inp + out, estimated_cost: s.estimated_cost, model: s.model }
+    const row = await this.wireRow(s)
+    const view = this.owner ? await this.owner.project(row, 0, null, false) : row
+    if (view.owner_attachment) {
+      return { prompt_cache: view.prompt_cache, plan_gauge: view.plan_gauge ?? null, input_tokens: inp, output_tokens: out, total_tokens: inp + out, estimated_cost: s.estimated_cost, model: s.model }
+    }
+    const idle: { prompt_cache?: PromptCacheStatus; plan_gauge?: unknown } = view.read_only === true ? { plan_gauge: view.plan_gauge ?? null } : await this.directIdleFields(s)
+    return { ...(idle.prompt_cache ? { prompt_cache: idle.prompt_cache } : {}), plan_gauge: idle.plan_gauge ?? null, input_tokens: inp, output_tokens: out, total_tokens: inp + out, estimated_cost: s.estimated_cost, model: s.model }
   }
 
   /**
