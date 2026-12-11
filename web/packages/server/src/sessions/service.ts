@@ -2077,7 +2077,7 @@ export class SessionService {
 
   private async directPlanGauge(s: Session): Promise<PlanGauge | null> {
     if (s.plan_gauge !== null) return s.plan_gauge
-    if (s.active_stream_id) return null
+    if (s.plan_gauge_suppressed || s.active_stream_id) return null
     const sidecar = this.deps.sidecar?.()
     if (sidecar?.status !== 'ready') return null
     try {

@@ -962,12 +962,27 @@ describe('chat turns through the sidecar', () => {
     expect(await json(await s.get(`/api/session/usage?session_id=${sid}`))).toMatchObject({ plan_gauge: live })
     expect(sidecar.calls.filter((c) => c.method === 'chat.plan_gauge')).toHaveLength(callsBeforeLiveRead)
 
-    // A non-window turn clears the gauge on done even while the account cache still has a window.
+    // A non-window turn clears the gauge on done and suppresses account fallback across reload and workspace changes.
     turnGauge = null
     const { frames: nonWindowFrames } = await runTurn(s, sid, 'non-window turn')
     const nonWindowDone = nonWindowFrames.find((f) => f.event === 'done')?.data as Json
     expect(nonWindowDone.usage).toMatchObject({ plan_gauge: null })
     expect((nonWindowDone.session as Json).plan_gauge).toBeNull()
+    s.deps.sessionStore.sessions.delete(sid)
+    expect(((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).plan_gauge).toBeNull()
+    expect(await json(await s.get(`/api/session/usage?session_id=${sid}`))).toMatchObject({ plan_gauge: null })
+    const movedWorkspace = join(s.workspace, 'plan-gauge-ws-moved')
+    mkdirSync(movedWorkspace, { recursive: true })
+    try {
+      const workspaceUpdated = (await json(await post(s, '/api/session/update', { session_id: sid, workspace: movedWorkspace }))).session as Json
+      expect(workspaceUpdated.plan_gauge).toBeNull()
+      // Switching model/provider clears the non-window suppression so the cached fallback can return.
+      sidecar.respond('models.selection_warnings', () => ({ warnings: [], context_tokens: null, provider: 'nous', base_url: '' }))
+      const modelUpdated = (await json(await post(s, '/api/session/update', { session_id: sid, model: 'nous-window-model' }))).session as Json
+      expect(modelUpdated.plan_gauge).toEqual(cached)
+    } finally {
+      rmSync(movedWorkspace, { recursive: true, force: true })
+    }
 
     // Older Agents without account_plan_gauge answer null cleanly on fresh/idle chats.
     fallback = null
