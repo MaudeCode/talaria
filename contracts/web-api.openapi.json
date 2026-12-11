@@ -2718,6 +2718,258 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "run_status": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "compressing"
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "rate_limit_wait"
+                                      },
+                                      "wait": {
+                                        "type": "object",
+                                        "properties": {
+                                          "provider": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "provider_label": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "until": {
+                                            "type": "number"
+                                          },
+                                          "until_kind": {
+                                            "enum": [
+                                              "reset",
+                                              "retry"
+                                            ],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "provider",
+                                          "provider_label",
+                                          "until",
+                                          "until_kind"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "wait"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "prompt_reading"
+                                      },
+                                      "progress_percent": {
+                                        "anyOf": [
+                                          {
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 100
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "progress_percent"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "working"
+                                      },
+                                      "current_tool": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "enum": [
+                                              "shell",
+                                              "read",
+                                              "list",
+                                              "search",
+                                              "web",
+                                              "write",
+                                              "skill",
+                                              "memory",
+                                              "delegate",
+                                              "talaria",
+                                              "image",
+                                              "audio",
+                                              "video",
+                                              "image_analysis",
+                                              "video_analysis",
+                                              "session",
+                                              "schedule",
+                                              "connection",
+                                              "question",
+                                              "kanban",
+                                              "todo",
+                                              "browser",
+                                              "computer",
+                                              "mcp",
+                                              "connector",
+                                              "unknown"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "type": "string",
+                                            "maxLength": 64
+                                          },
+                                          "done": {
+                                            "type": "boolean"
+                                          },
+                                          "failed": {
+                                            "const": true
+                                          },
+                                          "verb": {
+                                            "enum": [
+                                              "create",
+                                              "view",
+                                              "list",
+                                              "update",
+                                              "complete",
+                                              "block",
+                                              "comment",
+                                              "run",
+                                              "send",
+                                              "answer",
+                                              "fill",
+                                              "capture",
+                                              "click",
+                                              "type"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "app": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string",
+                                                "maxLength": 64
+                                              }
+                                            },
+                                            "required": [
+                                              "name"
+                                            ]
+                                          },
+                                          "outcome": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "enum": [
+                                                  "sent",
+                                                  "approved",
+                                                  "denied",
+                                                  "goal_set",
+                                                  "created",
+                                                  "memory_added",
+                                                  "memory_updated",
+                                                  "memory_removed",
+                                                  "skill_created",
+                                                  "skill_updated",
+                                                  "pending_approval",
+                                                  "job_created",
+                                                  "paused",
+                                                  "resumed",
+                                                  "removed",
+                                                  "ran_now",
+                                                  "moved_to",
+                                                  "blocked",
+                                                  "completed",
+                                                  "commented",
+                                                  "connected",
+                                                  "needs_sign_in",
+                                                  "answered",
+                                                  "skipped",
+                                                  "no_matches",
+                                                  "no_results",
+                                                  "exit",
+                                                  "failed"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "tone": {
+                                                "enum": [
+                                                  "neutral",
+                                                  "error",
+                                                  "attention"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "value": {
+                                                "type": "string",
+                                                "maxLength": 64
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "tone"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "target",
+                                          "done"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                          },
                           "session_id": {
                             "type": "string",
                             "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -4117,6 +4369,258 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "run_status": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "compressing"
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "rate_limit_wait"
+                                      },
+                                      "wait": {
+                                        "type": "object",
+                                        "properties": {
+                                          "provider": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "provider_label": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "until": {
+                                            "type": "number"
+                                          },
+                                          "until_kind": {
+                                            "enum": [
+                                              "reset",
+                                              "retry"
+                                            ],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "provider",
+                                          "provider_label",
+                                          "until",
+                                          "until_kind"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "wait"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "prompt_reading"
+                                      },
+                                      "progress_percent": {
+                                        "anyOf": [
+                                          {
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 100
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "progress_percent"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "working"
+                                      },
+                                      "current_tool": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "enum": [
+                                              "shell",
+                                              "read",
+                                              "list",
+                                              "search",
+                                              "web",
+                                              "write",
+                                              "skill",
+                                              "memory",
+                                              "delegate",
+                                              "talaria",
+                                              "image",
+                                              "audio",
+                                              "video",
+                                              "image_analysis",
+                                              "video_analysis",
+                                              "session",
+                                              "schedule",
+                                              "connection",
+                                              "question",
+                                              "kanban",
+                                              "todo",
+                                              "browser",
+                                              "computer",
+                                              "mcp",
+                                              "connector",
+                                              "unknown"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "type": "string",
+                                            "maxLength": 64
+                                          },
+                                          "done": {
+                                            "type": "boolean"
+                                          },
+                                          "failed": {
+                                            "const": true
+                                          },
+                                          "verb": {
+                                            "enum": [
+                                              "create",
+                                              "view",
+                                              "list",
+                                              "update",
+                                              "complete",
+                                              "block",
+                                              "comment",
+                                              "run",
+                                              "send",
+                                              "answer",
+                                              "fill",
+                                              "capture",
+                                              "click",
+                                              "type"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "app": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string",
+                                                "maxLength": 64
+                                              }
+                                            },
+                                            "required": [
+                                              "name"
+                                            ]
+                                          },
+                                          "outcome": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "enum": [
+                                                  "sent",
+                                                  "approved",
+                                                  "denied",
+                                                  "goal_set",
+                                                  "created",
+                                                  "memory_added",
+                                                  "memory_updated",
+                                                  "memory_removed",
+                                                  "skill_created",
+                                                  "skill_updated",
+                                                  "pending_approval",
+                                                  "job_created",
+                                                  "paused",
+                                                  "resumed",
+                                                  "removed",
+                                                  "ran_now",
+                                                  "moved_to",
+                                                  "blocked",
+                                                  "completed",
+                                                  "commented",
+                                                  "connected",
+                                                  "needs_sign_in",
+                                                  "answered",
+                                                  "skipped",
+                                                  "no_matches",
+                                                  "no_results",
+                                                  "exit",
+                                                  "failed"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "tone": {
+                                                "enum": [
+                                                  "neutral",
+                                                  "error",
+                                                  "attention"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "value": {
+                                                "type": "string",
+                                                "maxLength": 64
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "tone"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "target",
+                                          "done"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                          },
                           "session_id": {
                             "type": "string",
                             "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -5335,6 +5839,258 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "run_status": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "compressing"
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "rate_limit_wait"
+                                      },
+                                      "wait": {
+                                        "type": "object",
+                                        "properties": {
+                                          "provider": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "provider_label": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "until": {
+                                            "type": "number"
+                                          },
+                                          "until_kind": {
+                                            "enum": [
+                                              "reset",
+                                              "retry"
+                                            ],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "provider",
+                                          "provider_label",
+                                          "until",
+                                          "until_kind"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "wait"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "prompt_reading"
+                                      },
+                                      "progress_percent": {
+                                        "anyOf": [
+                                          {
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 100
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "progress_percent"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "working"
+                                      },
+                                      "current_tool": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "enum": [
+                                              "shell",
+                                              "read",
+                                              "list",
+                                              "search",
+                                              "web",
+                                              "write",
+                                              "skill",
+                                              "memory",
+                                              "delegate",
+                                              "talaria",
+                                              "image",
+                                              "audio",
+                                              "video",
+                                              "image_analysis",
+                                              "video_analysis",
+                                              "session",
+                                              "schedule",
+                                              "connection",
+                                              "question",
+                                              "kanban",
+                                              "todo",
+                                              "browser",
+                                              "computer",
+                                              "mcp",
+                                              "connector",
+                                              "unknown"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "type": "string",
+                                            "maxLength": 64
+                                          },
+                                          "done": {
+                                            "type": "boolean"
+                                          },
+                                          "failed": {
+                                            "const": true
+                                          },
+                                          "verb": {
+                                            "enum": [
+                                              "create",
+                                              "view",
+                                              "list",
+                                              "update",
+                                              "complete",
+                                              "block",
+                                              "comment",
+                                              "run",
+                                              "send",
+                                              "answer",
+                                              "fill",
+                                              "capture",
+                                              "click",
+                                              "type"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "app": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string",
+                                                "maxLength": 64
+                                              }
+                                            },
+                                            "required": [
+                                              "name"
+                                            ]
+                                          },
+                                          "outcome": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "enum": [
+                                                  "sent",
+                                                  "approved",
+                                                  "denied",
+                                                  "goal_set",
+                                                  "created",
+                                                  "memory_added",
+                                                  "memory_updated",
+                                                  "memory_removed",
+                                                  "skill_created",
+                                                  "skill_updated",
+                                                  "pending_approval",
+                                                  "job_created",
+                                                  "paused",
+                                                  "resumed",
+                                                  "removed",
+                                                  "ran_now",
+                                                  "moved_to",
+                                                  "blocked",
+                                                  "completed",
+                                                  "commented",
+                                                  "connected",
+                                                  "needs_sign_in",
+                                                  "answered",
+                                                  "skipped",
+                                                  "no_matches",
+                                                  "no_results",
+                                                  "exit",
+                                                  "failed"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "tone": {
+                                                "enum": [
+                                                  "neutral",
+                                                  "error",
+                                                  "attention"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "value": {
+                                                "type": "string",
+                                                "maxLength": 64
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "tone"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "target",
+                                          "done"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                          },
                           "session_id": {
                             "type": "string",
                             "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -6902,6 +7658,258 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "run_status": {
+                            "anyOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "compressing"
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "rate_limit_wait"
+                                      },
+                                      "wait": {
+                                        "type": "object",
+                                        "properties": {
+                                          "provider": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "provider_label": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "until": {
+                                            "type": "number"
+                                          },
+                                          "until_kind": {
+                                            "enum": [
+                                              "reset",
+                                              "retry"
+                                            ],
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "provider",
+                                          "provider_label",
+                                          "until",
+                                          "until_kind"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "wait"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "prompt_reading"
+                                      },
+                                      "progress_percent": {
+                                        "anyOf": [
+                                          {
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 100
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "progress_percent"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "working"
+                                      },
+                                      "current_tool": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "enum": [
+                                              "shell",
+                                              "read",
+                                              "list",
+                                              "search",
+                                              "web",
+                                              "write",
+                                              "skill",
+                                              "memory",
+                                              "delegate",
+                                              "talaria",
+                                              "image",
+                                              "audio",
+                                              "video",
+                                              "image_analysis",
+                                              "video_analysis",
+                                              "session",
+                                              "schedule",
+                                              "connection",
+                                              "question",
+                                              "kanban",
+                                              "todo",
+                                              "browser",
+                                              "computer",
+                                              "mcp",
+                                              "connector",
+                                              "unknown"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "type": "string",
+                                            "maxLength": 64
+                                          },
+                                          "done": {
+                                            "type": "boolean"
+                                          },
+                                          "failed": {
+                                            "const": true
+                                          },
+                                          "verb": {
+                                            "enum": [
+                                              "create",
+                                              "view",
+                                              "list",
+                                              "update",
+                                              "complete",
+                                              "block",
+                                              "comment",
+                                              "run",
+                                              "send",
+                                              "answer",
+                                              "fill",
+                                              "capture",
+                                              "click",
+                                              "type"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "app": {
+                                            "type": "object",
+                                            "properties": {
+                                              "name": {
+                                                "type": "string",
+                                                "maxLength": 64
+                                              }
+                                            },
+                                            "required": [
+                                              "name"
+                                            ]
+                                          },
+                                          "outcome": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "enum": [
+                                                  "sent",
+                                                  "approved",
+                                                  "denied",
+                                                  "goal_set",
+                                                  "created",
+                                                  "memory_added",
+                                                  "memory_updated",
+                                                  "memory_removed",
+                                                  "skill_created",
+                                                  "skill_updated",
+                                                  "pending_approval",
+                                                  "job_created",
+                                                  "paused",
+                                                  "resumed",
+                                                  "removed",
+                                                  "ran_now",
+                                                  "moved_to",
+                                                  "blocked",
+                                                  "completed",
+                                                  "commented",
+                                                  "connected",
+                                                  "needs_sign_in",
+                                                  "answered",
+                                                  "skipped",
+                                                  "no_matches",
+                                                  "no_results",
+                                                  "exit",
+                                                  "failed"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "tone": {
+                                                "enum": [
+                                                  "neutral",
+                                                  "error",
+                                                  "attention"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "count": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "value": {
+                                                "type": "string",
+                                                "maxLength": 64
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "tone"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "target",
+                                          "done"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                          },
                           "session_id": {
                             "type": "string",
                             "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -30792,6 +31800,258 @@
                     "session": {
                       "type": "object",
                       "properties": {
+                        "run_status": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "compressing"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "rate_limit_wait"
+                                    },
+                                    "wait": {
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "provider_label": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "until": {
+                                          "type": "number"
+                                        },
+                                        "until_kind": {
+                                          "enum": [
+                                            "reset",
+                                            "retry"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "provider_label",
+                                        "until",
+                                        "until_kind"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "wait"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "prompt_reading"
+                                    },
+                                    "progress_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "working"
+                                    },
+                                    "current_tool": {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "enum": [
+                                            "shell",
+                                            "read",
+                                            "list",
+                                            "search",
+                                            "web",
+                                            "write",
+                                            "skill",
+                                            "memory",
+                                            "delegate",
+                                            "talaria",
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "image_analysis",
+                                            "video_analysis",
+                                            "session",
+                                            "schedule",
+                                            "connection",
+                                            "question",
+                                            "kanban",
+                                            "todo",
+                                            "browser",
+                                            "computer",
+                                            "mcp",
+                                            "connector",
+                                            "unknown"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "done": {
+                                          "type": "boolean"
+                                        },
+                                        "failed": {
+                                          "const": true
+                                        },
+                                        "verb": {
+                                          "enum": [
+                                            "create",
+                                            "view",
+                                            "list",
+                                            "update",
+                                            "complete",
+                                            "block",
+                                            "comment",
+                                            "run",
+                                            "send",
+                                            "answer",
+                                            "fill",
+                                            "capture",
+                                            "click",
+                                            "type"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "app": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "name"
+                                          ]
+                                        },
+                                        "outcome": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "enum": [
+                                                "sent",
+                                                "approved",
+                                                "denied",
+                                                "goal_set",
+                                                "created",
+                                                "memory_added",
+                                                "memory_updated",
+                                                "memory_removed",
+                                                "skill_created",
+                                                "skill_updated",
+                                                "pending_approval",
+                                                "job_created",
+                                                "paused",
+                                                "resumed",
+                                                "removed",
+                                                "ran_now",
+                                                "moved_to",
+                                                "blocked",
+                                                "completed",
+                                                "commented",
+                                                "connected",
+                                                "needs_sign_in",
+                                                "answered",
+                                                "skipped",
+                                                "no_matches",
+                                                "no_results",
+                                                "exit",
+                                                "failed"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "tone": {
+                                              "enum": [
+                                                "neutral",
+                                                "error",
+                                                "attention"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "tone"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "target",
+                                        "done"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                        },
                         "session_id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -32058,6 +33318,258 @@
                     "session": {
                       "type": "object",
                       "properties": {
+                        "run_status": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "compressing"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "rate_limit_wait"
+                                    },
+                                    "wait": {
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "provider_label": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "until": {
+                                          "type": "number"
+                                        },
+                                        "until_kind": {
+                                          "enum": [
+                                            "reset",
+                                            "retry"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "provider_label",
+                                        "until",
+                                        "until_kind"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "wait"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "prompt_reading"
+                                    },
+                                    "progress_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "working"
+                                    },
+                                    "current_tool": {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "enum": [
+                                            "shell",
+                                            "read",
+                                            "list",
+                                            "search",
+                                            "web",
+                                            "write",
+                                            "skill",
+                                            "memory",
+                                            "delegate",
+                                            "talaria",
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "image_analysis",
+                                            "video_analysis",
+                                            "session",
+                                            "schedule",
+                                            "connection",
+                                            "question",
+                                            "kanban",
+                                            "todo",
+                                            "browser",
+                                            "computer",
+                                            "mcp",
+                                            "connector",
+                                            "unknown"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "done": {
+                                          "type": "boolean"
+                                        },
+                                        "failed": {
+                                          "const": true
+                                        },
+                                        "verb": {
+                                          "enum": [
+                                            "create",
+                                            "view",
+                                            "list",
+                                            "update",
+                                            "complete",
+                                            "block",
+                                            "comment",
+                                            "run",
+                                            "send",
+                                            "answer",
+                                            "fill",
+                                            "capture",
+                                            "click",
+                                            "type"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "app": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "name"
+                                          ]
+                                        },
+                                        "outcome": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "enum": [
+                                                "sent",
+                                                "approved",
+                                                "denied",
+                                                "goal_set",
+                                                "created",
+                                                "memory_added",
+                                                "memory_updated",
+                                                "memory_removed",
+                                                "skill_created",
+                                                "skill_updated",
+                                                "pending_approval",
+                                                "job_created",
+                                                "paused",
+                                                "resumed",
+                                                "removed",
+                                                "ran_now",
+                                                "moved_to",
+                                                "blocked",
+                                                "completed",
+                                                "commented",
+                                                "connected",
+                                                "needs_sign_in",
+                                                "answered",
+                                                "skipped",
+                                                "no_matches",
+                                                "no_results",
+                                                "exit",
+                                                "failed"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "tone": {
+                                              "enum": [
+                                                "neutral",
+                                                "error",
+                                                "attention"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "tone"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "target",
+                                        "done"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                        },
                         "session_id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -33331,6 +34843,258 @@
                     "session": {
                       "type": "object",
                       "properties": {
+                        "run_status": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "compressing"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "rate_limit_wait"
+                                    },
+                                    "wait": {
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "provider_label": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "until": {
+                                          "type": "number"
+                                        },
+                                        "until_kind": {
+                                          "enum": [
+                                            "reset",
+                                            "retry"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "provider_label",
+                                        "until",
+                                        "until_kind"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "wait"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "prompt_reading"
+                                    },
+                                    "progress_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "working"
+                                    },
+                                    "current_tool": {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "enum": [
+                                            "shell",
+                                            "read",
+                                            "list",
+                                            "search",
+                                            "web",
+                                            "write",
+                                            "skill",
+                                            "memory",
+                                            "delegate",
+                                            "talaria",
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "image_analysis",
+                                            "video_analysis",
+                                            "session",
+                                            "schedule",
+                                            "connection",
+                                            "question",
+                                            "kanban",
+                                            "todo",
+                                            "browser",
+                                            "computer",
+                                            "mcp",
+                                            "connector",
+                                            "unknown"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "done": {
+                                          "type": "boolean"
+                                        },
+                                        "failed": {
+                                          "const": true
+                                        },
+                                        "verb": {
+                                          "enum": [
+                                            "create",
+                                            "view",
+                                            "list",
+                                            "update",
+                                            "complete",
+                                            "block",
+                                            "comment",
+                                            "run",
+                                            "send",
+                                            "answer",
+                                            "fill",
+                                            "capture",
+                                            "click",
+                                            "type"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "app": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "name"
+                                          ]
+                                        },
+                                        "outcome": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "enum": [
+                                                "sent",
+                                                "approved",
+                                                "denied",
+                                                "goal_set",
+                                                "created",
+                                                "memory_added",
+                                                "memory_updated",
+                                                "memory_removed",
+                                                "skill_created",
+                                                "skill_updated",
+                                                "pending_approval",
+                                                "job_created",
+                                                "paused",
+                                                "resumed",
+                                                "removed",
+                                                "ran_now",
+                                                "moved_to",
+                                                "blocked",
+                                                "completed",
+                                                "commented",
+                                                "connected",
+                                                "needs_sign_in",
+                                                "answered",
+                                                "skipped",
+                                                "no_matches",
+                                                "no_results",
+                                                "exit",
+                                                "failed"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "tone": {
+                                              "enum": [
+                                                "neutral",
+                                                "error",
+                                                "attention"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "tone"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "target",
+                                        "done"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                        },
                         "session_id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -41398,6 +43162,258 @@
                         "session": {
                           "type": "object",
                           "properties": {
+                            "run_status": {
+                              "anyOf": [
+                                {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "phase": {
+                                          "const": "compressing"
+                                        }
+                                      },
+                                      "required": [
+                                        "phase"
+                                      ]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "phase": {
+                                          "const": "rate_limit_wait"
+                                        },
+                                        "wait": {
+                                          "type": "object",
+                                          "properties": {
+                                            "provider": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "provider_label": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "until": {
+                                              "type": "number"
+                                            },
+                                            "until_kind": {
+                                              "enum": [
+                                                "reset",
+                                                "retry"
+                                              ],
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "provider",
+                                            "provider_label",
+                                            "until",
+                                            "until_kind"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "phase",
+                                        "wait"
+                                      ]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "phase": {
+                                          "const": "prompt_reading"
+                                        },
+                                        "progress_percent": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 100
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "phase",
+                                        "progress_percent"
+                                      ]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "phase": {
+                                          "const": "working"
+                                        },
+                                        "current_tool": {
+                                          "type": "object",
+                                          "properties": {
+                                            "kind": {
+                                              "enum": [
+                                                "shell",
+                                                "read",
+                                                "list",
+                                                "search",
+                                                "web",
+                                                "write",
+                                                "skill",
+                                                "memory",
+                                                "delegate",
+                                                "talaria",
+                                                "image",
+                                                "audio",
+                                                "video",
+                                                "image_analysis",
+                                                "video_analysis",
+                                                "session",
+                                                "schedule",
+                                                "connection",
+                                                "question",
+                                                "kanban",
+                                                "todo",
+                                                "browser",
+                                                "computer",
+                                                "mcp",
+                                                "connector",
+                                                "unknown"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "target": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            },
+                                            "done": {
+                                              "type": "boolean"
+                                            },
+                                            "failed": {
+                                              "const": true
+                                            },
+                                            "verb": {
+                                              "enum": [
+                                                "create",
+                                                "view",
+                                                "list",
+                                                "update",
+                                                "complete",
+                                                "block",
+                                                "comment",
+                                                "run",
+                                                "send",
+                                                "answer",
+                                                "fill",
+                                                "capture",
+                                                "click",
+                                                "type"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "app": {
+                                              "type": "object",
+                                              "properties": {
+                                                "name": {
+                                                  "type": "string",
+                                                  "maxLength": 64
+                                                }
+                                              },
+                                              "required": [
+                                                "name"
+                                              ]
+                                            },
+                                            "outcome": {
+                                              "type": "object",
+                                              "properties": {
+                                                "key": {
+                                                  "enum": [
+                                                    "sent",
+                                                    "approved",
+                                                    "denied",
+                                                    "goal_set",
+                                                    "created",
+                                                    "memory_added",
+                                                    "memory_updated",
+                                                    "memory_removed",
+                                                    "skill_created",
+                                                    "skill_updated",
+                                                    "pending_approval",
+                                                    "job_created",
+                                                    "paused",
+                                                    "resumed",
+                                                    "removed",
+                                                    "ran_now",
+                                                    "moved_to",
+                                                    "blocked",
+                                                    "completed",
+                                                    "commented",
+                                                    "connected",
+                                                    "needs_sign_in",
+                                                    "answered",
+                                                    "skipped",
+                                                    "no_matches",
+                                                    "no_results",
+                                                    "exit",
+                                                    "failed"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                "tone": {
+                                                  "enum": [
+                                                    "neutral",
+                                                    "error",
+                                                    "attention"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                "count": {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                "value": {
+                                                  "type": "string",
+                                                  "maxLength": 64
+                                                }
+                                              },
+                                              "required": [
+                                                "key",
+                                                "tone"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "target",
+                                            "done"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "phase"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                            },
                             "session_id": {
                               "type": "string",
                               "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -42750,6 +44766,258 @@
                     "session": {
                       "type": "object",
                       "properties": {
+                        "run_status": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "compressing"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "rate_limit_wait"
+                                    },
+                                    "wait": {
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "provider_label": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "until": {
+                                          "type": "number"
+                                        },
+                                        "until_kind": {
+                                          "enum": [
+                                            "reset",
+                                            "retry"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "provider_label",
+                                        "until",
+                                        "until_kind"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "wait"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "prompt_reading"
+                                    },
+                                    "progress_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "working"
+                                    },
+                                    "current_tool": {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "enum": [
+                                            "shell",
+                                            "read",
+                                            "list",
+                                            "search",
+                                            "web",
+                                            "write",
+                                            "skill",
+                                            "memory",
+                                            "delegate",
+                                            "talaria",
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "image_analysis",
+                                            "video_analysis",
+                                            "session",
+                                            "schedule",
+                                            "connection",
+                                            "question",
+                                            "kanban",
+                                            "todo",
+                                            "browser",
+                                            "computer",
+                                            "mcp",
+                                            "connector",
+                                            "unknown"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "done": {
+                                          "type": "boolean"
+                                        },
+                                        "failed": {
+                                          "const": true
+                                        },
+                                        "verb": {
+                                          "enum": [
+                                            "create",
+                                            "view",
+                                            "list",
+                                            "update",
+                                            "complete",
+                                            "block",
+                                            "comment",
+                                            "run",
+                                            "send",
+                                            "answer",
+                                            "fill",
+                                            "capture",
+                                            "click",
+                                            "type"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "app": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "name"
+                                          ]
+                                        },
+                                        "outcome": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "enum": [
+                                                "sent",
+                                                "approved",
+                                                "denied",
+                                                "goal_set",
+                                                "created",
+                                                "memory_added",
+                                                "memory_updated",
+                                                "memory_removed",
+                                                "skill_created",
+                                                "skill_updated",
+                                                "pending_approval",
+                                                "job_created",
+                                                "paused",
+                                                "resumed",
+                                                "removed",
+                                                "ran_now",
+                                                "moved_to",
+                                                "blocked",
+                                                "completed",
+                                                "commented",
+                                                "connected",
+                                                "needs_sign_in",
+                                                "answered",
+                                                "skipped",
+                                                "no_matches",
+                                                "no_results",
+                                                "exit",
+                                                "failed"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "tone": {
+                                              "enum": [
+                                                "neutral",
+                                                "error",
+                                                "attention"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "tone"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "target",
+                                        "done"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                        },
                         "session_id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -51336,6 +53604,258 @@
                     "session": {
                       "type": "object",
                       "properties": {
+                        "run_status": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "compressing"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "rate_limit_wait"
+                                    },
+                                    "wait": {
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "provider_label": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "until": {
+                                          "type": "number"
+                                        },
+                                        "until_kind": {
+                                          "enum": [
+                                            "reset",
+                                            "retry"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "provider_label",
+                                        "until",
+                                        "until_kind"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "wait"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "prompt_reading"
+                                    },
+                                    "progress_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "working"
+                                    },
+                                    "current_tool": {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "enum": [
+                                            "shell",
+                                            "read",
+                                            "list",
+                                            "search",
+                                            "web",
+                                            "write",
+                                            "skill",
+                                            "memory",
+                                            "delegate",
+                                            "talaria",
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "image_analysis",
+                                            "video_analysis",
+                                            "session",
+                                            "schedule",
+                                            "connection",
+                                            "question",
+                                            "kanban",
+                                            "todo",
+                                            "browser",
+                                            "computer",
+                                            "mcp",
+                                            "connector",
+                                            "unknown"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "done": {
+                                          "type": "boolean"
+                                        },
+                                        "failed": {
+                                          "const": true
+                                        },
+                                        "verb": {
+                                          "enum": [
+                                            "create",
+                                            "view",
+                                            "list",
+                                            "update",
+                                            "complete",
+                                            "block",
+                                            "comment",
+                                            "run",
+                                            "send",
+                                            "answer",
+                                            "fill",
+                                            "capture",
+                                            "click",
+                                            "type"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "app": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "name"
+                                          ]
+                                        },
+                                        "outcome": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "enum": [
+                                                "sent",
+                                                "approved",
+                                                "denied",
+                                                "goal_set",
+                                                "created",
+                                                "memory_added",
+                                                "memory_updated",
+                                                "memory_removed",
+                                                "skill_created",
+                                                "skill_updated",
+                                                "pending_approval",
+                                                "job_created",
+                                                "paused",
+                                                "resumed",
+                                                "removed",
+                                                "ran_now",
+                                                "moved_to",
+                                                "blocked",
+                                                "completed",
+                                                "commented",
+                                                "connected",
+                                                "needs_sign_in",
+                                                "answered",
+                                                "skipped",
+                                                "no_matches",
+                                                "no_results",
+                                                "exit",
+                                                "failed"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "tone": {
+                                              "enum": [
+                                                "neutral",
+                                                "error",
+                                                "attention"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "tone"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "target",
+                                        "done"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                        },
                         "session_id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -52600,6 +55120,258 @@
                     "session": {
                       "type": "object",
                       "properties": {
+                        "run_status": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "compressing"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "rate_limit_wait"
+                                    },
+                                    "wait": {
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "provider_label": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "until": {
+                                          "type": "number"
+                                        },
+                                        "until_kind": {
+                                          "enum": [
+                                            "reset",
+                                            "retry"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "provider_label",
+                                        "until",
+                                        "until_kind"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "wait"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "prompt_reading"
+                                    },
+                                    "progress_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "working"
+                                    },
+                                    "current_tool": {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "enum": [
+                                            "shell",
+                                            "read",
+                                            "list",
+                                            "search",
+                                            "web",
+                                            "write",
+                                            "skill",
+                                            "memory",
+                                            "delegate",
+                                            "talaria",
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "image_analysis",
+                                            "video_analysis",
+                                            "session",
+                                            "schedule",
+                                            "connection",
+                                            "question",
+                                            "kanban",
+                                            "todo",
+                                            "browser",
+                                            "computer",
+                                            "mcp",
+                                            "connector",
+                                            "unknown"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "done": {
+                                          "type": "boolean"
+                                        },
+                                        "failed": {
+                                          "const": true
+                                        },
+                                        "verb": {
+                                          "enum": [
+                                            "create",
+                                            "view",
+                                            "list",
+                                            "update",
+                                            "complete",
+                                            "block",
+                                            "comment",
+                                            "run",
+                                            "send",
+                                            "answer",
+                                            "fill",
+                                            "capture",
+                                            "click",
+                                            "type"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "app": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "name"
+                                          ]
+                                        },
+                                        "outcome": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "enum": [
+                                                "sent",
+                                                "approved",
+                                                "denied",
+                                                "goal_set",
+                                                "created",
+                                                "memory_added",
+                                                "memory_updated",
+                                                "memory_removed",
+                                                "skill_created",
+                                                "skill_updated",
+                                                "pending_approval",
+                                                "job_created",
+                                                "paused",
+                                                "resumed",
+                                                "removed",
+                                                "ran_now",
+                                                "moved_to",
+                                                "blocked",
+                                                "completed",
+                                                "commented",
+                                                "connected",
+                                                "needs_sign_in",
+                                                "answered",
+                                                "skipped",
+                                                "no_matches",
+                                                "no_results",
+                                                "exit",
+                                                "failed"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "tone": {
+                                              "enum": [
+                                                "neutral",
+                                                "error",
+                                                "attention"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "tone"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "target",
+                                        "done"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                        },
                         "session_id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -85821,6 +88593,258 @@
                     "session": {
                       "type": "object",
                       "properties": {
+                        "run_status": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "compressing"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "rate_limit_wait"
+                                    },
+                                    "wait": {
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "provider_label": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "until": {
+                                          "type": "number"
+                                        },
+                                        "until_kind": {
+                                          "enum": [
+                                            "reset",
+                                            "retry"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "provider_label",
+                                        "until",
+                                        "until_kind"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "wait"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "prompt_reading"
+                                    },
+                                    "progress_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "working"
+                                    },
+                                    "current_tool": {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "enum": [
+                                            "shell",
+                                            "read",
+                                            "list",
+                                            "search",
+                                            "web",
+                                            "write",
+                                            "skill",
+                                            "memory",
+                                            "delegate",
+                                            "talaria",
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "image_analysis",
+                                            "video_analysis",
+                                            "session",
+                                            "schedule",
+                                            "connection",
+                                            "question",
+                                            "kanban",
+                                            "todo",
+                                            "browser",
+                                            "computer",
+                                            "mcp",
+                                            "connector",
+                                            "unknown"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "done": {
+                                          "type": "boolean"
+                                        },
+                                        "failed": {
+                                          "const": true
+                                        },
+                                        "verb": {
+                                          "enum": [
+                                            "create",
+                                            "view",
+                                            "list",
+                                            "update",
+                                            "complete",
+                                            "block",
+                                            "comment",
+                                            "run",
+                                            "send",
+                                            "answer",
+                                            "fill",
+                                            "capture",
+                                            "click",
+                                            "type"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "app": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "name"
+                                          ]
+                                        },
+                                        "outcome": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "enum": [
+                                                "sent",
+                                                "approved",
+                                                "denied",
+                                                "goal_set",
+                                                "created",
+                                                "memory_added",
+                                                "memory_updated",
+                                                "memory_removed",
+                                                "skill_created",
+                                                "skill_updated",
+                                                "pending_approval",
+                                                "job_created",
+                                                "paused",
+                                                "resumed",
+                                                "removed",
+                                                "ran_now",
+                                                "moved_to",
+                                                "blocked",
+                                                "completed",
+                                                "commented",
+                                                "connected",
+                                                "needs_sign_in",
+                                                "answered",
+                                                "skipped",
+                                                "no_matches",
+                                                "no_results",
+                                                "exit",
+                                                "failed"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "tone": {
+                                              "enum": [
+                                                "neutral",
+                                                "error",
+                                                "attention"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "tone"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "target",
+                                        "done"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                        },
                         "session_id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
@@ -87084,6 +90108,258 @@
                     "session": {
                       "type": "object",
                       "properties": {
+                        "run_status": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "compressing"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "rate_limit_wait"
+                                    },
+                                    "wait": {
+                                      "type": "object",
+                                      "properties": {
+                                        "provider": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "provider_label": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "until": {
+                                          "type": "number"
+                                        },
+                                        "until_kind": {
+                                          "enum": [
+                                            "reset",
+                                            "retry"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "provider",
+                                        "provider_label",
+                                        "until",
+                                        "until_kind"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "wait"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "prompt_reading"
+                                    },
+                                    "progress_percent": {
+                                      "anyOf": [
+                                        {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "working"
+                                    },
+                                    "current_tool": {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "enum": [
+                                            "shell",
+                                            "read",
+                                            "list",
+                                            "search",
+                                            "web",
+                                            "write",
+                                            "skill",
+                                            "memory",
+                                            "delegate",
+                                            "talaria",
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "image_analysis",
+                                            "video_analysis",
+                                            "session",
+                                            "schedule",
+                                            "connection",
+                                            "question",
+                                            "kanban",
+                                            "todo",
+                                            "browser",
+                                            "computer",
+                                            "mcp",
+                                            "connector",
+                                            "unknown"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "type": "string",
+                                          "maxLength": 64
+                                        },
+                                        "done": {
+                                          "type": "boolean"
+                                        },
+                                        "failed": {
+                                          "const": true
+                                        },
+                                        "verb": {
+                                          "enum": [
+                                            "create",
+                                            "view",
+                                            "list",
+                                            "update",
+                                            "complete",
+                                            "block",
+                                            "comment",
+                                            "run",
+                                            "send",
+                                            "answer",
+                                            "fill",
+                                            "capture",
+                                            "click",
+                                            "type"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "app": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "name"
+                                          ]
+                                        },
+                                        "outcome": {
+                                          "type": "object",
+                                          "properties": {
+                                            "key": {
+                                              "enum": [
+                                                "sent",
+                                                "approved",
+                                                "denied",
+                                                "goal_set",
+                                                "created",
+                                                "memory_added",
+                                                "memory_updated",
+                                                "memory_removed",
+                                                "skill_created",
+                                                "skill_updated",
+                                                "pending_approval",
+                                                "job_created",
+                                                "paused",
+                                                "resumed",
+                                                "removed",
+                                                "ran_now",
+                                                "moved_to",
+                                                "blocked",
+                                                "completed",
+                                                "commented",
+                                                "connected",
+                                                "needs_sign_in",
+                                                "answered",
+                                                "skipped",
+                                                "no_matches",
+                                                "no_results",
+                                                "exit",
+                                                "failed"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "tone": {
+                                              "enum": [
+                                                "neutral",
+                                                "error",
+                                                "attention"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "count": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "maxLength": 64
+                                            }
+                                          },
+                                          "required": [
+                                            "key",
+                                            "tone"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "target",
+                                        "done"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Current server-selected run presentation; null when no turn runs. Older servers omit it."
+                        },
                         "session_id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_.:-]{1,128}$"

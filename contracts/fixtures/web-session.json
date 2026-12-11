@@ -4774,7 +4774,8 @@
         "title": "Pinned chat with a pending prompt",
         "updated_at": 1789100000,
         "workspace_name": null,
-        "sidebar_children": []
+        "sidebar_children": [],
+        "run_status": null
       },
       {
         "access_provisional": false,
@@ -4803,7 +4804,8 @@
         "title": "Pinned chat",
         "updated_at": 1789300000,
         "workspace_name": null,
-        "sidebar_children": []
+        "sidebar_children": [],
+        "run_status": null
       },
       {
         "access_provisional": false,
@@ -4832,7 +4834,10 @@
         "title": "Streaming chat",
         "updated_at": 1789400000,
         "workspace_name": null,
-        "sidebar_children": []
+        "sidebar_children": [],
+        "run_status": {
+          "phase": "compressing"
+        }
       },
       {
         "access_provisional": false,
@@ -4861,7 +4866,8 @@
         "title": "Newest idle chat",
         "updated_at": 1789420000,
         "workspace_name": null,
-        "sidebar_children": []
+        "sidebar_children": [],
+        "run_status": null
       },
       {
         "access_provisional": false,
@@ -4887,7 +4893,8 @@
         "source_kind": "webui",
         "title": "Chat with only a creation time",
         "workspace_name": null,
-        "sidebar_children": []
+        "sidebar_children": [],
+        "run_status": null
       },
       {
         "access_provisional": false,
@@ -4916,7 +4923,8 @@
         "title": "Tie with the created-only chat",
         "updated_at": 1789350000,
         "workspace_name": null,
-        "sidebar_children": []
+        "sidebar_children": [],
+        "run_status": null
       },
       {
         "access_provisional": false,
@@ -4945,7 +4953,8 @@
         "title": "Chat with no message time",
         "updated_at": 1789250000,
         "workspace_name": null,
-        "sidebar_children": []
+        "sidebar_children": [],
+        "run_status": null
       },
       {
         "access_provisional": false,
@@ -4974,7 +4983,8 @@
         "title": "Oldest chat",
         "updated_at": 1789000000,
         "workspace_name": null,
-        "sidebar_children": []
+        "sidebar_children": [],
+        "run_status": null
       }
     ]
   },
@@ -7179,7 +7189,8 @@
         "source_tag": "webui",
         "title": "Plan the release",
         "updated_at": 1789500100,
-        "workspace_name": null
+        "workspace_name": null,
+        "run_status": null
       },
       {
         "access_provisional": false,
@@ -7216,7 +7227,8 @@
         "source_tag": "subagent",
         "title": "Subagent Session",
         "updated_at": 1789500090,
-        "workspace_name": null
+        "workspace_name": null,
+        "run_status": null
       },
       {
         "access_provisional": false,
@@ -7253,7 +7265,8 @@
         "source_tag": "subagent",
         "title": "Subagent Session",
         "updated_at": 1789400090,
-        "workspace_name": null
+        "workspace_name": null,
+        "run_status": null
       }
     ]
   },

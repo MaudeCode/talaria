@@ -7,14 +7,14 @@
  */
 import { oneLine, str } from '../util.js'
 import { createHash } from 'node:crypto'
-import { redactText } from '../redact.js'
+import { redactedRunStatus, redactText } from '../redact.js'
 import { CONTEXT_USAGE_FIELDS, Session, contextUsage, sharePath, stripSidebarHeavyMetadata } from './session.js'
 import type { SessionStore } from './store.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { AGENT_STORAGE_OK, CANONICAL_READ_ONLY_REASON, OWNERSHIP_UNAVAILABLE_REASON, isCliSessionRow, isCliSessionRowVisible, LIST_CLI_ROW_RULES, normalizeAgentSessionSource, type StateDbSessionSource } from './state-db.js'
 import { customSourceId, isBuiltinSidebarSourceId, MESSAGING_SOURCES, sourceKind, type SourceKind } from './source-kind.js'
 import { BUILTIN_SIDEBAR_SOURCE_BY_ID, BUILTIN_SIDEBAR_SOURCES } from '../settings.js'
-import { CUSTOM_SIDEBAR_SOURCE_ID_RE, type AgentStorage, type CustomSidebarSourceId, type OutsideSourceSettingKey, type SidebarGroup, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId } from '@maudecode/talaria-web-contracts'
+import { CUSTOM_SIDEBAR_SOURCE_ID_RE, type AgentStorage, type CustomSidebarSourceId, type OutsideSourceSettingKey, type RunStatus, type SidebarGroup, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId } from '@maudecode/talaria-web-contracts'
 import { labelForModel } from '../providers/catalog.js'
 
 export type Row = Record<string, unknown>
@@ -1005,6 +1005,8 @@ export interface RuntimeOverlay {
   /** The session's registered run stream, with its Web session when a direct turn owns it. */
   live: (sid: string) => { stream_id: string; session: Session | undefined } | undefined
   attention: (sid: string) => Row | null
+  /** The live stream's server-selected presentation, else null. */
+  runStatus?: (streamId: string) => RunStatus | null
 }
 
 const CRON_RUN_TS_RE = /^\d{8}_\d{6}$/
@@ -1115,15 +1117,16 @@ export function buildSidebarGroups(sessions: readonly Row[], truncatedSources?: 
 
 type SidebarRowLabels = (row: Row) => { workspace_name: string | null; project_name?: string | null }
 
-function sidebarSessionResponseItem(row: Row, redactEnabled: boolean, attention: Row | null, activeStreamIds: ReadonlySet<string>, labels: SidebarRowLabels, sourceDisplay?: Readonly<Record<string, SidebarSourceDisplayMode>>): Row {
+function sidebarSessionResponseItem(row: Row, redactEnabled: boolean, overlay: RuntimeOverlay, labels: SidebarRowLabels, sourceDisplay?: Readonly<Record<string, SidebarSourceDisplayMode>>): Row {
   const item: Row = {}
   for (const [k, v] of Object.entries(row)) if (SIDEBAR_SESSION_RESPONSE_FIELDS.has(k)) item[k] = v
   Object.assign(item, labels(row))
   if (typeof item.title === 'string') item.title = redactText(item.title, redactEnabled)
   for (const field of ['display_title', '_state_db_title', 'parent_title']) if (typeof item[field] === 'string') item[field] = redactText(item[field], redactEnabled)
   // Python reconciles stale stream state before serialising (#2157): a dead stream id is not exposed as active.
-  withSessionWireFlags(item, activeStreamIds)
-  item.attention = attention
+  withSessionWireFlags(item, overlay.activeStreamIds)
+  item.run_status = item.active_stream_id ? redactedRunStatus(overlay.runStatus?.(str(item.active_stream_id)) ?? null, redactEnabled) : null
+  item.attention = overlay.attention(str(row.session_id))
   item.sidebar_group = sidebarGroup(row, sourceDisplay)
   return item
 }
@@ -1176,10 +1179,10 @@ export function serverTz(date = new Date()): string {
 export function sessionListResponse(payload: ListPayload, overlay: RuntimeOverlay, redactEnabled: boolean, now: number, labels: SidebarRowLabels, detailedRows = false): { body: ListResponse; etag: string } {
   const runtimeRows = withSidebarChildren(overlayRuntimeRows(payload.sessions, overlay))
   const sessions = runtimeRows.map((r) => {
-    const item = sidebarSessionResponseItem(r, redactEnabled, overlay.attention(str(r.session_id)), overlay.activeStreamIds, labels, payload.source_display)
+    const item = sidebarSessionResponseItem(r, redactEnabled, overlay, labels, payload.source_display)
     return detailedRows ? { ...item, meta: sidebarRowMeta(r, payload.all_profiles) } : item
   })
-  const references = payload.sidebar_reference_sessions.map((r) => ({ ...sidebarSessionResponseItem(r, redactEnabled, overlay.attention(str(r.session_id)), overlay.activeStreamIds, labels, payload.source_display), _sidebar_reference_only: true }))
+  const references = payload.sidebar_reference_sessions.map((r) => ({ ...sidebarSessionResponseItem(r, redactEnabled, overlay, labels, payload.source_display), _sidebar_reference_only: true }))
   const tz = serverTz()
   const body: ListResponse = {
     server_time: now,
