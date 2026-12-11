@@ -11,6 +11,7 @@ Flows live in this process only.
 from __future__ import annotations
 
 import contextlib
+import inspect
 import logging
 import os
 import secrets
@@ -264,9 +265,19 @@ def _codex_wait(flow: Flow, state: dict) -> dict:
 
 
 def _codex_save(flow: Flow, state: dict, tokens: dict) -> None:
-    from hermes_cli.auth import _save_codex_tokens
+    from hermes_cli import auth
 
-    _save_codex_tokens(tokens, _now_z())
+    save = auth._save_codex_tokens
+    mark_if_unset = getattr(auth, "mark_provider_active_if_unset", None)
+    params = inspect.signature(save).parameters
+    accepts_set_active = "set_active" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+    if accepts_set_active and mark_if_unset is not None:
+        # As the Agent dashboard does: persist without taking over an active chat provider, and become active only when
+        # none is set yet.
+        save(tokens, _now_z(), set_active=False)
+        mark_if_unset("openai-codex")
+    else:
+        save(tokens, _now_z())
 
 
 def _xai_begin() -> tuple[dict, dict]:
