@@ -1,4 +1,4 @@
-import { expect, settle, test } from './fixtures'
+import { SETTINGS_MENU, expect, settle, test } from './fixtures'
 
 /**
  * TAL-1691, TAL-2100: a retired section URL lands on the section (and Tools tab) that took its settings, replacing the
@@ -43,11 +43,7 @@ test('the Settings menu groups its sections by scope, naming the active profile 
   const groups = page.locator('#settingsMenu [data-settings-group]')
   await expect(groups).toHaveCount(3)
   const menu = await groups.evaluateAll((nodes) => nodes.map((group) => [group.querySelector('h3')?.textContent, [...group.querySelectorAll('[data-settings-section]')].map((link) => link.getAttribute('data-settings-section'))]))
-  expect(menu).toEqual([
-    ['Interface', ['appearance', 'chat', 'navigation', 'notifications', 'speech']],
-    ['Profile', ['models', 'providers', 'tools']],
-    ['Server', ['profiles', 'workspaces', 'extensions', 'access', 'system', 'logs', 'about']],
-  ])
+  expect(menu).toEqual(SETTINGS_MENU)
   const profile = page.locator('#settingsMenu [data-settings-group="profile"]')
   await expect(profile).toContainText('default')
   // TAL-2085: the header's profile name opens that profile's detail; on a phone the menu is in the drawer.

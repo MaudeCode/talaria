@@ -1,5 +1,15 @@
+import { readFileSync } from 'node:fs'
+import type { SettingsSectionId, SettingsSectionGroup } from '@maudecode/talaria-web-contracts'
 import { createServer, type ServerResponse } from 'node:http'
 import { test as base, expect, type ConsoleMessage, type Locator, type Page, type Route } from '@playwright/test'
+
+// The contracts suite pins this fixture to the section schema. Both menu layouts must render that order.
+const settings = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/settings-sections.json', import.meta.url), 'utf8')) as {
+  sections: SettingsSectionId[]
+  groups: Record<SettingsSectionId, SettingsSectionGroup>
+}
+export const SETTINGS_MENU = ['Interface', 'Profile', 'Server'].map((title) =>
+  [title, settings.sections.filter((id) => settings.groups[id] === title.toLowerCase())] as const)
 
 /** Console errors and page exceptions fail the test; the allowlist is deliberately tiny. */
 const BENIGN = [

@@ -444,6 +444,15 @@
       ],
       "message": "test-audit junk pattern: prove a server contract in the server's tests; feed the client a synthetic value typed by the contract (docs/testing.md)"
     },
+    "matrix-settings-inventory": {
+      "paths": [
+        "web/packages/frontend/e2e/"
+      ],
+      "patterns": [
+        "['\"](?:[Aa]ppearance|Appear\\.)['\"]\\s*,\\s*['\"][Cc]hat['\"]\\s*,\\s*['\"](?:[Nn]avigation|Nav)['\"]\\s*,\\s*['\"](?:[Nn]otifications|Notifs)['\"]"
+      ],
+      "message": "test-audit matrix: read Settings order from the shared fixture and key expected labels by section (docs/testing.md)"
+    },
     "e2e-env-branch": {
       "paths": [
         "web/packages/frontend/e2e/"

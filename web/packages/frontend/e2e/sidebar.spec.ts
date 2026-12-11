@@ -1,5 +1,6 @@
+import type { SettingsSectionId } from '@maudecode/talaria-web-contracts'
 import type { Page } from '@playwright/test'
-import { DUO_VIEWPORTS, expect, settle, test } from './fixtures'
+import { DUO_VIEWPORTS, SETTINGS_MENU, expect, settle, test } from './fixtures'
 import { routeProviders } from './providers'
 
 /** TAL-1867: one left column on every page, expanded or as an icon rail, tiled from 641px and a drawer below. */
@@ -709,7 +710,17 @@ test('turning off Show Feedback saves it and removes Send feedback from the Sett
 
 /** The rail's visible rows by name and its separators as `|`, top to bottom. */
 const railItems = (page: Page) => sidebar(page).locator('.sidebar-row:visible, .sidebar-rail-separator:visible').evaluateAll((nodes) => nodes.map((node) => (node.classList.contains('sidebar-rail-separator') ? '|' : node.getAttribute('aria-label'))))
-const SETTINGS_RAIL = ['|', 'Appearance', 'Chat', 'Navigation', 'Notifications', 'Speech', '|', 'Models', 'Providers', 'Tools', '|', 'Profiles', 'Spaces', 'Extensions', 'Access', 'System', 'Logs', 'About', 'No password', 'Back', 'Send feedback', 'Notifications']
+// Each section keeps its accessible name even when the caption has to be shorter.
+const railLabels: Record<SettingsSectionId, [name: string, caption?: string]> = {
+  appearance: ['Appearance', 'Appear.'], chat: ['Chat'], navigation: ['Navigation', 'Nav'],
+  notifications: ['Notifications', 'Notifs'], speech: ['Speech'], models: ['Models'], providers: ['Providers'],
+  keys: ['Environment keys', 'Keys'], tools: ['Tools'], profiles: ['Profiles'], workspaces: ['Spaces'],
+  extensions: ['Extensions'], access: ['Access'], system: ['System'], logs: ['Logs'], about: ['About'],
+}
+const SETTINGS_RAIL = [
+  ...SETTINGS_MENU.flatMap(([, ids]) => ['|', ...ids.map((id) => railLabels[id][0])]),
+  'No password', 'Back', 'Send feedback', 'Notifications',
+]
 
 /** The stored rail choice applies on Settings too; the sections scroll between the brand and footer. */
 test('Settings collapses to a rail of Back and its sections by the one stored choice', async ({ page }, info) => {
@@ -728,8 +739,11 @@ test('Settings collapses to a rail of Back and its sections by the one stored ch
     await expect(section).toBeInViewport({ ratio: 1 })
   }
   for (const name of ['Back', 'Send feedback', 'Notifications']) await expect(button(page, name)).toBeInViewport({ ratio: 1 })
-  // Three labels are too wide for the rail and show a short caption; the row's name stays the label.
-  expect(await sidebar(page).locator('[data-settings-section] .sidebar-row-caption').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-caption')))).toEqual(['Appear.', 'Chat', 'Nav', 'Notifs', 'Speech', 'Models', 'Providers', 'Tools', 'Profiles', 'Spaces', 'Extensions', 'Access', 'System', 'Logs', 'About'])
+  const captions = SETTINGS_MENU.flatMap(([, ids]) => ids.map((id) => {
+    const [name, caption] = railLabels[id]
+    return caption ?? name
+  }))
+  expect(await sidebar(page).locator('[data-settings-section] .sidebar-row-caption').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-caption')))).toEqual(captions)
   const appearance = sidebar(page).locator('[data-settings-section="appearance"]')
   await expect(appearance).toHaveAttribute('aria-current', 'page')
   await expect(appearance).toHaveClass(/\bactive\b/)
