@@ -9,7 +9,7 @@ vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await im
 /** The shared live dictation exchange (contracts/fixtures/transcribe-stream.json). */
 const exchange = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/transcribe-stream.json'), 'utf8')) as {
   start: { sample_rate: number }
-  events: { type: string; text?: string; transcript?: string }[]
+  events: { type: string; text?: string; end_of_speech_ms?: number; transcript?: string }[]
   unavailable: { type: string; message: string }
 }
 
@@ -104,13 +104,14 @@ const flush = () => new Promise((r) => setTimeout(r, 0))
 /** Start a dictation and wait until its socket exists (the microphone and worklet resolve first). */
 async function start({ connect = true } = {}) {
   const texts: string[] = []
+  const timings: (number | undefined)[] = []
   const ends: unknown[] = []
   let lost = 0
-  const handle = dictateLive((text) => texts.push(text), (error) => ends.push(error), undefined, () => { lost += 1 })
+  const handle = dictateLive((text, endOfSpeechMs) => { texts.push(text); timings.push(endOfSpeechMs) }, (error) => ends.push(error), undefined, () => { lost += 1 })
   await vi.waitFor(() => { expect(FakeTap.last).toBeDefined() })
   const ws = FakeSocket.last
   if (connect) ws.open()
-  return { handle, texts, ends, ws, lost: () => lost }
+  return { handle, texts, timings, ends, ws, lost: () => lost }
 }
 
 describe('live dictation (TAL-802)', () => {
@@ -142,7 +143,7 @@ describe('live dictation (TAL-802)', () => {
   })
 
   it('streams PCM, shows partials while recording, and ends on the final without uploading', async () => {
-    const { handle, texts, ends, ws, lost } = await start()
+    const { handle, texts, timings, ends, ws, lost } = await start()
     FakeTap.last?.port.onmessage?.({ data: new Float32Array(4096).fill(0.5) })
     expect(ws.url.pathname).toBe('/api/transcribe/stream')
     expect(ws.url.protocol).toBe('ws:')
@@ -152,6 +153,8 @@ describe('live dictation (TAL-802)', () => {
     ws.receive(first)
     ws.receive(second)
     expect(texts).toEqual([first?.text, second?.text])
+    // TAL-3138: each partial's end of speech reaches Talk mode with its text.
+    expect(timings).toEqual([first?.end_of_speech_ms, second?.end_of_speech_ms])
     handle.stop()
     await flush()
     expect(ws.text()).toEqual([exchange.start, { eos: true }])

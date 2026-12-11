@@ -72,11 +72,11 @@ final class TalkModeControllerTests: XCTestCase {
         try await waitUntil { self.recognizer.startCount > starts && self.clock.sleeperCount > 0 }
     }
 
-    /// Lets `milliseconds` pass while the silence watch keeps waiting.
+    /// Lets `milliseconds` pass while the silence watch keeps waiting, in its 25 ms readings (TAL-3138).
     func pass(_ milliseconds: Int) async throws {
-        for _ in 0..<(milliseconds / 100) {
+        for _ in 0..<(milliseconds / 25) {
             try await waitUntil { self.clock.sleeperCount > 0 }
-            await clock.advance(by: .milliseconds(100))
+            await clock.advance(by: .milliseconds(25))
         }
     }
 
@@ -169,7 +169,7 @@ final class TalkModeControllerTests: XCTestCase {
         conversation.talkTurnIsRunning = false
 
         controller.receiveCheckin(sessionID: "session-1", text: "Still checking.")
-        try await pass(100)
+        try await pass(25)
         try await waitUntil { self.controller.state == .speaking }
         XCTAssertEqual(speech.readAloudTexts, ["Answer"])
     }
@@ -219,6 +219,26 @@ final class TalkModeControllerTests: XCTestCase {
         XCTAssertTrue(tone.isPlaying)
     }
 
+    /// The server's end of speech for the latest partial sets the pause that ends the turn, read every 25 ms (TAL-3138).
+    func testTheServersEndOfSpeechForTheLatestPartialEndsTheTurnWithinOneReading() async throws {
+        try await startListening()
+        recognizer.talkTranscript = "Book a table for the"
+        recognizer.talkEndOfSpeechMilliseconds = 1_200
+        recognizer.talkInputLevel = 0.6
+        try await pass(25)
+        recognizer.talkInputLevel = 0
+        try await pass(500)
+        XCTAssertEqual(conversation.sentTurns, [], "An open last word keeps the longer pause")
+
+        // The reading that sees the new words starts the pause over.
+        recognizer.talkTranscript = "Book a table for two"
+        recognizer.talkEndOfSpeechMilliseconds = 500
+        try await pass(500)
+        XCTAssertEqual(conversation.sentTurns, [])
+        try await pass(25)
+        try await waitUntil { self.conversation.sentTurns == ["Book a table for two"] }
+    }
+
     /// No words listens again; a turn whose transcription failed ends Talk mode with the error instead of vanishing.
     func testEmptyRecognitionListensAgainAndAFailedTranscriptionEnds() async throws {
         try await startListening()
@@ -241,7 +261,7 @@ final class TalkModeControllerTests: XCTestCase {
         recognizer.talkTranscript = "Weather"
         try await pass(100)
         recognizer.talkCaptureHasStopped = true
-        try await pass(100)
+        try await pass(25)
         try await waitUntil { self.conversation.sentTurns == ["Weather"] }
 
         try await setUp()
@@ -249,7 +269,7 @@ final class TalkModeControllerTests: XCTestCase {
         for stop in 1...TalkModeController.silentCaptureStopLimit {
             recognizer.talkCaptureFailure = "No speech detected"
             recognizer.talkCaptureHasStopped = true
-            try await pass(100)
+            try await pass(25)
             if stop < TalkModeController.silentCaptureStopLimit {
                 try await waitForListening(after: stop)
                 XCTAssertEqual(controller.state, .listening)
@@ -266,7 +286,7 @@ final class TalkModeControllerTests: XCTestCase {
         recognizer.talkTranscript = "Weather"
         try await pass(100)
         appLocked = true
-        try await pass(100)
+        try await pass(25)
         try await assertEnded(.failed("Unlock Talaria in the app first."), "App Lock")
         XCTAssertEqual(conversation.sentTurns, [])
     }
@@ -398,7 +418,7 @@ final class TalkModeControllerTests: XCTestCase {
             try await waitUntil { self.conversation.sentTurns.count == 1 }
             // The finished reply waits for the turn to end.
             conversation.talkTurnIsRunning = false
-            try await pass(100)
+            try await pass(25)
             try await waitUntil { self.controller.state == .speaking }
             XCTAssertEqual(speech.readAloudTexts, ["Answer"])
             XCTAssertEqual(dataPlayers.map(\.audio), [expected])

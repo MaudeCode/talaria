@@ -59,12 +59,13 @@ export async function openPcmTap(media: MediaStream): Promise<PcmTap> {
 }
 
 /**
- * Start recording; `onPartial` receives the provider's text for the whole recording so far (each call replaces the last).
+ * Start recording; `onPartial` receives the provider's text for the whole recording so far (each call replaces the last),
+ * with the server's `end_of_speech_ms` for it when it sent one (TAL-3138).
  * `microphone` records an already open stream (Talk mode meters it); its tracks stop with the recording either way.
  * `onStreamLost` hears that the stream failed and only the recording remains: no more partials until Stop.
  * `capture` is `microphone`'s tap, already running (TAL-2856); the stream starts with its pre-roll.
  */
-export async function startLiveDictation(onPartial: (text: string) => void, microphone?: MediaStream, onStreamLost?: () => void, capture?: PcmCapture): Promise<LiveDictation> {
+export async function startLiveDictation(onPartial: (text: string, endOfSpeechMs?: number) => void, microphone?: MediaStream, onStreamLost?: () => void, capture?: PcmCapture): Promise<LiveDictation> {
   const media = microphone ?? await openMicrophone()
   const recorded: Blob[] = []
   const { recorder, audio, tap, source, ws } = await openCapture(media, recorded, capture)
@@ -137,7 +138,7 @@ export async function startLiveDictation(onPartial: (text: string) => void, micr
     if (!parsed.success) return
     const event = parsed.data
     if (event.type === 'partial') {
-      if (final === null) onPartial(event.text)
+      if (final === null) onPartial(event.text, event.end_of_speech_ms)
     } else if (event.type === 'final') {
       final = event
       settle()
@@ -256,7 +257,7 @@ export interface LiveDictationHandle {
  * the last); `onEnd` follows once, with the error when no transcript came (microphone refused, nothing recorded, the
  * fallback upload failed). Neither is called after `cancel`.
  */
-export function dictateLive(onText: (text: string) => void, onEnd: (error: unknown) => void, microphone?: MediaStream, onStreamLost?: () => void, capture?: PcmCapture): LiveDictationHandle {
+export function dictateLive(onText: (text: string, endOfSpeechMs?: number) => void, onEnd: (error: unknown) => void, microphone?: MediaStream, onStreamLost?: () => void, capture?: PcmCapture): LiveDictationHandle {
   let cancelled = false
   let stopRequested = false
   let session: LiveDictation | null = null
@@ -267,7 +268,7 @@ export function dictateLive(onText: (text: string) => void, onEnd: (error: unkno
       onEnd(null)
     }, (error: unknown) => { if (!cancelled) onEnd(error) })
   }
-  startLiveDictation((text) => { if (!cancelled) onText(text) }, microphone, () => { if (!cancelled) onStreamLost?.() }, capture).then((started) => {
+  startLiveDictation((text, endOfSpeechMs) => { if (!cancelled) onText(text, endOfSpeechMs) }, microphone, () => { if (!cancelled) onStreamLost?.() }, capture).then((started) => {
     session = started
     if (cancelled) started.cancel()
     else if (stopRequested) finish(started)

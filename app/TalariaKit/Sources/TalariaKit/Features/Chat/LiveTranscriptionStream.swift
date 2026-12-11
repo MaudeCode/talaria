@@ -23,6 +23,8 @@ struct TranscribeStreamEvent: Decodable, Sendable {
     let type: String
     /// A `partial`'s text for the whole recording so far.
     let text: String?
+    /// The silence that ends a Talk turn after this `partial` (TAL-3138); older servers omit it.
+    let endOfSpeechMs: Int?
     /// A `final`'s transcript.
     let transcript: String?
     /// Whether the `final` is worth committing; older servers omit it.
@@ -40,7 +42,8 @@ extension TranscribeResponse {
 }
 
 /// One live transcription over `/api/transcribe/stream` (TAL-3137, protocol in the Web contracts' `transcribe-stream.ts`):
-/// the start frame, each `append`ed PCM block in order, then the end frame from `finish`. Partials reach `onPartial`.
+/// the start frame, each `append`ed PCM block in order, then the end frame from `finish`. Partials reach `onPartial`, each
+/// with its end of speech (TAL-3138).
 /// `finish` returns the `final`, or nil once the stream failed, closed without one, fell behind or timed out, so the
 /// caller transcribes its recording instead.
 final class LiveTranscriptionStream: Sendable {
@@ -60,7 +63,7 @@ final class LiveTranscriptionStream: Sendable {
     private let backlog: OSAllocatedUnfairLock<Int>
     private let outcome: Task<TranscribeStreamEvent?, Never>
 
-    init(socket: any TranscriptionStreamSocket, onPartial: @escaping @Sendable (String) -> Void) {
+    init(socket: any TranscriptionStreamSocket, onPartial: @escaping @Sendable (String, Int?) -> Void) {
         let (stream, frames) = AsyncStream<Frame>.makeStream()
         let backlog = OSAllocatedUnfairLock(initialState: 0)
         self.socket = socket
@@ -102,7 +105,7 @@ final class LiveTranscriptionStream: Sendable {
         _ socket: any TranscriptionStreamSocket,
         frames: AsyncStream<Frame>,
         backlog: OSAllocatedUnfairLock<Int>,
-        onPartial: @escaping @Sendable (String) -> Void
+        onPartial: @escaping @Sendable (String, Int?) -> Void
     ) async -> TranscribeStreamEvent? {
         await withTaskGroup(of: Outcome.self) { group in
             group.addTask { await send(frames, to: socket, backlog: backlog) }
@@ -136,7 +139,7 @@ final class LiveTranscriptionStream: Sendable {
         }
     }
 
-    private static func receive(from socket: any TranscriptionStreamSocket, onPartial: @Sendable (String) -> Void) async -> Outcome {
+    private static func receive(from socket: any TranscriptionStreamSocket, onPartial: @Sendable (String, Int?) -> Void) async -> Outcome {
         let decoder = APIClient.responseDecoder()
         while true {
             // A close or failure before the `final` leaves the recording to transcribe.
@@ -145,7 +148,7 @@ final class LiveTranscriptionStream: Sendable {
                   let event = try? decoder.decode(TranscribeStreamEvent.self, from: Data(text.utf8))
             else { continue }
             switch event.type {
-            case "partial": if let partial = event.text { onPartial(partial) }
+            case "partial": if let partial = event.text { onPartial(partial, event.endOfSpeechMs) }
             case "final": return .decided(event)
             case "error": return .decided(nil)
             default: continue

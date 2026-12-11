@@ -103,6 +103,8 @@ public protocol TalkRecognizing: AnyObject {
     func startTalkMonitor() throws
     /// Recognized text so far; servers that transcribe after the turn report it from `finishTalkCapture()`.
     var talkTranscript: String { get }
+    /// The silence that ends the turn after the latest live partial, as the server sent it (TAL-3138); nil without one.
+    var talkEndOfSpeechMilliseconds: Int? { get }
     /// The microphone's level, 0 to 1, while capturing or monitoring.
     var talkInputLevel: Double { get }
     /// Capture stopped on its own before the turn finished: a recognition error or the engine's final result.
@@ -113,6 +115,11 @@ public protocol TalkRecognizing: AnyObject {
     func finishTalkCapture() async -> String
     /// Stops capture and closes any monitor.
     func cancelTalkCapture()
+}
+
+public extension TalkRecognizing {
+    /// On-device recognition and recorded turns have no server timing.
+    var talkEndOfSpeechMilliseconds: Int? { nil }
 }
 
 public enum TalkCaptureError: Error, Equatable {

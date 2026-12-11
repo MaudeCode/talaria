@@ -828,7 +828,7 @@ describe('Composer', () => {
     const create = vi.spyOn(browserDictation, 'createRecognition').mockReturnValue(recognizer)
     if (backend === 'live') {
       vi.mocked(api.fetchTranscribeCapability).mockResolvedValue({ ok: true, available: true, provider: 'openai', streaming: true, warm_supported: false })
-      vi.mocked(dictateLive).mockImplementation((text, end) => { onText = text; onEnd = end; return { stop, cancel } })
+      vi.mocked(dictateLive).mockImplementation((text, end) => { onText = (said) => { text(said) }; onEnd = end; return { stop, cancel } })
     }
     const view = renderComposer(writable, null, noop, { dictation_append: append })
     try {

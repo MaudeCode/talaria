@@ -675,7 +675,7 @@ const VOICE_DEFAULTS = { barge_in: true, barge_in_grace_seconds: 0.5, barge_in_t
 const voiceNumber = (value: unknown, fallback: number): number => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback
 
 /** TAL-2908: Talk mode's own end-of-speech silence; the Agent's `voice.silence_duration` tunes its local microphone loop, not Talaria's. */
-const TALK_END_OF_SPEECH_MS = 1200
+export const TALK_END_OF_SPEECH_MS = 1200
 
 /**
  * TAL-2852: the profile's Talk mode timing from its `voice` block; each missing or malformed key takes the Agent default.

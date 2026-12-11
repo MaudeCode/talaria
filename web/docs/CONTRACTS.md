@@ -1270,3 +1270,11 @@ for `pcm`. The
 retired `voice_mode_button`, `voice_continuous` and `voice_silence_ms` settings
 are ignored on read and dropped on the next save; `hide_composer_voice_mode`
 controls the Talk mode button.
+
+Each `partial` on `/api/transcribe/stream` carries `end_of_speech_ms` for its
+text (TAL-3138): 500 when the trimmed words end with sentence punctuation, or
+end in a word that is not continuation punctuation or an open connector or
+filler (`and`, `to`, `the`, `um`, …), and `talk.end_of_speech_ms` otherwise.
+Talk mode on both clients ends the turn after the latest partial's value, read
+every 25 ms, and keeps `talk.end_of_speech_ms` when a partial has none
+(on-device or browser recognition, an older server).

@@ -469,6 +469,10 @@ describe('contracts package', () => {
     expect(TranscribeStreamEndSchema.parse(fixture.end).eos).toBe(true)
     const events = fixture.events.map((event) => TranscribeStreamEventSchema.parse(event))
     expect(events.map((event) => event.type)).toEqual(['partial', 'partial', 'final'])
+    // TAL-3138: each partial names the silence that ends a Talk turn after it; older servers omit it.
+    expect(events.flatMap((event) => event.type === 'partial' ? [event.end_of_speech_ms] : [])).toEqual([1200, 500])
+    expect(TranscribeStreamEventSchema.safeParse({ type: 'partial', text: 'hi' }).success).toBe(true)
+    expect(TranscribeStreamEventSchema.safeParse({ type: 'partial', text: 'hi', end_of_speech_ms: 0 }).success).toBe(false)
     expect(events.at(-1)).toMatchObject({ has_usable_transcript: true })
     expect(TranscribeStreamEventSchema.safeParse({ type: 'final', transcript: 'hi', filtered: false, provider: 'openai' }).success).toBe(true)
     expect(TranscribeStreamEventSchema.parse(fixture.unavailable).type).toBe('error')
