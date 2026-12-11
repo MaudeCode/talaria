@@ -29,6 +29,7 @@ import { validateProfileName } from '../profiles/profiles.js'
 import { EnvWriteError } from './env-file.js'
 import { readDotenvFile, RuntimeCredentialError, writeRuntimeCredential } from './runtime-env.js'
 import { SidecarError } from '../sidecar/client.js'
+import { resolvePathLikePythonAsync } from '../workspace/paths.js'
 import { str } from '../util.js'
 
 type EnvCatalogResult = SidecarResult<'config.env_catalog'>
@@ -141,7 +142,7 @@ function sectionForEntry(entry?: EnvCatalogEntry): EnvKeySectionId {
 interface ResolvedEnvProfile {
   profile: string
   profileHome: string
-  isRoot: boolean
+  isLaunchProfile: boolean
   canManage: boolean
   release: () => void
 }
@@ -183,7 +184,12 @@ async function resolveEnvKeysProfile(
     if (lease === 'unreadable') throw new HttpError(503, 'Profile deletion records are unreadable; retry in a moment.')
     release = lease
   }
-  return { profile: target, profileHome: ctx.deps.profileHome(target), isRoot, canManage, release }
+  const profileHome = ctx.deps.profileHome(target)
+  const [resolvedHome, launchHome] = await Promise.all([
+    resolvePathLikePythonAsync(profileHome),
+    resolvePathLikePythonAsync(ctx.deps.config.hermesHome),
+  ])
+  return { profile: target, profileHome, isLaunchProfile: resolvedHome === launchHome, canManage, release }
 }
 
 async function loadEnvCatalog(ctx: RequestContext, profileHome: string): Promise<EnvCatalogResult> {
@@ -211,7 +217,7 @@ function buildEnvKeyItem(
   key: string,
   entry: EnvCatalogEntry | undefined,
   opts: {
-    isRoot: boolean
+    isLaunchProfile: boolean
     canManage: boolean
     catalog: EnvCatalogResult
     managedKeys: ReadonlySet<string>
@@ -222,7 +228,8 @@ function buildEnvKeyItem(
   const dotenvRaw = Object.hasOwn(opts.dotenv, key) ? (opts.dotenv[key] ?? '').trim() : ''
   const inDotenv = dotenvRaw.length > 0
   const adminManaged = opts.managedKeys.has(key)
-  const procVal = custom ? null : explicitProcessEnvValue(ctx, key)
+  // Named profiles run under isolated file-backed secret scopes and never fall through to the launch environment.
+  const procVal = custom || !opts.isLaunchProfile ? null : explicitProcessEnvValue(ctx, key)
 
   let source: EnvKeySource = 'none'
   let maskedValue: string | null = null
@@ -327,7 +334,7 @@ export async function listEnvKeys(ctx: RequestContext, input: EnvKeysListInput):
     catalogByKey.set(entry.key, entry)
     orderIndex.set(entry.key, idx)
     if (isOperatorOwnedKey(entry.key) || isDenylistedKey(entry.key, catalog) || isChannelManagedKey(entry.key, catalog, entry)) return
-    rows.push(buildEnvKeyItem(ctx, entry.key, entry, { isRoot: scope.isRoot, canManage: scope.canManage, catalog, managedKeys, dotenv }))
+    rows.push(buildEnvKeyItem(ctx, entry.key, entry, { isLaunchProfile: scope.isLaunchProfile, canManage: scope.canManage, catalog, managedKeys, dotenv }))
   })
 
   for (const key of Object.keys(dotenv)) {
@@ -335,7 +342,7 @@ export async function listEnvKeys(ctx: RequestContext, input: EnvKeysListInput):
     if (isOperatorOwnedKey(key) || isDenylistedKey(key, catalog) || isChannelManagedKey(key, catalog, undefined)) continue
     if (!(dotenv[key] ?? '').trim()) continue
     seen.add(key)
-    rows.push(buildEnvKeyItem(ctx, key, undefined, { isRoot: scope.isRoot, canManage: scope.canManage, catalog, managedKeys, dotenv }))
+    rows.push(buildEnvKeyItem(ctx, key, undefined, { isLaunchProfile: scope.isLaunchProfile, canManage: scope.canManage, catalog, managedKeys, dotenv }))
   }
 
   const query = (input.q ?? '').trim().toLowerCase()
@@ -429,7 +436,7 @@ export async function setEnvKey(ctx: RequestContext, input: EnvKeySetInput): Pro
     try {
       await writeRuntimeCredential(
         { env: ctx.deps.config.env, sidecar: ctx.deps.sidecar, log: ctx.deps.log },
-        scope.isRoot,
+        scope.isLaunchProfile,
         scope.profileHome,
         key,
         value,
@@ -444,7 +451,7 @@ export async function setEnvKey(ctx: RequestContext, input: EnvKeySetInput): Pro
 
     const updatedDotenv = await readDotenvFile(scope.profileHome)
     const item = buildEnvKeyItem(ctx, key, entry, {
-      isRoot: scope.isRoot,
+      isLaunchProfile: scope.isLaunchProfile,
       canManage: scope.canManage,
       catalog,
       managedKeys,
@@ -466,7 +473,7 @@ export async function deleteEnvKey(ctx: RequestContext, input: EnvKeyDeleteInput
     assertKeyPolicyAllowed(key, catalog, entry, managedKeys, 'remove')
 
     const previousValue = Object.hasOwn(dotenv, key) && (dotenv[key] ?? '').trim() ? dotenv[key]!.trim() : null
-    if (previousValue === null && entry !== undefined && explicitProcessEnvValue(ctx, key) !== null) {
+    if (previousValue === null && scope.isLaunchProfile && entry !== undefined && explicitProcessEnvValue(ctx, key) !== null) {
       throw new HttpError(409, `${key} is set in the server environment and cannot be removed here.`, { condition: 'env_write_refused' })
     }
 
@@ -474,7 +481,7 @@ export async function deleteEnvKey(ctx: RequestContext, input: EnvKeyDeleteInput
     try {
       writeResult = await writeRuntimeCredential(
         { env: ctx.deps.config.env, sidecar: ctx.deps.sidecar, log: ctx.deps.log },
-        scope.isRoot,
+        scope.isLaunchProfile,
         scope.profileHome,
         key,
         null,
@@ -491,7 +498,7 @@ export async function deleteEnvKey(ctx: RequestContext, input: EnvKeyDeleteInput
     const updatedDotenv = await readDotenvFile(scope.profileHome)
     const item = entry !== undefined || (Object.hasOwn(updatedDotenv, key) && (updatedDotenv[key] ?? '').trim().length > 0)
       ? buildEnvKeyItem(ctx, key, entry, {
-          isRoot: scope.isRoot,
+          isLaunchProfile: scope.isLaunchProfile,
           canManage: scope.canManage,
           catalog,
           managedKeys,

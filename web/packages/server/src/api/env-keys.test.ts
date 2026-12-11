@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { EnvKeysListSchema } from '@maudecode/talaria-web-contracts'
+import { EnvKeyDeleteResultSchema, EnvKeysListSchema } from '@maudecode/talaria-web-contracts'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { loadEnvFile } from '../providers/env-file.js'
@@ -195,7 +195,7 @@ describe('environment keys API (TAL-2660)', () => {
     expect(existsSync(join(s.state, '.env'))).toBe(false)
   })
 
-  it('protects process-env-only keys from removal and keeps operator process env shadowed', async () => {
+  it('protects process-env-only keys from removal on the launch profile without leaking them to named profiles', async () => {
     s.deps.config.env.EXA_API_KEY = 'exa-process-env-1234'
     const listed = EnvKeysListSchema.parse(await (await s.get('/api/env-keys')).json())
     const exa = listed.sections.find((sec) => sec.id === 'tool')?.keys.find((row) => row.key === 'EXA_API_KEY')
@@ -205,6 +205,20 @@ describe('environment keys API (TAL-2660)', () => {
     const delRes = await post(s, '/api/env-keys/delete', { key: 'EXA_API_KEY' })
     expect(delRes.status).toBe(409)
     expect(s.deps.config.env.EXA_API_KEY).toBe('exa-process-env-1234')
+
+    // Named profiles never fall through to the launch process environment or refuse missing-key deletes with 409.
+    const alphaHome = join(s.state, 'profiles', 'alpha')
+    mkdirSync(alphaHome, { recursive: true })
+    sidecar.respond('profiles.list', () => ({
+      profiles: [profileRow('default', s.state), profileRow('alpha', alphaHome)] as never,
+    }))
+    s.deps.profiles.invalidate()
+    const alphaList = EnvKeysListSchema.parse(await (await s.get('/api/env-keys?profile=alpha')).json())
+    const alphaExa = alphaList.sections.find((sec) => sec.id === 'tool')?.keys.find((row) => row.key === 'EXA_API_KEY')
+    expect(alphaExa).toMatchObject({ is_set: false, source: 'none', masked_value: null, can_edit: true, can_remove: false, remove_refusal: null })
+    const alphaDel = await post(s, '/api/env-keys/delete', { key: 'EXA_API_KEY', profile: 'alpha' })
+    expect(alphaDel.status).toBe(200)
+    expect(EnvKeyDeleteResultSchema.parse(await alphaDel.json())).toMatchObject({ action: 'unchanged', removed: false })
 
     // Writing to .env leaves the operator-supplied process environment untouched.
     const setRes = await post(s, '/api/env-keys', { key: 'EXA_API_KEY', value: 'exa-file-value-5678' })
