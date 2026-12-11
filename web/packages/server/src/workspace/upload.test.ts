@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseMultipart } from './upload.js'
+import { sniffHeifMime, sniffImageMime } from '../raster-image.js'
 
 const boundary = 'AaB03x'
 const contentType = `multipart/form-data; boundary=${boundary}`
@@ -58,5 +59,41 @@ describe('parseMultipart', () => {
 
   it.each(['', '""', '"trailing "', '"bad@boundary"', 'x'.repeat(71)])('refuses an invalid boundary parameter: %j', (value) => {
     expect(() => parseMultipart(Buffer.from('--x--'), `multipart/form-data; boundary=${value}`)).toThrow(/boundary/i)
+  })
+})
+
+describe('shared image sniffing (TAL-3113)', () => {
+  const ftyp = (major: string, compatible: string[] = [], boxSize?: number): Buffer => {
+    const size = boxSize ?? 16 + compatible.length * 4
+    const buf = Buffer.alloc(16 + compatible.length * 4)
+    buf.writeUInt32BE(size, 0)
+    buf.write('ftyp', 4, 'latin1')
+    buf.write(major, 8, 'latin1')
+    compatible.forEach((brand, index) => { buf.write(brand, 16 + index * 4, 'latin1') })
+    return buf
+  }
+
+  it('detects HEIC/HEIF and AVIF brands within the declared ftyp box and fails closed on malformed box sizes', () => {
+    expect(sniffHeifMime(ftyp('heic', ['mif1', 'heic']))).toBe('image/heic')
+    expect(sniffHeifMime(ftyp('mif1', ['heic']))).toBe('image/heic')
+    expect(sniffHeifMime(ftyp('avif', ['mif1']))).toBe('image/avif')
+    // AVIF files routinely carry generic `mif1` as major brand and `avif` in compatible brands.
+    expect(sniffHeifMime(ftyp('mif1', ['avif', 'miaf']))).toBe('image/avif')
+    // Non-image ISO-BMFF containers (MP4/MOV) are not HEIF/AVIF.
+    expect(sniffHeifMime(ftyp('isom', ['mp41']))).toBeNull()
+    expect(sniffHeifMime(ftyp('qt  '))).toBeNull()
+    // Malformed box size (< 16) fails closed and never scans past the major brand into trailing boxes.
+    expect(sniffHeifMime(ftyp('isom', ['avif'], 8))).toBeNull()
+    expect(sniffHeifMime(Buffer.concat([ftyp('isom', [], 16), Buffer.from('avif')]))).toBeNull()
+  })
+
+  it('sniffs direct native-vision raster formats and SVG', () => {
+    expect(sniffImageMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe('image/png')
+    expect(sniffImageMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg')
+    expect(sniffImageMime(Buffer.from('GIF89a'))).toBe('image/gif')
+    expect(sniffImageMime(Buffer.from('RIFF\x00\x00\x00\x00WEBP', 'latin1'))).toBe('image/webp')
+    expect(sniffImageMime(Buffer.from('BM\x00\x00', 'latin1'))).toBe('image/bmp')
+    expect(sniffImageMime(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/svg+xml')).toBe('image/svg+xml')
+    expect(sniffImageMime(ftyp('heic'))).toBeNull()
   })
 })

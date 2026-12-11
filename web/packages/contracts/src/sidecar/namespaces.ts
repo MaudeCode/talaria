@@ -510,6 +510,19 @@ export const TEXT_METHODS = {
   'text.image_mode': { params: ProfileHomeParams.extend({ provider: z.string(), model: z.string(), cfg: Loose.nullable().optional(), requested_provider: z.string().optional() }), result: z.object({ mode: z.enum(['native', 'text']), reason: z.string(), supports_vision: z.boolean().nullable() }) },
   /** TAL-906: the Agent's read-aloud script (`prepare_spoken_text`); `text` as written on an Agent without it. */
   'text.spoken': { params: z.object({ text: z.string() }), result: z.object({ spoken_text: z.string() }) },
+  /** TAL-3113: transcode an ISO-BMFF HEIC/HEIF/AVIF upload to PNG using the Agent interpreter's Pillow. */
+  'text.transcode_heif': {
+    params: z.object({
+      data_base64: z.string().min(1),
+      source_mime: z.enum(['image/heic', 'image/heif', 'image/avif']).optional(),
+    }),
+    result: z.object({
+      ok: z.boolean(),
+      png_base64: z.string().nullable().default(null),
+      reason: z.enum(['ok', 'codec_unavailable', 'pixel_limit', 'invalid_image']).default('ok'),
+      error: z.string().default(''),
+    }),
+  },
 } as const
 /**
  * TAL-886: the Agent's `MemoryStore` reading of a MEMORY.md / USER.md body: its char count and the profile's limit for that store.

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "HEIC, HEIF, and AVIF image uploads in Web chats are now converted to PNG so vision-capable models receive them instead of silently dropping them, and unsupported or corrupt files return a clear error.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

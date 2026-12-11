@@ -25,7 +25,7 @@ import { REMOTE_WORKSPACE_UNSUPPORTED_CODE, REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE
 import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
 import { ZipWriter } from '../workspace/zip.js'
 import { anchoredAt } from '../workspace/escape.js'
-import { guessMime, parseMultipart, sanitizeUploadName, uploadDestination, UploadConflict, UploadRejected, type MultipartResult } from '../workspace/upload.js'
+import { guessMime, parseMultipart, sanitizeUploadName, uploadDestination, UploadConflict, UploadInvalid, UploadRejected, type MultipartResult } from '../workspace/upload.js'
 import { ArchiveRejected, CorruptArchive, extractArchive, isArchiveName } from '../workspace/extract.js'
 import { OfficeError, officeFormat, officeRequestBudget, previewOffice, type OfficeBudget } from '../workspace/office.js'
 import { writeFully } from '../fs/atomic.js'
@@ -531,17 +531,19 @@ async function handleUpload(ctx: RequestContext): Promise<void> {
   try {
     if (inbox === 'owner') {
       // TAL-1344: an owner chat's draft holds only images its owner stages; anything else is refused before it is stored.
-      try { ownerImage(sanitizeUploadName(file.filename), file.body) } catch (error) {
+      const prepared = await ctx.deps.uploads.prepareUpload(file.filename, file.body)
+      try { ownerImage(prepared.safeName, prepared.bytes) } catch (error) {
         if (error instanceof HttpFailure) { (await ctx.json({ error: error.message, ...error.extra }, { status: 415 })); return }
         throw error
       }
-      await ctx.json({ ...(await ctx.deps.uploads.store(sessionId, file.filename, file.body)), max_attachments_per_message: OWNER_IMAGE_LIMIT })
+      await ctx.json({ ...(await ctx.deps.uploads.store(sessionId, prepared.safeName, prepared.bytes)), max_attachments_per_message: OWNER_IMAGE_LIMIT })
       return
     }
     await ctx.json(await ctx.deps.uploads.store(sessionId, file.filename, file.body))
   } catch (error) {
     if (error instanceof UploadConflict) { (await ctx.json({ error: error.message }, { status: 409 })); return }
     if (error instanceof UploadRejected) { (await ctx.json({ error: error.message }, { status: 403 })); return }
+    if (error instanceof UploadInvalid) { (await ctx.json({ error: error.message }, { status: 400 })); return }
     if (error instanceof Error && error.message === 'Invalid filename') { (await ctx.json({ error: error.message }, { status: 400 })); return }
     if (storageFull(error)) throw error
     ctx.deps.log(`[webui] upload error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)

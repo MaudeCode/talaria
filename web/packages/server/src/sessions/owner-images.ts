@@ -5,10 +5,9 @@
  */
 import { OWNER_IMAGE_LIMIT, OWNER_IMAGE_MAX_BYTES, OWNER_IMAGES_MAX_TOTAL_BYTES, OwnerImageMimeSchema, type GatewaySessionParams } from '@maudecode/talaria-web-contracts'
 import { basename } from 'node:path'
-import { isCompleteRaster } from '../raster-image.js'
+import { isCompleteRaster, sniffImageMime } from '../raster-image.js'
 import { resolvePathLikePython } from '../workspace/paths.js'
 import { guessMime } from '../workspace/upload.js'
-import { sniffImageMime } from './turn.js'
 import { HttpFailure } from './service.js'
 import { attachmentPrefix, blobKeyForPath, type BlobStore } from './storage/blobs.js'
 

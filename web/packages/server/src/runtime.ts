@@ -79,7 +79,8 @@ import { accessSync, constants as fsConstants, existsSync, statSync } from 'node
 import { basename, delimiter, dirname, join } from 'node:path'
 import { GitRunner, GitWorkspaceError, pathsOverlap } from './workspace/git.js'
 import { RollbackStore } from './workspace/rollback.js'
-import { UploadInbox } from './workspace/upload.js'
+import { UploadInbox, UploadInvalid } from './workspace/upload.js'
+import { MAX_VISION_IMAGE_BYTES } from './raster-image.js'
 import { EscapeGrants } from './workspace/escape.js'
 import type { SidecarLike } from './sidecar/client.js'
 import { TurnRunner } from './sessions/turn.js'
@@ -566,7 +567,28 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       return !session || profileHome(session.profile ?? activeProfile()) === home
     }),
   })
-  const uploads = new UploadInbox(blobs, blobs.kind === 'local' ? null : attachmentRoot)
+  const uploads = new UploadInbox(
+    blobs,
+    blobs.kind === 'local' ? null : attachmentRoot,
+    now,
+    async (bytes, sourceMime) => {
+      if (!sidecar) {
+        throw new UploadInvalid(`Could not convert ${sourceMime} image because image conversion is unavailable; save it as PNG or JPEG first.`)
+      }
+      let reply
+      try {
+        reply = await sidecar.call('text.transcode_heif', { data_base64: bytes.toString('base64'), source_mime: sourceMime }, { timeoutMs: 30_000 })
+      } catch (error) {
+        log(`[webui] heif transcode error: ${error instanceof Error ? error.message : String(error)}`)
+        throw new UploadInvalid(`Could not convert ${sourceMime} image because image conversion is unavailable; save it as PNG or JPEG first.`)
+      }
+      if (!reply.ok || !reply.png_base64) {
+        throw new UploadInvalid(reply.error || `Could not convert ${sourceMime} image; save it as PNG or JPEG first.`)
+      }
+      return Buffer.from(reply.png_base64, 'base64')
+    },
+    Math.min(config.maxUploadBytes, MAX_VISION_IMAGE_BYTES),
+  )
   sidecar?.onPromptCacheChanged?.(({ session_id, profile_home }) => {
     void store.get(session_id, { metadataOnly: true, promote: false, cacheOnMiss: false }).then((session) => {
       const profile = session.profile ?? 'default'
