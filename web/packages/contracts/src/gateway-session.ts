@@ -71,7 +71,8 @@ export const GatewaySnapshotSchema = z.object({
   transcripts: z.boolean().optional().describe('TAL-2072: the owner serves `transcript`, its stored history read. Absent on older owners.'),
   todo_state: z.object({ todos: z.array(ObjectSchema), revision: z.number().int().nonnegative().optional() }).nullable().optional()
     .describe('Canonical owner plan. Null clears it; omission retains transcript fallback for older owners.'),
-  pending: z.array(GatewayAdmissionSchema), prompts: z.array(ObjectSchema), info: GatewaySnapshotInfoSchema,
+  pending: z.array(GatewayAdmissionSchema.extend({ display_kind: z.string().nullish() })),
+  prompts: z.array(ObjectSchema), info: GatewaySnapshotInfoSchema,
   pending_connection: ConnectorOperationSnapshotSchema.nullable().optional().describe("The owner's open connection operation. Null when none; omitted by older owners."),
 })
 /** Owner mutation receipts are distinct from prompt admissions. Applied mutations have no status. */
