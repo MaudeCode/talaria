@@ -1203,16 +1203,21 @@ The `harness` tool `background_start` starts a self-contained task with the
 chat's model, provider, reasoning effort and service tier. The server records
 whether the task came from a spoken turn. A spoken task's result starts another
 voice turn after the active turn, subject to the same Stop hold as Agent
-wakeups. `/api/session/stream` announces it as `server_turn_started` with
+wakeups. A delegation or background process a spoken turn starts is recorded
+the same way, and its result is spoken too, even with background process
+notifications off. Any wakeup delivered while a Talk listener is connected is a
+voice turn as well. `/api/session/stream` announces it as `server_turn_started` with
 `voice_turn: true`. Talk clients play that `turn_id` through the speech stream
 once their microphone and player are free. Ordinary `/background` commands
 settle their task records without starting a reply.
 
 `GET /api/session/stream?session_id=…&talk=1` registers Talk presence for the
-life of an authorized connection. During a silent tool call in a spoken turn
-or a background task launched from one, Web asks the profile's `voice_chat`
-auxiliary model for a short check-in after 5 seconds and every 15 seconds
-thereafter. Audio and new turn activity reset the silence clock. The last Talk
+life of an authorized connection. During a silent tool call in a spoken turn,
+or while a background task, delegation or background process launched from one
+runs, Web asks the profile's `voice_chat`
+auxiliary model, falling back to the chat's own model, for a short check-in
+after 5 seconds and every 15 seconds thereafter. The latest tool started or
+progress line is part of its context. Audio and new turn activity reset the silence clock. The last Talk
 listener leaving suspends check-ins, and returning starts a fresh silence
 window. `talk_checkin` carries `session_id`, `text`, and `work_id` only to Talk
 listeners. It has no replay cursor and never enters the transcript, journal or

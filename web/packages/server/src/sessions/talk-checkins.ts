@@ -1,8 +1,10 @@
 import type { TalkCheckin } from '@maudecode/talaria-web-contracts'
+import { SidecarError } from '../sidecar/client.js'
 
 const FIRST_CHECKIN_MS = 5_000
 const NEXT_CHECKIN_MS = 15_000
 const HISTORY_LIMIT = 5
+const MAX_WORDS = 16
 
 interface Work {
   started: number
@@ -38,9 +40,13 @@ export class TalkCheckins {
     private readonly profileIdentity: (profile: string) => string,
     private readonly generate: (sessionId: string, profile: string, context: CheckinContext, current: () => boolean) => Promise<string>,
     private readonly publish: (profile: string, event: TalkCheckin) => void,
+    private readonly log: (line: string) => void = () => undefined,
   ) {}
 
   private key(sessionId: string, profile: string): string { return JSON.stringify([this.profileIdentity(profile), sessionId]) }
+
+  /** Whether a Talk client listens to this session in this profile: the one answer to "is Talk on here". */
+  hasListeners(sessionId: string, profile: string): boolean { return (this.conversations.get(this.key(sessionId, profile))?.listeners ?? 0) > 0 }
 
   private conversation(key: string): Conversation {
     let state = this.conversations.get(key)
@@ -118,19 +124,26 @@ export class TalkCheckins {
     work.lastAttempt = Date.now()
     state.due = work.lastAttempt + NEXT_CHECKIN_MS
     try {
-      const text = (await this.generate(sessionId, profile, {
+      const text = firstSentence(await this.generate(sessionId, profile, {
         title: work.title, elapsed_seconds: Math.floor((work.lastAttempt - work.started) / 1_000), progress: work.progress,
         last_user_message: state.userMessage, earlier_checkins: [...work.history],
-      }, current)).trim()
+      }, current))
       if (!current() || !text || work.history.includes(text)) return
       const words = [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)].filter((word) => word.isWordLike)
-      if (!words.length || words.length > 12) return
-      if ([...new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(text)].length !== 1) return
+      if (!words.length || words.length > MAX_WORDS) return
       this.publish(profile, { session_id: sessionId, text, work_id: id })
       work.history.push(text)
       if (work.history.length > HISTORY_LIMIT) work.history.shift()
       state.due = Date.now() + NEXT_CHECKIN_MS
-    } catch { /* A check-in is optional when the voice model is unavailable. */ }
+    } catch (error) {
+      // A check-in is optional when the voice model is unavailable. TAL-1024: the condition only; the error text can carry the provider's response.
+      this.log(`[webui] Talk check-in failed for ${sessionId}: ${error instanceof SidecarError ? error.condition : (error as Error).name}`)
+    }
     finally { state.inFlight = false; this.arm(sessionId, profile, state) }
   }
+}
+
+/** The reply's first sentence: a model asked for one short sentence sometimes adds a second. */
+function firstSentence(text: string): string {
+  return ([...new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(text.trim())][0]?.segment ?? '').trim()
 }

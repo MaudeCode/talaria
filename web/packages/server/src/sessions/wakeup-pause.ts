@@ -70,7 +70,8 @@ export function poolRecovery(entries: readonly { status: string; retry_after: st
  * async delegation, and a per-event key for a watch event (TAL-724), so every reader, an older one too, keeps both a
  * watch match and the exit of one process.
  */
-export interface HeldWakeup { process_id: string; wakeup_prompt: string; event?: Record<string, unknown> }
+/** `spoken` (TAL-3132): a spoken turn started the work, so its wakeup is answered aloud. */
+export interface HeldWakeup { process_id: string; wakeup_prompt: string; event?: Record<string, unknown>; spoken?: true }
 
 /** A completion (an event with no type is one) or an async delegation is delivered once per process; each watch event is its own (TAL-724). */
 export const deliveredPerProcess = (evt: Record<string, unknown> | undefined): boolean => ['completion', 'async_delegation'].includes(str(evt?.type ?? 'completion'))

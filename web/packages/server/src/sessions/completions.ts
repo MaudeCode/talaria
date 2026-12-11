@@ -18,6 +18,7 @@ import { expandDotenv, parseDotenv } from '../cli/dotenv.js'
 import { messageText } from './merge.js'
 import { batchUpdate, recordBackgroundUpdate, completionAccepted, type BackgroundUpdate } from './background-updates.js'
 import type { BackgroundActivity } from './background-tasks.js'
+import type { TalkCheckins } from './talk-checkins.js'
 import { backgroundEventKind, SPOKEN_BACKGROUND_COMMAND } from './background-events.js'
 import type { DocumentBackend } from './storage/backend.js'
 import { HeldWakeups, deliveredPerProcess, heldKey, mergeWakeups, poolRecovery, wakeupPaused, type HeldWakeup } from './wakeup-pause.js'
@@ -54,8 +55,10 @@ export interface CompletionDrainDeps {
   pollMs?: number
   /** TAL-576: the profile's authoritative config file (`AgentConfig.path`); `<home>/config.yaml` when absent. */
   configPath?: (profileHome: string) => string
-  /** TAL-372: each routed completion settles its background record. */
-  background?: { recordEvent: (...args: Parameters<BackgroundActivity['recordEvent']>) => void | Promise<void> }
+  /** TAL-372: each routed completion settles its background record. TAL-3132: `spokenOrigin` says a spoken turn started the work. */
+  background?: { recordEvent: (...args: Parameters<BackgroundActivity['recordEvent']>) => void | Promise<void>; spokenOrigin?: (sid: string, taskId: string) => Promise<boolean> }
+  /** TAL-3132: Talk check-ins follow background work, and an open Talk listener hears every wakeup. */
+  talk?: Pick<TalkCheckins, 'hasListeners' | 'progress' | 'stop'>
   /** TAL-933: a profile's parsed config, for its `delegation.surface_child_process_notifications`. */
   readConfig?: (profileHome: string) => Promise<Dict>
   /** TAL-907: the server environment, for a `HERMES_BACKGROUND_NOTIFICATIONS` no profile `.env` sets. */
@@ -69,6 +72,8 @@ interface HeldClaim { event: Dict; claim_id: string }
 const DELIVERY_CONSUMER = 'webui'
 const canonicalHome = (home: string): string => { try { return realpathSync(home) } catch { return resolve(home) } }
 const spokenCommand = (event: Dict | undefined): boolean => event?.type === SPOKEN_BACKGROUND_COMMAND
+/** TAL-3132: a `/background` task or Agent work a spoken turn started: it is answered aloud, on its own turn. */
+const spokenEntry = (entry: Deferred | undefined): boolean => entry?.spoken === true || spokenCommand(entry?.event)
 const completionKey = (home: string, event: Dict): string => {
   if (spokenCommand(event)) return JSON.stringify([SPOKEN_BACKGROUND_COMMAND, str(event.process_id)])
   return event.type === 'async_delegation' && event.delegation_id && !event.task_failure_notice ? JSON.stringify([canonicalHome(home), str(event.delegation_id)]) : ''
@@ -347,6 +352,8 @@ export class CompletionDrain {
     // Live events retain the existing admission deferral on home errors.
     const ledgerHome = str(evt.reconciliation_profile_home || evt.ledger_profile_home)
     if (ledgerHome && (!home || canonicalHome(ledgerHome) !== canonicalHome(home))) return false
+    // TAL-3132: an exit the Agent consumed or a duplicate still ends the work's Talk check-ins.
+    this.followTalk(sid, owner.profile ?? 'default', processId, evt)
     if (evt.reconciliation_profile_home && completionAccepted(owner, completionKey(home, evt))) return true
     if (evt.consumed === true) return true
     // TAL-933 (Agent `should_surface_notification`): a subagent's own process notices stay out of the parent chat unless
@@ -380,7 +387,7 @@ export class CompletionDrain {
     }
     // The formatter awaits the sidecar; another drain may have retained this event meanwhile.
     if (processId && deliveredPerProcess(evt) && seen.has(processId)) return true
-    const entry: Deferred = { process_id: deliveryKey(evt, processId), wakeup_prompt: prompt, event: evt }
+    const entry: Deferred = { process_id: deliveryKey(evt, processId), wakeup_prompt: prompt, event: evt, ...(processId && await this.deps.background?.spokenOrigin?.(sid, processId) ? { spoken: true as const } : {}) }
     if (prompt && evt.type === 'async_delegation') this.defer(sid, entry)
     if (prompt && evt.type === 'async_delegation' && !evt.task_failure_notice) {
       try {
@@ -404,6 +411,16 @@ export class CompletionDrain {
     } else if (this.hasActiveTurn(sid)) this.defer(sid, entry)
     else await this.startWakeup(sid, [entry])
     return true
+  }
+
+  /** TAL-3132: a heartbeat's latest output line is the work's progress; its exit or result ends its check-ins. */
+  private followTalk(sid: string, profile: string, workId: string, evt: Dict): void {
+    if (!workId || !this.deps.talk) return
+    const kind = backgroundEventKind(evt)
+    if (kind === 'progress') {
+      const line = str(evt.output).split('\n').map((l) => l.trim()).findLast(Boolean)
+      if (line) this.deps.talk.progress(sid, profile, workId, line.slice(0, 200))
+    } else if (kind === 'completion' || kind === 'delegation') this.deps.talk.stop(sid, profile, workId, true)
   }
 
   private buildPayload(evt: Dict, sid: string, prompt: string): Dict {
@@ -642,7 +659,7 @@ export class CompletionDrain {
     // TAL-907: `off` mutes process-driven wakeups at delivery, so a deferred or held wakeup follows the current setting; the
     // drained event's record and status row are its whole delivery. A subagent result is not a process notification and
     // still lands, as in the Agent. A setting that cannot be read retains the wakeups rather than start a turn.
-    const muted = batched.filter((e) => e.event?.type !== 'async_delegation' && !spokenCommand(e.event))
+    const muted = batched.filter((e) => e.event?.type !== 'async_delegation' && !spokenEntry(e))
     if (muted.length) {
       const off = await this.notificationsOff(home)
       if (off === null) { redefer(batched); this.scheduleRetry(sid); this.deps.log(`[webui] WARNING: server-side wakeup retained for session ${sid}: background_process_notifications is unreadable; retrying`); return false }
@@ -663,7 +680,7 @@ export class CompletionDrain {
     const giveBack = async (method: 'process.release_delivery' | 'process.defer_delivery' = 'process.release_delivery'): Promise<void> => { await this.settleClaims(home, method, held); redefer(deliver) }
     const prompt = deliver.length === 1 ? deliver[0]!.wakeup_prompt : deliver.map((e) => e.wakeup_prompt).join('\n\n')
     let resp: StartedTurn
-    try { resp = await this.deps.startTurn(session, prompt, deliver.map((e) => completionKey(home, e.event ?? {})).filter(Boolean), batchUpdate(deliver.map((e) => ({ event: e.event ?? {}, prompt: e.wakeup_prompt }))), spokenCommand(deliver[0]?.event) || undefined) } catch (error) { await giveBack(); this.scheduleRetry(sid); this.deps.log(`[webui] WARNING: server-side wakeup turn raised for session ${sid}: ${(error as Error).message}`); return false }
+    try { resp = await this.deps.startTurn(session, prompt, deliver.map((e) => completionKey(home, e.event ?? {})).filter(Boolean), batchUpdate(deliver.map((e) => ({ event: e.event ?? {}, prompt: e.wakeup_prompt }))), (deliver.some(spokenEntry) || this.deps.talk?.hasListeners(sid, session.profile ?? 'default')) || undefined) } catch (error) { await giveBack(); this.scheduleRetry(sid); this.deps.log(`[webui] WARNING: server-side wakeup turn raised for session ${sid}: ${(error as Error).message}`); return false }
     if ((await this.isReadOnly(session))) { await this.relinquish(sid, session, batched, held); return false }
     const status = resp._status ?? (resp.stream_id ? 200 : 500)
     // A busy session redelivers at its turn teardown; a stale runtime admits no turn, so it is retried on a timer (TAL-577).
@@ -725,7 +742,7 @@ export class CompletionDrain {
     for (const entry of pending) {
       const size = entry.wakeup_prompt.length
       // A Talk result needs its own spoken turn; process wakeups retain their usual batching and voice settings.
-      if (batch.length && (total + size > WAKEUP_BATCH_MAX_CHARS || spokenCommand(entry.event) || spokenCommand(batch[0]?.event))) { this.defer(sid, entry); continue }
+      if (batch.length && (total + size > WAKEUP_BATCH_MAX_CHARS || spokenEntry(entry) || spokenEntry(batch[0]))) { this.defer(sid, entry); continue }
       batch.push(entry)
       total += size
     }

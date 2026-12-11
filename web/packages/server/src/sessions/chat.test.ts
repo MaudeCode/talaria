@@ -476,6 +476,10 @@ describe('chat turns through the sidecar', () => {
   // TAL-3087: fast tools finish between model steps; the turn's check-in stays armed until its reply streams.
   it('publishes a live talk check-in five seconds into a spoken multi-tool turn and stops it once the reply streams', async () => {
     const sid = await newSession(s)
+    const session = await s.deps.sessionStore.get(sid)
+    session.model = 'chat-model'
+    session.model_provider = 'openrouter'
+    await s.deps.sessionStore.save(session)
     const finished = deferred()
     const originalAux = sidecar.responderFor('aux.complete')
     const checkin = vi.fn((_params: { task: string; messages: Json[] }) => ({ model: 'test-voice', text: 'I’m still checking the sample logs.', usage: null }))
@@ -506,7 +510,8 @@ describe('chat turns through the sidecar', () => {
       await vi.advanceTimersByTimeAsync(1)
       await vi.waitFor(() => { expect(checkin).toHaveBeenCalledOnce() })
       const prompt = checkin.mock.calls[0]![0]
-      expect(prompt.task).toBe('voice_chat')
+      // TAL-3132: the voice_chat route falls back to the chat's own model, as title generation and approvals do.
+      expect(prompt).toMatchObject({ task: 'voice_chat', max_tokens: 128, main_runtime: { model: 'chat-model', provider: 'openrouter' }, main_fallback: true })
       expect(JSON.parse(str(prompt.messages[1]?.content))).toMatchObject({ title: 'read_file', elapsed_seconds: 5, last_user_message: 'Check my sample logs', earlier_checkins: [] })
       const decoder = new TextDecoder()
       let received = ''
@@ -573,6 +578,86 @@ describe('chat turns through the sidecar', () => {
       background.resolve()
       await Promise.all([foregroundID, backgroundID].filter(Boolean).map((id) => s.deps.turns.finished(id)))
       sidecar.respond('aux.complete', originalAux)
+    }
+  })
+
+  // TAL-3132: most tools never send tool_progress, so a background task's check-in names the tool it started.
+  it('tells a Talk background task’s check-in which tool its turn started', async () => {
+    const sid = await newSession(s)
+    const foreground = deferred()
+    const background = deferred()
+    const originalAux = sidecar.responderFor('aux.complete')
+    const checkin = vi.fn((_params: { messages: Json[] }) => ({ model: 'test-voice', text: 'I’m still searching the timetables.', usage: null }))
+    sidecar.respond('aux.complete', (params, emit, opts) => params.task === 'voice_chat' ? checkin(params) : originalAux!(params, emit, opts))
+    sidecar.respond('chat.start', async (params, emit) => {
+      const message = str(params.user_message)
+      if (message === 'Compare both schedules') await foreground.promise
+      if (message === 'Read both timetables') {
+        emit({ event: 'tool', data: { name: 'search_files', args: {}, tid: 'search-tool' } })
+        await background.promise
+      }
+      return completed([{ role: 'user', content: message }, { role: 'assistant', content: 'The schedules are ready.' }])
+    })
+    const controller = new AbortController()
+    let foregroundID = ''
+    let backgroundID = ''
+    try {
+      expect((await s.get(`/api/session/stream?session_id=${sid}&talk=1`, { signal: controller.signal })).status).toBe(200)
+      vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      foregroundID = str((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Compare both schedules', voice_turn: true }))).stream_id)
+      const launch = await sidecar.serverRequest('server.background_start', { caller_session_id: sid, prompt: 'Read both timetables' })
+      if (!('result' in launch)) throw new Error('Background task refused')
+      backgroundID = str((launch.result as Json).stream_id)
+      await vi.waitFor(() => { expect(s.deps.registry.liveToolCalls.get(backgroundID)).toHaveLength(1) })
+      await vi.advanceTimersByTimeAsync(5_000)
+      await vi.waitFor(() => { expect(checkin).toHaveBeenCalledOnce() })
+      expect(JSON.parse(str(checkin.mock.calls[0]![0].messages[1]?.content))).toMatchObject({ title: 'Read both timetables', progress: 'search_files' })
+    } finally {
+      vi.useRealTimers()
+      controller.abort()
+      foreground.resolve()
+      background.resolve()
+      await Promise.all([foregroundID, backgroundID].filter(Boolean).map((id) => s.deps.turns.finished(id)))
+      sidecar.respond('aux.complete', originalAux)
+    }
+  })
+
+  // TAL-3132: Agent-native work a spoken turn starts outlives the turn; its check-ins and spoken origin follow the work.
+  it.each([{ voice: true, checkins: 1 }, { voice: false, checkins: 0 }])('keeps checking in on a delegation and a process a spoken turn started (voice $voice)', async ({ voice, checkins }) => {
+    const sid = await newSession(s)
+    const unit: Json = { delegation_id: 'call_d', origin_ui_session_id: sid, state: 'running', dispatched_at: 10, completed_at: null, updated_at: 11, goals: ['Check logs'], child_statuses: [], has_result: false, live_status: 'running' }
+    const proc: Json = { process_id: 'proc_0123456789ab', session_key: sid, command: 'make watch', started_at: 12, exited: false, exited_at: null, exit_code: null, completion_reason: '', watched: false }
+    const originalAux = sidecar.responderFor('aux.complete')
+    const originalList = sidecar.responderFor('process.background_list')
+    const checkin = vi.fn((_params: { messages: Json[] }) => ({ model: 'test-voice', text: 'I’m still checking the logs.', usage: null }))
+    sidecar.respond('aux.complete', (params, emit, opts) => params.task === 'voice_chat' ? checkin(params) : originalAux!(params, emit, opts))
+    sidecar.respond('process.background_list', () => ({ delegations: [unit], processes: [proc] }) as never)
+    sidecar.respond('chat.start', (params, emit) => {
+      emit({ event: 'tool', data: { name: 'delegate_task', args: { goal: 'Check logs' }, tid: 'call_d' } })
+      emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name: 'delegate_task', preview: 'dispatched', raw_result: { status: 'dispatched', delegation_id: 'call_d' }, tid: 'call_d', is_error: false } })
+      emit({ event: 'tool', data: { name: 'terminal', args: { command: 'make watch', background: 'True' }, tid: 'call_p' } })
+      emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name: 'terminal', preview: 'Background process started', raw_result: { output: 'Background process started', session_id: 'proc_0123456789ab', exit_code: 0, error: null }, tid: 'call_p', is_error: false } })
+      return completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Both are running.' }])
+    })
+    const controller = new AbortController()
+    try {
+      expect((await s.get(`/api/session/stream?session_id=${sid}&talk=1`, { signal: controller.signal })).status).toBe(200)
+      vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'Check the logs and start the watcher', voice_turn: voice }))
+      await s.deps.turns.finished(str(start.stream_id))
+      await vi.waitFor(async () => { expect((await s.deps.background.receipts(sid)).map((r) => r.task_id).sort()).toEqual(['call_d', 'proc_0123456789ab']) })
+      const spoken = async () => Object.fromEntries((await s.deps.background.receipts(sid)).map((r) => [r.task_id, r.spoken_origin ?? false]))
+      if (voice) await vi.waitFor(async () => { expect(await spoken()).toEqual({ call_d: true, proc_0123456789ab: true }) })
+      await vi.advanceTimersByTimeAsync(5_000)
+      if (voice) await vi.waitFor(() => { expect(checkin).toHaveBeenCalled() })
+      expect(checkin).toHaveBeenCalledTimes(checkins)
+      if (voice) expect(JSON.parse(str(checkin.mock.calls[0]![0].messages[1]?.content))).toMatchObject({ title: expect.stringMatching(/^(Check logs|make watch)$/) as unknown })
+      else expect(await spoken()).toEqual({ call_d: false, proc_0123456789ab: false })
+    } finally {
+      vi.useRealTimers()
+      controller.abort()
+      sidecar.respond('aux.complete', originalAux)
+      sidecar.respond('process.background_list', originalList)
     }
   })
 

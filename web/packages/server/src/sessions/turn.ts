@@ -52,7 +52,7 @@ import { CHECKPOINT_STORE_BUSY_MESSAGE } from '../workspace/rollback.js'
 import type { WorkspaceRegistry } from '../workspace/workspaces.js'
 import { isDict, oneLine, str } from '../util.js'
 import { toolEditDiff } from './tool-display.js'
-import { settledActivityPhase, startsBackgroundWork } from './background-tasks.js'
+import { backgroundWorkIds, settledActivityPhase } from './background-tasks.js'
 import { skillGeneration, successfulSkillViewName } from './skill-provenance.js'
 import { recordWakeupPause } from './wakeup-pause.js'
 import { displayName } from '../providers/catalog.js'
@@ -134,8 +134,8 @@ export interface TurnRunnerDeps {
   workspaceBusy?: (workspace: string) => boolean
   /** TAL-913: a checkpoint diff or restore holds the profile's checkpoint store, which a turn's capture would collide with. */
   checkpointStoreBusy?: (profile: string | null) => boolean
-  /** TAL-1305: a tool call started background work (`startsBackgroundWork`); the session's records refresh now. */
-  onBackgroundWork?: (sessionId: string, profile: string | null) => void
+  /** TAL-1305: a tool call started background work (`backgroundWorkIds`); the session's records refresh now. TAL-3132: `spokenIds` when a spoken turn started it. */
+  onBackgroundWork?: (sessionId: string, profile: string | null, spokenIds?: string[]) => void
   /** TAL-1395: a turn was admitted; the completion drain polls at its base interval again. */
   onTurnStart?: (sessionId: string) => void
   /** Runs after the run is retired (Python teardown idle hook: deferred process wakeups). */
@@ -206,7 +206,8 @@ export interface StartTurnOptions {
   signal?: AbortSignal | undefined
   /** The settled turn's answer: its last non-error assistant reply, or `` when it produced none. */
   onDone?: (answer: string) => void | Promise<void>
-  onToolProgress?: (text: string) => void
+  /** TAL-3132: a tool started (its name) or reported progress (its message); most tools never report progress. */
+  onToolActivity?: (text: string) => void
   /** TAL-1841: the outcome write of a turn that did not complete. It runs once, before the frame announcing that end: `apperror` or `cancel`. A rejection is logged and never holds the frame back. */
   onFailing?: () => void | Promise<void>
   /** Runs on every other end, after teardown: an error, a cancel, or a writeback another stream took over. */
@@ -1238,6 +1239,7 @@ export class TurnRunner {
                 toolStartedAt.set(call, receivedAt)
                 this.registry.noteToolEvent(streamId, receivedAt, true, call)
                 if (opts.voiceTurn && !controller.signal.aborted) deps.talkCheckins.start(sessionId, talkProfile, streamId, str(data.name) || 'Tool call', turnOrigin(opts.source) === 'user' ? msgText : undefined)
+                opts.onToolActivity?.(str(data.name) || 'Tool call')
                 // TAL-2330: a connector call no catalog read has covered reads it, so its completion and a reload show its app's logo.
                 if (sidecar && connectorLogoUnread(data.name)) {
                   const home = deps.profileHome(s.profile)
@@ -1257,7 +1259,7 @@ export class TurnRunner {
                 tc.progress = displayProgress
                 const progress = displayProgress.message ?? ''
                 if (opts.voiceTurn) deps.talkCheckins.progress(sessionId, talkProfile, streamId, progress)
-                opts.onToolProgress?.(progress)
+                opts.onToolActivity?.(progress)
                 await emitFrame('tool_progress', { id: toolIds.get(tc)!, progress: tc.progress }, { redacted })
                 return
               }
@@ -1287,7 +1289,8 @@ export class TurnRunner {
                   Object.assign(tc, { done: true, progress: null, snippet: complete.preview, is_error: complete.is_error, duration: complete.duration ?? null, ...(complete.result_view ? { result_view: complete.result_view } : {}), ...(editDiff ? { edit_diff: editDiff } : {}), ...(processId ? { process_id: processId } : {}) })
                 }
                 this.registry.noteToolEvent(streamId, receivedAt, false, tc)
-                if (startsBackgroundWork(data.name, rawResult)) deps.onBackgroundWork?.(sessionId, s.profile ?? null)
+                const workIds = backgroundWorkIds(data.name, rawResult)
+                if (workIds.length) deps.onBackgroundWork?.(sessionId, s.profile ?? null, opts.voiceTurn ? workIds : undefined)
                 const id = (tc && toolIds.get(tc)) || str(data.tid) || mintToolId()
                 this.lastCompletedTool.set(streamId, id)
                 // TAL-2325: its media files load the moment this frame shows their URLs, before its rows reach the transcript.
