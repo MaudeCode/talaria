@@ -16,7 +16,6 @@ ALLOWED_PREFIXES = (
     "app/TalariaTests/VisualReferences/",  # snapshot-test references
     "app/docs/assets/readme/",  # App README images
     "web/static/brand/",  # shipped Web brand assets
-    "relay/bridge/fixtures/",  # synthetic media the feedback bridge smoke test sanitizes
 )
 ALLOWED_BUNDLES = (".xcassets", ".icon")  # Xcode asset catalogs and icon bundles
 

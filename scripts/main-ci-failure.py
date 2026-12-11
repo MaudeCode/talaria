@@ -145,7 +145,7 @@ KNOWN_JOBS = {*COMPONENTS, *GATES, "tooling / Repository Tooling", "App / App bu
               "relay / check", "Experimental Web / Publish Experimental Web", "Experimental Web / Advance experimental"}
 RELEASE_JOBS = {f"release / {name}" for name in (
     "prepare", "candidate", "tag", "publish-set", "web-build", "web-publish", "relay-build", "relay-publish",
-    "bridge-build", "bridge-publish", "app-dry-build", "Publish iOS app", "app-signed-build / Build signed iOS release")}
+    "app-dry-build", "Publish iOS app", "app-signed-build / Build signed iOS release")}
 LAND_REFUSALS = {"bad_head", "bad_run", "not_the_worker_s_pr", "not_a_repair_branch", "not_open", "not_main",
                  "other_repository", "head_moved", "no_run_line", "no_regression_proof", "foreign_commits",
                  "gate_not_passed", "merge_refused", "not_on_main_yet"}

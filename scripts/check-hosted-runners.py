@@ -19,7 +19,7 @@ LITERAL = re.compile(r"'((?:[^']|'')*)'")
 COMPARISON = re.compile(r"(?:==|!=)\s*$")
 # First-party actions/* may float on a major tag; everything else must be immutable.
 PINNED = re.compile(r"(?:\./.+|actions/[\w.-]+(?:/[\w./-]+)?@[\w.-]+|[\w.-]+/[\w./-]+@[0-9a-f]{40})")
-DOCKERFILES = ("web/Dockerfile", "relay/bridge/Dockerfile")
+DOCKERFILES = ("web/Dockerfile",)
 IMAGE_SCRIPTS = (*DOCKERFILES, "web/docker_init.bash")
 DIGEST = re.compile(r"\S+@sha256:[0-9a-f]{64}")
 PIPED_INSTALL = re.compile(r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:env(?:\s+\w+=\S*)*\s+)?(?:ba|da|z)?sh\b")

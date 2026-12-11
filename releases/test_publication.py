@@ -24,7 +24,7 @@ import publish
 from test_release_set import ROOT, candidate, complete, workflow
 
 # The release's gate and build jobs, which build-gate joins.
-RELEASE_BUILDS = ("relay-build", "bridge-build", "web-build", "app-dry-build", "app-signed-build")
+RELEASE_BUILDS = ("relay-build", "web-build", "app-dry-build", "app-signed-build")
 from cli import require_latest_predecessor
 
 
@@ -402,7 +402,7 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(set(re.findall(r"secrets\.([A-Z0-9_]+)", json.dumps(job))), secrets.get(name, set()))
                 permissions = job.get("permissions", document["permissions"])
                 self.assertEqual(permissions.get("contents"), "write" if name in ("publish-set", "tag") else "read")
-                self.assertEqual(permissions.get("packages"), "write" if name in ("web-publish", "bridge-publish") else None)
+                self.assertEqual(permissions.get("packages"), "write" if name == "web-publish" else None)
                 self.assertEqual(permissions.get("id-token"), "write" if name == "web-publish" else None)
 
     def test_publishers_run_the_workflow_revisions_publish_script(self):
@@ -411,8 +411,6 @@ class PublicationTests(unittest.TestCase):
                           if step.get("name") == "Deploy the existing Relay and verify readiness/provenance")
         self.assertIn("${GITHUB_WORKFLOW_SHA}:releases/publish.py", relay_step["run"])
         self.assertIn('PYTHONPATH="$PWD/releases"', relay_step["run"])
-        bridge = next(step["run"] for step in jobs["bridge-publish"]["steps"] if "publish.py\" bridge" in step.get("run", ""))
-        self.assertIn("${GITHUB_WORKFLOW_SHA}:releases/publish.py", bridge)
         web = "\n".join(step.get("run", "") for step in jobs["web-publish"]["steps"])
         self.assertIn("${GITHUB_WORKFLOW_SHA}:releases/publish.py", web)
         self.assertEqual(sorted(re.findall(r'(\S*publish\.py"?) (web\S*)', web)),
@@ -593,7 +591,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(set(jobs["web-publish"]["needs"]), {"prepare", "build-gate", "relay-publish"})
         self.assertEqual(set(jobs["app-publish"]["needs"]), {"prepare", "build-gate", "relay-publish"})
         self.assertEqual(set(jobs["publish-set"]["needs"]),
-                         {"prepare", "build-gate", "relay-publish", "bridge-publish", "web-publish", "app-publish"})
+                         {"prepare", "build-gate", "relay-publish", "web-publish", "app-publish"})
         self.assertTrue(any("check_results.py publication" in step.get("run", "") for step in jobs["publish-set"]["steps"]))
         relay_done = ("(needs.relay-publish.result == 'success' || (needs.prepare.outputs.relay_changed == 'false' "
                       "&& needs.relay-publish.result == 'skipped'))")
@@ -606,18 +604,6 @@ class PublicationTests(unittest.TestCase):
                 if name in ("web-publish", "app-publish"):
                     self.assertIn(relay_done, condition)
 
-    def test_the_bridge_image_builds_and_publishes_only_with_a_changed_relay(self):
-        # The bridge image builds in its own job beside relay-build and publishes after the Relay deployment, beside
-        # Web and the App, only for a changed Relay (TAL-1638).
-        jobs = workflow("release-set.yml")["jobs"]
-        self.assertEqual(jobs["bridge-build"]["if"], "needs.prepare.outputs.relay_changed == 'true'")
-        self.assertFalse([step for step in jobs["relay-build"]["steps"] if "bridge" in json.dumps(step)])
-        self.assertEqual(set(jobs["bridge-publish"]["needs"]), {"prepare", "build-gate", "relay-publish", "bridge-build"})
-        bridge_condition = " ".join(jobs["bridge-publish"]["if"].split())
-        for required in ("!cancelled()", "!inputs.dry_run", "needs.prepare.outputs.relay_changed == 'true'",
-                         "needs.build-gate.result == 'success'", "needs.relay-publish.result == 'success'"):
-            self.assertIn(required, bridge_condition)
-
     def test_selected_jobs_must_succeed(self):
         for dry, app, web, relay_changed in product((False, True), repeat=4):
             for stage in ("build", "publication"):
@@ -627,8 +613,7 @@ class PublicationTests(unittest.TestCase):
                     for name, changed in zip(("app", "web", "relay"), (app, web, relay_changed))
                 }
                 jobs = []
-                # The bridge image builds and publishes exactly when Relay does.
-                for name, changed in zip(("app", "web", "relay", "bridge"), (app, web, relay_changed, relay_changed)):
+                for name, changed in zip(("app", "web", "relay"), (app, web, relay_changed)):
                     job = name + "-publish" if stage == "publication" else (
                         ("app-dry-build" if dry else "app-signed-build") if name == "app" else name + "-build")
                     jobs.append(job)
@@ -764,12 +749,6 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(json.loads((root / "receipts/buildWeb.json").read_text()), {"gate": "buildWeb"})
             with self.assertRaises(FileExistsError):
                 collect(root / "artifacts", root / "receipts")
-            for bucket, gate in (("bridge-build", "buildBridge"), ("bridge-publish", "publishBridge")):
-                (root / "artifacts" / bucket).mkdir()
-                (root / "artifacts" / bucket / "receipt.json").write_text(json.dumps({"gate": gate}))
-            collect(root / "artifacts", root / "bridge")
-            self.assertEqual({path.name for path in (root / "bridge").iterdir()},
-                             {"buildWeb.json", "buildBridge.json", "publishBridge.json"})
             first.write_text(json.dumps({"gate": "not-a-gate"}))
             with self.assertRaises(ValueError):
                 collect(root / "artifacts", root / "other")
@@ -823,56 +802,21 @@ class PublicationTests(unittest.TestCase):
             self.fail("unexpected command " + " ".join(args))
         return commands, run
 
-    def test_bridge_publication_pushes_the_built_digest_to_an_immutable_version_tag(self):
-        """The release is the only publisher of the bridge image: X.Y.Z from relay-vX.Y.Z, read back at the built digest.
-        A re-run over the same digest copies nothing; a tag serving another manifest is never overwritten."""
-        manifest = b'{"synthetic": "bridge manifest"}'
-        digest = "sha256:" + hashlib.sha256(manifest).hexdigest()
-        ref = "ghcr.io/maudecode/talaria-feedback-bridge:3.0.0"
-        plan = {"releaseSet": "a" * 40, "changed": {"relay": True},
-                "components": {"relay": {"version": "3.0.0", "tag": "relay-v3.0.0"}}}
-        build = {"result": "success", "gate": "buildBridge", "sourceRevision": "a" * 40, "tag": "relay-v3.0.0",
-                 "bridgeImage": {"ref": ref, "digest": digest}}
-        cases = (("new tag", {}, manifest, True, None),
-                 ("re-run", {ref: manifest}, manifest, False, None),
-                 ("other digest", {ref: b'{"other": "build"}'}, manifest, False, "already serves"),
-                 ("readback differs", {}, b'{"lost": "write"}', True, "differs from the build"))
-        for label, registry, pushed, copies, error in cases:
-            with self.subTest(label), TemporaryDirectory() as temporary, \
-                    patch.dict(os.environ, {"GITHUB_ACTOR": "bot", "GH_TOKEN": "t"}), patch("publish.write") as write:
-                root = Path(temporary)
-                commands, run = self.fake_skopeo(dict(registry), pushed)
-                with patch("publish.subprocess.run", side_effect=run), patch("publish.receipt", side_effect=lambda gate, source, **values: {"gate": gate, **values}):
-                    if error:
-                        with self.assertRaisesRegex(ValueError, error):
-                            publish.bridge(plan, build, root, root / "out.json")
-                        write.assert_not_called()
-                    else:
-                        publish.bridge(plan, build, root, root / "out.json")
-                        write.assert_called_once_with(root / "out.json", {"gate": "publishBridge", "tag": "relay-v3.0.0",
-                                                                          "bridgeImage": {"ref": ref, "digest": digest}})
-                self.assertEqual([args[-2:] for args in commands if args[1] == "copy"],
-                                 [["oci-archive:" + str(root / "bridge.oci.tar"), "docker://" + ref]] if copies else [])
-        # The build receipt must name the plan's Relay version; registry errors are never read as a missing tag.
-        for change in ({"bridgeImage": {"ref": "ghcr.io/maudecode/talaria-feedback-bridge:2.0.0", "digest": digest}},
-                       {"gate": "buildRelay"}, {"tag": "relay-v2.0.0"}, {"sourceRevision": "b" * 40}):
-            with self.subTest(change=change), patch("publish.subprocess.run") as run, self.assertRaisesRegex(ValueError, "does not match"):
-                publish.bridge(plan, {**build, **change}, Path("/nonexistent"), Path("/nonexistent/out.json"))
-            run.assert_not_called()
-        with patch.dict(os.environ, {"GITHUB_ACTOR": "bot", "GH_TOKEN": "t"}), patch("publish.subprocess.run",
-                side_effect=lambda args, **kwargs: SimpleNamespace(returncode=1, stdout=b"", stderr=b"unauthorized") if args[1] == "inspect"
-                else SimpleNamespace(returncode=0)), self.assertRaisesRegex(ValueError, "registry lookup failed"):
-            publish.publish_image(Path("/nonexistent/bridge.oci.tar"), ref, digest)
-
-    def test_web_image_publication_shares_the_immutable_tag_helper(self):
-        """Web's GHCR tag goes through the same helper: an existing web-vX.Y.Z tag serving another build is refused."""
+    def test_web_image_publication_uses_the_immutable_tag_helper(self):
+        """Web's GHCR tag goes through publish_image: a re-run over the same digest copies nothing, an existing tag
+        serving another build is refused, and registry lookup errors are never read as a missing tag."""
         manifest = b'{"synthetic": "web index"}'
         digest = "sha256:" + hashlib.sha256(manifest).hexdigest()
         tag = "ghcr.io/maudecode/talaria-web:web-v1.0.0"
         plan = {"releaseSet": "a" * 40, "components": {"web": {"version": "1.0.0", "tag": "web-v1.0.0"}}}
         build = {"result": "success", "gate": "buildWeb", "sourceRevision": "a" * 40, "tag": "web-v1.0.0",
                  "image": "ghcr.io/maudecode/talaria-web@" + digest, "npm": "@maudecode/talaria-web@1.0.0"}
-        for label, registry, error in (("new tag", {}, None), ("other build", {tag: b'{"other": "index"}'}, "already serves")):
+        for label, registry, pushed, copies, error in (
+            ("new tag", {}, manifest, True, None),
+            ("re-run", {tag: manifest}, manifest, False, None),
+            ("other build", {tag: b'{"other": "index"}'}, manifest, False, "already serves"),
+            ("readback differs", {}, b'{"lost": "write"}', True, "differs from the build"),
+        ):
             with self.subTest(label), TemporaryDirectory() as temporary, \
                     patch.dict(os.environ, {"GITHUB_ACTOR": "bot", "GH_TOKEN": "t"}), patch("publish.write") as write, \
                     patch("publish.verify_npm", return_value=build["npm"]):
@@ -880,7 +824,7 @@ class PublicationTests(unittest.TestCase):
                 (root / "npm").mkdir()
                 tarball = root / "npm/maudecode-talaria-web-1.0.0.tgz"
                 tarball.write_bytes(b"synthetic server tarball")
-                commands, run = self.fake_skopeo(dict(registry), manifest)
+                commands, run = self.fake_skopeo(dict(registry), pushed)
                 with patch("publish.subprocess.run", side_effect=run), patch("publish.receipt", return_value={}) as receipt:
                     if error:
                         with self.assertRaisesRegex(ValueError, error):
@@ -891,7 +835,11 @@ class PublicationTests(unittest.TestCase):
                         write.assert_called_once()
                         self.assertEqual(receipt.call_args.kwargs["npmIntegrity"], publish.npm_integrity(tarball))
                 self.assertEqual([args[-2:] for args in commands if args[1] == "copy"],
-                                 [] if error else [["oci-archive:" + str(root / "web.oci.tar"), "docker://" + tag]])
+                                 [["oci-archive:" + str(root / "web.oci.tar"), "docker://" + tag]] if copies else [])
+        with patch.dict(os.environ, {"GITHUB_ACTOR": "bot", "GH_TOKEN": "t"}), patch("publish.subprocess.run",
+                side_effect=lambda args, **kwargs: SimpleNamespace(returncode=1, stdout=b"", stderr=b"unauthorized") if args[1] == "inspect"
+                else SimpleNamespace(returncode=0)), self.assertRaisesRegex(ValueError, "registry lookup failed"):
+            publish.publish_image(Path("/nonexistent/web.oci.tar"), tag, digest)
 
     def test_npm_publication_verifies_existing_versions_and_applies_the_channel_tag(self):
         """An already-published version is accepted only with identical bytes, and the channel dist-tag is always applied."""

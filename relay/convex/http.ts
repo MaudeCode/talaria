@@ -1,6 +1,6 @@
 import { httpRouter } from "convex/server";
 
-import { isReportFailureStage } from "../bridge/delivery-status";
+import { isReportFailureStage } from "./lib/deliveryStatus";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import releaseInfo from "./releaseInfo.json";

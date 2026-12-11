@@ -17,5 +17,5 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/release-node
-      # Installs Relay and the bridge's own npm lockfile, runs pnpm check, then validates a local deployment.
+      # Installs Relay, runs pnpm check, then validates a local deployment.
       - run: ../scripts/check relay

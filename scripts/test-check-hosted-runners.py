@@ -138,7 +138,6 @@ jobs:
         with tempfile.TemporaryDirectory(prefix="talaria-hosted-") as temporary:
             root = Path(temporary)
             (root / "web").mkdir()
-            (root / "relay/bridge").mkdir(parents=True)
             (root / "web/Dockerfile").write_text(f"""\
 ARG NODE_IMAGE=node:24-slim{pinned}
 FROM --platform=$BUILDPLATFORM ${{NODE_IMAGE}} AS build
@@ -150,7 +149,6 @@ RUN apt-get update \\
     && curl -LsSf https://example.test/install.sh \\
     | env INSTALL_DIR=/usr/local/bin sh
 """)
-            (root / "relay/bridge/Dockerfile").write_text("FROM node:24-alpine\nRUN wget -qO- https://example.test/x | bash\n")
             (root / "web/docker_init.bash").write_text("curl -fsSL https://example.test/x | sh || exit 1\ncurl -o uv.tgz https://example.test/uv\n")
             found = hosted.image_violations(root)
         self.assertEqual(found, [
@@ -158,8 +156,6 @@ RUN apt-get update \\
             "| env INSTALL_DIR=/usr/local/bin sh",
             "web/Dockerfile: node:24-slim is not pinned to a sha256 digest",
             "web/Dockerfile: ghcr.io/astral-sh/uv:0.13 is not pinned to a sha256 digest",
-            "relay/bridge/Dockerfile: pipes a download into a shell: wget -qO- https://example.test/x | bash",
-            "relay/bridge/Dockerfile: node:24-alpine is not pinned to a sha256 digest",
             "web/docker_init.bash: pipes a download into a shell: curl -fsSL https://example.test/x | sh"])
 
     def test_only_native_jobs_use_macos(self):

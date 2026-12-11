@@ -34,11 +34,12 @@ SHA or published image digest (or both). It is an external dependency, not a
 fourth component. The App marketing version and build number, Web image digest,
 and Relay source/deployment identity are the rollback inputs.
 
-A changed Relay also records `bridgeImage`: the feedback bridge image its
-release built and published, `ref` `ghcr.io/maudecode/talaria-feedback-bridge:X.Y.Z`
-at Relay's plain version and `digest` its registry manifest digest. Evidence
-then includes `buildBridge` and, in a `complete` document, `publishBridge`.
-Sets published before the bridge joined the release carry neither.
+Historical release sets published while the feedback bridge lived in this
+repository may still record `bridgeImage` on Relay plus `buildBridge` and
+`publishBridge` evidence; the schema keeps those fields optional so published
+manifests stay valid, and new releases no longer build or publish a bridge
+image (`MaudeCode/feedback-intake` publishes the shared `feedback-bridge`
+image).
 
 Run `scripts/check-releases` for isolated synthetic validation. It installs the
 pinned release-tool dependencies in a disposable virtual environment and
@@ -134,16 +135,10 @@ The Web image build caches its layers in the GitHub Actions cache
 (`type=gha`, scope `talaria-web-release`); `actions/github-script` hands the
 runtime token Buildx needs, masked, to that one build step.
 
-`bridge-build` builds the feedback bridge image in its own job beside
-`relay-build`, so it never lengthens it. `bridge-publish` copies those OCI bytes
-to `ghcr.io/maudecode/talaria-feedback-bridge:<Relay X.Y.Z>` after the Relay
-deployment, beside `web-publish` and `app-publish`, with its own
-`packages: write` job token; no build job holds that permission. Web and the bridge share `publish.py`'s
-`publish_image`: GHCR tags are immutable, so a tag that already serves the
-built digest is left alone on a retry and one serving another manifest fails
-the job; the tag is then read back at the built digest. The release is the only
-publisher of the bridge image; `relay-bridge-image.yml` builds and checks it on
-pull requests and main pushes without pushing.
+`web-publish` uses `publish.py`'s `publish_image`: GHCR tags are immutable, so
+a tag that already serves the built digest is left alone on a retry and one
+serving another manifest fails the job; the tag is then read back at the built
+digest.
 
 One `web-publish` job publishes Web: npm first, through the OIDC token npm
 trusted publishing accepts, then the GHCR image once npm's readback matches the
@@ -161,7 +156,7 @@ named `handoffs_<run>_<attempt>_<name>[.<name>...]`, and records the SHA-256
 with the run, attempt and workflow source (`GITHUB_SHA`) in the job outputs;
 the very next step uploads that directory with `actions/upload-artifact` under
 the name `put` reported. A job's last `put` reports every handoff the job
-staged, so the Web and bridge images, the IPA and the dSYMs each travel as their own
+staged, so the Web image, the IPA and the dSYMs each travel as their own
 artifact and receipt assembly never downloads them. `get` restores only
 forwarded producer outputs whose run and source match the current job and whose
 attempt is not in the future; it finds the one unexpired artifact of that run
@@ -205,9 +200,7 @@ tail unless `/health` answers 200 within 60 seconds.
 `build.py COMPONENT --plan PLAN --output NEW_DIRECTORY` builds without publishing:
 an unsigned App archive with verified bundle versions, the Web contracts and
 server npm tarballs plus a multi-platform OCI archive, or checked Relay functions validated against an
-anonymous local backend. `build.py bridge` builds Relay's feedback bridge as a linux/amd64 OCI archive through
-`relay/bridge/build-image.sh`, which loads those exact bytes and requires a non-root user, exit 2 naming `RELAY_URL`
-when unconfigured, a non-root sanitizer mode on a read-only root, and the `smoke.ts` sanitization check against it; the receipt records `bridgeImage` with its digest. Use an output directory outside the source checkout.
+anonymous local backend. Use an output directory outside the source checkout.
 Local execution writes `build-result.json`; Actions execution additionally writes
 a receipt tied to the actual run. An unsigned App archive is not an installable
 device-validation build.

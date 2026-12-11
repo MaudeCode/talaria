@@ -109,7 +109,7 @@ jobs:
           fi
 
   release:
-    # Every publishing job (relay-, web-, bridge- and app-publish, publish-set, tag) is in release-set.yml, so needing
+    # Every publishing job (relay-, web- and app-publish, publish-set, tag) is in release-set.yml, so needing
     # freeze here keeps all of them behind it.
     needs: [preflight, freeze]
     permissions:
