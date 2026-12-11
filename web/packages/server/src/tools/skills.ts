@@ -1,7 +1,7 @@
 /** Skills panel: list/view through the Agent (sidecar `skills.*`), file writes and config.yaml toggles here (Python `api/routes.py` skills section). */
 import { decodeText, makeAnchoredDir, openAnchoredCreateFd, openAnchoredFd, openAnchoredWriteFd, rmtreeAnchored } from '../workspace/fs.js'
 import { resolvePathLikePython } from '../workspace/paths.js'
-import { closeSync, fstatSync, mkdirSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
+import { closeSync, fstatSync, lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { SidecarLike } from '../sidecar/client.js'
@@ -9,6 +9,7 @@ import { SidecarError } from '../sidecar/client.js'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { dict, type AgentConfig, type Dict } from '../config/agent-config.js'
 import { HttpFailure } from '../sessions/service.js'
+import { mkdirUnderHome } from '../profiles/home.js'
 import { isDict, str } from '../util.js'
 import { requestPromptRefresh } from './memory.js'
 
@@ -146,7 +147,7 @@ export class SkillsService {
     const category = categoryRaw.trim()
     if (category && (category.includes('/') || category.includes('..'))) throw new HttpFailure(400, 'Invalid category')
     const selected = await this.localSkillFile(profileHome, nameRaw.trim())
-    mkdirSync(SkillsService.skillsDir(profileHome), { recursive: true })
+    mkdirUnderHome(profileHome, SkillsService.skillsDir(profileHome))
     const skillsDir = resolvePathLikePython(SkillsService.skillsDir(profileHome))
     const skillDir = selected ? join(selected, '..') : resolve(category ? join(skillsDir, category, name) : join(skillsDir, name))
     if (!skillDir.startsWith(skillsDir + sep)) throw new HttpFailure(400, 'Invalid skill path')

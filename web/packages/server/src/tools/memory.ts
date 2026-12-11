@@ -1,5 +1,5 @@
 /** Memory panel files and saved prompts (Python `_handle_memory_read`, `_handle_memory_write`, saved prompts helpers). */
-import { closeSync, constants as fsConstants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readFileSync, statSync } from 'node:fs'
 import { access, readFile, readdir, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
@@ -9,6 +9,7 @@ import { HttpFailure } from '../sessions/service.js'
 import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { redactString } from '../redact.js'
 import { atomicWriteText } from '../fs/atomic.js'
+import { mkdirUnderHome } from '../profiles/home.js'
 import type { GitRunner } from '../workspace/git.js'
 import { restoreMasks } from './memory-masks.js'
 import { isDict, str } from '../util.js'
@@ -237,7 +238,7 @@ export async function requestPromptRefresh(sidecar: SidecarLike | null, profileH
 export async function writeMemory(profileHome: string, config: Config, section: string, submitted: string, revision: string, deps: MemoryWriteDeps): Promise<{ ok: true; section: string; path: string }> {
   assertMemoryEnabled(config, section)
   const memDir = join(profileHome, 'memories')
-  mkdirSync(memDir, { recursive: true })
+  mkdirUnderHome(profileHome, memDir)
   let target: string
   if (section === 'memory') target = join(memDir, 'MEMORY.md')
   else if (section === 'user') target = join(memDir, 'USER.md')
@@ -357,7 +358,7 @@ export function loadPrompts(profileHome: string): SavedPrompt[] {
 
 export function savePrompts(profileHome: string, prompts: SavedPrompt[]): void {
   const path = promptsPath(profileHome)
-  mkdirSync(dirname(path), { recursive: true })
+  mkdirUnderHome(profileHome, dirname(path))
   atomicWriteText(path, JSON.stringify(prompts, null, 2))
 }
 

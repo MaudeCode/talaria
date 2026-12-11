@@ -5,7 +5,7 @@ import { initializeStore, useJsonStorage } from '../test/storage.js'
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SidecarError } from '../sidecar/client.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, freshCronListingsPerTest, type TestServer, post, json } from '../test/harness.js'
@@ -495,6 +495,15 @@ describe('profiles, crons, workspaces, skills, and sessions across profiles', ()
     const restarted = (await initializeStore(new ProfileService({ ...(s.deps.profiles as unknown as { deps: ConstructorParameters<typeof ProfileService>[0] }).deps })))
     expect((await restarted.beginWrite('ephemeral'))).toBe('missing')
     expect(typeof (await restarted.beginWrite('work'))).toBe('function')
+  })
+
+  it('a profile the Agent retired on disk refuses writes as missing; live and root profiles keep theirs (TAL-3105)', async () => {
+    const records = join(s.state, 'profiles', '.deleted')
+    onTestFinished(() => { rmSync(records, { recursive: true, force: true }) })
+    for (const name of ['retired-gone', 'work', 'default']) mkdirSync(join(records, name), { recursive: true })
+    expect(await s.deps.profiles.beginWrite('retired-gone')).toBe('missing')
+    expect(typeof (await s.deps.profiles.beginWrite('work'))).toBe('function')
+    expect(typeof (await s.deps.profiles.beginWrite('default'))).toBe('function')
   })
 
   it('a profile being cloned from cannot be deleted until the clone finishes', async () => {
