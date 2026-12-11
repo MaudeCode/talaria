@@ -341,20 +341,43 @@ def test_same_revision_agent_work_is_blocked_until_durable_web_repair_intent_is_
     runtime.ensure_current()
 
 
-@pytest.mark.parametrize('fresh, changed', [('b' * 40, True), (None, False)])
-def test_runtime_refusal_only_reports_verified_source_changes(tmp_path, monkeypatch, fresh, changed):
+@pytest.mark.parametrize('retry, changed, diagnostic', [
+    ([OSError('private\nlaunch details')], False, 'worktree: Git launch error'),
+    ([subprocess.TimeoutExpired('private\ncommand', 2)], False, 'worktree: timeout'),
+    (['root', subprocess.CompletedProcess([], 1, 'private\noutput', 'private\nerror')], False, 'tracked module: Git exit 1'),
+    (['root', 'run_agent.py', '  '], False, 'HEAD: empty output'),
+    (['root', 'run_agent.py', 'b' * 40], True, None),
+    (['root', 'run_agent.py', 'a' * 40], False, None),
+])
+def test_runtime_refusal_only_reports_verified_source_changes(tmp_path, monkeypatch, caplog, retry, changed, diagnostic):
+    import logging
+    from unittest.mock import Mock
     from talaria_sidecar import runtime as module
     runtime = module.AgentRuntime(tmp_path / 'home', tmp_path / 'agent')
     runtime.loaded = True
     runtime.revision = 'a' * 40
+    runtime.module_path = runtime.agent_dir / 'run_agent.py'
     monkeypatch.setattr(runtime, 'web_repair_state', lambda: 'absent')
     monkeypatch.setattr(runtime, 'update_transaction_state', lambda: 'unverified')
-    monkeypatch.setattr(module, 'read_agent_revision', lambda *_: fresh)
+    results = [OSError('private first attempt')]
+    for result in retry:
+        if isinstance(result, str):
+            result = subprocess.CompletedProcess([], 0, str(runtime.agent_dir) if result == 'root' else result, '')
+        results.append(result)
+    monkeypatch.setattr(subprocess, 'run', Mock(side_effect=results))
+    if not changed and not diagnostic:
+        runtime.ensure_current()
+        assert not caplog.records
+        return
     with pytest.raises(module.AgentRuntimeStale) as failure:
         runtime.ensure_current()
     assert failure.value.data['agent_source_changed'] is changed
     assert failure.value.data['agent_update_state'] == 'unverified'
     assert 'updated' not in str(failure.value).lower()
+    assert 'private' not in str(failure.value) + str(failure.value.data)
+    assert caplog.record_tuples == ([
+        ('talaria_sidecar.runtime', logging.WARNING, f'Cannot verify loaded Agent revision after retry ({diagnostic})')
+    ] if diagnostic else [])
 
 
 def test_active_update_with_retained_recovery_is_not_classified_as_incomplete(tmp_path, monkeypatch):
