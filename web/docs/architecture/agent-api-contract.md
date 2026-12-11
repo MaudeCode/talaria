@@ -91,8 +91,8 @@ the oldest entry only after the candidate passes.
 The optional `nativeContracts` section records exact boot revisions proven for an
 additional native-owner contract, independently of release promotion. Each
 supported release has been verified for served local policy, captured commands,
-message reactions, image attachment and handoff. TAL-2824 covers v0.23.6,
-TAL-2939 covers v1.0.0, and TAL-3106 covers v1.0.1. Image attachment uses
+message reactions, image attachment and handoff. TAL-2939 covers v1.0.0,
+TAL-3106 covers v1.0.1, and TAL-3146 covers v1.0.2. Image attachment uses
 the owner's `image.attach_bytes` staging and digest-checked `prompt.submit`
 attachments. The sidecar admits served canonical sessions
 only when private control discovery reports one of those revisions and the authenticated owner's profile,
@@ -249,7 +249,7 @@ limitations: task-relative SSH configuration approval could be bypassed, explici
 MCP budgets could be shortened by the executor's generic deadline, and transcript
 growth did not lift structural compression backoff. Those are Agent behaviors;
 Talaria does not patch, vendor or wrap the Agent to change them. TAL-2796 retires
-v0.23.2. The supported v0.23.6, v1.0.0 and v1.0.1 releases show none of these
+v0.23.2. The supported v1.0.0, v1.0.1 and v1.0.2 releases show none of these
 limitations.
 
 Candidate and canary probes, and supported releases from v0.22.1 onward, also
@@ -842,7 +842,7 @@ Agent identity and a change replaces the Agent on the next turn.
 `x_search_provider` in `/api/settings` (`auto`, `xai`, or `xai-oauth`) is the profile's
 `x_search.provider` (`null` for `auto`, `xai`, or `xai-oauth`). It is null for a session that
 cannot manage the server and on Agents whose `DEFAULT_CONFIG` lacks `x_search.provider`
-(v0.23.6, v1.0.0); a write then answers 403 or 409 `setting_unavailable`. The Agent reads
+(v1.0.0); a write then answers 403 or 409 `setting_unavailable`. The Agent reads
 `x_search.provider` dynamically per `x_search` tool call.
 
 `group_discussion_max_rounds` and `group_discussion_max_messages` in `/api/settings` are
@@ -892,7 +892,7 @@ and `sidecar/tests/test_agent_tool_presentations.py` checks it against the Agent
 (`model_tools` imported in a disposable home). Every supported Agent must have an entry for each
 tool it registers; on the newest supported Agent the table may list no tool it dropped, except tools
 an older supported release still registers, which the test lists by release. The five Feishu tools left core in v0.23.6 and retain their generic presentations on
-v0.23.6, v1.0.0 and v1.0.1, where the opt-in Feishu plugin can expose them. The check runs in the
+v1.0.0, v1.0.1 and v1.0.2, where the opt-in Feishu plugin can expose them. The check runs in the
 sidecar suite, so `scripts/check-agent-compatibility.py --release <tag>` fails a candidate that adds
 a tool. Its support ticket lists the tool as `generic` and files a display ticket for its icon and view.
 

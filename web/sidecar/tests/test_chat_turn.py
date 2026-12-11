@@ -14,6 +14,7 @@ import pytest
 from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
 from talaria_sidecar.methods import chat, commands
 from talaria_sidecar.errors import RpcError
+from talaria_sidecar.runtime import agent_mcp_name
 from talaria_sidecar.rpc import CallContext, RpcServer
 
 
@@ -73,8 +74,8 @@ def _patch(monkeypatch):
     monkeypatch.setattr(chat, "_MCP_DISCOVERIES", {})
     monkeypatch.setattr(commands, "_MCP_DISCOVERED_HOMES", set())
     monkeypatch.setattr(commands, "retire_unscoped_launch_mcp_servers", lambda: set())
-    fake_module(monkeypatch, "tools.mcp.discovery", discover_mcp_tools=lambda: [], get_mcp_status=lambda: [])
-    fake_module(monkeypatch, "agent.tool_snapshot", refresh_agent_mcp_tools=lambda agent, **kwargs: None)
+    fake_module(monkeypatch, agent_mcp_name("discovery"), discover_mcp_tools=lambda: [], get_mcp_status=lambda: [])
+    fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), refresh_agent_mcp_tools=lambda agent, **kwargs: None)
     _agent_surface(monkeypatch)
 
 

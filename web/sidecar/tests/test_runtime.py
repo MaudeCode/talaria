@@ -625,26 +625,6 @@ def test_a_moved_agent_module_falls_back_only_when_its_canonical_module_is_absen
             del sys.modules[name]
 
 
-# agent-shim: pre-mcp-consolidation
-@pytest.mark.parametrize("layout, module_name", [
-    ("consolidated", "tools.mcp.runtime"),
-    ("split", "tools.mcp.lifecycle"),
-    ("legacy", "tools.mcp_tool_lifecycle"),
-])
-def test_mcp_shutdown_uses_the_installed_agent_lifecycle(monkeypatch, layout, module_name):
-    from talaria_sidecar.runtime import agent_mcp
-
-    # On consolidated Agent the legacy path has no lifecycle module. On split Agent, the generated shim must stay unused.
-    for candidate in ("tools.mcp.runtime", "tools.mcp.lifecycle", "tools.mcp_tool_lifecycle"):
-        monkeypatch.setitem(sys.modules, candidate, None)
-    shutdowns = []
-    fake_module(monkeypatch, module_name, shutdown_mcp_servers=shutdowns.append)
-
-    agent_mcp("lifecycle").shutdown_mcp_servers("profile")
-
-    assert shutdowns == ["profile"], layout
-
-
 def test_agent_update_channel_syncs_under_update_lock_and_checks_selectability(tmp_path, monkeypatch) -> None:
     """TAL-3125: unsealed git checkouts sync channel writes under UpdateLock; locked/managed/sealed installs fail closed."""
     from contextlib import nullcontext

@@ -273,20 +273,19 @@ def installed_agent_version() -> str | None:
     return get_version_info().base_version
 
 
-def moved_agent_module(*candidates: str, requires: tuple[str, ...] = ()) -> str:
+def moved_agent_module(*candidates: str) -> str:
     """Resolve moved Agent modules in preference order, leaving the last path as the legacy default.
 
-    An absent module or missing moved symbols permit fallback. An import failure inside an existing candidate raises.
+    An absent module permits fallback. An import failure inside an existing candidate raises.
     """
     for candidate in candidates[:-1]:
         try:
-            module = importlib.import_module(candidate)
+            importlib.import_module(candidate)
         except ModuleNotFoundError as error:
             if not error.name or not (candidate == error.name or candidate.startswith(error.name + ".")):
                 raise
             continue
-        if all(hasattr(module, name) for name in requires):
-            return candidate
+        return candidate
     return candidates[-1]
 
 
@@ -298,45 +297,34 @@ def agent_module(canonical: str, legacy: str):
     return importlib.import_module(moved_agent_module(canonical, legacy))
 
 
-# agent-shim: pre-mcp-consolidation
-# Agent main consolidated the split MCP package. Through 0.23.6, the middle paths or pre-package modules own these APIs.
-_MCP_MOVES = {
-    "client": ("tools.mcp.models", "tools.mcp.client", "tools.mcp_tool"),
-    "common": ("tools.mcp.models", "tools.mcp.common", "tools.mcp_tool_common"),
-    "config": ("tools.mcp.transport", "tools.mcp.config", "tools.mcp_tool_config"),
-    "costs": ("tools.mcp.policy", "tools.mcp.costs", "tools.mcp_tool_costs"),
-    "discovery": ("tools.mcp.manager", "tools.mcp.discovery", "tools.mcp_tool_discovery"),
-    "lifecycle": ("tools.mcp.runtime", "tools.mcp.lifecycle", "tools.mcp_tool_lifecycle"),
-    "loop": ("tools.mcp.runtime", "tools.mcp.loop", "tools.mcp_tool_loop"),
-    "scope": ("tools.mcp.models", "tools.mcp.scope", "tools.mcp_tool_scope"),
-    "tool_snapshot": ("agent.tool_snapshot", "tools.mcp_tool_agent"),
+# The Agent's MCP package module behind each role name sidecar callers use.
+_MCP_MODULES = {
+    "client": "tools.mcp.models",
+    "common": "tools.mcp.models",
+    "config": "tools.mcp.transport",
+    "costs": "tools.mcp.policy",
+    "discovery": "tools.mcp.manager",
+    "lifecycle": "tools.mcp.runtime",
+    "loop": "tools.mcp.runtime",
+    "scope": "tools.mcp.models",
+    "tool_snapshot": "agent.tool_snapshot",
 }
 
 
 def agent_mcp_name(module: str) -> str:
     """The import name of the Agent's MCP ``module`` (``client``, ``discovery``, ``lifecycle``, ``tool_snapshot`` ...)."""
-    candidates = _MCP_MOVES.get(module, (f"tools.mcp.{module}", f"tools.mcp_tool_{module}"))
-    # The split package already has transport, but the config helpers still live in config there.
-    requires = ("_interpolate_env_vars", "_load_mcp_config") if module == "config" else ()
-    return moved_agent_module(*candidates, requires=requires)
+    return _MCP_MODULES.get(module, f"tools.mcp.{module}")
 
 
 def agent_mcp(module: str):
-    """The Agent's MCP ``module``, from its canonical home or a retained Agent's old path (see ``agent_mcp_name``)."""
+    """The Agent's MCP ``module`` (see ``agent_mcp_name``)."""
     return importlib.import_module(agent_mcp_name(module))
 
 
 def agent_mcp_state(*fields: str) -> tuple:
-    """Read the Agent's live MCP state from its store or the equivalent retained client globals."""
-    client = agent_mcp("client")
-    get_store = getattr(client, "get_runtime_store", None)
-    if get_store is not None:
-        store = get_store()
-        return tuple(getattr(store, field) for field in fields)
-    # agent-shim: pre-mcp-consolidation
-    legacy = {"tool_server_names": "_mcp_tool_server_names", "cost_policies": "_server_cost_policies",
-              "trust_levels": "_server_trust_levels"}
-    return tuple(getattr(client, legacy.get(field, f"_{field}")) for field in fields)
+    """Read the Agent's live MCP state from its runtime store."""
+    store = agent_mcp("client").get_runtime_store()
+    return tuple(getattr(store, field) for field in fields)
 
 
 def _python_abi(major: int | str, minor: int | str, free_threaded: bool) -> str:

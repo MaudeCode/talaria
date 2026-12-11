@@ -11,14 +11,6 @@
       ]
     },
     {
-      "id": "pre-mcp-consolidation",
-      "lastRequired": "0.23.6",
-      "summary": "Retain the split client, common, config, costs, discovery, lifecycle, loop and scope paths and client state globals until the supported window has Agent main's consolidated MCP package and store.",
-      "tests": [
-        "web/sidecar/tests/test_runtime.py"
-      ]
-    },
-    {
       "id": "owner-bot-delivery-list",
       "lastRequired": "0.23.2",
       "path": "update",
