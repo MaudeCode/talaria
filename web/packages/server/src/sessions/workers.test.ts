@@ -580,7 +580,8 @@ describe('process notifications follow the owning profile (TAL-933, TAL-907)', (
   afterAll(() => s.close())
 
   /** A session on profile `b` while `a` is active; only the owning profile's config counts. An `Error` config is unreadable. */
-  const setup = async (configs: Record<string, Json | Error>, opts: { env?: Record<string, string>; root?: string; profile?: string | null; fail?: () => boolean } = {}): Promise<{ sid: string; drain: CompletionDrain; starts: string[]; consumed: string[]; requeued: Json[]; notified: string[]; recorded: string[]; logs: string[] }> => {
+  /** `spoken` names spoken-origin work and `listening` an open Talk listener (TAL-3132); `talk` records check-in updates. */
+  const setup = async (configs: Record<string, Json | Error>, opts: { env?: Record<string, string>; root?: string; profile?: string | null; fail?: () => boolean; spoken?: string[]; listening?: boolean } = {}): Promise<{ sid: string; drain: CompletionDrain; starts: string[]; voices: (boolean | undefined)[]; talk: string[]; consumed: string[]; requeued: Json[]; notified: string[]; recorded: string[]; logs: string[] }> => {
     const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
     const session = (await s.deps.sessionStore.get(sid))
     session.profile = opts.profile === undefined ? 'b' : opts.profile
@@ -592,16 +593,19 @@ describe('process notifications follow the owning profile (TAL-933, TAL-907)', (
     const notified: string[] = []
     const recorded: string[] = []
     const logs: string[] = []
+    const voices: (boolean | undefined)[] = []
+    const talk: string[] = []
     sidecar.respond('process.mark_consumed', (params) => { consumed.push(str(params.process_id)); return { ok: true } })
     sidecar.respond('process.requeue', (params) => { requeued.push(...(params.events as Json[])); return { requeued: params.events.length } })
     const channels = { emit: (_sid: string, name: string, payload: Json) => { if (name === 'bg_task_complete') notified.push(str(payload.task_id)); return 1 } } as unknown as SessionChannels
     const drain = new CompletionDrain({ documents: new JsonDocuments(s.state),
       sidecar: () => sidecar, baseHome: opts.root ?? '/homes', profileHome: (profile) => `${opts.root ?? '/homes'}/${profile ?? 'default'}`, activeProfile: () => 'a', store: s.deps.sessionStore, channels, registry: s.deps.registry,
       readConfig: (home: string) => { const config = configs[home]; return config instanceof Error ? Promise.reject(config) : Promise.resolve(config ?? {}) }, env: opts.env ?? {},
-      background: { recordEvent: (_sid, evt) => { recorded.push(str(evt.process_id)) } },
-      startTurn: (_session, prompt) => { if (opts.fail?.()) return { _status: 500, error: 'down' }; starts.push(prompt); return { stream_id: 'run' } }, now: () => Date.now() / 1000, log: (line) => { logs.push(line) },
+      background: { recordEvent: (_sid, evt) => { recorded.push(str(evt.process_id)) }, spokenOrigin: (_sid, id) => Promise.resolve(opts.spoken?.includes(id) === true) },
+      talk: { hasListeners: () => opts.listening === true, progress: (_sid, profile, id, text) => { talk.push(`progress ${profile} ${id} ${text}`) }, stop: (_sid, profile, id, ended) => { talk.push(`stop ${profile} ${id} ${String(ended)}`) } },
+      startTurn: (_session, prompt, _keys, _update, voiceTurn) => { if (opts.fail?.()) return { _status: 500, error: 'down' }; starts.push(prompt); voices.push(voiceTurn); return { stream_id: 'run' } }, now: () => Date.now() / 1000, log: (line) => { logs.push(line) },
     })
-    return { sid, drain, starts, consumed, requeued, notified, recorded, logs }
+    return { sid, drain, starts, voices, talk, consumed, requeued, notified, recorded, logs }
   }
   const optIn = { delegation: { surface_child_process_notifications: true } }
   type Drained = SidecarResult<'process.drain'>['events'][number]
@@ -715,6 +719,41 @@ describe('process notifications follow the owning profile (TAL-933, TAL-907)', (
     expect(await drain.drainDeferred(sid)).toBe(0)
     expect(starts).toEqual([])
     expect(drain.deferredCount(sid)).toBe(0)
+    drain.stop()
+  })
+
+  // TAL-3132: Agent-native work started from Talk, or finishing while Talk listens, wakes the session aloud.
+  it('wakes aloud for a spoken-origin delegation, process exit or a listening Talk session, and stops its check-ins', async () => {
+    sidecar.respond('process.format_notification', () => ({ text: '[ASYNC DELEGATION COMPLETE — deleg_spoken]' }))
+    sidecar.respond('process.claim_delivery', () => ({ claim_id: 'c' }))
+    sidecar.respond('process.complete_delivery', () => ({ ok: true }))
+    const spoken = await setup({}, { spoken: ['deleg_spoken', 'proc_spoken'] })
+    expect(await spoken.drain.processOne({ process_id: 'deleg_spoken', delegation_id: 'deleg_spoken', type: 'async_delegation', origin_ui_session_id: spoken.sid, consumed: false })).toBe(true)
+    expect(await spoken.drain.processOne(exit(spoken.sid, 'proc_spoken', false))).toBe(true)
+    expect(await spoken.drain.processOne(exit(spoken.sid, 'proc_typed', false))).toBe(true)
+    expect(spoken.voices).toEqual([true, true, undefined])
+    expect(spoken.talk).toEqual(['stop b deleg_spoken true', 'stop b proc_spoken true', 'stop b proc_typed true'])
+    spoken.drain.stop()
+    const listening = await setup({}, { listening: true })
+    expect(await listening.drain.processOne(exit(listening.sid, 'proc_heard', false))).toBe(true)
+    expect(listening.voices).toEqual([true])
+    listening.drain.stop()
+  })
+
+  it('keeps a spoken-origin process exit when background_process_notifications is off', async () => {
+    const { sid, drain, starts, voices } = await setup({ '/homes/b': notifications('off') }, { spoken: ['proc_spoken_off'] })
+    expect(await drain.processOne(exit(sid, 'proc_typed_off', false))).toBe(true)
+    expect(await drain.processOne(exit(sid, 'proc_spoken_off', false))).toBe(true)
+    expect(starts).toEqual([expect.stringContaining('Background process proc_spoken_off completed')])
+    expect(voices).toEqual([true])
+    drain.stop()
+  })
+
+  it('passes a heartbeat’s latest output line to the Talk check-in', async () => {
+    const { sid, drain, talk } = await setup({ '/homes/b': notifications('off') })
+    sidecar.respond('process.format_notification', () => ({ text: '' }))
+    expect(await drain.processOne({ ...beat(sid, 'proc_beat_talk'), output: 'compiling\nlinking app\n' })).toBe(true)
+    expect(talk).toEqual(['progress b proc_beat_talk linking app'])
     drain.stop()
   })
 

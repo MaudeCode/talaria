@@ -56,7 +56,8 @@ export async function startBackgroundCommand(deps: AppDeps, parent: Session, pro
       onDone: async (answer) => { try { await settle('completed', answer || '(no answer produced)') } finally { await cleanup() } },
       onFailing: () => settle('failed', '(background task failed)'),
       onFailed: cleanup,
-      ...(options.spokenOrigin ? { onToolProgress: (text: string) => { deps.talkCheckins.progress(parent.session_id, profile, taskId, text) } } : {}),
+      // TAL-3132: most tools send no tool_progress, so a tool's start is progress too.
+      ...(options.spokenOrigin ? { onToolActivity: (text: string) => { deps.talkCheckins.progress(parent.session_id, profile, taskId, text) } } : {}),
     })
     if (!started.stream_id) throw new HttpFailure(started._status ?? 500, started.error ?? 'background start failed')
   } catch (error) {
@@ -429,6 +430,20 @@ export class BackgroundTaskStore {
   async forget(sid: string, taskId: string): Promise<void> {
     await this.mutate(sid, (receipts) => { const index = receipts.findIndex((receipt) => receipt.task_id === taskId); if (index >= 0) receipts.splice(index, 1) })
   }
+
+  /** TAL-3132: marks the Agent work a spoken turn started (a split delegation's units by its call id); returns the marked records. */
+  async markSpoken(sid: string, ids: string[]): Promise<Receipt[]> {
+    if (!isSafeSessionId(sid) || !ids.length) return []
+    return this.mutate(sid, (receipts) => {
+      const marked: Receipt[] = []
+      for (const [index, receipt] of receipts.entries()) {
+        if (receipt.kind === 'background_command' || !ids.some((id) => receipt.task_id === id || (receipt.kind === 'delegation' && receipt.task_id.startsWith(`${id}-`)))) continue
+        receipts[index] = { ...receipt, spoken_origin: true }
+        marked.push(receipts[index])
+      }
+      return marked
+    }, { skipUnchanged: true })
+  }
 }
 
 /** Delegation ids a `delegate_task` result names: the call's id (split units extend it as `<id>-<n>`) and any unit ids. */
@@ -443,10 +458,14 @@ export function dispatchedDelegationIds(result: unknown): string[] {
  * or a shell call whose result names a registry process (`proc_…`), however it was started (notify, heartbeat, a
  * handed-off foreground run). The list itself keeps only the processes someone is notified about.
  */
-export function startsBackgroundWork(name: unknown, result: unknown): boolean {
+export function startsBackgroundWork(name: unknown, result: unknown): boolean { return backgroundWorkIds(name, result).length > 0 }
+
+/** The work ids a finished tool call started: its dispatched delegations, or the registry process a shell call names. */
+export function backgroundWorkIds(name: unknown, result: unknown): string[] {
   const kind = toolKind(name)
-  if (kind === 'delegate') return dispatchedDelegationIds(result).length > 0
-  return kind === 'shell' && resultProcessId(result) !== null
+  if (kind === 'delegate') return dispatchedDelegationIds(result)
+  const id = kind === 'shell' ? resultProcessId(result) : null
+  return id ? [id] : []
 }
 
 /** The link a delegation tool row shows: its units' records, one combined status, and summed subagent counts. */
@@ -580,6 +599,18 @@ export class BackgroundActivity {
   }
 
   async forgetCommand(sid: string, taskId: string): Promise<void> { (await this.deps.store.forget(sid, taskId)) }
+
+  /**
+   * TAL-3132: Agent work a spoken turn started. Reads the Agent's records first, so a split delegation is marked by its
+   * units; returns the running ones with their titles. Work the Agent cannot list right now is not marked.
+   */
+  async trackSpoken(sid: string, profile: string | null, ids: string[]): Promise<{ task_id: string; title: string }[]> {
+    try { await this.snapshot(sid, profile, { agentOnly: true }) } catch (error) { this.deps.log(`[webui] WARNING: spoken background work for ${sid} unavailable from the Agent: ${(error as Error).message}`) }
+    return (await this.deps.store.markSpoken(sid, ids)).filter((receipt) => !isTerminal(receipt.status)).map(({ task_id, title }) => ({ task_id, title }))
+  }
+
+  /** TAL-3132: whether a spoken turn started this work. */
+  async spokenOrigin(sid: string, taskId: string): Promise<boolean> { return (await this.deps.store.get(sid, taskId))?.spoken_origin === true }
 
   /** A drained completion settles (or flags) its record. */
   async recordEvent(sid: string, evt: Dict, prompt: string): Promise<void> {

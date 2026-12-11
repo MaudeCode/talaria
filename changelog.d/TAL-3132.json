@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In Talk mode, background tasks, subagents and background commands now give spoken check-ins while they run and wake the conversation aloud when they finish.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
