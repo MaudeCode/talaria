@@ -1091,7 +1091,7 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the Agent does not offer it."
+                              "description": "TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the session cannot manage the server or the Agent does not offer it. Changing it needs an owner session."
                             },
                             "redact_phone_numbers": {
                               "anyOf": [
@@ -127969,7 +127969,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the Agent does not offer it."
+                      "description": "TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the session cannot manage the server or the Agent does not offer it. Changing it needs an owner session."
                     },
                     "redact_phone_numbers": {
                       "anyOf": [
@@ -128706,7 +128706,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the Agent does not offer it."
+                      "description": "TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the session cannot manage the server or the Agent does not offer it. Changing it needs an owner session."
                     },
                     "redact_phone_numbers": {
                       "anyOf": [

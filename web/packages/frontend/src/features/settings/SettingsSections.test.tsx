@@ -253,6 +253,12 @@ describe('settings pages', () => {
       await waitFor(() => expect(within(picker).getByRole('radio', { name: 'xAI API key' })).toHaveAttribute('aria-checked', 'true'))
       offered.unmount()
 
+      // Hidden for non-owners even when settings carry x_search_provider.
+      const nonOwner = await renderSection(<ToolsSection />, false)
+      expect(await screen.findByRole('switch', { name: 'Let agents approve or deny other chats\' commands' })).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'X search' })).toBeNull()
+      nonOwner.unmount()
+
       // Hidden when the server returns null (older Agent without x_search.provider).
       provider = null
       await renderSection(<ToolsSection />)

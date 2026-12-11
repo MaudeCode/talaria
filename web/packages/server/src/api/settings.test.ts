@@ -3770,6 +3770,37 @@ it('reserves the root-scoped Group Chat limits for an owner (TAL-1828)', async (
   }
 })
 
+it('reserves x_search_provider for an owner (TAL-3128)', async () => {
+  const native = new FakeSidecar()
+  const server = await bootTestServer({ sidecar: native, env: { TALARIA_WEB_PASSWORD: 'synthetic-test-password' } })
+  const configs = fakeConfigStore(native)
+  writeFileSync(join(server.state, 'config.yaml'), '# owned config\n')
+  configs.set(server.state, { x_search: { model: 'grok-4.5' } })
+  native.respond('config.declares_key', (params) => ({ declared: params.key === 'x_search.provider' }))
+  const session = (bound: boolean) => {
+    const value = server.deps.auth.createSession({ authType: 'password', ...(bound ? { boundProfile: 'default' } : {}) })
+    return { cookie: `${server.deps.auth.cookieName()}=${value}`, origin: server.base, 'x-csrf-token': server.deps.auth.csrfTokenForSession(value) ?? '' }
+  }
+  try {
+    const member = session(true)
+    const memberSettings = await json(await server.get('/api/settings', { headers: member }))
+    expect(memberSettings.x_search_provider).toBeNull()
+    expect(memberSettings.managed_fields).not.toHaveProperty('x_search_provider')
+    expect((await post(server, '/api/settings', { x_search_provider: 'xai-oauth', bot_name: 'Refused' }, member)).status).toBe(403)
+    expect(configs.get(server.state)?.x_search).toEqual({ model: 'grok-4.5' })
+    expect((await json(await server.get('/api/settings', { headers: member }))).bot_name).not.toBe('Refused')
+
+    const owner = session(false)
+    expect((await json(await server.get('/api/settings', { headers: owner }))).x_search_provider).toBe('auto')
+    const saved = await post(server, '/api/settings', { x_search_provider: 'xai-oauth' }, owner)
+    expect(saved.status).toBe(200)
+    expect((await json(saved)).x_search_provider).toBe('xai-oauth')
+    expect(configs.get(server.state)?.x_search).toEqual({ model: 'grok-4.5', provider: 'xai-oauth' })
+  } finally {
+    await server.close()
+  }
+})
+
 it('addresses the root config.yaml the Agent reads for Group Chat limits, past HERMES_CONFIG_PATH (TAL-1828)', async () => {
   const native = new FakeSidecar()
   const server = await bootTestServer({ sidecar: native, env: { HERMES_CONFIG_PATH: join(tmpdir(), 'talaria-unrelated-config.yaml') } })

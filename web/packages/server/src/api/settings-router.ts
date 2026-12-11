@@ -171,7 +171,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   Reflect.deleteProperty(into, TTS_VOICE_NAMES_KEY)
   into.provider_quota_thresholds = (await deps.settings.quotaThresholds(activeProfileName(ctx)))
   into.compression_prepare_ahead = await compressionPrepareAhead(deps.agentConfig, home(ctx))
-  into.x_search_provider = await xSearchProvider(deps.agentConfig, home(ctx))
+  into.x_search_provider = (await canManageServer(ctx)) ? await xSearchProvider(deps.agentConfig, home(ctx)) : null
   into.redact_phone_numbers = await phoneRedaction(deps.agentConfig, home(ctx))
   const talkConfig = await deps.agentConfig.read(home(ctx)).catch(() => ({}))
   into.talk = { ...talkTiming(talkConfig, into.talk_thinking_sound !== false), speech_format: speechSocket(talkConfig) ? 'pcm' : 'mp3' }
@@ -304,6 +304,8 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
   if ('sync_to_insights' in body && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage the insights sync')
   // The Agent reads Group Chat limits from the root config, for every profile.
   if (Object.keys(DISCUSSION_LIMIT_FIELDS).some((key) => key in body) && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage Group Chat limits')
+  // TAL-3128: choosing which xAI credential source x_search uses applies to every user of the profile.
+  if ('x_search_provider' in body && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage X search credentials')
   Reflect.deleteProperty(body, 'managed_fields')
   if ('x_search_provider' in body) {
     if (!XSearchProviderSchema.safeParse(body.x_search_provider).success) throw new HttpError(400, 'x_search_provider must be auto, xai, or xai-oauth')

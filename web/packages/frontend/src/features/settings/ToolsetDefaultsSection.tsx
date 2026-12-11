@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
+import { useBootstrap } from '../../app/bootstrap'
 import { Row, RowList } from '../../ui/List'
 import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
 import { SettingSegmented, SettingsGroup } from './SettingsRows'
@@ -15,11 +16,12 @@ type ToolsetRow = Awaited<ReturnType<typeof api.fetchToolsetDefaults>>['toolsets
 const resource = (name: string) => `toolset-default:${name}`
 
 /**
- * TAL-3128: the active profile's `x_search.provider` credential source, hidden when the Agent does not offer it.
+ * TAL-3128: the active profile's `x_search.provider` credential source, shown only to server owners when the Agent offers it.
  */
 function XSearchProviderGroup() {
   const { settings } = useSettingField(['x_search_provider'])
-  if (typeof settings.data?.x_search_provider !== 'string') return null
+  const canManage = useBootstrap().auth.can_manage_server
+  if (!canManage || typeof settings.data?.x_search_provider !== 'string') return null
   const options = [
     { value: 'auto', label: m.settings_x_search_provider_auto() },
     { value: 'xai', label: m.settings_x_search_provider_xai() },
