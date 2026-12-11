@@ -269,6 +269,7 @@
 	"cron_grace_minutes_hint": "執行可以延遲多久仍會補跑，範圍為 0 到 1440 分鐘。0 表示從不補跑。留空則使用排程週期的一半。僅適用於 Cron 表示式。",
 	"cron_grace_minutes_label": "寬限時間（分鐘）",
 	"cron_hide_runs": "隱藏執行記錄",
+	"cron_job_already_running": "排程任務已在執行中",
 	"cron_job_created": "排程任務已建立",
 	"cron_job_deleted": "排程任務已刪除",
 	"cron_job_name_placeholder": "任務名稱",

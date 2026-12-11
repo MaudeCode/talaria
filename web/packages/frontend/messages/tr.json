@@ -282,6 +282,7 @@
 	"cron_grace_minutes_hint": "Bir çalıştırmanın ne kadar gecikip yine de telafi edilebileceği, 0 ile 1440 dakika arası. 0 asla telafi etmez. Boş bırakılırsa zamanlama periyodunun yarısı kullanılır. Yalnızca cron ifadeleri.",
 	"cron_grace_minutes_label": "Tolerans süresi (dakika)",
 	"cron_hide_runs": "Çalıştırmaları gizle",
+	"cron_job_already_running": "İş zaten çalışıyor",
 	"cron_job_created": "İş oluşturuldu",
 	"cron_job_deleted": "İş silindi",
 	"cron_job_name_placeholder": "İşin adı",

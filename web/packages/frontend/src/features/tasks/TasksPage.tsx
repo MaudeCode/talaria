@@ -112,7 +112,11 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
       if (owner !== getStreamContext()) throw new Error(m.error_generic())
       return api.cronAction('run', { job_id: jobId(job) })
     },
-    onSuccess: (_res, vars) => { if (vars.context === getStreamContext()) { showToast(m.cron_job_triggered()); void invalidate() } },
+    onSuccess: (res, vars) => {
+      if (vars.context !== getStreamContext()) return
+      showToast(res.status === 'already_running' ? m.cron_job_already_running() : m.cron_job_triggered())
+      void invalidate()
+    },
     onError: (e, vars) => { if (vars.context === getStreamContext()) showErrorToast(e) },
   })
   const jobs = withCreated(withEffects(crons.data?.jobs ?? [], cronResource, effects), 'cron', effects).map((job) => {

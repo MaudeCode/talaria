@@ -295,6 +295,7 @@
 	"cron_grace_minutes_hint": "Le retard qu'une exécution peut avoir tout en étant rattrapée, de 0 à 1440 minutes. 0 ne rattrape jamais. Vide utilise la moitié de la période de la planification. Expressions cron uniquement.",
 	"cron_grace_minutes_label": "Fenêtre de tolérance (minutes)",
 	"cron_hide_runs": "Masquer les exécutions",
+	"cron_job_already_running": "La tâche est déjà en cours",
 	"cron_job_created": "Tâche créée",
 	"cron_job_deleted": "Tâche supprimée",
 	"cron_job_name_placeholder": "Nom de la tâche",

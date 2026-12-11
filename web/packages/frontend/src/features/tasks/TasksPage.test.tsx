@@ -284,6 +284,18 @@ describe('TasksPage', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Job paused'))
   })
 
+  it.each([
+    { reply: { ok: true, status: 'running' }, message: 'Job triggered' },
+    { reply: { ok: false, status: 'already_running', elapsed: 12 }, message: 'Job is already running' },
+  ])('reports only the server’s $reply.status outcome for Run now', async ({ reply, message }) => {
+    vi.mocked(api.cronAction).mockResolvedValue({ ...reply, job_id: full.id! })
+    const detail = await openJob('Digest')
+    vi.mocked(showToast).mockClear()
+    await userEvent.click(detail.getByRole('button', { name: /^run now$/i }))
+    await waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith(message))
+    expect(api.cronAction).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps Run now busy on its button only, without inventing execution', async () => {
     const held = deferred<Awaited<ReturnType<typeof api.cronAction>>>()
     vi.mocked(api.cronAction).mockImplementation(() => held.promise)

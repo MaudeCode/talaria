@@ -246,6 +246,7 @@
 	"cron_grace_minutes_hint": "运行可以延迟多久仍会补跑，范围为 0 到 1440 分钟。0 表示从不补跑。留空则使用计划周期的一半。仅适用于 Cron 表达式。",
 	"cron_grace_minutes_label": "宽限时间（分钟）",
 	"cron_hide_runs": "隐藏记录",
+	"cron_job_already_running": "任务已在运行",
 	"cron_job_created": "任务已创建",
 	"cron_job_deleted": "任务已删除",
 	"cron_job_name_placeholder": "任务名称",

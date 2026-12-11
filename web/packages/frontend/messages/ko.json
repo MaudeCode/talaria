@@ -282,6 +282,7 @@
 	"cron_grace_minutes_hint": "실행이 늦어도 따라잡을 수 있는 시간으로, 0~1440분입니다. 0은 따라잡지 않습니다. 비워 두면 일정 주기의 절반을 사용합니다. Cron 표현식에만 적용됩니다.",
 	"cron_grace_minutes_label": "유예 시간(분)",
 	"cron_hide_runs": "Hide runs",
+	"cron_job_already_running": "작업이 이미 실행 중입니다",
 	"cron_job_created": "Job created",
 	"cron_job_deleted": "Job deleted",
 	"cron_job_name_placeholder": "Job name",

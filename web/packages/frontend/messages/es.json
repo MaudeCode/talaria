@@ -281,6 +281,7 @@
 	"cron_grace_minutes_hint": "Cuánto retraso puede tener una ejecución y aun así recuperarse, de 0 a 1440 minutos. 0 nunca recupera. En blanco usa la mitad del período de la programación. Solo expresiones cron.",
 	"cron_grace_minutes_label": "Margen de gracia (minutos)",
 	"cron_hide_runs": "Hide runs",
+	"cron_job_already_running": "La tarea ya está en ejecución",
 	"cron_job_created": "Job created",
 	"cron_job_deleted": "Job deleted",
 	"cron_job_name_placeholder": "Job name",
