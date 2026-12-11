@@ -1718,12 +1718,8 @@ def _stored_cache_route(row: dict) -> tuple:
 
 
 def _prompt_cache_for_session(home: Path, sid: str, model, provider, base_url) -> float | None:
+    from agent.prompt_cache_clock import current_generation, stored_prompt_cache_warm_until
     from hermes_cli.route_identity import normalize_route_base_url
-
-    try:
-        from agent.prompt_cache_clock import current_generation, stored_prompt_cache_warm_until
-    except ImportError:  # agent-shim: prompt-cache-warm-until
-        return None
 
     def route_changed(route) -> bool:
         saved_provider, saved_url, saved_model = route
@@ -1754,10 +1750,6 @@ def _prompt_cache_for_session(home: Path, sid: str, model, provider, base_url) -
 
 
 def _bind_prompt_cache(ctx: CallContext, home: Path, sid: str, agent: Any) -> None:
-    try:
-        from agent.prompt_cache_clock import prompt_cache_warm_until  # noqa: F401 - v0.23.5 and older have no callback contract
-    except ImportError:  # agent-shim: prompt-cache-warm-until
-        return
     notify = getattr(getattr(ctx, "server", None), "notify", None)
     if not callable(notify):
         return

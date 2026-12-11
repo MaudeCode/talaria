@@ -1571,8 +1571,9 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
 
     it('reads tasks in server order; Auto names the main model, and a saved model the catalog no longer lists stays explicit', async () => {
       const mainOption = (await groups()).find((g) => g.provider_id === 'anthropic')!.models.find((m) => m.id.endsWith('claude-sonnet-4-6'))!
+      const recordedKeys = (loadSidecarFixtures().get('aux.tasks')![0]!.result as SidecarResult<'aux.tasks'>).tasks.map((t) => t.key)
       const tasks = await read()
-      expect(tasks.map((t) => t.task)).toEqual(['vision', 'compression', 'approval', 'mcp', 'title_generation', 'review', 'memory_query_rewrite', 'tts_audio_tags', 'voice_chat', 'skills_hub', 'triage_specifier', 'kanban_decomposer', 'profile_describer', 'curator', 'delegation'])
+      expect(tasks.map((t) => t.task)).toEqual(recordedKeys)
       expect(tasks.find((t) => t.task === 'title_generation')).toMatchObject({ label: 'Title generation', provider: 'auto', model: '', is_auto: true, value_label: mainOption.label, provider_label: 'Anthropic', selected_option_id: null, in_catalog: true })
       expect(tasks.find((t) => t.task === 'vision')).toMatchObject({ is_auto: false, value_label: 'legacy/gone-model', provider_label: 'OpenRouter', selected_option_id: null, in_catalog: false })
     })
@@ -1655,8 +1656,8 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     const profileHome = join(s.state, 'profiles', 'plugless')
     reset({ model: { default: 'claude-sonnet-4-6', provider: 'anthropic' }, auxiliary: { compression: { provider: 'anthropic', model: 'claude-opus-4-7' } } })
     try {
-      // The recorded Agent listing: voice_chat ships with reasoning off and is assignable.
-      expect(await task('voice_chat')).toMatchObject({ label: 'Voice chat', is_auto: true, inherit_from: null, reasoning_effort: 'none' })
+      // The recorded Agent listing: voice_chat inherits reasoning by default on v1.0.1+ and is assignable.
+      expect(await task('voice_chat')).toMatchObject({ label: 'Voice chat', is_auto: true, inherit_from: null, reasoning_effort: '' })
       let res = await post(s, '/api/model/set', { scope: 'auxiliary', task: 'voice_chat', provider: 'anthropic', model: 'claude-opus-4-7' })
       expect(res.status).toBe(200)
       expect((configs.get(s.state)?.auxiliary as Json).voice_chat).toEqual({ provider: 'anthropic', model: 'claude-opus-4-7' })
@@ -1724,7 +1725,10 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     const saved = configs.get(s.state)
     const { tasks, reserved } = loadSidecarFixtures().get('aux.tasks')![0]!.result as SidecarResult<'aux.tasks'>
     const retired = ['session_search', 'web_extract', 'skills_hub']
-    const listed = tasks.filter((t) => !retired.includes(t.key) || (listing === 'legacy' && t.key === 'skills_hub'))
+    const legacySkillsHub = { key: 'skills_hub', label: 'Skills hub', description: 'skills search/install', inherit_from: null, reasoning_effort: '', effective: null, takes_reasoning: true }
+    const listed = listing === 'legacy'
+      ? [...tasks.filter((t) => !retired.includes(t.key)), legacySkillsHub]
+      : tasks.filter((t) => !retired.includes(t.key))
     const pinned = { provider: 'anthropic', model: 'claude-opus-4-7', base_url: 'https://retired.test/v1', reasoning_effort: 'high' }
     configs.set(s.state, { ...saved, auxiliary: { vision: pinned, ...Object.fromEntries(retired.map((key) => [key, pinned])) } })
     s.deps.agentConfig.invalidate()

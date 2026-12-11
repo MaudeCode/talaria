@@ -73,18 +73,14 @@ def test_turn_toolsets_follow_the_profile_config_unless_overridden(tmp_path) -> 
 
 POLICY_PROBE = r'''
 import json, os, sys
-from importlib import import_module
 from pathlib import Path
 sys.path.append(sys.argv[1])
 from talaria_sidecar.home import scoped_home
 from talaria_sidecar.methods import chat
-from talaria_sidecar.runtime import moved_agent_module
 from model_tools import get_tool_definitions
+from tools import calls
 from agent import conversation_compression_manual as manual
 from types import SimpleNamespace
-
-# agent-shim: pre-module-move-test-imports
-calls = import_module(moved_agent_module("tools.calls", "model_tools"))
 
 seen = []
 class Agent:

@@ -1,6 +1,6 @@
 {
-  "agentRevision": "a428f5344f777ccafe389c79d5b09384abef1437",
-  "agentRelease": "v0.23.5",
+  "agentRevision": "1432f26bd6df5474ce36fb3c77acf4555de283c7",
+  "agentRelease": "v1.0.1",
   "notice": "This message was refused by the model's safety filter \u2014 try a different query.",
   "schema": [
     "CREATE TABLE messages (",
@@ -102,6 +102,7 @@
     "    tool_names TEXT,",
     "    transcript_revision INTEGER NOT NULL DEFAULT 0,",
     "    prompt_cache_clock TEXT,",
+    "    project_id TEXT,",
     "    FOREIGN KEY (parent_session_id) REFERENCES sessions(id),",
     "    FOREIGN KEY (system_prompt_hash) REFERENCES system_prompts(hash)",
     ");",
@@ -139,7 +140,14 @@
     "CREATE INDEX idx_sessions_local_created_started",
     "    ON sessions(created_source, started_at DESC)",
     "    WHERE source = 'local';",
+    "CREATE INDEX idx_sessions_model_config_key_live",
+    "    ON sessions(started_at DESC)",
+    "    WHERE json_extract((CASE WHEN json_valid(model_config) THEN model_config ELSE json_object() END), '$.cron_inbox') IS NOT NULL",
+    "      AND COALESCE(end_reason, '') != 'compression';",
     "CREATE INDEX idx_sessions_parent ON sessions(parent_session_id);",
+    "CREATE INDEX idx_sessions_project_id",
+    "    ON sessions(project_id)",
+    "    WHERE project_id IS NOT NULL;",
     "CREATE INDEX idx_sessions_session_key",
     "    ON sessions(session_key, started_at DESC);",
     "CREATE INDEX idx_sessions_source ON sessions(source);",
@@ -152,8 +160,8 @@
     "    ON sessions(tool_names);"
   ],
   "inserts": [
-    "INSERT INTO \"sessions\" VALUES('retained',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,2,0,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,1,0,0,0,0,NULL,NULL,1,NULL);",
-    "INSERT INTO \"sessions\" VALUES('repaired',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,2,0,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,1,0,0,0,0,NULL,NULL,1,NULL);",
+    "INSERT INTO \"sessions\" VALUES('retained',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,2,0,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,1,0,0,0,0,NULL,NULL,1,NULL,NULL);",
+    "INSERT INTO \"sessions\" VALUES('repaired',0,0,'cli','cli',NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,1000.0,NULL,NULL,2,0,0,0,0,0,0,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,0,0,NULL,0,'default',NULL,1,0,0,0,0,NULL,NULL,1,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(1,'retained','user','Plan the trip',NULL,NULL,NULL,NULL,1000.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,0,NULL,NULL,NULL,X'65c6fb6619a7b59986c9481065ac3fdaeb44b62f05bfdec3e5fe4b2cc0305ed4',1,'retained-1',NULL,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(2,'retained','assistant','Here is the plan.',NULL,NULL,NULL,NULL,1001.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,0,NULL,NULL,NULL,X'215338e2e11ca0f2e19c29df3ed5eb1d105dca9e33523084708fe0261a09b0d5',2,'retained-2',NULL,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(3,'retained','user','The refused ask',NULL,NULL,NULL,NULL,1002.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,0,1,NULL,'content_refused','{\"content_refused\": {\"notice\": \"This message was refused by the model''s safety filter \\u2014 try a different query.\"}}',X'5ac2b2156609c710fa098c1710eedb6e4d34785c2562890fe250edf4fcc8dc7a',3,'retained-3',NULL,NULL,NULL);",
