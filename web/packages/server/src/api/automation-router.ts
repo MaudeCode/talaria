@@ -11,7 +11,7 @@ import { dashboardScope, isAgentDashboardId } from '../tools/dashboard-plugins.j
 import { listCronScripts } from '../tools/cron-scripts.js'
 import { boardSlug, intQuery, kanbanFailure, withKanbanPolicy, withStatsTotals } from '../tools/kanban.js'
 import { TerminalNotRunning } from '../tools/terminal.js'
-import { sessionTerminal, startSessionTerminal, terminalSlice, TerminalRefused } from '../tools/agent-terminal.js'
+import { sessionSupportsLocalIo, sessionTerminal, startSessionTerminal, terminalSlice, TerminalRefused } from '../tools/agent-terminal.js'
 import { onboardingGateAllows } from './settings-router.js'
 import { requestProfileReach } from './sessions-router.js'
 import { updateNotificationScope } from './notification-scope.js'
@@ -64,7 +64,7 @@ async function terminalSession(ctx: RequestContext, sid: string, missing = 'sess
   let session
   // Python surfaced the lookup's `KeyError` through `str(e)`, which keeps the repr quotes.
   try { session = (await ctx.deps.sessionStore.get(sid, { metadataOnly: true })) } catch { throw new HttpError(404, "'Session not found'") }
-  if (!ctx.deps.workspaces.profileSupportsLocalIo(session.profile)) throw new HttpError(400, REMOTE_TERMINAL_ERROR.error, { message: REMOTE_TERMINAL_ERROR.message })
+  if (!(await sessionSupportsLocalIo(ctx.deps, sid, session.profile))) throw new HttpError(400, REMOTE_TERMINAL_ERROR.error, { message: REMOTE_TERMINAL_ERROR.message })
   return { workspace: str(session.workspace), profile: session.profile }
 }
 
@@ -189,7 +189,7 @@ export const automationRouter = os.router({
       try {
         // TAL-1974: a `terminal_open` card attaches to its own terminal, keeping a closed one's output, and never starts another.
         const attach = input.terminal_id ?? null
-        const term = attach === null ? await startSessionTerminal(ctx.deps, { session_id: sid, workspace, profile }, { rows: input.rows, cols: input.cols, restart: Boolean(input.restart) }) : sessionTerminal(ctx.deps.terminals, sid, attach)
+        const term = attach === null ? await startSessionTerminal(ctx.deps, { session_id: sid, workspace, profile }, { rows: input.rows, cols: input.cols, restart: Boolean(input.restart), localIo: true }) : sessionTerminal(ctx.deps.terminals, sid, attach)
         if (attach !== null) term.setSize(input.rows, input.cols)
         return { ok: true as const, mode: 'web_pty' as const, session_id: sid, workspace: term.workspace, running: term.isAlive, terminal_id: term.id }
       } catch (error) {

@@ -1449,6 +1449,42 @@ def test_native_snapshot_keeps_the_owners_cache_deadline(native_owner_stub, dead
     assert result["snapshot"].get("prompt_cache_warm_until") == deadline
 
 
+def test_snapshot_and_session_info_events_forward_terminal_backend_and_approval_mode(native_owner_stub):
+    from types import SimpleNamespace
+    owner = native_owner_stub
+    owner.info = {
+        "title": "Chat", "terminal_backend": "docker", "approval_mode": "smart",
+        "credential_hint": "private-hint", "launch_request": {"secret": "private-request"},
+    }
+    owner.events = [{
+        "type": "session.info", "session_id": "native", "replay_epoch": "epoch", "seq": 5,
+        "payload": {
+            "title": "Chat", "terminal_backend": "docker", "approval_mode": "off",
+            "execution_generation": 1, "revision": 1,
+            "credential_hint": "private-hint", "launch_request": {"secret": "private-request"},
+        },
+    }]
+    frames = []
+    ctx = SimpleNamespace(cancelled=False)
+    def emit(kind, data):
+        frames.append((kind, data))
+        if kind == "event" and data["seq"] == 5:
+            ctx.cancelled = True
+    ctx.emit = emit
+    owner.run(ctx, {"session_id": "native", "action": "watch"})
+    snap_info = frames[0][1]["snapshot"]["info"]
+    assert snap_info == {"title": "Chat", "terminal_backend": "docker", "approval_mode": "smart"}
+    events = [data["payload"] for kind, data in frames if kind == "event"]
+    assert events == [{"title": "Chat", "terminal_backend": "docker", "approval_mode": "off", "execution_generation": 1, "revision": 1}]
+    assert "private-" not in json.dumps(frames)
+
+    # Older supported releases (v0.23.6, v1.0.0) omit both fields.
+    owner.info = {"title": "Legacy chat"}
+    legacy = owner.run(None, {"session_id": "native", "action": "snapshot"})["snapshot"]["info"]
+    assert legacy == {"title": "Legacy chat"}
+    assert "terminal_backend" not in legacy and "approval_mode" not in legacy
+
+
 RAW_CONNECTION = {
     "op_id": "op-native", "seq": 3, "deadline_at": 1.0, "timeout_seconds": 1.0, "tool_call_id": "call-native",
     "targets": [

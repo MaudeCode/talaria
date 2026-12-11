@@ -9,6 +9,7 @@ import { ExtensionError, EXTENSION_PANEL_SANDBOX_CSP, EXTENSION_ROUTE_PREFIX, no
 import { kanbanFailure } from '../tools/kanban.js'
 import { HttpFailure } from '../sessions/service.js'
 import { executionProfileScope, terminalGate } from './automation-router.js'
+import { sessionSupportsLocalIo } from '../tools/agent-terminal.js'
 import { checkSameOriginBrowserRequest, csrfRejectionError } from '../http/origin.js'
 import { str } from '../util.js'
 import { readCapped } from '../http/capped.js'
@@ -80,7 +81,7 @@ export async function handleTerminalOutput(ctx: RequestContext): Promise<void> {
   if (!sid) { (await ctx.json({ error: 'session_id required' }, { status: 400 })); return }
   let session
   try { session = (await ctx.deps.sessionStore.get(sid, { metadataOnly: true })) } catch { (await ctx.json({ error: 'Session not found' }, { status: 404 })); return }
-  if (!ctx.deps.workspaces.profileSupportsLocalIo(session.profile)) { (await ctx.json({ error: 'remote_terminal_backend_unsupported', message: 'Embedded terminal is only supported for local terminal backends.' }, { status: 400 })); return }
+  if (!(await sessionSupportsLocalIo(ctx.deps, sid, session.profile))) { (await ctx.json({ error: 'remote_terminal_backend_unsupported', message: 'Embedded terminal is only supported for local terminal backends.' }, { status: 400 })); return }
   const term = ctx.deps.terminals.get(sid)
   if (!term) { (await ctx.json({ error: 'terminal not running' }, { status: 404 })); return }
   const lastId = (ctx.header('last-event-id') ?? '').trim()

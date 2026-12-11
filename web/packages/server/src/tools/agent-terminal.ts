@@ -7,6 +7,7 @@ import { TERMINAL_READ_MAX_LINES, type SidecarServerParams, type SidecarServerRe
 import type { AppDeps } from '../http/context.js'
 import { HttpFailure } from '../sessions/service.js'
 import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
+import { isRemoteTerminalBackend } from '../workspace/workspaces.js'
 import type { TerminalSession, TerminalSlice } from './terminal.js'
 
 /** The longest command `/api/terminal/input` takes in one write, and so the longest `terminal_open` types. */
@@ -20,14 +21,25 @@ export class TerminalRefused extends HttpFailure {
 }
 
 /**
+ * TAL-3118: whether a session may use the Web host's local embedded terminal IO. A gateway-owned session's frozen
+ * `terminal_backend` overrides profile-level `profileSupportsLocalIo(profile)`; when absent (direct sessions or older
+ * gateway releases v0.23.6, v1.0.0), falls back to the profile's current config.
+ */
+export async function sessionSupportsLocalIo(deps: Pick<AppDeps, 'workspaces' | 'sessions'>, sessionId: string, profile: string | null): Promise<boolean> {
+  const backend = await deps.sessions.owner?.terminalBackend(sessionId, profile)
+  if (backend) return !isRemoteTerminalBackend({ backend })
+  return deps.workspaces.profileSupportsLocalIo(profile)
+}
+
+/**
  * The Web host PTY of a stored session in its trusted workspace, unless a Git operation holds the workspace: the one start
  * path of `/api/terminal/start` and `terminal_open`. `restart` replaces a live terminal; without it a live one is kept, or
  * with `refuseLive` refused as `limit_reached`, checked in the same tick as the start so two opens never share one.
  */
-export async function startSessionTerminal(deps: Pick<AppDeps, 'workspaces' | 'git' | 'terminals'>, session: { session_id: string; workspace: string; profile: string | null }, opts: { rows?: unknown; cols?: unknown; restart?: boolean; refuseLive?: boolean } = {}): Promise<TerminalSession> {
+export async function startSessionTerminal(deps: Pick<AppDeps, 'workspaces' | 'git' | 'terminals'>, session: { session_id: string; workspace: string; profile: string | null }, opts: { rows?: unknown; cols?: unknown; restart?: boolean; refuseLive?: boolean; localIo?: boolean } = {}): Promise<TerminalSession> {
   let cwd: string
   // Python answered `resolve_trusted_workspace`'s ValueError text unsanitised.
-  try { cwd = await deps.workspaces.resolveTrusted(session.workspace, session.profile, true) } catch (error) { throw new TerminalRefused(400, 'workspace_untrusted', (error as Error).message) }
+  try { cwd = await deps.workspaces.resolveTrusted(session.workspace, session.profile, true, opts.localIo ? { localIo: true } : undefined) } catch (error) { throw new TerminalRefused(400, 'workspace_untrusted', (error as Error).message) }
   if (deps.git.workspaceBusy(cwd)) throw new TerminalRefused(409, 'workspace_busy', WORKSPACE_BUSY_MESSAGE)
   if (opts.refuseLive && deps.terminals.get(session.session_id)?.isAlive) throw new TerminalRefused(409, 'limit_reached', 'This session already has a live terminal; the user closes it from the terminal pane.')
   return deps.terminals.start(session.session_id, cwd, opts)
@@ -74,11 +86,11 @@ export async function terminalOpen(deps: AppDeps, caller: Caller, params: Omit<S
   if (command !== null && command.length > COMMAND_MAX) throw refuse(400, 'command_too_long', `command is ${String(command.length)} characters; at most ${String(COMMAND_MAX)}`)
   if (command !== null && CONTROL.test(command)) throw refuse(400, 'invalid_command', 'command must be one line without tabs or control characters')
   const profile = caller.profile ?? null
-  if (!deps.workspaces.profileSupportsLocalIo(profile)) throw refuse(400, 'remote_terminal_backend_unsupported', 'Embedded terminal is only supported for local terminal backends.')
+  if (!(await sessionSupportsLocalIo(deps, caller.session_id, profile))) throw refuse(400, 'remote_terminal_backend_unsupported', 'Embedded terminal is only supported for local terminal backends.')
   let term: TerminalSession
   try {
     // Wide, so the shell's line editor keeps a long command on one line; the pane resizes it to fit once the user opens it.
-    term = await startSessionTerminal(deps, { session_id: caller.session_id, workspace: caller.workspace ?? '', profile }, { cols: AGENT_COLS, refuseLive: true })
+    term = await startSessionTerminal(deps, { session_id: caller.session_id, workspace: caller.workspace ?? '', profile }, { cols: AGENT_COLS, refuseLive: true, localIo: true })
   } catch (error) {
     if (error instanceof TerminalRefused) throw refuse(error.status, error.condition, error.message)
     throw refuse(500, 'terminal_unavailable', (error as Error).message)

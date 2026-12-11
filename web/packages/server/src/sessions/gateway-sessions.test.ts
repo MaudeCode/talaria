@@ -1031,4 +1031,90 @@ describe('owner stream and projection cost (TAL-1723)', () => {
       })
     })
   })
+
+  describe('session.info terminal_backend and approval_mode (TAL-3118)', () => {
+    it('projects terminal_backend and approval_mode on owner_attachment when present and omits them on older snapshots', async () => {
+      let snap = snapshot({ info: { title: 'Native chat', model: 'native-model', terminal_backend: 'Docker', approval_mode: 'smart' } })
+      sidecar.respond('gateway.session', () => attached(snap))
+      let row = SessionEnvelopeSchema.parse(await (await s.get(`/api/session?session_id=${sid}`)).json())
+      expect(row.session.owner_attachment).toMatchObject({ terminal_backend: 'docker', approval_mode: 'smart' })
+
+      snap = snapshot({ info: { title: 'Legacy chat', model: 'native-model' } })
+      row = SessionEnvelopeSchema.parse(await (await s.get(`/api/session?session_id=${sid}`)).json())
+      expect(row.session.owner_attachment).not.toHaveProperty('terminal_backend')
+      expect(row.session.owner_attachment).not.toHaveProperty('approval_mode')
+    })
+
+    it('applies live session.info approval_mode pushes without authority_epoch, emits session-updated, and keeps running turn state intact', async () => {
+      let snap = snapshot({ running: true, pending: [admission()], last_sequence: 4, info: { title: 'Native chat', model: 'm', terminal_backend: 'local', approval_mode: 'manual' } })
+      let emit!: (frame: Omit<StreamFrame, 'seq'>) => void
+      sidecar.respond('gateway.session', (params, send, opts) => {
+        if (params.action !== 'watch') return { ...attached(snap), receipt: params.action === 'receipt' ? { ...admission('terminal'), outcome: 'completed' } : null }
+        emit = send
+        send({ event: 'snapshot', data: attached(snap) })
+        return new Promise((resolve) => { opts.signal!.addEventListener('abort', () => { resolve(attached(snap)) }, { once: true }) })
+      })
+      let initialSeen = false
+      let updatedCount = 0
+      const fences = new Set<string>()
+      const sessionEvents = s.sse(`/api/session/stream?session_id=${sid}`, (frame) => {
+        if (frame.event === 'initial') initialSeen = true
+        if (frame.event === 'session-updated') updatedCount++
+        if (frame.event.startsWith('test-fence-')) fences.add(frame.event)
+        return frame.event === 'test-end'
+      })
+      const drainSessionStream = async (name: string) => {
+        s.deps.channels.emit(sid, name, {})
+        await vi.waitFor(() => { expect(fences.has(name)).toBe(true) })
+      }
+      try {
+        await vi.waitFor(() => { expect(initialSeen).toBe(true); expect(emit).toBeDefined() })
+        await vi.waitFor(() => { expect(s.deps.registry.activeRunStreamForSession(sid)).not.toBeNull() })
+        const stream = s.deps.registry.activeRunStreamForSession(sid)!
+        const run = s.sse(`/api/chat/stream?stream_id=${stream}&replay=1&after_seq=0`, (frame) => frame.event === 'stream_end')
+        await vi.waitFor(() => { expect(s.deps.registry.peek(stream)?.subscriberCount).toBe(1) })
+        await drainSessionStream('test-fence-before-stale')
+        const beforeStale = updatedCount
+
+        // Stale replay-epoch and stale-sequence local info pushes must be ignored.
+        emit({ event: 'event', data: { type: 'session.info', session_id: sid, replay_epoch: 'stale-epoch', seq: 5, payload: { approval_mode: 'off', execution_generation: 1, revision: 2 } } })
+        emit({ event: 'event', data: { type: 'session.info', session_id: sid, replay_epoch: 'owner-epoch', seq: 4, payload: { approval_mode: 'off', execution_generation: 1, revision: 2 } } })
+        await drainSessionStream('test-fence-after-stale')
+        expect(updatedCount).toBe(beforeStale)
+
+        // Live local info push (no authority_epoch, no running/pending) while turn is running.
+        snap = snapshot({ running: true, pending: [admission()], last_sequence: 6, info: { title: 'Native chat', model: 'm', terminal_backend: 'local', approval_mode: 'smart' } })
+        emit({ event: 'event', data: { type: 'session.info', session_id: sid, replay_epoch: 'owner-epoch', seq: 6, payload: { title: 'Native chat', model: 'm', terminal_backend: 'local', approval_mode: 'smart', execution_generation: 1, revision: 2 } } })
+        await vi.waitFor(() => { expect(updatedCount).toBe(beforeStale + 1) })
+        expect(s.deps.registry.activeRunStreamForSession(sid)).toBe(stream)
+
+        // Emit restarting so watch projects its own in-memory snapshot, proving watch.snapshot.info updated too.
+        emit({ event: 'restarting', data: { restarting: true } })
+
+        // Turn still streams tokens and finishes cleanly only on the authoritative turn-state session.info.
+        emit({ event: 'event', data: { type: 'message.delta', session_id: sid, replay_epoch: 'owner-epoch', authority_epoch: 1, execution_generation: 1, payload: { text: 'still running' } } })
+        snap = snapshot({ running: false, pending: [], last_sequence: 7, info: { title: 'Native chat', model: 'm', terminal_backend: 'local', approval_mode: 'smart' } })
+        emit({ event: 'event', data: { type: 'session.info', session_id: sid, replay_epoch: 'owner-epoch', payload: { authority_epoch: 1, execution_generation: 1, running: false, pending: [] } } })
+        const runFrames = await run
+        const midTurnSnapshot = runFrames.find((frame) => frame.event === 'session_snapshot' && (frame.data as { session?: { owner_attachment?: { restarting?: boolean } } }).session?.owner_attachment?.restarting === true)
+        expect((midTurnSnapshot?.data as { session?: { owner_attachment?: { approval_mode?: string } } })?.session?.owner_attachment?.approval_mode).toBe('smart')
+        expect(runFrames.some((frame) => frame.event === 'token' && (frame.data as { text?: string }).text === 'still running')).toBe(true)
+        expect(runFrames.some((frame) => frame.event === 'done')).toBe(true)
+        await vi.waitFor(() => { expect(s.deps.registry.activeRunStreamForSession(sid)).toBeNull() })
+
+        // Idle local info push (omitting authority_epoch) emits session-updated without starting a turn watch.
+        await drainSessionStream('test-fence-before-idle')
+        const idleBefore = updatedCount
+        snap = snapshot({ running: false, pending: [], last_sequence: 8, info: { title: 'Native chat', model: 'm', terminal_backend: 'local', approval_mode: 'off' } })
+        emit({ event: 'event', data: { type: 'session.info', session_id: sid, replay_epoch: 'owner-epoch', seq: 8, payload: { title: 'Native chat', model: 'm', terminal_backend: 'local', approval_mode: 'off', execution_generation: 1, revision: 2 } } })
+        await vi.waitFor(() => { expect(updatedCount).toBe(idleBefore + 1) })
+        expect(s.deps.registry.activeRunStreamForSession(sid)).toBeNull()
+        const updated = SessionEnvelopeSchema.parse(await (await s.get(`/api/session?session_id=${sid}`)).json())
+        expect(updated.session.owner_attachment?.approval_mode).toBe('off')
+      } finally {
+        s.deps.channels.emit(sid, 'test-end', {})
+        await sessionEvents
+      }
+    })
+  })
 })

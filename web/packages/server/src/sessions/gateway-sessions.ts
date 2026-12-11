@@ -8,7 +8,7 @@ import type { QueueAdmissionFence } from './admission.js'
 import type { StartupTiming } from '../startup-timing.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { ConnectorOperationSnapshotSchema, OWNER_EXPORT_MAX_BYTES, SessionNoticeSchema, GatewayClarifyBatchSchema, GatewaySessionResultSchema, type ConnectorOperationSnapshot, type ConnectorOperationView, type OwnerReasoning, type ClarifyAnswers, type ClarifyStep, type ExecutionModes, type GatewayClarifyBatch, type GatewayCreateParams, type GatewaySessionParams, type GatewaySessionResult, type GatewaySnapshot, type OwnerAttachment, type ModelChange, type OwnerWork, type SessionHandoff, type SessionHandoffRequest } from '@maudecode/talaria-web-contracts'
+import { ConnectorOperationSnapshotSchema, GatewayApprovalModeSchema, OWNER_EXPORT_MAX_BYTES, SessionNoticeSchema, GatewayClarifyBatchSchema, GatewaySessionResultSchema, type ConnectorOperationSnapshot, type ConnectorOperationView, type GatewayApprovalMode, type OwnerReasoning, type ClarifyAnswers, type ClarifyStep, type ExecutionModes, type GatewayClarifyBatch, type GatewayCreateParams, type GatewaySessionParams, type GatewaySessionResult, type GatewaySnapshot, type OwnerAttachment, type ModelChange, type OwnerWork, type SessionHandoff, type SessionHandoffRequest } from '@maudecode/talaria-web-contracts'
 import type { SidecarLike, StreamFrame } from '../sidecar/client.js'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts/sidecar'
 import { QUICK_COMMAND_CATEGORY, QUICK_COMMAND_OWNER_MESSAGE } from '../tools/commands.js'
@@ -48,7 +48,42 @@ interface Target { sid: string; profile: string; home: string; key: string }
 type Batch = GatewayClarifyBatch & { remaining: string[] }
 interface Watch { stream: string; controller: AbortController; snapshot: GatewaySnapshot; batch: Batch | null; restarting: boolean; reconcile?: () => void }
 /** The attach-only transport outlives individual run projections while a viewer holds it. */
-interface Observation { controller: AbortController; snapshot: GatewaySnapshot; todoSequence: number; connectionSequence: number; cacheSequence: number; cacheHint: number | undefined; cacheCold: boolean; replaying: boolean; completion: StreamFrame | null; listeners: Set<(frame: StreamFrame, parsed?: GatewaySessionResult) => void>; leases: number; ended: Promise<GatewaySessionResult>; ready: Promise<boolean>; sideResults: Map<string, { sequence: number; text: string }> }
+interface Observation { controller: AbortController; snapshot: GatewaySnapshot; todoSequence: number; connectionSequence: number; cacheSequence: number; infoSequence: number; cacheHint: number | undefined; cacheCold: boolean; replaying: boolean; completion: StreamFrame | null; listeners: Set<(frame: StreamFrame, parsed?: GatewaySessionResult) => void>; leases: number; ended: Promise<GatewaySessionResult>; ready: Promise<boolean>; sideResults: Map<string, { sequence: number; text: string }> }
+
+const SESSION_INFO_KEYS = [
+  'title', 'model', 'cwd', 'source', 'provider', 'config_warning',
+  'reasoning_effort', 'reasoning_effort_wire', 'terminal_backend', 'approval_mode',
+] as const
+
+function normalizeTerminalBackend(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const normalized = value.trim().toLowerCase()
+  return normalized || undefined
+}
+
+function normalizeApprovalMode(value: unknown): GatewayApprovalMode | undefined {
+  if (typeof value !== 'string') return undefined
+  return GatewayApprovalModeSchema.safeParse(value.trim().toLowerCase()).data
+}
+
+/**
+ * TAL-3118: apply a local `session.info` push (`publish_local_session_info`, which omits `authority_epoch` and
+ * `running`/`pending`) to `snapshot.info` without touching turn/CAS state. Fences session, replay epoch, optional
+ * outer authority epoch, execution generation, and sequence monotonicity.
+ */
+function mergeLocalSessionInfo(snap: GatewaySnapshot, targetSid: string, event: Row, data: Row, minSeq: number): GatewaySnapshot | null {
+  if (event.session_id !== undefined && event.session_id !== targetSid) return null
+  if (event.replay_epoch !== undefined && event.replay_epoch !== snap.replay_epoch) return null
+  if (event.authority_epoch !== undefined && event.authority_epoch !== snap.authority_epoch) return null
+  if (data.execution_generation !== undefined && (!Number.isSafeInteger(data.execution_generation) || Number(data.execution_generation) < snap.execution_generation)) return null
+  if (Number.isSafeInteger(event.seq) && Number(event.seq) <= minSeq) return null
+  const patch: Row = {}
+  let found = false
+  for (const key of SESSION_INFO_KEYS) {
+    if (Object.hasOwn(data, key)) { patch[key] = data[key]; found = true }
+  }
+  return found ? { ...snap, info: { ...snap.info, ...patch } } : null
+}
 
 const ownerStreamPrefix = (home: string): string => `owner-${createHash('sha256').update(home).digest('hex').slice(0, 16)}-`
 const ownerStateId = (identity: string): string => `owner-${createHash('sha256').update(identity).digest('hex')}`
@@ -371,7 +406,7 @@ export class GatewaySessions {
     if (prior && !prior.controller.signal.aborted) return prior
     let readyResolve!: (ready: boolean) => void
     const ready = new Promise<boolean>((resolve) => { readyResolve = resolve })
-    const observation: Observation = { controller: new AbortController(), snapshot, todoSequence: 0, connectionSequence: snapshot.last_sequence, cacheSequence: snapshot.last_sequence, cacheHint: snapshot.prompt_cache_warm_until, cacheCold: false, replaying: true, completion: null, listeners: new Set(), leases: 0, ready, sideResults: new Map(), ended: Promise.resolve({ state: 'unavailable', reason: 'owner_connection_lost', snapshot: null, receipt: null }) }
+    const observation: Observation = { controller: new AbortController(), snapshot, todoSequence: 0, connectionSequence: snapshot.last_sequence, cacheSequence: snapshot.last_sequence, infoSequence: snapshot.last_sequence, cacheHint: snapshot.prompt_cache_warm_until, cacheCold: false, replaying: true, completion: null, listeners: new Set(), leases: 0, ready, sideResults: new Map(), ended: Promise.resolve({ state: 'unavailable', reason: 'owner_connection_lost', snapshot: null, receipt: null }) }
     this.observations.set(target.key, observation)
     this.noticeState(target, snapshot)
     observation.ended = (async () => {
@@ -397,6 +432,7 @@ export class GatewaySessions {
             // The snapshot's open operation already holds every event up to its sequence.
             observation.connectionSequence = result.snapshot.last_sequence
             observation.cacheSequence = result.snapshot.last_sequence
+            observation.infoSequence = result.snapshot.last_sequence
             observation.cacheHint = result.snapshot.prompt_cache_warm_until
             observation.cacheCold = false
             observation.snapshot = newerTodo(prior, result.snapshot) ? { ...result.snapshot, todo_state: prior.todo_state, last_sequence: prior.last_sequence } : result.snapshot
@@ -476,15 +512,23 @@ export class GatewaySessions {
             } else if (event.type === 'session.usage') {
               this.observePromptCache(target, observation, event, data)
             } else if (event.type === 'session.info') {
-              if (data.authority_epoch !== observation.snapshot.authority_epoch || Number(data.execution_generation) < observation.snapshot.execution_generation) return
-              const nextGeneration = Number(data.execution_generation) > observation.snapshot.execution_generation
-              if (nextGeneration) observation.todoSequence = 0
-              if (nextGeneration) { observation.cacheHint = undefined; observation.cacheCold = false }
-              observation.snapshot = { ...observation.snapshot, ...data,
-                ...(nextGeneration && observation.snapshot.todo_state ? { todo_state: { ...observation.snapshot.todo_state, revision: 0 } } : {}),
+              if (data.authority_epoch === undefined) {
+                const next = mergeLocalSessionInfo(observation.snapshot, target.sid, event, data, observation.infoSequence)
+                if (!next) return
+                if (Number.isSafeInteger(event.seq)) observation.infoSequence = Number(event.seq)
+                observation.snapshot = next
+                this.changed(target)
+              } else {
+                if (data.authority_epoch !== observation.snapshot.authority_epoch || Number(data.execution_generation) < observation.snapshot.execution_generation) return
+                const nextGeneration = Number(data.execution_generation) > observation.snapshot.execution_generation
+                if (nextGeneration) observation.todoSequence = 0
+                if (nextGeneration) { observation.cacheHint = undefined; observation.cacheCold = false }
+                observation.snapshot = { ...observation.snapshot, ...data,
+                  ...(nextGeneration && observation.snapshot.todo_state ? { todo_state: { ...observation.snapshot.todo_state, revision: 0 } } : {}),
+                }
+                if ((observation.snapshot.running || observation.snapshot.pending.some((p) => p.status === 'queued' || p.status === 'started')) && !this.watches.has(target.key)) this.watch(target, base, observation.snapshot)
+                this.changed(target)
               }
-              if ((observation.snapshot.running || observation.snapshot.pending.some((p) => p.status === 'queued' || p.status === 'started')) && !this.watches.has(target.key)) this.watch(target, base, observation.snapshot)
-              this.changed(target)
             } else if (event.type === 'message.complete' && event.session_id === target.sid
                 && event.authority_epoch === observation.snapshot.authority_epoch && event.replay_epoch === observation.snapshot.replay_epoch
                 && Number.isSafeInteger(event.execution_generation) && Number(event.execution_generation) >= observation.snapshot.execution_generation) {
@@ -785,6 +829,19 @@ export class GatewaySessions {
     return ownerStateId(JSON.stringify([target.key, snap.session_id, snap.authority_epoch, snap.replay_epoch, snap.info.cwd]))
   }
 
+  /**
+   * TAL-3118: a gateway-owned session's frozen `terminal_backend` (`local`, `docker`, `ssh`, ...), read from its
+   * live observation/watch or a lightweight fence snapshot. Returns `null` for direct sessions, older owners without
+   * `terminal_backend` (v0.23.6, v1.0.0), or when the owner cannot be queried, so callers fall back to profile config.
+   */
+  async terminalBackend(sid: string, profile: string | null = null): Promise<string | null> {
+    const target = await this.target(sid, profile?.trim() || this.deps.activeProfile())
+    if (!target) return null
+    const live = (this.observations.get(target.key) ?? this.watches.get(target.key))?.snapshot
+    const snap = live ?? (await this.fences(target)).snapshot
+    return normalizeTerminalBackend(snap?.info.terminal_backend) ?? null
+  }
+
   async terminal(sid: string) {
     const target = await this.target(sid, this.deps.activeProfile(), true)
     if (!target) return null
@@ -937,6 +994,8 @@ export class GatewaySessions {
         : p.execution_generation === null ? []
         : retryText(p) === null ? ['discard' as const] : ['retry' as const, 'discard' as const],
     }))
+    const terminal_backend = normalizeTerminalBackend(snapshot?.info.terminal_backend)
+    const approval_mode = normalizeApprovalMode(snapshot?.info.approval_mode)
     const value: OwnerAttachment = {
       state: result.state, reason: result.reason, restarting, can_submit: result.state === 'attached' && snapshot !== null && !unknown && !restarting,
       can_interrupt: result.state === 'attached' && snapshot?.running === true, can_attach,
@@ -945,6 +1004,8 @@ export class GatewaySessions {
       ...(result.model_change ? { model_change: result.model_change } : {}),
       active_admission: snapshot ? runningAdmission(snapshot) ?? null : null,
       admissions, queued_input_count: admissions.length,
+      ...(terminal_backend ? { terminal_backend } : {}),
+      ...(approval_mode ? { approval_mode } : {}),
     }
     return redactNestedMessageContainers(value, this.deps.redactEnabled()) as OwnerAttachment
   }
@@ -1725,6 +1786,7 @@ export class GatewaySessions {
       }
       let pending = this.prompts(snapshot, target.sid, watch.batch)
       let ran = snapshot.running
+      let watchInfoSequence = snapshot.last_sequence
       let shownConnection: ConnectorOperationView | null = null
       /** One view per operation: each change replaces it, and an operation a snapshot no longer holds settles it. */
       const showConnection = async (current: ConnectorOperationView | null) => {
@@ -1769,6 +1831,7 @@ export class GatewaySessions {
               replaying = (frame.data as Row).replaying === true
               if (replaying) liveRunning = false
               if (!result.snapshot) return
+              watchInfoSequence = result.snapshot.last_sequence
               if (result.replay_gap || !sameExecution(result.snapshot, watch.snapshot)) await resetProjection()
               // TAL-1422: an owner snapshot, a replay gap's included, replaces the plan the run's Live Activity shows.
               registry.notePlan(watch.stream, this.ownerPlan(target, result.snapshot))
@@ -1820,6 +1883,14 @@ export class GatewaySessions {
             }
             if (kind === 'session.info') {
               show = null
+              if (data.authority_epoch === undefined) {
+                const next = mergeLocalSessionInfo(watch.snapshot, target.sid, event, data, watchInfoSequence)
+                if (next) {
+                  if (Number.isSafeInteger(event.seq)) watchInfoSequence = Number(event.seq)
+                  watch.snapshot = next
+                }
+                return
+              }
               if (data.authority_epoch !== watch.snapshot.authority_epoch) return
               if (Number(data.execution_generation) < watch.snapshot.execution_generation) return
               const firstClaim = !ran && data.running === true

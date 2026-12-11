@@ -264,6 +264,26 @@ describe('contracts package', () => {
     expect(OwnerActionRequestSchema.safeParse({ session_id: 'fixture', action: 'discard', admission_id: 'input' }).success).toBe(false)
     expect(OwnerActionRequestSchema.safeParse({ session_id: 'fixture', action: 'mutate', operation: 'delete', request_id: 'request', expected_revision: 1, execution_generation: 2, payload: {} }).success).toBe(false)
   })
+  it('accepts optional owner terminal_backend and approval_mode on v1.0.1 attachments and omits them on older snapshots (TAL-3118)', () => {
+    const base = (shared('fixtures/gateway-owner.json') as { normal: Record<string, unknown> }).normal
+    const legacy = OwnerAttachmentSchema.parse(base)
+    expect(legacy).not.toHaveProperty('terminal_backend')
+    expect(legacy).not.toHaveProperty('approval_mode')
+    const current = OwnerAttachmentSchema.parse({ ...base, terminal_backend: 'docker', approval_mode: 'smart' })
+    expect(current.terminal_backend).toBe('docker')
+    expect(current.approval_mode).toBe('smart')
+    expect(OwnerAttachmentSchema.safeParse({ ...base, approval_mode: 'invalid' }).success).toBe(false)
+    const snap = GatewaySessionResultSchema.parse({
+      state: 'attached', reason: null, receipt: null,
+      snapshot: {
+        session_id: 's1', stored_session_id: 's1', messages: [], message_count: 0,
+        running: false, authority_epoch: 1, replay_epoch: 'e1', last_sequence: 1,
+        subscription_id: 'sub', revision: 1, execution_generation: 1, pending: [], prompts: [],
+        info: { title: 'Chat', terminal_backend: 'local', approval_mode: 'off' },
+      },
+    })
+    expect(snap.snapshot?.info).toMatchObject({ terminal_backend: 'local', approval_mode: 'off' })
+  })
   it('preserves the shared readiness projection across health, refusal, and replay', () => {
     const fixture = shared('fixtures/chat-readiness.json') as { recovery: { health: unknown; http: unknown; event: unknown }[]; completed_update: unknown; legacy: unknown }
     for (const row of fixture.recovery) {

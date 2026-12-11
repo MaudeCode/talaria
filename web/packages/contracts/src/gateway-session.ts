@@ -51,6 +51,14 @@ export const OWNER_IMAGE_LIMIT = 10
 export const OWNER_IMAGE_MAX_BYTES = 20 * 1024 * 1024
 /** All of one message's images together; the server also holds at most this many image bytes in flight at once. */
 export const OWNER_IMAGES_MAX_TOTAL_BYTES = 32 * 1024 * 1024
+/** TAL-3118: the owning profile's `approvals.mode`, as canonical `session.info` reports it. */
+export const GatewayApprovalModeSchema = z.enum(['manual', 'smart', 'off'])
+export type GatewayApprovalMode = z.infer<typeof GatewayApprovalModeSchema>
+/** TAL-3118: allowlisted `session.info` fields carried on a canonical gateway snapshot. */
+export const GatewaySnapshotInfoSchema = z.looseObject({
+  terminal_backend: z.string().nullable().optional().describe('TAL-3118: the session\'s frozen terminal backend (`local`, `docker`, `ssh`, ...). Absent from older owners (v0.23.6, v1.0.0).'),
+  approval_mode: z.string().nullable().optional().describe('TAL-3118: the owning profile\'s `approvals.mode` (`manual`, `smart`, `off`). Absent from older owners (v0.23.6, v1.0.0).'),
+})
 export const GatewaySnapshotSchema = z.object({
   plan_gauge: PlanGaugeSchema.nullable().optional(), ...PromptCacheUsageFields,
   session_id: z.string(), stored_session_id: z.string(), messages: z.array(ObjectSchema), message_count: z.number().int(),
@@ -63,7 +71,7 @@ export const GatewaySnapshotSchema = z.object({
   transcripts: z.boolean().optional().describe('TAL-2072: the owner serves `transcript`, its stored history read. Absent on older owners.'),
   todo_state: z.object({ todos: z.array(ObjectSchema), revision: z.number().int().nonnegative().optional() }).nullable().optional()
     .describe('Canonical owner plan. Null clears it; omission retains transcript fallback for older owners.'),
-  pending: z.array(GatewayAdmissionSchema), prompts: z.array(ObjectSchema), info: ObjectSchema,
+  pending: z.array(GatewayAdmissionSchema), prompts: z.array(ObjectSchema), info: GatewaySnapshotInfoSchema,
   pending_connection: ConnectorOperationSnapshotSchema.nullable().optional().describe("The owner's open connection operation. Null when none; omitted by older owners."),
 })
 /** Owner mutation receipts are distinct from prompt admissions. Applied mutations have no status. */
@@ -313,6 +321,8 @@ export const OwnerAttachmentSchema = z.object({
   queued_input_count: z.number().int().nonnegative().describe('TAL-1531: how many inputs `admissions` shows, outcome-unknown ones included; every client shows this count. Absent from older servers.'),
   connection: ConnectorOperationViewSchema.nullable().optional().describe("TAL-1317: the owner's open connection operation, restored on attach. Absent outside a session view."),
   reasoning_control: OwnerReasoningSchema.optional().describe('Absent when the owner reports no level (an older owner or server) or outside a session view: the chat offers no picker.'),
+  terminal_backend: z.string().min(1).optional().describe("TAL-3118: the session's frozen terminal backend (`local`, `docker`, `ssh`, ...), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."),
+  approval_mode: GatewayApprovalModeSchema.optional().describe("TAL-3118: the owning profile's live `approvals.mode` (`manual`, `smart`, `off`), when reported by the owner. Absent from older owners (v0.23.6, v1.0.0)."),
 })
 export type OwnerAttachment = z.infer<typeof OwnerAttachmentSchema>
 export type GatewaySnapshot = z.infer<typeof GatewaySnapshotSchema>

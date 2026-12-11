@@ -1,10 +1,11 @@
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SIDECAR_SERVER_METHODS, type SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { Session } from '../sessions/session.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, openStateDb, type TestServer } from '../test/harness.js'
+import { attached, fixture as ownerFixture, sid as ownerSid, snapshot as ownerSnapshot } from '../test/gateway-owner.js'
 import { toolOutcome } from '../sessions/merge.js'
 import { TerminalRegistry, type PtyProcessLike } from './terminal.js'
 
@@ -165,5 +166,65 @@ describe('terminal_open and terminal_read (TAL-1974)', () => {
     const other = await s.get('/api/terminal/start', { method: 'POST', body: JSON.stringify({ session_id: OTHER, terminal_id: fresh.body.terminal_id }), headers: { 'content-type': 'application/json' } })
     expect(other.status).toBe(404)
     expect(spawned).toHaveLength(2)
+  })
+
+  it('uses a gateway-owned session\'s frozen terminal_backend over profile config for local terminal IO and falls back when absent (TAL-3118)', async () => {
+    const db = openStateDb(join(s.state, 'state.db'))
+    db.exec(ownerFixture.schema.join('\n'))
+    for (const sql of ownerFixture.inserts) db.exec(sql)
+    await session(ownerSid)
+    let snap = ownerSnapshot({ info: { title: 'Native chat', model: 'm', terminal_backend: 'docker' } })
+    sidecar.respond('gateway.session', () => attached(snap))
+    const setProfileBackend = async (backend: string | null) => {
+      const configPath = join(s.state, 'config.yaml')
+      if (backend === null) {
+        rmSync(configPath, { force: true })
+        sidecar.respond('config.get', (params) => ({ path: params.config_path, exists: existsSync(params.config_path), config: {} }))
+      } else {
+        writeFileSync(configPath, `terminal:\n  backend: ${backend}\n`)
+        sidecar.respond('config.get', (params) => ({ path: params.config_path, exists: true, config: { terminal: { backend } } }))
+      }
+      s.deps.agentConfig.invalidate()
+      await s.deps.agentConfig.read(s.state)
+    }
+    try {
+      // Local profile, but session froze docker -> refuse terminal_open, /api/terminal/output, and /api/terminal/read.
+      await setProfileBackend('local')
+      expect(await call('server.terminal_open', { command: 'echo hi' }, ownerSid)).toMatchObject({ condition: 'remote_terminal_backend_unsupported' })
+      expect(spawned).toHaveLength(0)
+      let outRes = await s.get(`/api/terminal/output?session_id=${ownerSid}`)
+      expect(outRes.status).toBe(400)
+      expect(await outRes.json()).toEqual({ error: 'remote_terminal_backend_unsupported', message: 'Embedded terminal is only supported for local terminal backends.' })
+      let readRes = await s.get(`/api/terminal/read?session_id=${ownerSid}&terminal_id=term_1`)
+      expect(readRes.status).toBe(400)
+      expect(await readRes.json()).toMatchObject({ error: 'remote_terminal_backend_unsupported' })
+
+      // Remote profile (ssh), but session froze local -> allow terminal_open, /api/terminal/output, and /api/terminal/read.
+      await setProfileBackend('ssh')
+      snap = ownerSnapshot({ info: { title: 'Native chat', model: 'm', terminal_backend: 'local' } })
+      const opened = await call('server.terminal_open', { command: 'echo hi' }, ownerSid)
+      expect(opened).toHaveProperty('result.terminal_id')
+      expect(spawned).toHaveLength(1)
+      const termId = String(opened.result!.terminal_id)
+      spawned[0]!.proc.emit('hi\r\n')
+      readRes = await s.get(`/api/terminal/read?session_id=${ownerSid}&terminal_id=${termId}`)
+      expect(readRes.status).toBe(200)
+      expect(await readRes.json()).toMatchObject({ terminal_id: termId, running: true })
+      const streamPromise = s.sse(`/api/terminal/output?session_id=${ownerSid}`, (frame) => frame.event === 'terminal_closed')
+      spawned[0]!.proc.exit(0)
+      const frames = await streamPromise
+      expect(frames.some((frame) => frame.event === 'terminal_closed')).toBe(true)
+
+      // Older owner omitting terminal_backend (v0.23.6 / v1.0.0) -> falls back to profile config.
+      snap = ownerSnapshot({ info: { title: 'Legacy chat', model: 'm' } })
+      expect(await call('server.terminal_open', { command: 'echo hi' }, ownerSid)).toMatchObject({ condition: 'remote_terminal_backend_unsupported' })
+      outRes = await s.get(`/api/terminal/output?session_id=${ownerSid}`)
+      expect(outRes.status).toBe(400)
+      await setProfileBackend('local')
+      expect(await call('server.terminal_open', { command: 'echo hi' }, ownerSid)).toHaveProperty('result.terminal_id')
+      expect(spawned).toHaveLength(2)
+    } finally {
+      db.close()
+    }
   })
 })

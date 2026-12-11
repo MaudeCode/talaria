@@ -171,6 +171,16 @@ def _connection(value: object) -> dict | None:
         return None
 
 
+_INFO_KEYS = frozenset({
+    "title", "model", "cwd", "source", "provider", "config_warning",
+    "reasoning_effort", "reasoning_effort_wire", "terminal_backend", "approval_mode",
+})
+_SESSION_INFO_STATE_KEYS = frozenset({
+    "stored_session_id", "pending", "authority_epoch", "queue_held",
+    "running", "execution_generation", "revision",
+})
+
+
 def _event(value: dict) -> dict:
     if value.get("type") == _REVIEW_EVENT:
         payload = value.get("payload")
@@ -186,6 +196,11 @@ def _event(value: dict) -> dict:
         return {**value, "payload": _todo_state(value.get("payload")) or {}}
     if value.get("type") in _CONNECTION_EVENTS:
         return {**value, "payload": _connection(value.get("payload")) or {}}
+    if value.get("type") == "session.info":
+        payload = value.get("payload")
+        if not isinstance(payload, dict):
+            return {**value, "payload": {}}
+        return {**value, "payload": {k: v for k, v in payload.items() if k in _INFO_KEYS or k in _SESSION_INFO_STATE_KEYS}}
     return value
 
 
@@ -225,10 +240,9 @@ def _transcript_page(value) -> dict | None:
 
 def _snapshot(value: dict) -> dict:
     # The client needs display rows, not the inventory's system prompt and credential hint.
-    info_keys = {"title", "model", "cwd", "source", "provider", "config_warning", "reasoning_effort", "reasoning_effort_wire"}
     usage = value["info"].get("usage")
     deadline = prompt_cache_deadline(usage.get("cache_warm_until")) if isinstance(usage, dict) else None
-    return {**value, "messages": _rows(value["messages"]), "info": {k: v for k, v in value["info"].items() if k in info_keys},
+    return {**value, "messages": _rows(value["messages"]), "info": {k: v for k, v in value["info"].items() if k in _INFO_KEYS},
             **({"prompt_cache_warm_until": deadline} if deadline is not None else {}),
             **({"todo_state": _todo_state(value["todo_state"])} if "todo_state" in value else {}),
             **({"pending_connection": _connection(value["pending_connection"])} if "pending_connection" in value else {})}
