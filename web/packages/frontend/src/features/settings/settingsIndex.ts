@@ -120,6 +120,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     ['quotaThreshold-pace_tolerance_percent', m.providers_quota_pace_tolerance], ['quotaThreshold-pace_warning_burn_rate_percent', m.providers_quota_pace_warning_burn],
     ['quotaThreshold-pace_critical_burn_rate_percent', m.providers_quota_pace_critical_burn], ['quotaThreshold-pace_minimum_elapsed_hours', m.providers_quota_pace_minimum_hours],
   ])]),
+  ...rows('tools', m.settings_group_x_search, 'profile', [[key('x_search_provider'), m.settings_label_x_search_provider]], 'toolsets'),
   ...rows('tools', m.settings_section_plugins_title, 'profile', [['plugins-auto-update', m.plugins_auto_update]], 'plugins'),
   ...rows('tools', m.settings_group_agent_permissions, 'profile', [[key('agent_approvals'), m.settings_label_agent_approvals]]),
   ...rows('access', m.settings_group_sign_in, 'server', [['settingsPassword', m.settings_label_password], ['settingsAuthAck', m.settings_label_auth_acknowledged, 'settingsPassword']]),

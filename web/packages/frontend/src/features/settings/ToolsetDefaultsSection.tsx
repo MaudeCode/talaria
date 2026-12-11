@@ -1,16 +1,43 @@
+import { Search } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { Row, RowList } from '../../ui/List'
 import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
-import { SettingsGroup } from './SettingsRows'
+import { SettingSegmented, SettingsGroup } from './SettingsRows'
+import { useSettingField } from './useSettingField'
 import { useResourceEffects, useResourceMutation, type ResourceEffect } from '../sessions/useResourceMutation'
 import { ResourceSwitch } from '../sessions/ResourceSwitch'
 import { showToast } from '../toast/toast'
 
 type ToolsetRow = Awaited<ReturnType<typeof api.fetchToolsetDefaults>>['toolsets'][number]
 const resource = (name: string) => `toolset-default:${name}`
+
+/**
+ * TAL-3128: the active profile's `x_search.provider` credential source, hidden when the Agent does not offer it.
+ */
+function XSearchProviderGroup() {
+  const { settings } = useSettingField(['x_search_provider'])
+  if (typeof settings.data?.x_search_provider !== 'string') return null
+  const options = [
+    { value: 'auto', label: m.settings_x_search_provider_auto() },
+    { value: 'xai', label: m.settings_x_search_provider_xai() },
+    { value: 'xai-oauth', label: m.settings_x_search_provider_xai_oauth() },
+  ] as const
+  return (
+    <SettingsGroup id="x-search" title={m.settings_group_x_search()}>
+      <SettingSegmented
+        icon={Search}
+        label={m.settings_label_x_search_provider()}
+        hint={m.settings_hint_x_search_provider()}
+        settingKey="x_search_provider"
+        fallback="auto"
+        options={options}
+      />
+    </SettingsGroup>
+  )
+}
 
 /**
  * TAL-2282: the toolsets every new chat in the active profile starts with. Each switch shows the choice at once and
@@ -26,23 +53,29 @@ export function ToolsetDefaultsSection() {
     mutationFn: ({ name, on }: { name: string; on: boolean }) => api.saveToolsetDefault(name, on),
     onError: () => showToast(m.toolset_defaults_save_failed(), 5000, 'error'),
   })
-  if (query.isPending) return <LoadingState />
-  if (query.isError && !query.data) return <ErrorState error={query.error} onRetry={() => { void query.refetch() }} />
-  const rows = query.data.toolsets
   const toggle = (row: ToolsetRow, on: boolean) => { save.mutate({ name: row.name, on }) }
   const list = (items: ToolsetRow[], label: string) => (
     <RowList aria-label={label}>
       {items.map((row) => <ToolsetDefaultRow key={row.name} row={row} effect={effects[resource(row.name)]} onToggle={toggle} />)}
     </RowList>
   )
+  const rows = query.data?.toolsets ?? []
   const available = rows.filter((row) => row.group === 'available')
   const unavailable = rows.filter((row) => row.group !== 'available')
+  const toolsetsBody = query.isPending
+    ? <LoadingState />
+    : query.isError && !query.data
+      ? <ErrorState error={query.error} onRetry={() => { void query.refetch() }} />
+      : <>
+        <SettingsGroup id="toolset-defaults" title={m.toolset_defaults_title()}>
+          {available.length ? list(available, m.toolset_defaults_title()) : <EmptyState compact>{m.toolsets_no_matches()}</EmptyState>}
+        </SettingsGroup>
+        {unavailable.length > 0 && <SettingsGroup id="toolset-defaults-unavailable" title={m.toolsets_not_available()}>{list(unavailable, m.toolsets_not_available())}</SettingsGroup>}
+      </>
   return (
     <>
-      <SettingsGroup id="toolset-defaults" title={m.toolset_defaults_title()}>
-        {available.length ? list(available, m.toolset_defaults_title()) : <EmptyState compact>{m.toolsets_no_matches()}</EmptyState>}
-      </SettingsGroup>
-      {unavailable.length > 0 && <SettingsGroup id="toolset-defaults-unavailable" title={m.toolsets_not_available()}>{list(unavailable, m.toolsets_not_available())}</SettingsGroup>}
+      {toolsetsBody}
+      <XSearchProviderGroup />
     </>
   )
 }

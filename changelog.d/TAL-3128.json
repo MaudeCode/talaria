@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Choose whether X search uses Auto, your xAI API key, or xAI OAuth in Settings under Tools.",
+      "highlight": false,
+      "components": ["web"],
+      "announcement": {
+        "title": "X search credential source",
+        "description": "Pick Auto, xAI API key, or xAI OAuth for X search in Settings under Tools.",
+        "icon": "search"
+      }
+    }
+  ]
+}

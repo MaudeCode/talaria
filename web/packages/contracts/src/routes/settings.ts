@@ -5,7 +5,7 @@ import { AGENT_IMPORT_EXPORT_MAX_CHARS, AgentImportSourceSchema, AgentImportResu
 import { oc } from '@orpc/contract'
 import { z } from 'zod'
 import { PROFILE_DESCRIPTION_MAX, PROFILE_DISPLAY_NAME_MAX } from '../sidecar-shared.js'
-import { KanbanPinnedBoardsSchema, SettingsSchema, SidebarSourceDisplayModeSchema, ReasoningStatusSchema, PersonalitiesSchema, ModelsSchema, ModelsLiveSchema, SettingsModelPickerSchema, SettingsModelPickerQuerySchema, HiddenModelsSchema, ModelFavoriteSchema, ModelFavoritesSchema, MODEL_FAVORITES_MAX, ProvidersSchema, ProfileSchema, ProfileCreateResultSchema, ProfilesSchema, ActiveProfileSchema, ProfileSwitchSchema, AuxiliaryModelsSchema, ProviderQuotaSchema, ProviderQuotasSchema, ProviderCostHistorySchema, ResetCreditsSchema, ResetCreditRedemptionSchema, OnboardingStatusSchema, OnboardingProbeSchema, OnboardingOAuthSchema } from '../views.js'
+import { KanbanPinnedBoardsSchema, SettingsSchema, SidebarSourceDisplayModeSchema, XSearchProviderSchema, ReasoningStatusSchema, PersonalitiesSchema, ModelsSchema, ModelsLiveSchema, SettingsModelPickerSchema, SettingsModelPickerQuerySchema, HiddenModelsSchema, ModelFavoriteSchema, ModelFavoritesSchema, MODEL_FAVORITES_MAX, ProvidersSchema, ProfileSchema, ProfileCreateResultSchema, ProfilesSchema, ActiveProfileSchema, ProfileSwitchSchema, AuxiliaryModelsSchema, ProviderQuotaSchema, ProviderQuotasSchema, ProviderCostHistorySchema, ResetCreditsSchema, ResetCreditRedemptionSchema, OnboardingStatusSchema, OnboardingProbeSchema, OnboardingOAuthSchema } from '../views.js'
 
 /** Settings, profiles, models, providers, reasoning, personalities, and onboarding. */
 
@@ -94,7 +94,7 @@ export const settingsContract = {
   },
   settings: {
     get: oc.route({ method: 'GET', path: '/api/settings', tags, summary: 'Server settings plus auth-state, max_tokens, and version badges.' }).output(SettingsSchema),
-    save: oc.route({ method: 'POST', path: '/api/settings', tags, summary: 'Save settings; `_set_password`, `_clear_password`, `_passwordless`, `_current_password`, and `max_tokens` are handled specially.' }).input(z.object({ kanban_pinned_boards: KanbanPinnedBoardsSchema.optional(), sidebar_source_display: z.record(z.string(), SidebarSourceDisplayModeSchema).optional() }).catchall(Json)).output(SettingsSchema),
+    save: oc.route({ method: 'POST', path: '/api/settings', tags, summary: 'Save settings; `_set_password`, `_clear_password`, `_passwordless`, `_current_password`, and `max_tokens` are handled specially.' }).input(z.object({ kanban_pinned_boards: KanbanPinnedBoardsSchema.optional(), sidebar_source_display: z.record(z.string(), SidebarSourceDisplayModeSchema).optional(), x_search_provider: XSearchProviderSchema.optional() }).catchall(Json)).output(SettingsSchema),
     overview: oc.route({ method: 'GET', path: '/api/settings/overview', tags, summary: 'TAL-2845: the Settings root rows\' state for the active profile: default model, configured providers, enabled toolsets and a pending update.' }).output(SettingsOverviewSchema),
     linkCheck: oc.route({ method: 'POST', path: '/api/settings/link-check', tags, summary: 'Whether a clicked chat link opens without the confirmation dialog (only absolute HTTP(S) URLs, when `confirm_external_links` is off or the exact hostname is in `trusted_link_hosts`), and the hostname that dialog names (null when the URL has none).' }).input(z.object({ url: z.string().max(16384) })).output(z.object({ opens_directly: z.boolean(), host: z.string().nullable() })),
   },

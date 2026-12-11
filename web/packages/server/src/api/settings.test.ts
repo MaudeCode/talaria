@@ -306,6 +306,91 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     }
   })
 
+  it('round-trips x_search.provider through the profile config, defaults to auto, keeps sibling x_search keys, and rejects invalid values (TAL-3128)', async () => {
+    const before = structuredClone(configs.get(s.state))
+    configs.set(s.state, { ...before, x_search: { model: 'grok-4.5', retries: 2 } })
+    s.deps.agentConfig.invalidate(s.state)
+    sidecar.respond('config.declares_key', (params) => ({ declared: params.key === 'x_search.provider' }))
+    try {
+      expect((await json(await s.get('/api/settings'))).x_search_provider).toBe('auto')
+      for (const [value, stored] of [['xai', 'xai'], ['xai-oauth', 'xai-oauth'], ['auto', null]] as const) {
+        const saved = await post(s, '/api/settings', { x_search_provider: value })
+        expect(saved.status).toBe(200)
+        expect((await json(saved)).x_search_provider).toBe(value)
+        expect(configs.get(s.state)?.x_search).toEqual({ model: 'grok-4.5', retries: 2, provider: stored })
+        expect((await json(await s.get('/api/settings'))).x_search_provider).toBe(value)
+      }
+      expect(await s.deps.settings.readRaw()).not.toHaveProperty('x_search_provider')
+      // Hand-written values normalize as the Agent does (`str(...).strip().lower()`).
+      for (const [raw, expected] of [[' XAI-OAUTH ', 'xai-oauth'], ['XAI', 'xai'], ['', 'auto'], ['unknown', 'auto'], [null, 'auto']] as const) {
+        configs.set(s.state, { ...before, x_search: { model: 'grok-4.5', provider: raw } })
+        s.deps.agentConfig.invalidate(s.state)
+        expect((await json(await s.get('/api/settings'))).x_search_provider).toBe(expected)
+      }
+      // Invalid writes fail with 400 and leave config and sibling settings untouched.
+      configs.set(s.state, { ...before, x_search: { model: 'grok-4.5', provider: 'xai' } })
+      s.deps.agentConfig.invalidate(s.state)
+      for (const invalid of ['openai', '', null, true, 42]) {
+        const refused = await post(s, '/api/settings', { x_search_provider: invalid, bot_name: 'Refused' })
+        expect(refused.status).toBe(400)
+        expect(configs.get(s.state)?.x_search).toEqual({ model: 'grok-4.5', provider: 'xai' })
+        expect((await json(await s.get('/api/settings'))).bot_name).not.toBe('Refused')
+      }
+    } finally {
+      sidecar.respond('config.declares_key', undefined)
+      configs.set(s.state, before ?? {})
+      s.deps.agentConfig.invalidate(s.state)
+    }
+  })
+
+  it('enforces administrator-managed x_search.provider and reports it unavailable on older Agents (TAL-3128)', async () => {
+    const before = structuredClone(configs.get(s.state))
+    const originalGet = sidecar.responderFor('config.get')
+    configs.set(s.state, { ...before, x_search: { model: 'grok-4.5', provider: 'xai' } })
+    s.deps.agentConfig.invalidate(s.state)
+    try {
+      // Administrator-managed pin: GET shows effective value + managed_fields; conflicting write is 409 config_key_managed.
+      sidecar.respond('config.declares_key', (params) => ({ declared: params.key === 'x_search.provider' }))
+      sidecar.respond('config.get', async (params, emit, opts) => {
+        const base = originalGet ? await originalGet(params, emit, opts) : { path: join(params.profile_home, 'config.yaml'), exists: true, config: configs.get(params.profile_home) ?? {} }
+        return { ...base, managed: { x_search: { provider: 'xai-oauth' } } }
+      })
+      const managedBody = await json(await s.get('/api/settings'))
+      expect(managedBody.x_search_provider).toBe('xai-oauth')
+      expect(managedBody.managed_fields).toMatchObject({ x_search_provider: { managed: true } })
+      const managedRefused = await post(s, '/api/settings', { x_search_provider: 'xai', bot_name: 'Refused' })
+      expect(managedRefused.status).toBe(409)
+      expect(await json(managedRefused)).toMatchObject({ condition: 'config_key_managed' })
+      expect(configs.get(s.state)?.x_search).toEqual({ model: 'grok-4.5', provider: 'xai' })
+      expect((await json(await s.get('/api/settings'))).bot_name).not.toBe('Refused')
+      // Writing the already-pinned effective value does not error or overwrite the user file.
+      const managedSame = await post(s, '/api/settings', { x_search_provider: 'xai-oauth' })
+      expect(managedSame.status).toBe(200)
+      expect(configs.get(s.state)?.x_search).toEqual({ model: 'grok-4.5', provider: 'xai' })
+
+      // Older Agent without x_search.provider in DEFAULT_CONFIG (v0.23.6, v1.0.0) — stays null even if managed.yaml mentions it.
+      for (const answer of [
+        () => ({ declared: false }),
+        () => { throw new SidecarError('sidecar not ready', { condition: 'sidecar_unavailable' }) },
+      ]) {
+        sidecar.respond('config.declares_key', answer)
+        const olderBody = await json(await s.get('/api/settings'))
+        expect(olderBody.x_search_provider).toBeNull()
+        expect(olderBody.managed_fields).not.toHaveProperty('x_search_provider')
+        const unavailable = await post(s, '/api/settings', { x_search_provider: 'xai-oauth', bot_name: 'Refused' })
+        expect(unavailable.status).toBe(409)
+        expect(await json(unavailable)).toMatchObject({ condition: 'setting_unavailable' })
+        expect(configs.get(s.state)?.x_search).toEqual({ model: 'grok-4.5', provider: 'xai' })
+        expect((await json(await s.get('/api/settings'))).bot_name).not.toBe('Refused')
+      }
+    } finally {
+      sidecar.respond('config.declares_key', undefined)
+      sidecar.respond('config.get', originalGet)
+      configs.set(s.state, before ?? {})
+      s.deps.agentConfig.invalidate(s.state)
+    }
+  })
+
   describe('Group Chat discussion limits (TAL-1828)', () => {
     const fields = async (): Promise<Json> => {
       const { group_discussion_max_rounds, group_discussion_max_messages, group_discussion_restart_required } = await json(await s.get('/api/settings'))
@@ -582,6 +667,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
       for (const [path, input] of [
         ['/api/settings', { max_tokens: 1234 }],
         ['/api/settings', { compression_prepare_ahead: true }],
+        ['/api/settings', { x_search_provider: 'xai-oauth' }],
         ['/api/model/set', { scope: 'auxiliary', task: 'compression', provider: 'anthropic', model: 'claude-opus-4-7' }],
         ['/api/model/set', { scope: 'auxiliary', task: 'delegation', provider: 'anthropic', model: 'claude-opus-4-7' }],
         // TAL-2304: the sidecar refuses an entered key's .env name with this condition too, before either file changes.

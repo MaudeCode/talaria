@@ -218,6 +218,52 @@ describe('settings pages', () => {
     expect(saveSettings).toHaveBeenLastCalledWith({ agent_approvals: false })
   })
 
+  it('shows the profile\'s x_search credential source picker in Tools when offered, updates optimistically with rollback, and hides when null (TAL-3128)', async () => {
+    let provider: 'auto' | 'xai' | 'xai-oauth' | null = 'auto'
+    const originalFetch = vi.mocked(fetchSettings).getMockImplementation()
+    const originalSave = vi.mocked(saveSettings).getMockImplementation()
+    vi.mocked(fetchSettings).mockImplementation(() => Promise.resolve({ default_model: 'claude-sonnet-4-6', agent_approvals: false, x_search_provider: provider }))
+    try {
+      const offered = await renderSection(<ToolsSection />)
+      const group = await screen.findByRole('region', { name: 'X search' })
+      const picker = within(group).getByRole('radiogroup', { name: 'Credential source' })
+      expect(within(picker).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Auto', 'xAI API key', 'xAI OAuth'])
+      expect(within(picker).getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true')
+
+      // Optimistic update and rollback when the server refuses (e.g., managed config or 409).
+      let rejectSave!: (error: unknown) => void
+      vi.mocked(saveSettings).mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject }))
+      await userEvent.click(within(picker).getByRole('radio', { name: 'xAI OAuth' }))
+      expect(within(picker).getByRole('radio', { name: 'xAI OAuth' })).toHaveAttribute('aria-checked', 'true')
+      expect(saveSettings).toHaveBeenLastCalledWith({ x_search_provider: 'xai-oauth' })
+      const message = 'x_search.provider is administrator-managed'
+      act(() => {
+        rejectSave(new ApiError({ kind: 'http', status: 409, path: 'api/settings', message, body: { error: message, condition: 'config_key_managed' } }))
+      })
+      await waitFor(() => expect(within(picker).getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true'))
+      expect(showToast).toHaveBeenCalledWith(message, 4000, 'error')
+
+      // Successful save persists the chosen provider.
+      vi.mocked(saveSettings).mockImplementationOnce((patch) => {
+        if (patch.x_search_provider) provider = patch.x_search_provider
+        return Promise.resolve({ default_model: 'claude-sonnet-4-6', agent_approvals: false, x_search_provider: provider })
+      })
+      await userEvent.click(within(picker).getByRole('radio', { name: 'xAI API key' }))
+      expect(saveSettings).toHaveBeenLastCalledWith({ x_search_provider: 'xai' })
+      await waitFor(() => expect(within(picker).getByRole('radio', { name: 'xAI API key' })).toHaveAttribute('aria-checked', 'true'))
+      offered.unmount()
+
+      // Hidden when the server returns null (older Agent without x_search.provider).
+      provider = null
+      await renderSection(<ToolsSection />)
+      expect(await screen.findByRole('switch', { name: 'Let agents approve or deny other chats\' commands' })).toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'X search' })).toBeNull()
+    } finally {
+      if (originalFetch) vi.mocked(fetchSettings).mockImplementation(originalFetch)
+      if (originalSave) vi.mocked(saveSettings).mockImplementation(originalSave)
+    }
+  })
+
   it('TAL-2143: without a password the row says so, or carries the server\'s warning level, and Escape closes the form Set password opens', async () => {
     const access = <BootstrapContext.Provider value={{ ...DEFAULT_BOOTSTRAP, auth: { ...DEFAULT_BOOTSTRAP.auth, auth_enabled: false } }}><AccessSection /></BootstrapContext.Provider>
     vi.mocked(fetchSettings).mockResolvedValueOnce({ password_auth_enabled: false, auth_enabled: false, password_state: 'idle' })

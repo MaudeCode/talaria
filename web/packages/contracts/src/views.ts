@@ -1323,6 +1323,9 @@ export const TalkTimingSchema = z.object({
   speech_format: SpeechFormatSchema.optional().describe('TAL-3141: the `format` Talk mode asks `/api/sessions/{session_id}/speech` for: `pcm` when the profile\'s voice streams over an ElevenLabs websocket, else `mp3` (absent from older servers: `mp3`). The response\'s `Content-Type` still decides how it plays.'),
 })
 export type TalkTiming = z.infer<typeof TalkTimingSchema>
+/** TAL-3128: the active profile's `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth). */
+export const XSearchProviderSchema = z.enum(['auto', 'xai', 'xai-oauth'])
+export type XSearchProvider = z.infer<typeof XSearchProviderSchema>
 export const SettingsSchema = z.looseObject({
   managed_fields: z.record(z.string(), z.object({ managed: z.literal(true) })).optional().describe('Administrator-managed fields keyed by Settings field name. The corresponding Settings value is effective and read-only.'),
   kanban_pinned_boards: KanbanPinnedBoardsSchema.optional().describe('TAL-1851: replace the active profile ordered board pins; stored in Talaria settings, independently of the Agent.'),
@@ -1373,6 +1376,7 @@ export const SettingsSchema = z.looseObject({
   provider_quota_thresholds: QuotaThresholdsSchema.optional(),
   agent_approvals: z.boolean().nullable().optional().describe('TAL-1169: the profile\'s `talaria.agent_approvals` (default false): whether an agent with the talaria toolset may approve once or deny another session\'s pending command. Null when the profile config cannot be read.'),
   compression_prepare_ahead: z.boolean().nullable().optional().describe('TAL-1825: the profile\'s `compression.prepare_ahead`; null when the Agent does not offer it.'),
+  x_search_provider: XSearchProviderSchema.nullable().optional().describe('TAL-3128: the active profile\'s `x_search.provider` credential source (`auto` for null/unset, `xai` for API key, `xai-oauth` for xAI OAuth); null when the Agent does not offer it.'),
   redact_phone_numbers: z.boolean().nullable().optional().describe('TAL-2651: the active profile\'s `security.redact_phone_numbers` (default true): false keeps phone numbers readable in assistant replies, while tool calls, exports and every other secret stay masked. Null when the Agent does not offer it or the config cannot be read. Changing it needs an owner session.'),
   group_discussion_max_rounds: z.number().int().positive().nullable().optional().describe('TAL-1828: the root config\'s `hosted_rooms.discussion.max_rounds`, as a gateway loads it (default 3). Null when the session cannot manage the server or this server cannot offer it.'),
   group_discussion_max_messages: z.number().int().positive().nullable().optional().describe('TAL-1828: the root config\'s `hosted_rooms.discussion.max_messages`, as a gateway loads it (default 10). Null as `group_discussion_max_rounds`.'),
