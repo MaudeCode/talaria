@@ -364,7 +364,7 @@ describe('state.db projection', () => {
       'bluebubbles', 'dingtalk', 'feishu', 'qqbot', 'yuanbao', 'whatsapp_cloud',
       'discord', 'email', 'imessage', 'irc', 'line', 'matrix', 'mattermost', 'signal', 'slack', 'sms', 'teams',
       'telegram', 'twilio', 'webex', 'wecom', 'wecom_callback', 'weixin', 'whatsapp',
-      'imsg', 'photon', 'google_chat', 'simplex', 'buzz', 'raft', 'ntfy', 'a2a', 'homeassistant',
+      'imsg', 'photon', 'google_chat', 'googlechat', 'simplex', 'buzz', 'raft', 'ntfy', 'a2a', 'homeassistant',
     ]
     for (const source of messaging) expect(normalizeAgentSessionSource(source).session_source, source).toBe('messaging')
   })
@@ -372,7 +372,7 @@ describe('state.db projection', () => {
   it.each([
     ['feishu', 'Feishu'], ['dingtalk', 'DingTalk'], ['bluebubbles', 'BlueBubbles'],
     ['qqbot', 'QQBot'], ['yuanbao', 'Yuanbao'], ['whatsapp_cloud', 'WhatsApp Cloud'],
-    ['imsg', 'iMessage (imsg)'], ['photon', 'iMessage via Photon'], ['google_chat', 'Google Chat'], ['simplex', 'SimpleX Chat'],
+    ['imsg', 'iMessage (imsg)'], ['photon', 'iMessage via Photon'], ['google_chat', 'Google Chat'], ['googlechat', 'Google Chat'], ['simplex', 'SimpleX Chat'],
     ['buzz', 'Buzz'], ['raft', 'Raft'], ['ntfy', 'ntfy'], ['a2a', 'A2A'], ['homeassistant', 'Home Assistant'],
   ])('projects, deduplicates and protects %s sessions (TAL-939, TAL-945)', async (source, label) => {
     const sid = `platform-${source}`

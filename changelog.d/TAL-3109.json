@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Google Chat sessions reported under the googlechat source name now file under messaging with the Google Chat label and stay read-only.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
