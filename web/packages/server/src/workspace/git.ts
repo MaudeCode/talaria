@@ -250,6 +250,15 @@ function overlapsAny(held: Map<string, number>, path: string): boolean {
   return false
 }
 
+/** Wait for every promise to settle before rethrowing the first rejection in order, so no sibling Git child outlives a failed call. */
+export async function settleAll<T extends readonly unknown[] | []>(values: T): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }> {
+  const results = await Promise.allSettled(values)
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason
+  }
+  return results.map((result) => (result as PromiseFulfilledResult<unknown>).value) as { -readonly [P in keyof T]: Awaited<T[P]> }
+}
+
 /** Count `path` in `held` until `fn` settles; the count is taken before `fn` runs. */
 async function holding<T>(held: Map<string, number>, path: string, fn: () => Promise<T>): Promise<T> {
   const key = resolvePathLikePython(path)
@@ -571,7 +580,7 @@ export class GitRunner {
       const key = await realpath(repo).catch(() => resolvePathLikePython(repo))
       if (visited.has(key)) continue
       visited.add(key)
-      const [, submodules] = await Promise.all([
+      const [, submodules] = await settleAll([
         this.repoConfigPrograms(repo, env, seenIncludes, filters, hooks),
         this.initializedSubmodules(repo, env, counts),
       ])
@@ -725,12 +734,12 @@ export class GitRunner {
     const inspect = async (path: string): Promise<GitWorktreeStatus & { trackedDirty: boolean; untrackedDirty: boolean }> => {
       visited.add(resolvePathLikePython(path))
       return this.withStatusRepository(path, remaining, async (prefix, env, ignores) => {
-        const run = (args: string[]): Promise<GitResult> => this.run(path, [...prefix, ...args], { check: true, timeoutMs: remaining(), env })
+        const run = async (args: string[]): Promise<GitResult> => await this.run(path, [...prefix, ...args], { check: true, timeoutMs: remaining(), env })
         // Gitlinks are looked up only at the `.gitmodules` paths (literal pathspecs) instead of listing the whole index;
         // a path Git refuses as a pathspec (outside the repository) falls back to the full listing.
         const modules = [...ignores.keys()]
         const listing = ['ls-files', '--stage', '-z']
-        const [result, index] = await Promise.all([
+        const [result, index] = await settleAll([
           // Commit differences remain visible; Git must not run a child status against live submodule configuration.
           run(['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=dirty']),
           modules.length ? run([...listing, '--', ...modules]).catch(() => run(listing)) : null,
@@ -1129,7 +1138,7 @@ export class GitRunner {
     // One program lookup serves the three reads, which run together: none takes the index lock (GIT_OPTIONAL_LOCKS=0 for
     // status, diff.autoRefreshIndex=false for diff).
     const read: RunOptions = { disableFilterAttributes: this.destructiveEnabled(), neutralizeFilterPrograms: true, repoPrograms: await this.discoverRepoPrograms(ctx.repoRoot, this.cleanEnv()) }
-    const [result, stagedStats, unstagedStats] = await Promise.all([
+    const [result, stagedStats, unstagedStats] = await settleAll([
       this.run(ctx, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--', GitRunner.workspacePathspec(ctx)], { ...read, check: true }),
       this.collectNumstat(ctx, true, read),
       this.collectNumstat(ctx, false, read),
@@ -1307,14 +1316,14 @@ export class GitRunner {
   async branchStatus(workspace: string): Promise<GitStatus> {
     const ctx = await this.resolveContext(workspace)
     if (!ctx) return { is_git: false }
-    const [current, base] = await Promise.all([this.run(ctx, ['branch', '--show-current']).then((r) => r.stdout.trim()), this.branchBase(ctx)])
+    const [current, base] = await settleAll([this.run(ctx, ['branch', '--show-current']).then((r) => r.stdout.trim()), this.branchBase(ctx)])
     const branch = current || (await this.run(ctx, ['rev-parse', '--short', 'HEAD'])).stdout.trim() || 'HEAD'
     const files = new Map<string, GitFile>()
     let truncated = false
     if (base) {
       const range = GitRunner.branchRange(ctx, base.mergeBase)
       const read: RunOptions = { check: true, neutralizeFilterPrograms: true, repoPrograms: await this.discoverRepoPrograms(ctx.repoRoot, this.cleanEnv()) }
-      const [changes, numstat] = await Promise.all([this.branchChanges(ctx, range, read), this.run(ctx, ['diff', '--numstat', ...range], read)])
+      const [changes, numstat] = await settleAll([this.branchChanges(ctx, range, read), this.run(ctx, ['diff', '--numstat', ...range], read)])
       const stats = this.parseNumstat(numstat.stdout, ctx)
       for (const [code, repoPath, oldPath] of changes) {
         const path = GitRunner.workspaceRel(ctx, repoPath)
@@ -1355,7 +1364,7 @@ export class GitRunner {
 
   async branches(workspace: string): Promise<GitBranches> {
     const ctx = await this.requireContext(workspace)
-    const [headName, headSha, local, remote] = await Promise.all([
+    const [headName, headSha, local, remote] = await settleAll([
       this.run(ctx, ['branch', '--show-current'], { check: true }).then((r) => r.stdout.trim()),
       this.run(ctx, ['rev-parse', '--short', 'HEAD'], { check: true }).then((r) => r.stdout.trim()),
       this.forEachRef(ctx, 'refs/heads'),
@@ -1493,7 +1502,7 @@ export class GitRunner {
       const plan = await this.validateCheckoutRequestLocked(ctx, ref, m, opts.newBranch ?? null)
       if (await this.dirtyWorktree(ctx)) throw new GitWorkspaceError('Checkout blocked because the Git worktree has uncommitted changes', 'dirty_worktree')
       const checkedOut = await this.performCheckoutLocked(ctx, plan, Boolean(opts.track))
-      const [status, branches] = await Promise.all([this.status(workspace), this.branches(workspace)])
+      const [status, branches] = await settleAll([this.status(workspace), this.branches(workspace)])
       return { checkedOut, status, branches }
     })
     const { status, branches } = result
@@ -1521,7 +1530,7 @@ export class GitRunner {
         throw error
       }
       const restored = await this.restoreBranchSwitchStashLocked(ctx, await this.currentCheckoutLabel(ctx))
-      const [status, branches] = await Promise.all([this.status(workspace), this.branches(workspace)])
+      const [status, branches] = await settleAll([this.status(workspace), this.branches(workspace)])
       return { result, stashed, restored, status, branches }
     })
     const { restored, status, branches } = outcome
