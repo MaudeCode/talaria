@@ -26,7 +26,7 @@ import type { SidecarLike } from '../sidecar/client.js'
 import { speechSocket, speechSupportsAudioTags } from '../tools/speech-voice.js'
 import { str } from '../util.js'
 import { clientStreamKey } from './sse-routes.js'
-import { PERMANENT_TTS_FAILURES, type SpeechFailed } from '@maudecode/talaria-web-contracts'
+import { PERMANENT_TTS_FAILURES, type SpeechFailed, type SpeechFormat } from '@maudecode/talaria-web-contracts'
 import { spokenText, synthesizeAudio, ttsEngine, ttsFailure, ttsFailureCondition } from './tools-raw.js'
 
 /** Later segments group whole sentences up to this many characters, so synthesis requests stay few. */
@@ -36,11 +36,12 @@ const SPEECH_RUN_CAP = 500
 /** Segments synthesizing (or synthesized and waiting for an earlier part) at once. */
 export const SPEECH_IN_FLIGHT = 2
 const LIVE_POLL_MS = 1000
-/** TAL-3141: the stream formats a client may ask for, and the ElevenLabs output each one asks the sidecar for. */
-export type SpeechFormat = 'mp3' | 'pcm'
-const OUTPUT_FORMATS = { mp3: 'mp3_44100_128', pcm: 'pcm_24000' } as const
-/** `audio/pcm`'s headers: 16-bit signed little-endian samples, `pcm_24000`'s rate, mono. */
-const PCM_HEADERS = { 'Content-Type': 'audio/pcm', 'X-Audio-Sample-Rate': '24000', 'X-Audio-Channels': '1' }
+/** TAL-3141: the rate of the raw PCM a websocket voice streams. */
+const PCM_SAMPLE_RATE = 24_000
+/** The ElevenLabs output each stream format asks the sidecar for. */
+const OUTPUT_FORMATS = { mp3: 'mp3_44100_128', pcm: `pcm_${PCM_SAMPLE_RATE}` } as const satisfies Record<SpeechFormat, string>
+/** `audio/pcm`'s headers: 16-bit signed little-endian mono samples at `PCM_SAMPLE_RATE`. */
+const PCM_HEADERS = { 'Content-Type': 'audio/pcm', 'X-Audio-Sample-Rate': String(PCM_SAMPLE_RATE), 'X-Audio-Channels': '1' }
 /** A sentence end: terminal punctuation (with closing quotes, brackets or emphasis) before whitespace, or a line break. */
 const SENTENCE_END = /[.!?…。！？]+["'”’)\]*_]*(?=\s)|\n+/g
 /** A clause end: a comma, semicolon, colon or dash before whitespace. */

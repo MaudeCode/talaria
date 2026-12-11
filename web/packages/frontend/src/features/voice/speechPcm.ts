@@ -54,12 +54,13 @@ export async function playPcmSpeech(audio: AudioContext, url: URL, signal: Abort
     if (signal.aborted) return true
     throw error
   }
-  const pcm = (response.headers.get('Content-Type') ?? '').startsWith('audio/pcm') && (response.headers.get('X-Audio-Channels') ?? '1') === '1'
+  const sampleRate = Number(response.headers.get('X-Audio-Sample-Rate'))
+  const pcm = (response.headers.get('Content-Type') ?? '').startsWith('audio/pcm') && response.headers.get('X-Audio-Channels') === '1' && sampleRate > 0
   if (signal.aborted || response.status === 204 || !pcm) {
     void response.body?.cancel().catch(() => undefined)
     return signal.aborted || response.status === 204
   }
-  const node = new AudioWorkletNode(audio, 'pcm-player', { outputChannelCount: [1], processorOptions: { sampleRate: Number(response.headers.get('X-Audio-Sample-Rate')) || 24_000 } })
+  const node = new AudioWorkletNode(audio, 'pcm-player', { outputChannelCount: [1], processorOptions: { sampleRate } })
   const reader = response.body?.getReader()
   const stop = (): void => { void reader?.cancel().catch(() => undefined) }
   let ended!: () => void

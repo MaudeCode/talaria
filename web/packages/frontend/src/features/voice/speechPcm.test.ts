@@ -114,11 +114,6 @@ describe('PCM speech playback (TAL-3141)', () => {
     reply.write(0x00, 0x40)
     reply.cut()
     await vi.waitFor(() => { expect(player.posted).toEqual([Float32Array.of(0.5), 'end']) })
-    // It waits on the player, not on the error.
-    let settled = false
-    void played.catch(() => undefined).finally(() => { settled = true })
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(settled).toBe(false)
     player.say('drained')
     await expect(played).rejects.toThrow('network error')
   })

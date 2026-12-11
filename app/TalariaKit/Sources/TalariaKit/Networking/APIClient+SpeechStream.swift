@@ -22,7 +22,11 @@ extension APIClient {
         }
         switch response.statusCode {
         case 200..<204, 205..<300:
-            return .audio(parts, Self.speechFormat(response))
+            guard let format = Self.speechFormat(response) else {
+                task.cancel()
+                return .unsupported
+            }
+            return .audio(parts, format)
         case 401:
             throw APIError.unauthorized
         case 204:
@@ -36,11 +40,12 @@ extension APIClient {
 }
 
 extension APIClient {
-    /// `audio/pcm` with its rate and channels (24 kHz mono unless the headers say otherwise); anything else is MP3.
-    static func speechFormat(_ response: HTTPURLResponse) -> TalkAudioFormat {
+    /// `audio/pcm` at the rate and channel count its headers name, nil when they name none; anything else is MP3.
+    static func speechFormat(_ response: HTTPURLResponse) -> TalkAudioFormat? {
         guard response.mimeType == "audio/pcm" else { return .mp3 }
-        let rate = response.value(forHTTPHeaderField: "X-Audio-Sample-Rate").flatMap(Double.init) ?? 24_000
-        let channels = response.value(forHTTPHeaderField: "X-Audio-Channels").flatMap(Int.init) ?? 1
+        guard let rate = response.value(forHTTPHeaderField: "X-Audio-Sample-Rate").flatMap(Double.init), rate > 0,
+              let channels = response.value(forHTTPHeaderField: "X-Audio-Channels").flatMap(Int.init), channels > 0
+        else { return nil }
         return .pcm(sampleRate: rate, channels: channels)
     }
 }

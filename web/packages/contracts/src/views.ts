@@ -1311,13 +1311,16 @@ export type QuotaChipWindow = z.infer<typeof QuotaChipWindowSchema>
 export const AutoTitleTimingSchema = z.enum(['off', 'on_send', 'after_reply', 'both'])
 export type AutoTitleTiming = z.infer<typeof AutoTitleTimingSchema>
 /** TAL-2852: the Agent's voice conversation timing (`voice.*`, defaults from its `VOICE_DEFAULTS`) for both clients' Talk mode. */
+/** TAL-3141: the `format` a client asks `/api/sessions/{session_id}/speech` for. */
+export const SpeechFormatSchema = z.enum(['pcm', 'mp3'])
+export type SpeechFormat = z.infer<typeof SpeechFormatSchema>
 export const TalkTimingSchema = z.object({
   end_of_speech_ms: z.number().int().nonnegative().describe('Silence that ends a spoken turn, in milliseconds: fixed at 1200 by Talaria, independent of the Agent `voice` block.'),
   barge_in: z.boolean().describe('Speaking while a reply plays stops it: `voice.barge_in` (default true).'),
   barge_in_grace_ms: z.number().int().nonnegative().describe('How long after a reply starts playing speech cannot stop it: `voice.barge_in_grace_seconds` in milliseconds (default 500).'),
   barge_in_threshold_multiplier: z.number().nonnegative().describe('Speech that stops a reply is this many times louder than the room: `voice.barge_in_threshold_multiplier` (default 3.0).'),
   thinking_sound: z.boolean().describe('Play the thinking tone while the Agent works: the `talk_thinking_sound` setting (TAL-2915, default true), independent of the Agent `voice.thinking_sound`.'),
-  speech_format: z.enum(['pcm', 'mp3']).optional().describe('TAL-3141: the `format` Talk mode asks `/api/sessions/{session_id}/speech` for: `pcm` when the profile\'s voice streams over an ElevenLabs websocket, else `mp3` (absent from older servers: `mp3`). The response\'s `Content-Type` still decides how it plays.'),
+  speech_format: SpeechFormatSchema.optional().describe('TAL-3141: the `format` Talk mode asks `/api/sessions/{session_id}/speech` for: `pcm` when the profile\'s voice streams over an ElevenLabs websocket, else `mp3` (absent from older servers: `mp3`). The response\'s `Content-Type` still decides how it plays.'),
 })
 export type TalkTiming = z.infer<typeof TalkTimingSchema>
 export const SettingsSchema = z.looseObject({

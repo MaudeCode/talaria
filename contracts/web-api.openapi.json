@@ -193021,9 +193021,13 @@
             "name": "format",
             "in": "query",
             "required": false,
-            "description": "TAL-3141: `mp3` (default) or `pcm`. With `pcm`, a voice that speaks over an ElevenLabs websocket streams raw PCM (`audio/pcm`); every other voice, and a websocket that failed before its audio, still answers MP3 (`audio/mpeg`), so the client plays whichever `Content-Type` names. Web Talk mode sends it when the `talk.speech_format` setting is `pcm`; the App always does. A voice turn's websocket opens at its admission in PCM, so a `pcm` request adopts it and an `mp3` one opens its own. Any other value is refused with 400.",
+            "description": "TAL-3141: `mp3` (default) or `pcm`. With `pcm`, a voice that speaks over an ElevenLabs websocket streams raw PCM (`audio/pcm`); every other voice, and a websocket that failed before its audio, still answers MP3 (`audio/mpeg`), so the client plays whichever `Content-Type` names. Web Talk mode sends it when the `talk.speech_format` setting is `pcm` and the browser has AudioWorklet; the App always does. A voice turn's websocket opens at its admission in PCM, so a `pcm` request adopts it and an `mp3` one opens its own. Any other value is refused with 400.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "pcm",
+                "mp3"
+              ]
             }
           }
         ],
