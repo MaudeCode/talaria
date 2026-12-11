@@ -179,14 +179,18 @@ struct ServerSettingsSections: View {
                             }
                         }
                         if let value = settings.agentUpdateChannel {
+                            // TAL-3126: render server-owned channels; older servers omit agent_update_channels and offer Stable/Experimental.
+                            let channels = settings.agentUpdateChannels ?? ["stable", "experimental"]
                             SettingsPickerRow(
                                 title: SettingsIndex.systemAgentChannel.title, systemImage: "cpu",
                                 selection: binding(\.agentUpdateChannel, value, store.setAgentUpdateChannel),
                                 accessibilityIdentifier: "settings-system-agent-channel", usesSegmentedControl: true, labelsSegmentedControl: true
                             ) {
-                                Text("Stable").tag("stable")
-                                Text("Experimental").tag("experimental")
+                                ForEach(channels, id: \.self) { channel in
+                                    Text(channelTitle(channel)).tag(channel)
+                                }
                             }
+                            .disabled(settings.agentChannelSelectable == false)
                         }
                         if let value = settings.ignoreAgentUpdates {
                             toggle(SettingsIndex.systemIgnoreAgentUpdates.titleResource, "bell.slash", \.ignoreAgentUpdates, value,
@@ -306,6 +310,8 @@ struct ServerSettingsSections: View {
         switch channel {
         case "stable": String(localized: "Stable")
         case "nightly": String(localized: "Nightly")
+        case "canary": String(localized: "Canary")
+        case "main": String(localized: "Main")
         case "experimental": String(localized: "Experimental")
         default: channel
         }

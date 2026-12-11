@@ -396,8 +396,54 @@ final class ServerSettingsStoreTests: XCTestCase {
         XCTAssertEqual(posts.value, 1)
     }
 
+    /// TAL-3126: Agent update channel writes optimistically, keeps server channel metadata on confirmation, and rolls back on refusal.
+    func testSetAgentUpdateChannelUpdatesOptimisticallyAndRollsBackOnRefusal() async throws {
+        let initial = #"{"agent_update_channel":"stable","agent_update_channels":["stable","canary","main"],"agent_channel_selectable":true}"#
+        let confirmed = #"{"agent_update_channel":"canary","agent_update_channels":["stable","canary","main"],"agent_channel_selectable":true}"#
+        let writes = DeferredRequests()
+        let firstWrite = expectation(description: "First agent channel POST arrived")
+        let secondWrite = expectation(description: "Second agent channel POST arrived")
+        let model = store { request in
+            switch (request.request.httpMethod, request.request.url?.path) {
+            case ("GET", "/api/settings"): request.complete(withJSON: initial)
+            case ("POST", "/api/settings"):
+                let count = writes.append(request)
+                if count == 1 { firstWrite.fulfill() } else if count == 2 { secondWrite.fulfill() }
+            default: request.complete(withJSON: "{}", statusCode: 404)
+            }
+        }
+        await model.loadIfNeeded()
+        XCTAssertEqual(model.settings?.agentUpdateChannel, "stable")
+        XCTAssertEqual(model.settings?.agentUpdateChannels, ["stable", "canary", "main"])
+        XCTAssertEqual(model.settings?.agentChannelSelectable, true)
+
+        let accept = model.setAgentUpdateChannel("canary")
+        XCTAssertEqual(model.settings?.agentUpdateChannel, "canary")
+        await fulfillment(of: [firstWrite], timeout: 10)
+        let firstPost = writes.request(at: 0)
+        firstPost.complete(withJSON: confirmed)
+        await accept.value
+        let firstBody = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(apiTestBodyData(from: firstPost.request)))
+        XCTAssertEqual(firstBody, ["agent_update_channel": "canary"])
+        XCTAssertEqual(model.settings?.agentUpdateChannel, "canary")
+        XCTAssertEqual(model.settings?.agentUpdateChannels, ["stable", "canary", "main"])
+        XCTAssertEqual(model.settings?.agentChannelSelectable, true)
+        XCTAssertNil(model.errorMessage)
+
+        let refuse = model.setAgentUpdateChannel("main")
+        XCTAssertEqual(model.settings?.agentUpdateChannel, "main")
+        await fulfillment(of: [secondWrite], timeout: 10)
+        let secondPost = writes.request(at: 1)
+        secondPost.complete(withJSON: #"{"error":"Agent update channel cannot be changed for this installation."}"#, statusCode: 409)
+        await refuse.value
+        let secondBody = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(apiTestBodyData(from: secondPost.request)))
+        XCTAssertEqual(secondBody, ["agent_update_channel": "main"])
+        XCTAssertEqual(model.settings?.agentUpdateChannel, "canary")
+        XCTAssertNotNil(model.errorMessage)
+    }
+
     func testSettingsDecodeAllMissingNullAndFutureFieldsTolerantly() throws {
-        let full = #"{"agent_approvals":false,"compression_prepare_ahead":true,"x_search_provider":"xai-oauth","max_tokens":null,"auto_title_timing":"after_reply","auto_title_refresh_every":"20","check_for_updates":true,"auto_apply_updates":false,"summarize_updates_automatically":true,"update_channel":"nightly","update_channels":["experimental","stable","nightly"],"agent_update_channel":"experimental","ignore_agent_updates":false,"continue_interrupted_chats":true,"future":{}}"#
+        let full = #"{"agent_approvals":false,"compression_prepare_ahead":true,"x_search_provider":"xai-oauth","max_tokens":null,"auto_title_timing":"after_reply","auto_title_refresh_every":"20","check_for_updates":true,"auto_apply_updates":false,"summarize_updates_automatically":true,"update_channel":"nightly","update_channels":["experimental","stable","nightly"],"agent_update_channel":"canary","agent_update_channels":["stable","canary","main"],"agent_channel_selectable":false,"ignore_agent_updates":false,"continue_interrupted_chats":true,"future":{}}"#
         let settings = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(full.utf8))
         XCTAssertEqual(settings.agentApprovals, false)
         XCTAssertEqual(settings.compressionPrepareAhead, true)
@@ -418,7 +464,13 @@ final class ServerSettingsStoreTests: XCTestCase {
         XCTAssertEqual(settings.summarizeUpdatesAutomatically, true)
         XCTAssertEqual(settings.updateChannel, "nightly")
         XCTAssertEqual(settings.updateChannels, ["experimental", "stable", "nightly"])
-        XCTAssertEqual(settings.agentUpdateChannel, "experimental")
+        XCTAssertEqual(settings.agentUpdateChannel, "canary")
+        XCTAssertEqual(settings.agentUpdateChannels, ["stable", "canary", "main"])
+        XCTAssertEqual(settings.agentChannelSelectable, false)
+        // TAL-3126: selectable=true decodes cleanly, and wrong JSON types fail the validated response.
+        XCTAssertEqual(try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"agent_channel_selectable":true}"#.utf8)).agentChannelSelectable, true)
+        XCTAssertThrowsError(try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"agent_update_channels":42}"#.utf8)))
+        XCTAssertThrowsError(try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"agent_channel_selectable":"true"}"#.utf8)))
         XCTAssertEqual(settings.ignoreAgentUpdates, false)
         XCTAssertEqual(settings.continueInterruptedChats, true)
         XCTAssertNil(settings.maxTokens)
@@ -432,6 +484,8 @@ final class ServerSettingsStoreTests: XCTestCase {
             XCTAssertNil(absent.compressionPrepareAhead)
             XCTAssertNil(absent.xSearchProvider)
             XCTAssertNil(absent.updateChannels)
+            XCTAssertNil(absent.agentUpdateChannels)
+            XCTAssertNil(absent.agentChannelSelectable)
             XCTAssertNil(absent.maxTokens)
             XCTAssertEqual(absent.hasMaxTokens, json != "{}")
         }

@@ -1068,6 +1068,95 @@ final class SettingsPlacementHostedTests: XCTestCase {
         XCTAssertEqual(order.sorted { tops[$0, default: 0] < tops[$1, default: 0] }, order)
     }
 
+    private func hostAgentChannelSection(
+        payload: String,
+        onPost: (@Sendable (DeferredMockURLProtocol) -> Void)? = nil
+    ) async throws -> (window: UIWindow, store: ServerSettingsStore, control: UISegmentedControl) {
+        let store = ServerSettingsStore(client: deferredClient { request in
+            switch (request.request.httpMethod, request.request.url?.path) {
+            case ("GET", "/api/settings"):
+                request.complete(withJSON: payload)
+            case ("POST", "/api/settings"):
+                if let onPost { onPost(request) }
+                else { request.complete(withJSON: payload) }
+            case ("GET", "/api/toolsets/defaults"):
+                request.complete(withJSON: #"{"toolsets":[],"selected_toolsets":[]}"#)
+            default:
+                request.complete(withJSON: "{}", statusCode: 404)
+            }
+        })
+        await store.loadIfNeeded()
+        let window = try hostWindow(NavigationStack {
+            SettingsCategoryPage(category: .system) {
+                ServerSettingsSections(page: .updates)
+            }
+            .environment(store)
+        }, size: HostedSize.phone)
+        var segmented: UISegmentedControl?
+        let ready = await awaitCondition {
+            guard HostedAccessibility.element(in: window, identifier: SettingsIndex.systemAgentChannel.id) != nil else {
+                return false
+            }
+            segmented = window.firstView(ofType: UISegmentedControl.self)
+            return segmented != nil
+        }
+        XCTAssertTrue(ready, "Agent channel segmented control must render")
+        return (window, store, try XCTUnwrap(segmented))
+    }
+
+    /// TAL-3126: Agent channel renders the server's ordered channels (Stable, Canary, Main) and writes the selected channel.
+    func testAgentUpdateChannelsRenderServerOrderAndWriteSelection() async throws {
+        let posted = LockedTestValue<[String: String]?>(nil)
+        let saved = expectation(description: "Agent channel POST reached server")
+        let initial = #"{"agent_update_channel":"stable","agent_update_channels":["stable","canary","main"],"agent_channel_selectable":true}"#
+        let updated = #"{"agent_update_channel":"canary","agent_update_channels":["stable","canary","main"],"agent_channel_selectable":true}"#
+        let (window, store, control) = try await hostAgentChannelSection(payload: initial) { request in
+            if let data = apiTestBodyData(from: request.request) {
+                posted.value = try? JSONDecoder().decode([String: String].self, from: data)
+            }
+            request.complete(withJSON: updated)
+            saved.fulfill()
+        }
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        let titles = (0..<control.numberOfSegments).compactMap { control.titleForSegment(at: $0) }
+        XCTAssertEqual(titles, ["Stable", "Canary", "Main"])
+        XCTAssertTrue(control.isEnabled)
+        XCTAssertEqual(control.selectedSegmentIndex, 0)
+
+        control.selectedSegmentIndex = 1
+        control.sendActions(for: .valueChanged)
+        await fulfillment(of: [saved], timeout: 10)
+        await store.settleWrites()
+
+        XCTAssertEqual(posted.value, ["agent_update_channel": "canary"])
+        XCTAssertEqual(store.settings?.agentUpdateChannel, "canary")
+        attachHostedScreenshot(window, name: "settings-agent-channels-selectable")
+    }
+
+    /// TAL-3126: Agent channel disables its picker when the server marks the installation not selectable.
+    func testAgentUpdateChannelDisablesPickerWhenServerMarksItNotSelectable() async throws {
+        let payload = #"{"agent_update_channel":"stable","agent_update_channels":["stable","canary","main"],"agent_channel_selectable":false}"#
+        let (window, _, control) = try await hostAgentChannelSection(payload: payload)
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        let titles = (0..<control.numberOfSegments).compactMap { control.titleForSegment(at: $0) }
+        XCTAssertEqual(titles, ["Stable", "Canary", "Main"])
+        XCTAssertFalse(control.isEnabled, "Picker must be disabled when agent_channel_selectable is false")
+        attachHostedScreenshot(window, name: "settings-agent-channels-disabled")
+    }
+
+    /// TAL-3126: Older servers that omit agent_update_channels keep the Stable / Experimental fallback.
+    func testAgentUpdateChannelFallsBackToStableAndExperimentalOnOlderServers() async throws {
+        let payload = #"{"agent_update_channel":"stable"}"#
+        let (window, _, control) = try await hostAgentChannelSection(payload: payload)
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        let titles = (0..<control.numberOfSegments).compactMap { control.titleForSegment(at: $0) }
+        XCTAssertEqual(titles, ["Stable", "Experimental"])
+        XCTAssertTrue(control.isEnabled)
+    }
+
     func testDefaultModelPickerUsesSettingsNavigationAndKeepsSelection() async throws {
         let fixture = try FixtureApp(for: self)
         let window = try await hostDefaultModelPicker(fixture: fixture)

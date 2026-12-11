@@ -52,6 +52,10 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
     /// TAL-2336: Live Activities and push alerts name a call's target, app and outcome text; nil from an older server.
     public internal(set) var activityCallDetails: Bool?
     public let updateChannels: [String]?
+    /// TAL-3126: the Hermes Agent update channels the server offers, in display order; nil from an older server.
+    public let agentUpdateChannels: [String]?
+    /// TAL-3126: whether this installation can change the Hermes Agent update channel; nil from an older server.
+    public let agentChannelSelectable: Bool?
     public let hasMaxTokens: Bool
     /// TAL-2852: the Agent's Talk mode timing; nil from an older server, which Talk mode reads as the Agent defaults.
     public internal(set) var talk: TalkTiming?
@@ -69,7 +73,7 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case agentApprovals, compressionPrepareAhead, xSearchProvider, autoTitleTiming, autoTitleRefreshEvery, autoApplyUpdates
-        case summarizeUpdatesAutomatically, updateChannel, agentUpdateChannel, ignoreAgentUpdates, updateChannels, continueInterruptedChats
+        case summarizeUpdatesAutomatically, updateChannel, agentUpdateChannel, agentUpdateChannels, agentChannelSelectable, ignoreAgentUpdates, updateChannels, continueInterruptedChats
         case activityCallDetails, liveActivityCurrentTool
         case botName
         case webuiVersion
@@ -105,6 +109,8 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
             toolCallSettings[setting] = switches.decodeLossyBoolIfPresent(forKey: SettingKey(stringValue: setting.decodedKey))
         }
         updateChannels = try? container.decodeIfPresent([String].self, forKey: .updateChannels)
+        agentUpdateChannels = try container.decodeIfPresent([String].self, forKey: .agentUpdateChannels)
+        agentChannelSelectable = try container.decodeIfPresent(Bool.self, forKey: .agentChannelSelectable)
         hasMaxTokens = container.contains(.maxTokens)
         botName = container.decodeLossyStringIfPresent(forKey: .botName)
         webuiVersion = container.decodeLossyStringIfPresent(forKey: .webuiVersion)
