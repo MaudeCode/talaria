@@ -95,6 +95,9 @@ public final class TalkModeController {
     /// Time on the barge-in watch's clock, counted in its ticks.
     @ObservationIgnored private var bargeInTime = Duration.zero
     @ObservationIgnored private var mutedByInterruption = false
+    /// The interruption or lost route that took the audio session, until listening activates it again: nothing the
+    /// user did not ask for plays meanwhile, muted or not (TAL-3135).
+    @ObservationIgnored private var suspendedBy: TalkAudioEvent?
     /// The provider refused the server's voice for good this session, so `POST /api/tts` is not tried again (TAL-3086).
     @ObservationIgnored private var voiceRefused = false
     @ObservationIgnored private var noticedFailures: Set<TalkVoiceFailure> = []
@@ -145,6 +148,7 @@ public final class TalkModeController {
         isPausedForAttention = false
         spokeAttentionNotice = false
         mutedByInterruption = false
+        suspendedBy = nil
         voiceRefused = false
         noticedFailures = []
         notice = nil
@@ -337,7 +341,7 @@ public final class TalkModeController {
 
     @discardableResult
     private func playNextWakeup(checkCapture: Bool = true) -> Bool {
-        guard isActive, Self.waitsForTheUser(state), !isPausedForAttention, !heardSpeech, !wakeups.isEmpty,
+        guard isActive, Self.waitsForTheUser(state), suspendedBy == nil, !isPausedForAttention, !heardSpeech, !wakeups.isEmpty,
               let recognizer, let conversation, !endedByAppLock() else { return false }
         if checkCapture, !isMuted,
            listeningFloor.isVoice(recognizer.talkInputLevel) || !recognizer.talkTranscript.isEmpty { return false }
@@ -593,6 +597,7 @@ public final class TalkModeController {
         } catch {
             return end(.failed(error.localizedDescription))
         }
+        suspendedBy = nil
         let generation = advance()
         work = Task { [weak self] in await self?.listen(generation) }
         state = .listening
@@ -603,15 +608,18 @@ public final class TalkModeController {
         guard isActive else { return }
         switch event {
         case .interruptionBegan, .routeLost:
+            suspendedBy = event
             guard state != .muted else { return }
             // A mute the user chose outlasts the interruption.
             mutedByInterruption = event == .interruptionBegan && !isMuted
             stopForInterruption()
         case .interruptionEnded(let shouldResume):
-            guard state == .muted, mutedByInterruption else { return }
+            guard state == .muted, suspendedBy == .interruptionBegan else { return }
+            let unmutes = mutedByInterruption
             mutedByInterruption = false
             guard shouldResume, !isPausedForAttention else { return }
-            isMuted = false
+            // The session comes back either way; the user's own mute keeps the microphone off.
+            if unmutes { isMuted = false }
             resumeListening()
         }
     }
@@ -735,7 +743,7 @@ public final class TalkModeController {
     }
 
     private var canPlayCheckin: Bool {
-        guard isActive, !isPausedForAttention, let recognizer else { return false }
+        guard isActive, suspendedBy == nil, !isPausedForAttention, let recognizer else { return false }
         if state == .speaking {
             guard let stream = activePlayer as? any TalkStreamingAudioPlaying,
                   !stream.hasBufferedAudio, conversation?.talkTurnIsRunning == true else { return false }

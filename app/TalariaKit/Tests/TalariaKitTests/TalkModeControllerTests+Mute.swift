@@ -85,4 +85,23 @@ extension TalkModeControllerTests {
         XCTAssertEqual(controller.state, .muted)
         XCTAssertEqual(recognizer.startCount, 1)
     }
+
+    /// An interruption took the audio session: a wakeup waits for it to end and a check-in is dropped, so nothing plays
+    /// into the inactive session and Talk mode stays Muted until it resumes.
+    func testAnInterruptionHoldsWakeupsAndCheckinsUntilItEnds() async throws {
+        speech.serverAudio = Data("check-in".utf8)
+        try await startListening()
+        session.send(.interruptionBegan)
+        speech.useLiveStream()
+        receiveWakeup()
+        controller.receiveCheckin(sessionID: "session-1", text: "Still checking.")
+        await drainMainActor()
+        XCTAssertEqual(controller.state, .muted)
+        XCTAssertTrue(speech.openedTurnIDs.isEmpty)
+        XCTAssertTrue(speech.readAloudTexts.isEmpty)
+
+        session.send(.interruptionEnded(shouldResume: true))
+        try await waitUntil { self.speech.openedTurnIDs == ["wake-1"] }
+        XCTAssertEqual(session.activateCount, 2, "the session is back before the wakeup plays")
+    }
 }
