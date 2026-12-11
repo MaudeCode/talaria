@@ -295,6 +295,7 @@
 	"cron_grace_minutes_hint": "Quanto può essere in ritardo un'esecuzione per essere ancora recuperata, da 0 a 1440 minuti. 0 non recupera mai. Vuoto usa metà del periodo della pianificazione. Solo espressioni cron.",
 	"cron_grace_minutes_label": "Finestra di tolleranza (minuti)",
 	"cron_hide_runs": "Nascondi esecuzioni",
+	"cron_job_already_running": "Job già in esecuzione",
 	"cron_job_created": "Job creato",
 	"cron_job_deleted": "Job eliminato",
 	"cron_job_name_placeholder": "Nome job",

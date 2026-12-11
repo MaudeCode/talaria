@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Run now tells you when a task is already running.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

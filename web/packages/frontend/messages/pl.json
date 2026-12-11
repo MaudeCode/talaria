@@ -295,6 +295,7 @@
 	"cron_grace_minutes_hint": "Jak bardzo uruchomienie może się spóźnić, aby nadal zostało nadrobione, od 0 do 1440 minut. 0 nigdy nie nadrabia. Puste pole używa połowy okresu harmonogramu. Tylko wyrażenia cron.",
 	"cron_grace_minutes_label": "Okno tolerancji (minuty)",
 	"cron_hide_runs": "Ukryj uruchomienia",
+	"cron_job_already_running": "Zadanie jest już uruchomione",
 	"cron_job_created": "Utworzono zadanie",
 	"cron_job_deleted": "Zadanie usunięte",
 	"cron_job_name_placeholder": "Nazwa zadania",

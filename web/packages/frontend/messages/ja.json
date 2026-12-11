@@ -269,6 +269,7 @@
 	"cron_grace_minutes_hint": "実行が遅れても追いつける時間（0〜1440 分）。0 は追いつきません。空欄の場合はスケジュール周期の半分を使います。Cron 式のみ。",
 	"cron_grace_minutes_label": "猶予時間（分）",
 	"cron_hide_runs": "実行履歴を隠す",
+	"cron_job_already_running": "ジョブはすでに実行中です",
 	"cron_job_created": "ジョブを作成しました",
 	"cron_job_deleted": "ジョブを削除しました",
 	"cron_job_name_placeholder": "ジョブ名",

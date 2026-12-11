@@ -282,6 +282,7 @@
 	"cron_grace_minutes_hint": "Jak pozdě může spuštění být, aby se ještě dohnalo, od 0 do 1440 minut. 0 nedohání nikdy. Prázdné použije polovinu periody plánu. Jen pro výrazy cron.",
 	"cron_grace_minutes_label": "Okno tolerance (minuty)",
 	"cron_hide_runs": "Skrýt spuštění",
+	"cron_job_already_running": "Úloha už běží",
 	"cron_job_created": "Úloha vytvořena",
 	"cron_job_deleted": "Úloha smazána",
 	"cron_job_name_placeholder": "Název úlohy",

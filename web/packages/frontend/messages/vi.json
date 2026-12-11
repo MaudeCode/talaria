@@ -269,6 +269,7 @@
 	"cron_grace_minutes_hint": "Một lần chạy có thể trễ bao lâu mà vẫn được chạy bù, từ 0 đến 1440 phút. 0 không bao giờ chạy bù. Để trống sẽ dùng một nửa chu kỳ của lịch. Chỉ với biểu thức cron.",
 	"cron_grace_minutes_label": "Thời gian gia hạn (phút)",
 	"cron_hide_runs": "Ẩn lần chạy",
+	"cron_job_already_running": "Job đang chạy",
 	"cron_job_created": "Đã tạo job",
 	"cron_job_deleted": "Đã xóa job",
 	"cron_job_name_placeholder": "Tên job",

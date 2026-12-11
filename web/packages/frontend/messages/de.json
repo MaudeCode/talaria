@@ -259,6 +259,7 @@
 	"cron_grace_minutes_hint": "Wie spät ein Lauf sein darf und trotzdem nachgeholt wird, von 0 bis 1440 Minuten. 0 holt nie nach. Leer verwendet die halbe Periode des Zeitplans. Nur für Cron-Ausdrücke.",
 	"cron_grace_minutes_label": "Toleranzfenster (Minuten)",
 	"cron_hide_runs": "Ausführungen ausblenden",
+	"cron_job_already_running": "Aufgabe läuft bereits.",
 	"cron_job_created": "Aufgabe erstellt.",
 	"cron_job_deleted": "Aufgabe gelöscht.",
 	"cron_job_name_placeholder": "Aufgabenname",

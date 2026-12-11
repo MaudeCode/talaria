@@ -264,6 +264,7 @@
 	"cron_grace_minutes_hint": "Quanto atraso uma execução pode ter e ainda ser recuperada, de 0 a 1440 minutos. 0 nunca recupera. Vazio usa metade do período do agendamento. Apenas expressões cron.",
 	"cron_grace_minutes_label": "Janela de tolerância (minutos)",
 	"cron_hide_runs": "Esconder execuções",
+	"cron_job_already_running": "A tarefa já está em execução",
 	"cron_job_created": "Tarefa criada",
 	"cron_job_deleted": "Tarefa excluída",
 	"cron_job_name_placeholder": "Nome da tarefa",
