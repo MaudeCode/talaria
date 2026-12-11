@@ -7,6 +7,7 @@ ConnectorOperationView
   toolCallId: "call-1"
   owner: nil
   canWake: false
+  cardAction: nil
   targets: Array<Target> (2)
     [0]: Target
       name: "gmail"
@@ -19,6 +20,13 @@ ConnectorOperationView
       actions: Array<Action> (1)
         [0]: TalariaKit.ConnectorOperationView.Action.skip
       envFields: Array<EnvField> (0)
+      action: nil
+      update: nil
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: nil
+      doneState: nil
     [1]: Target
       name: "linear"
       title: "Linear"
@@ -32,6 +40,7 @@ ConnectorOperationView
         env: Array<String> (1)
           [0]: "LINEAR_API_KEY"
         cwd: "/workspace/linear"
+        previousTarget: nil
       actions: Array<Action> (2)
         [0]: TalariaKit.ConnectorOperationView.Action.approve
         [1]: TalariaKit.ConnectorOperationView.Action.skip
@@ -41,6 +50,13 @@ ConnectorOperationView
           label: "API key"
           required: true
           secret: true
+      action: nil
+      update: nil
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: nil
+      doneState: nil
 ## native_connection.view
 ConnectorOperationView
   opId: "op-native"
@@ -52,6 +68,7 @@ ConnectorOperationView
     sessionId: "local-24fa9f4bfead2fe04a0da5932e866e42cbba68160044a1cbbb9285cfcccc3cea"
     authorityEpoch: 1
   canWake: true
+  cardAction: nil
   targets: Array<Target> (5)
     [0]: Target
       name: "gmail"
@@ -64,6 +81,13 @@ ConnectorOperationView
       actions: Array<Action> (1)
         [0]: TalariaKit.ConnectorOperationView.Action.skip
       envFields: Array<EnvField> (0)
+      action: nil
+      update: nil
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: nil
+      doneState: nil
     [1]: Target
       name: "linear"
       title: "Linear"
@@ -77,6 +101,7 @@ ConnectorOperationView
         env: Array<String> (1)
           [0]: "LINEAR_API_KEY"
         cwd: "/workspace/linear"
+        previousTarget: nil
       actions: Array<Action> (2)
         [0]: TalariaKit.ConnectorOperationView.Action.approve
         [1]: TalariaKit.ConnectorOperationView.Action.skip
@@ -86,6 +111,13 @@ ConnectorOperationView
           label: "API key"
           required: true
           secret: true
+      action: nil
+      update: nil
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: nil
+      doneState: nil
     [2]: Target
       name: "notion"
       title: "Notion"
@@ -98,6 +130,13 @@ ConnectorOperationView
         [0]: TalariaKit.ConnectorOperationView.Action.retry
         [1]: TalariaKit.ConnectorOperationView.Action.skip
       envFields: Array<EnvField> (0)
+      action: nil
+      update: nil
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: nil
+      doneState: nil
     [3]: Target
       name: "slack"
       title: "Slack"
@@ -108,6 +147,13 @@ ConnectorOperationView
       launch: nil
       actions: Array<Action> (0)
       envFields: Array<EnvField> (0)
+      action: nil
+      update: nil
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: nil
+      doneState: nil
     [4]: Target
       name: "jira"
       title: "Jira"
@@ -118,3 +164,162 @@ ConnectorOperationView
       launch: nil
       actions: Array<Action> (0)
       envFields: Array<EnvField> (0)
+      action: nil
+      update: nil
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: nil
+      doneState: nil
+## mcp_operations.update
+ConnectorOperationView
+  opId: "op-update"
+  settled: false
+  outcome: nil
+  canContinue: true
+  toolCallId: "call-u"
+  owner: nil
+  canWake: false
+  cardAction: TalariaKit.ConnectorOperationView.DisplayAction.update
+  targets: Array<Target> (2)
+    [0]: Target
+      name: "fs"
+      title: "Fs"
+      kind: "mcp"
+      state: "pending"
+      detail: "Updates existing server \'fs\'"
+      connectUrl: nil
+      launch: Launch
+        kind: "stdio"
+        target: "npx -y @mcp/fs /new"
+        env: Array<String> (1)
+          [0]: "FS_ROOT"
+        cwd: "/work"
+        previousTarget: "npx -y @mcp/fs /old"
+      actions: Array<Action> (2)
+        [0]: TalariaKit.ConnectorOperationView.Action.approve
+        [1]: TalariaKit.ConnectorOperationView.Action.skip
+      envFields: Array<EnvField> (0)
+      action: TalariaKit.ConnectorOperationView.MCPAction.install
+      update: true
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: TalariaKit.ConnectorOperationView.DisplayAction.update
+      doneState: nil
+    [1]: Target
+      name: "search"
+      title: "Search"
+      kind: "mcp"
+      state: "connected"
+      detail: ""
+      connectUrl: nil
+      launch: nil
+      actions: Array<Action> (0)
+      envFields: Array<EnvField> (0)
+      action: TalariaKit.ConnectorOperationView.MCPAction.install
+      update: true
+      disabled: nil
+      removed: nil
+      toolCount: 5
+      displayAction: TalariaKit.ConnectorOperationView.DisplayAction.update
+      doneState: TalariaKit.ConnectorOperationView.DoneState.updated
+## mcp_operations.disable
+ConnectorOperationView
+  opId: "op-disable"
+  settled: false
+  outcome: nil
+  canContinue: true
+  toolCallId: "call-d"
+  owner: nil
+  canWake: false
+  cardAction: TalariaKit.ConnectorOperationView.DisplayAction.disable
+  targets: Array<Target> (2)
+    [0]: Target
+      name: "fs"
+      title: "Fs"
+      kind: "mcp"
+      state: "pending"
+      detail: ""
+      connectUrl: nil
+      launch: Launch
+        kind: "stdio"
+        target: "npx -y @mcp/fs /new"
+        env: Array<String> (0)
+        cwd: nil
+        previousTarget: nil
+      actions: Array<Action> (2)
+        [0]: TalariaKit.ConnectorOperationView.Action.approve
+        [1]: TalariaKit.ConnectorOperationView.Action.skip
+      envFields: Array<EnvField> (0)
+      action: TalariaKit.ConnectorOperationView.MCPAction.disable
+      update: nil
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: TalariaKit.ConnectorOperationView.DisplayAction.disable
+      doneState: nil
+    [1]: Target
+      name: "old"
+      title: "Old"
+      kind: "mcp"
+      state: "connected"
+      detail: ""
+      connectUrl: nil
+      launch: nil
+      actions: Array<Action> (0)
+      envFields: Array<EnvField> (0)
+      action: TalariaKit.ConnectorOperationView.MCPAction.disable
+      update: nil
+      disabled: true
+      removed: nil
+      toolCount: nil
+      displayAction: TalariaKit.ConnectorOperationView.DisplayAction.disable
+      doneState: TalariaKit.ConnectorOperationView.DoneState.disabled
+## mcp_operations.remove
+ConnectorOperationView
+  opId: "op-remove"
+  settled: false
+  outcome: nil
+  canContinue: true
+  toolCallId: "call-r"
+  owner: nil
+  canWake: false
+  cardAction: TalariaKit.ConnectorOperationView.DisplayAction.remove
+  targets: Array<Target> (2)
+    [0]: Target
+      name: "fs"
+      title: "Fs"
+      kind: "mcp"
+      state: "pending"
+      detail: ""
+      connectUrl: nil
+      launch: nil
+      actions: Array<Action> (2)
+        [0]: TalariaKit.ConnectorOperationView.Action.approve
+        [1]: TalariaKit.ConnectorOperationView.Action.skip
+      envFields: Array<EnvField> (0)
+      action: TalariaKit.ConnectorOperationView.MCPAction.remove
+      update: nil
+      disabled: nil
+      removed: nil
+      toolCount: nil
+      displayAction: TalariaKit.ConnectorOperationView.DisplayAction.remove
+      doneState: nil
+    [1]: Target
+      name: "gone"
+      title: "Gone"
+      kind: "mcp"
+      state: "connected"
+      detail: ""
+      connectUrl: nil
+      launch: nil
+      actions: Array<Action> (0)
+      envFields: Array<EnvField> (0)
+      action: TalariaKit.ConnectorOperationView.MCPAction.remove
+      update: nil
+      disabled: nil
+      removed: true
+      toolCount: nil
+      displayAction: TalariaKit.ConnectorOperationView.DisplayAction.remove
+      doneState: TalariaKit.ConnectorOperationView.DoneState.removed

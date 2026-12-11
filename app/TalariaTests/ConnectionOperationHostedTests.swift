@@ -33,6 +33,25 @@ final class ConnectionOperationHostedTests: XCTestCase {
         )
     }
 
+    private func hostMCPOperation(
+        _ name: String,
+        _ edit: (inout [String: Any]) -> Void = { _ in },
+        running: Set<String> = [],
+        error: String? = nil,
+        onDismiss: @escaping () -> Void = {},
+        onMove: @escaping (Sent) -> Void = { _ in }
+    ) throws -> UIWindow {
+        try hostWindow(
+            ConnectionOperationContent(
+                operation: try mcpOperation(name, edit),
+                runningTargets: running,
+                errorMessage: error,
+                onMove: { onMove(Sent(move: $0, env: $1)) },
+                onDismiss: onDismiss
+            )
+        )
+    }
+
     func testEveryTargetStateRendersWithItsServerMoves() throws {
         let window = try hostOperation()
         for label in ["Connect Apps", "Continue", "Gmail, Waiting for authorization", "Authorize Gmail", "Skip Gmail",
@@ -141,15 +160,122 @@ final class ConnectionOperationHostedTests: XCTestCase {
         XCTAssertNotNil(HostedAccessibility.element(in: without, label: "Approve Linear"), "The row is the same without it")
     }
 
+    /// TAL-3117: an MCP update renders the server's action title, update button, previous-target diff, and settled tool count.
+    func testMCPUpdateShowsActionTitleDiffButtonAndToolCount() throws {
+        var moves: [Sent] = []
+        let window = try hostMCPOperation("update", onMove: { moves.append($0) })
+        for label in [
+            "Update MCP servers",
+            "Fs, Starting",
+            "Updates existing server 'fs'",
+            "Runs: npx -y @mcp/fs /new",
+            "Previously: npx -y @mcp/fs /old",
+            "Working dir: /work",
+            "Env: FS_ROOT",
+            "Update Fs",
+            "Skip Fs",
+            "Search, Updated · 5 tools",
+        ] {
+            XCTAssertNotNil(HostedAccessibility.element(in: window, label: label), "\(label): \(HostedAccessibility.labels(in: window))")
+        }
+        XCTAssertNil(HostedAccessibility.element(in: window, label: "Approve Fs"))
+        HostedAccessibility.activate(try XCTUnwrap(HostedAccessibility.element(in: window, label: "Update Fs")))
+        XCTAssertEqual(moves, [Sent(move: .row(.approve, target: "fs"), env: nil)])
+        attachHostedScreenshot(window, name: "connection-mcp-update")
+    }
+
+    /// TAL-3117: an MCP disable renders the server's disable heading, button, and settled done state.
+    func testMCPDisableShowsActionTitleButtonAndDoneState() throws {
+        let window = try hostMCPOperation("disable")
+        for label in [
+            "Disable MCP servers",
+            "Fs, Starting",
+            "Runs: npx -y @mcp/fs /new",
+            "Disable Fs",
+            "Skip Fs",
+            "Old, Disabled",
+        ] {
+            XCTAssertNotNil(HostedAccessibility.element(in: window, label: label), "\(label): \(HostedAccessibility.labels(in: window))")
+        }
+        XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "Previously:").isEmpty)
+        attachHostedScreenshot(window, name: "connection-mcp-disable")
+    }
+
+    /// TAL-3117: an MCP remove renders its action copy and shows no launch lines for the server's null-launch removal payload.
+    func testMCPRemoveShowsActionTitleButtonDoneStateAndHidesLaunch() throws {
+        let window = try hostMCPOperation("remove")
+        for label in [
+            "Remove MCP servers",
+            "Fs, Starting",
+            "Remove Fs",
+            "Skip Fs",
+            "Gone, Removed",
+        ] {
+            XCTAssertNotNil(HostedAccessibility.element(in: window, label: label), "\(label): \(HostedAccessibility.labels(in: window))")
+        }
+        XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "Runs:").isEmpty)
+        XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "Connects to:").isEmpty)
+        attachHostedScreenshot(window, name: "connection-mcp-remove")
+    }
+
+    /// TAL-3117: install copy, singular tool count, and settled MCP outcome headings follow server fields; legacy payloads keep Connect Apps.
+    func testMCPInstallAndSettledOutcomeShowSingularToolCountAndLocalizedTitle() throws {
+        let install = try hostMCPOperation("update", { view in
+            view["card_action"] = "install"
+            var targets = (view["targets"] as? [[String: Any]]) ?? []
+            targets[0]["detail"] = ""
+            targets[0]["update"] = false
+            targets[0]["display_action"] = "install"
+            if var launch = targets[0]["launch"] as? [String: Any] {
+                launch["previous_target"] = NSNull()
+                targets[0]["launch"] = launch
+            }
+            targets[1]["update"] = false
+            targets[1]["display_action"] = "install"
+            targets[1]["done_state"] = "installed"
+            targets[1]["tool_count"] = 1
+            view["targets"] = targets
+        })
+        for label in ["Add MCP servers", "Install Fs", "Search, Installed · 1 tool"] {
+            XCTAssertNotNil(HostedAccessibility.element(in: install, label: label), "\(label): \(HostedAccessibility.labels(in: install))")
+        }
+        XCTAssertTrue(HostedAccessibility.elements(in: install, labelContaining: "Previously:").isEmpty)
+        attachHostedScreenshot(install, name: "connection-mcp-install")
+        install.isHidden = true
+
+        let settledRemove = try hostMCPOperation("remove", { view in
+            view["settled"] = true
+            view["outcome"] = "connected"
+            view["can_continue"] = false
+            view["targets"] = (view["targets"] as? [[String: Any]])?.map { target in
+                target.merging(["actions": [], "state": "connected", "done_state": "removed"]) { $1 }
+            }
+        })
+        XCTAssertNotNil(HostedAccessibility.element(in: settledRemove, label: "Removed"), "\(HostedAccessibility.labels(in: settledRemove))")
+    }
+
     private func operation(_ edit: (inout [String: Any]) -> Void) throws -> ConnectorOperationView {
-        // app/TalariaTests/<file> -> repository root
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("contracts/fixtures/connectors.json"))) as? [String: Any])
-        var view = try XCTUnwrap((fixture["native_connection"] as? [String: Any])?["view"] as? [String: Any])
+        var view = try XCTUnwrap((try connectorsFixture()["native_connection"] as? [String: Any])?["view"] as? [String: Any])
         edit(&view)
+        return try decodeOperation(view)
+    }
+
+    private func mcpOperation(_ name: String, _ edit: (inout [String: Any]) -> Void) throws -> ConnectorOperationView {
+        var view = try XCTUnwrap((try connectorsFixture()["mcp_operations"] as? [String: Any])?[name] as? [String: Any])
+        edit(&view)
+        return try decodeOperation(view)
+    }
+
+    private func decodeOperation(_ view: [String: Any]) throws -> ConnectorOperationView {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(ConnectorOperationView.self, from: JSONSerialization.data(withJSONObject: view))
+    }
+
+    private func connectorsFixture() throws -> [String: Any] {
+        // app/TalariaTests/<file> -> repository root
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("contracts/fixtures/connectors.json"))) as? [String: Any])
     }
 
     private func textFields(in view: UIView) -> [UITextField] {

@@ -16,6 +16,15 @@ extension ChatViewModelSendTests {
         return String(decoding: try JSONSerialization.data(withJSONObject: view), as: UTF8.self)
     }
 
+    /// One recorded MCP operation view from `contracts/fixtures/connectors.json`'s `mcp_operations`, with `edit` applied.
+    private static func mcpViewJSON(_ key: String, edit: (inout [String: Any]) -> Void = { _ in }) throws -> String {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("connectors")) as? [String: Any])
+        let operations = try XCTUnwrap(fixture["mcp_operations"] as? [String: Any])
+        var view = try XCTUnwrap(operations[key] as? [String: Any])
+        edit(&view)
+        return String(decoding: try JSONSerialization.data(withJSONObject: view), as: UTF8.self)
+    }
+
     /// `view` after the owner settled it.
     private static func settledJSON() throws -> String {
         try viewJSON { view in
@@ -134,6 +143,57 @@ extension ChatViewModelSendTests {
             view["targets"] = (view["targets"] as? [[String: Any]])?.map { $0.filter { $0.key != "launch" } }
         }
         XCTAssertNil(try APIClient.responseDecoder().decode(ConnectorOperationView.self, from: Data(older.utf8)).targets[1].launch)
+    }
+
+    func testMCPOperationFieldsDecodeFromSharedFixturesAndOmitCleanlyOnLegacyPayloads() throws {
+        let update = try APIClient.responseDecoder().decode(ConnectorOperationView.self, from: Data(Self.mcpViewJSON("update").utf8))
+        XCTAssertEqual(update.cardAction, .update)
+        XCTAssertEqual(update.targets[0].action, .install)
+        XCTAssertEqual(update.targets[0].update, true)
+        XCTAssertEqual(update.targets[0].displayAction, .update)
+        XCTAssertNil(update.targets[0].doneState)
+        XCTAssertNil(update.targets[0].toolCount)
+        XCTAssertEqual(update.targets[0].launch?.previousTarget, "npx -y @mcp/fs /old")
+        XCTAssertEqual(update.targets[1].doneState, .updated)
+        XCTAssertEqual(update.targets[1].toolCount, 5)
+
+        let disable = try APIClient.responseDecoder().decode(ConnectorOperationView.self, from: Data(Self.mcpViewJSON("disable").utf8))
+        XCTAssertEqual(disable.cardAction, .disable)
+        XCTAssertEqual(disable.targets[0].action, .disable)
+        XCTAssertEqual(disable.targets[0].displayAction, .disable)
+        XCTAssertNil(disable.targets[0].launch?.previousTarget)
+        XCTAssertEqual(disable.targets[1].disabled, true)
+        XCTAssertEqual(disable.targets[1].doneState, .disabled)
+
+        let remove = try APIClient.responseDecoder().decode(ConnectorOperationView.self, from: Data(Self.mcpViewJSON("remove").utf8))
+        XCTAssertEqual(remove.cardAction, .remove)
+        XCTAssertEqual(remove.targets[0].action, .remove)
+        XCTAssertEqual(remove.targets[0].displayAction, .remove)
+        XCTAssertNil(remove.targets[0].launch)
+        XCTAssertEqual(remove.targets[1].removed, true)
+        XCTAssertEqual(remove.targets[1].doneState, .removed)
+
+        // Optimistic skip keeps cardAction and target identity metadata while clearing launch, doneState, and toolCount.
+        var state = ConnectionOperationState(sessionID: "s-1", confirmed: update)
+        state.inFlight.insert(.row(.skip, target: "fs"))
+        XCTAssertEqual(state.displayed.cardAction, .update)
+        XCTAssertEqual(state.displayed.targets[0].state, "skipped")
+        XCTAssertEqual(state.displayed.targets[0].displayAction, .update)
+        XCTAssertNil(state.displayed.targets[0].launch)
+        XCTAssertNil(state.displayed.targets[0].doneState)
+        XCTAssertNil(state.displayed.targets[0].toolCount)
+
+        // Legacy server payloads omit all TAL-3116 additive fields and decode with nil defaults.
+        let legacy = try APIClient.responseDecoder().decode(ConnectorOperationView.self, from: Data(Self.viewJSON().utf8))
+        XCTAssertNil(legacy.cardAction)
+        XCTAssertNil(legacy.targets[1].launch?.previousTarget)
+        XCTAssertNil(legacy.targets[1].action)
+        XCTAssertNil(legacy.targets[1].update)
+        XCTAssertNil(legacy.targets[1].disabled)
+        XCTAssertNil(legacy.targets[1].removed)
+        XCTAssertNil(legacy.targets[1].toolCount)
+        XCTAssertNil(legacy.targets[1].displayAction)
+        XCTAssertNil(legacy.targets[1].doneState)
     }
 
     func testAttachRestoresOneOperationAndEachUpdateReplacesIt() async throws {

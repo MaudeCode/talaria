@@ -237,6 +237,7 @@ struct ClarificationRequestContent: View {
 struct PendingInputButton: View {
     let title: String
     var accessibilityLabel: String? = nil
+    var role: ButtonRole? = nil
     var isBusy = false
     var isDisabled = false
     let action: () -> Void
@@ -244,7 +245,7 @@ struct PendingInputButton: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        Button(action: action) {
+        Button(role: role, action: action) {
             HStack(spacing: 6) {
                 if isBusy { ProgressView().controlSize(.small) }
                 Text(title)
@@ -253,7 +254,7 @@ struct PendingInputButton: View {
             .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
-            .foregroundStyle(isDisabled ? Color.secondary : Color.primary)
+            .foregroundStyle(foregroundColor)
             .choiceButtonSurface(reduceTransparency: reduceTransparency)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
@@ -261,6 +262,11 @@ struct PendingInputButton: View {
         .disabled(isDisabled)
         .accessibilityLabel(accessibilityLabel ?? title)
         .accessibilityValue(isBusy ? String(localized: "In progress") : "")
+    }
+
+    private var foregroundColor: Color {
+        if isDisabled { return .secondary }
+        return role == .destructive ? .red : .primary
     }
 }
 
