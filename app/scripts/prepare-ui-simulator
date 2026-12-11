@@ -5,8 +5,10 @@
 # (scripts/ready-simulator-documents, TAL-751). The introduction takes the first software keyboard
 # down, and the composer collapses with it, on every freshly booted simulator (TAL-668); iOS 27 records it under
 # TextInput's DidShowContinuousPathIntroduction preference. --keyboard-only does just that, for a simulator whose
-# tests need no notifications, photos or document picker. --without-notifications skips only the notification wait,
-# for hosted tests that never wait on the notification server (ci/hosted-test-shard prepare-options, TAL-2352).
+# tests need no notifications, photos or document picker. --without-notifications still probes the notification server
+# on a best-effort basis so every freshly booted simulator restarts a hung dasd and unblocks SpringBoard (avoiding late
+# 1.8-2.9 GB SimRenderServer bursts mid-shard, TAL-3148), while continuing if the probe fails or times out because none
+# of the shard's tests wait on notifications (ci/hosted-test-shard prepare-options, TAL-2352).
 # Usage: scripts/prepare-ui-simulator [--keyboard-only | --without-notifications] <simulator-udid>
 
 set -euo pipefail
@@ -24,10 +26,12 @@ simulator_id=$1
 scripts=$(cd "$(dirname "$(realpath "$0")")" && pwd -P)
 
 prepare_step() {
-    local name=$1 started=$SECONDS exit_status=0 budget=60
+    local name=$1 started=$SECONDS exit_status=0 budget=60 best_effort=false
     # Ten hosted shards needed 13 to 46 s here while their probe was still cut short after 5 s (TAL-2352); twice the
     # slowest, for a runner that is starved by its own build download.
-    [[ "$name" == notifications ]] && budget=90
+    [[ "$name" == notifications ]] && budget=${PREPARE_NOTIFICATIONS_BUDGET:-90}
+    [[ "$name" == photo ]] && best_effort=true
+    [[ "$name" == notifications && "$notifications" == false ]] && best_effort=true
     # An absolute epoch deadline for the Python supervisor; EPOCHREALTIME needs bash 5.
     local now=$EPOCHREALTIME
     local deadline="$(( ${now%[.,]*} + budget )).${now#*[.,]}"
@@ -35,7 +39,7 @@ prepare_step() {
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') $name start elapsed=0s"
     if [[ "$name" == notifications || "$name" == photo ]]; then
         # Hosted timing exceeded 60s in these clients; include their cleanup in the same budget.
-        python3 - "$deadline" "$budget" "$name" "$@" <<'PYTHON' || exit_status=$?
+        python3 - "$deadline" "$budget" "$name" "$best_effort" "$@" <<'PYTHON' || exit_status=$?
 import os
 import signal
 import subprocess
@@ -45,7 +49,8 @@ import time
 deadline = float(sys.argv[1])
 budget = sys.argv[2]
 step = sys.argv[3]
-process = subprocess.Popen(sys.argv[4:], start_new_session=True)
+best_effort = sys.argv[4] == "true"
+process = subprocess.Popen(sys.argv[5:], start_new_session=True)
 
 def signal_clients(signum):
     try:
@@ -63,11 +68,15 @@ try:
     try:
         # Reserve the final second of the budget for helper/probe cleanup.
         exit_status = process.wait(timeout=max(0, deadline - time.time() - 1))
+        if exit_status != 0 and step == "notifications" and best_effort:
+            print(f"{step} failed with status {exit_status}; continuing without required notifications.", file=sys.stderr)
+            exit_status = 0
     except subprocess.TimeoutExpired:
         unready = ": SpringBoard's notification server never answered the probe push" if step == "notifications" else ""
         print(f"{step} timed out ({budget}-second budget including cleanup){unready}.", file=sys.stderr)
-        # Hosted tests inject image bytes; the library asset only warms Photos. Readiness remains mandatory.
-        exit_status = 0 if step == "photo" else 124
+        # Hosted tests inject image bytes (photo) and --without-notifications shards only warm SpringBoard/dasd;
+        # notification readiness remains mandatory otherwise.
+        exit_status = 0 if best_effort else 124
 finally:
     signal_clients(signal.SIGTERM)
     try:
@@ -90,9 +99,8 @@ prepare_step keyboard xcrun simctl spawn "$simulator_id" defaults write com.appl
 # The successful keyboard spawn just verified this simulator is running; do not repeat its boot wait. No reboot here:
 # beside the hosted build download it restarts the server's own startup on the same busy runner (TAL-2352). A hosted
 # shard whose notifications never answer gets its reboot from the guarded launch instead (scripts/xctest-launch,
-# TAL-2469), once the download is over.
-if [[ "$notifications" == true ]]; then
-    prepare_step notifications "$scripts/ready-simulator-notifications" --already-booted "$simulator_id"
-fi
+# TAL-2469), once the download is over. Even --without-notifications shards run this probe best-effort so a hung dasd
+# restarts right after boot rather than bursting SimRenderServer mid-shard (TAL-3148).
+prepare_step notifications "$scripts/ready-simulator-notifications" --already-booted "$simulator_id"
 prepare_step photo "$scripts/seed-simulator-photo" "$simulator_id"
 prepare_step documents "$scripts/ready-simulator-documents" "$simulator_id"

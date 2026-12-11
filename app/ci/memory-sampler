@@ -81,9 +81,14 @@ summary() {
 # The iPhone Duo's render server bursts twice: once before its shard's first launch, and again 7 to 15 minutes after
 # the boot, which stalled the host for about three minutes and two tests that take 10 to 16 s took 44 to 48 s (main
 # runs 45084666213 and 45113702525, TAL-2708). With `fresh`, only a burst this wait sees counts: its footprint over
-# 1 GB, or its lifetime peak 512 MB past the one the wait began with.
+# 1 GB, or its lifetime peak 512 MB past the one the wait began with. If a burst is already in progress when CAP_SECONDS
+# expires (peak crossed the burst threshold while footprint is still >= 400 MB, as in main run 48681331989), wait up
+# to MEMORY_SETTLE_DRAIN_SECONDS (default 180 s when CAP_SECONDS > 0) for it to drain instead of launching tests
+# mid-burst (TAL-3148).
 settle() {
   local cap=$1 fresh=${2:-} start=${SECONDS} processes current=0 peak=0 baseline=-1 burst=0
+  local drain=${MEMORY_SETTLE_DRAIN_SECONDS:-180}
+  (( cap > 0 )) || drain=0
   while true; do
     processes=$(processes)
     current=$(megabytes "$(awk '$2 == "SimRenderServer" { print $3; exit }' <<< "${processes}")")
@@ -98,8 +103,8 @@ settle() {
       echo "SimRenderServer settled after $((SECONDS - start)) s: ${current} MB, lifetime peak ${peak} MB"
       return 0
     fi
-    if (( SECONDS - start >= cap )); then
-      echo "SimRenderServer had not settled after ${cap} s: ${current} MB, lifetime peak ${peak} MB"
+    if (( SECONDS - start >= cap )) && (( !burst || SECONDS - start >= cap + drain )); then
+      echo "SimRenderServer had not settled after $((SECONDS - start)) s: ${current} MB, lifetime peak ${peak} MB"
       return 0
     fi
     sleep "${MEMORY_SETTLE_POLL_SECONDS:-10}"
