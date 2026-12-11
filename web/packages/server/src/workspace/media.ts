@@ -488,10 +488,13 @@ export interface MediaPolicyDeps<T = string | null | Promise<string | null>> {
   activeWorkspace: () => T
 }
 
-const DENY_FILENAMES = new Set(['settings.json', 'state.db', 'state.db-wal', 'state.db-shm', 'state.db-journal', 'kanban.db', 'kanban.db-wal', 'kanban.db-shm', 'kanban.db-journal', 'auth.json', 'auth.lock', 'config.yaml', 'config.yml', '.env', '.signing_key', '.pbkdf2_key', '.sessions.json', 'google_token.json', 'google_client_secret.json', 'google_oauth.json', 'google_oauth_pending.json', '.anthropic_oauth.json', 'webhook_subscriptions.json', 'gateway_state.json', 'channel_directory.json', 'jobs.json', 'passkeys.json', '.passkey_challenges.json', '.login_attempts.json', 'bws_cache.json', 'bws_cache.enc.json', 'op_cache.json', 'photon-sidecar.json'])
+const DENY_FILENAMES = new Set(['settings.json', 'state.db', 'state.db-wal', 'state.db-shm', 'state.db-journal', 'kanban.db', 'kanban.db-wal', 'kanban.db-shm', 'kanban.db-journal', 'auth.json', 'auth.lock', 'config.yaml', 'config.yml', '.env', '.signing_key', '.pbkdf2_key', '.sessions.json', 'google_token.json', 'google_client_secret.json', 'google_oauth.json', 'google_oauth_pending.json', '.anthropic_oauth.json', 'webhook_subscriptions.json', 'gateway_state.json', 'channel_directory.json', 'jobs.json', 'passkeys.json', '.passkey_challenges.json', '.login_attempts.json', 'bws_cache.json', 'bws_cache.enc.json', 'op_cache.json', 'photon-sidecar.json', 'proxy_token', '.op.env'])
 // `credentials` may be a file or a directory; the check below covers the path itself and anything inside it.
 const DENY_SUBDIRS = ['sessions', 'memories', 'cron', 'logs', 'checkpoints', 'backups', 'media_snapshots', 'credentials', 'pairing', 'mcp-tokens', 'webapp', 'browser-profile']
 const DENY_TMP_SUFFIXES = ['.sessions.tmp', '.login_attempts.tmp', '.passkeys.tmp', '.passkey_challenges.tmp']
+
+/** Agent `hermes proxy start` stages its caller token as `.proxy_token.<random>.tmp` (`home_data_layout.is_proxy_token_path`). */
+const isProxyTokenStaging = (name: string): boolean => name.startsWith('.proxy_token.') && name.endsWith('.tmp')
 
 /** `p` with its symlinks resolved and a missing tail kept lexically. */
 function realOrResolved(p: string): string {
@@ -580,7 +583,7 @@ function mediaPolicyDecider(deps: MediaPolicyDeps<string | null>): (target: stri
     if (denyDirs.some((dir) => isWithin(normalized, dir))) return 'denied state subdir'
     if (workspace && isWithin(normalized, workspace)) return null
     const name = basename(target).toLowerCase()
-    if (roots.some((root) => isWithin(normalized, root)) && (DENY_FILENAMES.has(name) || DENY_TMP_SUFFIXES.some((s) => name.endsWith(s)))) return 'denied state filename'
+    if (roots.some((root) => isWithin(normalized, root)) && (DENY_FILENAMES.has(name) || DENY_TMP_SUFFIXES.some((s) => name.endsWith(s)) || isProxyTokenStaging(name))) return 'denied state filename'
     return null
   }
 }
