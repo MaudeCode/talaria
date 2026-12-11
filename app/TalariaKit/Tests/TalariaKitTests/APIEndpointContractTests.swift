@@ -397,6 +397,7 @@ final class ContractReadinessTests: APIClientTestCase {
             .init(name: "export json", endpoint: .exportSession(sessionID: "abc-123", format: .json), path: "/api/session/export",
                   query: ["session_id": "abc-123", "format": "json"]),
             .init(name: "transcribe capability", endpoint: .transcribeCapability, path: "/api/transcribe/capability"),
+            .init(name: "transcribe stream", endpoint: .transcribeStream, path: "/api/transcribe/stream"),
             .init(name: "speech voice", endpoint: .speechVoice, path: "/api/speech/voice"),
             .init(name: "speech voice key", endpoint: .speechVoiceKey, path: "/api/speech/voice/key"),
             .init(

@@ -1,0 +1,18 @@
+## events.0
+TranscribeStreamEvent
+  type: "partial"
+  text: "Ship the"
+  transcript: nil
+  hasUsableTranscript: nil
+## events.2
+TranscribeResponse
+  ok: true
+  transcript: "Ship the release notes."
+  error: nil
+  noSpeech: false
+## unavailable
+TranscribeStreamEvent
+  type: "error"
+  text: nil
+  transcript: nil
+  hasUsableTranscript: nil

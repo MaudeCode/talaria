@@ -1,6 +1,8 @@
 ## warmable
 TranscribeCapability
   warmSupported: true
+  streaming: false
 ## unwarmable
 TranscribeCapability
   warmSupported: false
+  streaming: true

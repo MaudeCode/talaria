@@ -57,6 +57,8 @@ public final class ComposerVoiceInputController {
     private var talkHandOff: TalkInputMonitor?
     /// The server clip a handed-over monitor writes while the turn is recorded.
     private var talkRecordingFile: AVAudioFile?
+    /// A Talk turn's live transcription beside its clip (TAL-3137); `id` keeps a closed stream's late partial out.
+    private var liveStream: (id: UUID, stream: LiveTranscriptionStream)?
     private var failureCategory: VoiceInputFailureLogCategory?
     /// The on-device engine's input level, written by its tap.
     private let inputLevel = OSAllocatedUnfairLock<Float>(initialState: 0)
@@ -244,10 +246,14 @@ public final class ComposerVoiceInputController {
             return
         }
 
+        await openLiveTranscription()
+        guard state == .requestingPermission else { return dropLiveStream() }
+
         do {
             try startServerRecording()
             state = .serverListening
         } catch {
+            dropLiveStream()
             await fallbackOrFail(
                 from: .server,
                 message: error.localizedDescription,
@@ -369,9 +375,55 @@ public final class ComposerVoiceInputController {
         [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: Int(channels)]
     }
 
-    /// Built outside the main actor: the audio thread calls it.
-    private nonisolated static func recordingSink(writingTo file: AVAudioFile) -> (AVAudioPCMBuffer) -> Void {
-        { buffer in try? file.write(from: buffer) }
+    /// Built outside the main actor: the audio thread calls it. With `stream`, each buffer also goes to the live
+    /// transcription as its PCM, in the order the clip gets it.
+    nonisolated static func recordingSink(
+        writingTo file: AVAudioFile,
+        format: AVAudioFormat,
+        streamingTo stream: LiveTranscriptionStream?
+    ) -> (AVAudioPCMBuffer) -> Void {
+        guard let stream else { return { buffer in try? file.write(from: buffer) } }
+        guard let pcm = LiveTranscriptionPCM(from: format) else {
+            stream.cancel()
+            return { buffer in try? file.write(from: buffer) }
+        }
+        return { buffer in
+            try? file.write(from: buffer)
+            // A gap would garble the transcript, so a buffer that cannot convert ends the stream; the clip carries on.
+            guard let data = pcm.convert(buffer) else { return stream.cancel() }
+            if !data.isEmpty { stream.append(data) }
+        }
+    }
+
+    /// Talk mode's Server STT transcribes each turn live when the server offers it (TAL-3137): words show while the user
+    /// speaks and the transcript is ready when they stop. The clip still records, for any stream that fails.
+    private func openLiveTranscription() async {
+        guard isTalkCapture, let apiClient, await apiClient.transcriptionStreams(),
+              state == .requestingPermission,
+              let socket = try? await apiClient.openTranscriptionStream()
+        else { return }
+        guard state == .requestingPermission else { return socket.close() }
+        attachLiveStream(socket)
+    }
+
+    private func attachLiveStream(_ socket: any TranscriptionStreamSocket) {
+        dropLiveStream()
+        let id = UUID()
+        let stream = LiveTranscriptionStream(socket: socket) { [weak self] text in
+            Task { @MainActor in self?.receiveLivePartial(text, from: id) }
+        }
+        liveStream = (id, stream)
+    }
+
+    private func receiveLivePartial(_ text: String, from id: UUID) {
+        guard liveStream?.id == id, isTalkCapture, state == .serverListening else { return }
+        liveTranscript = text
+    }
+
+    /// Closes any live transcription, which cancels its server session.
+    private func dropLiveStream() {
+        liveStream?.stream.cancel()
+        liveStream = nil
     }
 
     /// Client upload ceiling. The server's default multipart limit is 20 MiB
@@ -419,6 +471,15 @@ public final class ComposerVoiceInputController {
         try activateRecordingSession()
 
         let recordingURL = Self.makeServerRecordingURL()
+        if talkHandOff == nil, liveStream != nil {
+            // The stream hears the microphone through a tap, which the recorder has none of.
+            do {
+                talkHandOff = try TalkInputMonitor(engine: audioEngineFactory(), level: inputLevel)
+            } catch {
+                logger.error("Server voice input live transcription microphone failed to open")
+                dropLiveStream()
+            }
+        }
         if let monitor = talkHandOff {
             // The clip is written from the open microphone, starting with the words that interrupted the reply.
             let file = try AVAudioFile(
@@ -430,7 +491,7 @@ public final class ComposerVoiceInputController {
             talkHandOff = nil
             talkMonitor = monitor
             talkRecordingFile = file
-            monitor.handOff(to: Self.recordingSink(writingTo: file))
+            monitor.handOff(to: Self.recordingSink(writingTo: file, format: monitor.format, streamingTo: liveStream?.stream))
             self.recordingURL = recordingURL
             ComposerAudioCaptureState.shared.setCapturing(true)
             logger.info("Server voice input recording continued from Talk mode's microphone")
@@ -494,6 +555,19 @@ public final class ComposerVoiceInputController {
     }
 
     private func finishServerRecording(recordingURL: URL, transcriptionID: UUID) async {
+        // The live stream has heard the whole turn; its final skips the upload. Without one, the clip goes up.
+        let live = liveStream?.stream
+        liveStream = nil
+        if let live, let final = await live.finish(within: LiveTranscriptionStream.finalTimeout, clock: ContinuousClock()) {
+            guard isActiveTranscription(transcriptionID), !Task.isCancelled else {
+                cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
+                return
+            }
+            logger.info("Server voice input transcribed live")
+            return await applyServerTranscription(TranscribeResponse(streamFinal: final), recordingURL: recordingURL, transcriptionID: transcriptionID)
+        }
+        if live != nil { logger.info("Server voice input live transcription ended without a final; uploading the clip") }
+
         guard isActiveTranscription(transcriptionID), !Task.isCancelled else {
             cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
             return
@@ -542,30 +616,7 @@ public final class ComposerVoiceInputController {
                 cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
                 return
             }
-
-            if let transcript = response.transcript?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !transcript.isEmpty {
-                applyRecognizedTranscript(transcript)
-                stopAcceptingDraftUpdates()
-                cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
-                state = .idle
-                suppressNextRecognitionError = false
-                return
-            }
-
-            if response.noSpeech == true {
-                // TAL-1609: the server heard no speech in the clip, so the on-device engine gets no retry.
-                cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
-                fail(String(localized: "Transcription returned no text."), logCategory: .noSpeech)
-                return
-            }
-
-            let serverMessage = response.error ?? String(localized: "Transcription returned no text.")
-            await fallbackFromServerFailure(
-                recordingURL: recordingURL,
-                transcriptionID: transcriptionID,
-                message: serverMessage
-            )
+            await applyServerTranscription(response, recordingURL: recordingURL, transcriptionID: transcriptionID)
         } catch {
             guard isActiveTranscription(transcriptionID), !Task.isCancelled else {
                 cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
@@ -578,6 +629,34 @@ public final class ComposerVoiceInputController {
                 message: error.localizedDescription
             )
         }
+    }
+
+    /// The server's transcript of the turn, from the live stream or the upload: words go in, no speech ends without an
+    /// on-device retry, and anything else falls back.
+    private func applyServerTranscription(_ response: TranscribeResponse, recordingURL: URL, transcriptionID: UUID) async {
+        if let transcript = response.transcript?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !transcript.isEmpty {
+            applyRecognizedTranscript(transcript)
+            stopAcceptingDraftUpdates()
+            cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
+            state = .idle
+            suppressNextRecognitionError = false
+            return
+        }
+
+        if response.noSpeech == true {
+            // TAL-1609: the server heard no speech in the clip, so the on-device engine gets no retry.
+            cleanupRecordingFile(recordingURL, transcriptionID: transcriptionID)
+            fail(String(localized: "Transcription returned no text."), logCategory: .noSpeech)
+            return
+        }
+
+        let serverMessage = response.error ?? String(localized: "Transcription returned no text.")
+        await fallbackFromServerFailure(
+            recordingURL: recordingURL,
+            transcriptionID: transcriptionID,
+            message: serverMessage
+        )
     }
 
     private func fallbackFromServerFailure(
@@ -848,6 +927,15 @@ public final class ComposerVoiceInputController {
         state = .serverListening
     }
 
+    /// Stands in for a Talk turn recording its clip while it streams to the server (TAL-3137), for package tests without
+    /// a microphone.
+    func beginTalkServerStreamingForTesting(recordingURL: URL, socket: any TranscriptionStreamSocket) {
+        isTalkCapture = true
+        self.recordingURL = recordingURL
+        attachLiveStream(socket)
+        state = .serverListening
+    }
+
     /// The server transcription in flight, so a test can await its outcome.
     var transcriptionTaskForTesting: Task<Void, Never>? { transcriptionTask }
     #endif
@@ -911,6 +999,7 @@ public final class ComposerVoiceInputController {
     }
 
     private func discardServerRecording() {
+        dropLiveStream()
         if let recorder = audioRecorder, recorder.isRecording {
             recorder.stop()
         }
@@ -923,6 +1012,7 @@ public final class ComposerVoiceInputController {
     }
 
     private func cancelServerTranscription() {
+        dropLiveStream()
         transcriptionTask?.cancel()
         transcriptionTask = nil
         activeTranscriptionID = nil
