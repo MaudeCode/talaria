@@ -80,9 +80,11 @@ export interface SidecarLike {
   readonly status: SidecarStatus
   readonly describe: RuntimeDescribe | null
   call<M extends SidecarMethodName>(method: M, params: SidecarParams<M>, opts?: CallOptions): Promise<SidecarResult<M>>
+  /** Requests sent to the sidecar that have not settled yet. */
+  readonly pendingCount: number
   close(): Promise<void>
-  /** Kill the child so it restarts from the current environment; pending calls fail with `sidecar_unavailable`. */
-  recycle(reason: string): void
+  /** Restart the child from the current environment; pending calls fail with `sidecar_unavailable`. */
+  recycle(reason: string, opts?: RecycleOptions): void
   /** Observe future validated handshakes, including import-failed runtimes that recovery can repair. */
   onHandshake?: (listener: (runtime: RuntimeDescribe) => void) => () => void
   /** A resident Agent moved its expiry while no turn request needed to be open. */
@@ -91,6 +93,11 @@ export interface SidecarLike {
   addReadyGate?: (gate: ReadyGate) => Promise<void>
   /** Answer the sidecar's `server.*` requests with these handlers (TAL-1164); without them every one is METHOD_NOT_FOUND. */
   serveSidecarRequests?: (handlers: SidecarServerHandlers) => void
+}
+
+export interface RecycleOptions {
+  /** End stdin so the sidecar drains and exits on its own, SIGKILL after `GRACEFUL_EXIT_MS`; the replacement starts at once. */
+  graceful?: boolean
 }
 
 /** Work a (re)started sidecar finishes before any caller sees it ready; a failure is logged and readiness proceeds. */
@@ -140,6 +147,8 @@ export function chatReadiness(sidecar: Pick<SidecarLike, 'status' | 'describe'> 
 }
 
 const DEFAULT_BACKOFF = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000]
+// How long a stdin-closed sidecar may drain before it is killed (TAL-3134); `close()` gives it the same.
+const GRACEFUL_EXIT_MS = 5_000
 // A ready gate holds readiness back, so a hung gate call gives way.
 const READY_GATE_TIMEOUT_MS = 30_000
 
@@ -181,6 +190,8 @@ export class SidecarClient implements SidecarLike {
   private serverHandlers: SidecarServerHandlers = {}
   private restartAttempt = 0
   private restartTimer: ReturnType<typeof setTimeout> | null = null
+  /** A deliberate graceful recycle: its exit restarts without the crash backoff. */
+  private restartNow = false
   private closed = false
   private readonly log: (line: string) => void
 
@@ -199,6 +210,10 @@ export class SidecarClient implements SidecarLike {
 
   serveSidecarRequests(handlers: SidecarServerHandlers): void {
     this.serverHandlers = handlers
+  }
+
+  get pendingCount(): number {
+    return this.pending.size
   }
 
   /** Answer one sidecar request on the stdin of the process that asked; a restarted process reuses its `s:` ids. */
@@ -367,8 +382,9 @@ export class SidecarClient implements SidecarLike {
   private scheduleRestart(): void {
     this.status = 'restarting'
     const schedule = this.opts.backoffMs ?? DEFAULT_BACKOFF
-    const delay = schedule[Math.min(this.restartAttempt, schedule.length - 1)] ?? 30_000
-    this.restartAttempt += 1
+    const delay = this.restartNow ? 0 : schedule[Math.min(this.restartAttempt, schedule.length - 1)] ?? 30_000
+    if (this.restartNow) this.restartNow = false
+    else this.restartAttempt += 1
     this.restartTimer = setTimeout(() => {
       this.restartTimer = null
       this.start().catch((error: unknown) => { this.log(`[sidecar] restart failed: ${String(error)}`) })
@@ -467,12 +483,24 @@ export class SidecarClient implements SidecarLike {
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: this.nextId++, method: 'rpc.cancel', params: { id } }) + '\n')
   }
 
-  recycle(reason: string): void {
+  recycle(reason: string, opts: RecycleOptions = {}): void {
     const child = this.child
     if (!child || this.closed) return
     this.log(`[sidecar] recycling: ${reason}`)
     this.status = 'restarting'
-    child.kill('SIGKILL')
+    if (!opts.graceful) { child.kill('SIGKILL'); return }
+    this.restartNow = true
+    void this.endGracefully(child)
+  }
+
+  /** End stdin so `talaria_sidecar` drains its Agents and exits; SIGKILL a child still running after the grace period. */
+  private endGracefully(child: ChildProcess): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const backstop = setTimeout(() => { child.kill('SIGKILL'); resolve() }, GRACEFUL_EXIT_MS)
+      backstop.unref()
+      child.once('exit', () => { clearTimeout(backstop); resolve() })
+      child.stdin?.end()
+    })
   }
 
   async close(): Promise<void> {
@@ -481,12 +509,7 @@ export class SidecarClient implements SidecarLike {
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null }
     const child = this.child
     if (!child) { this.status = 'stopped'; return }
-    await new Promise<void>((resolve) => {
-      const done = () => { resolve() }
-      child.once('exit', done)
-      child.stdin?.end()
-      setTimeout(() => { child.kill('SIGKILL'); done() }, 5_000).unref()
-    })
+    await this.endGracefully(child)
     this.status = 'stopped'
   }
 }

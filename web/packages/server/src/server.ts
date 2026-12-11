@@ -118,6 +118,8 @@ export async function startServer(app: App, config: ServerConfig, opts: StartSer
     await settle('prompt queues', () => app.deps.promptQueues.close())
     await settle('groups', () => app.deps.groups.close())
     app.deps.updates.stopAutoApply()
+    // TAL-3134: a plugin change seen during the drain must not restart the sidecar under the closing runs.
+    app.deps.pluginWatch?.stop()
     // TAL-1628: no new turn starts from here; this server's own runs finish or are saved as interrupted before storage
     // closes. Gateway-owned runs keep running in their owner; only their observation detaches below.
     const drained = settle('local runs', async () => {
