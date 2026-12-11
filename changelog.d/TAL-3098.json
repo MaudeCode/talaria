@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Composer command and file suggestion lists now close when you leave the message box or press Escape, without changing your draft.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

@@ -380,6 +380,39 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const setCaret = (at: number) => { if (!clarify) setCaretAt({ sessionId, at }) }
   const before = text.slice(0, caret ?? text.length)
   const palette = useCommandPalette(clarify || room ? '' : text, sessionId, nativeOwner && sessionId && !clarify && !room ? { sessionId, before } : null)
+  const paletteList = useRef<HTMLUListElement>(null)
+  const pressedInPalette = useRef(false)
+  const dismissPalette = useRef(palette.dismiss)
+  useLayoutEffect(() => { dismissPalette.current = palette.dismiss })
+  // TAL-3098: when the suggestion list stays open after `#msg` blurs (e.g. dragging its scrollbar), dismiss on any
+  // outside press or focus transfer; clear the press flag on release so a later keyboard blur still dismisses.
+  useEffect(() => {
+    if (!palette.open) { pressedInPalette.current = false; return }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target instanceof Node ? event.target : null
+      if (target && (textarea.current?.contains(target) || paletteList.current?.contains(target))) return
+      pressedInPalette.current = false
+      if (document.activeElement !== textarea.current) dismissPalette.current()
+    }
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target instanceof Node ? event.target : null
+      if (target && (textarea.current?.contains(target) || paletteList.current?.contains(target))) return
+      dismissPalette.current()
+    }
+    const release = () => { pressedInPalette.current = false }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('focusin', onFocusIn)
+    window.addEventListener('pointerup', release, true)
+    window.addEventListener('mouseup', release, true)
+    window.addEventListener('pointercancel', release, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('focusin', onFocusIn)
+      window.removeEventListener('pointerup', release, true)
+      window.removeEventListener('mouseup', release, true)
+      window.removeEventListener('pointercancel', release, true)
+    }
+  }, [palette.open])
   // A newly resolved identity first adopts its text. Persisting the previous render would erase
   // the loaded draft or copy another owner's text; the identity state also preserves early typing.
   useDraftPersistence(draftIdentity === localStateId ? localStateId : null, text, !room && !session?.owner_attachment)
@@ -1060,7 +1093,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
         onFocus={() => { setFocusWithin(true); wake() }}
         onPointerDown={() => { pressedInBox.current = true; wake() }}
       >
-        {palette.open && <CommandPaletteList items={palette.items} stale={palette.stale} active={palette.active} listId={palette.listId} onPick={applySuggestion} onHover={palette.setActive} />}
+        {palette.open && <CommandPaletteList items={palette.items} stale={palette.stale} active={palette.active} listId={palette.listId} onPick={applySuggestion} onHover={palette.setActive} listRef={paletteList} onPointerDown={() => { pressedInPalette.current = true }} />}
         {dragOver && <div className="drop-hint active" id="dropHint" aria-hidden="true">{m.drop_files_to_attach()}</div>}
         {!clarify && <AttachmentTray files={files} placement="card" onRemove={removeFile} onRetry={retryFile} onEditPaste={editPaste} />}
         <textarea
@@ -1077,7 +1110,17 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
           }}
           onKeyDown={onKeyDown}
           onKeyUp={trackModifiers}
-          onBlur={resetModifiers}
+          onBlur={(e) => {
+            resetModifiers()
+            const pressed = pressedInPalette.current
+            pressedInPalette.current = false
+            if (!document.hasFocus()) return
+            const related = e.relatedTarget
+            const inPalette = pressed
+              || (related instanceof Node && !!paletteList.current?.contains(related))
+              || (related === null && !!paletteList.current?.matches?.(':hover'))
+            if (!inPalette) palette.dismiss()
+          }}
           onPaste={onPaste}
           placeholder={placeholder}
           aria-label={clarify ? clarify.step.question : addressee}
