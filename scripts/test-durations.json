@@ -1,7 +1,6 @@
 {
   "budgetSeconds": 30,
   "overBudget": {
-    "session-entry.spec.ts::off-screen history halves long tasks during a 200-token stream": "TAL-2703: 21.4 s on main as the 50-token stream; now 20 tokens, remove after two main runs under 20 s",
     "SessionListHostedTests::testNavigationSectionSwitchesImmediatelyHideAndRestoreSidebarRows": "TAL-2405: 26.1 s on main; now one test per section, remove after two daily full runs under 20 s",
     "TranscriptHostedTests::testContinuousHistoryLoadsAllTwoThousandRowsAndPreservesPosition": "TAL-2405: 28.1 s on main; now three 650-row pages, remove after two daily full runs under 20 s",
     "SettingsPlacementHostedTests::testSettingsSearchButtonSitsInTheBottomBarOnPhoneAndTopTrailingOnPad": "TAL-2405: 24.8 s on main; now one test per size, remove after two daily full runs under 20 s"
