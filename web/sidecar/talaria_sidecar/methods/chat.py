@@ -1717,6 +1717,51 @@ def _stored_cache_route(row: dict) -> tuple:
     return (config.get("provider"), config.get("base_url"), row.get("model"))
 
 
+def _valid_plan_gauge(value: Any) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    gid, label, bp, resets = value.get("id"), value.get("label"), value.get("used_bp"), value.get("resets_at_ms")
+    if (not isinstance(gid, str) or len(gid) > 128 or not isinstance(label, str) or len(label) > 256
+            or not isinstance(bp, int) or isinstance(bp, bool) or not 0 <= bp <= 10000):
+        return None
+    if resets is not None and (not isinstance(resets, int) or isinstance(resets, bool) or resets < 0):
+        return None
+    return {"id": gid, "label": label, "used_bp": bp, "resets_at_ms": resets}
+
+
+def _account_plan_gauge(home: Path) -> dict | None:
+    """TAL-3119: cache-only Nous Plan gauge from Hermes Agent v1.0.1+, scoped to the session's profile home."""
+    try:
+        from gateway.session_usage import account_plan_gauge
+    except Exception:  # noqa: BLE001 - older supported releases (v0.23.6, v1.0.0) lack account_plan_gauge
+        return None
+    with scoped_home(home, read_only=True):
+        try:
+            return _valid_plan_gauge(account_plan_gauge())
+        except Exception:  # noqa: BLE001
+            return None
+
+
+def _plan_gauge_for_session(home: Path, sid: str) -> dict | None:
+    """TAL-3119: idle/fresh direct-chat plan gauge. Live reply headers on a resident Agent win; an Agent that has
+    already called a provider without window-plan headers stays null; otherwise fall back to the cached account window."""
+    with _AGENT_CACHE_LOCK:
+        entry = _AGENT_CACHE.get(sid)
+        agent = entry[0] if entry and Path(entry[2]).resolve() == home else None
+    if agent is not None:
+        try:
+            from gateway.session_usage import plan_gauge
+            live = _valid_plan_gauge(plan_gauge(agent))
+        except Exception:  # noqa: BLE001
+            live = None
+        if live is not None:
+            return live
+        calls = getattr(agent, "session_api_calls", 0)
+        if isinstance(calls, int) and not isinstance(calls, bool) and calls > 0:
+            return None
+    return _account_plan_gauge(home)
+
+
 def _prompt_cache_for_session(home: Path, sid: str, model, provider, base_url) -> float | None:
     from agent.prompt_cache_clock import current_generation, stored_prompt_cache_warm_until
     from hermes_cli.route_identity import normalize_route_base_url
@@ -3003,6 +3048,16 @@ def register(registry) -> None:
         except Exception:  # a failed or unavailable cache read is unknown
             deadline = None
         return {"prompt_cache_warm_until": deadline} if deadline is not None else {}
+
+    @registry.method("chat.plan_gauge", requires_agent=False)
+    def plan_gauge_(ctx: CallContext, params: dict) -> dict:
+        home = profile_home_param(params).resolve()
+        sid = required_text(params, "session_id")
+        try:
+            gauge = _plan_gauge_for_session(home, sid)
+        except Exception:  # noqa: BLE001 - unavailable or older Agent answers null
+            gauge = None
+        return {"plan_gauge": gauge}
 
     @registry.method("chat.context_detail", requires_agent=False)
     def context_detail_(ctx: CallContext, params: dict) -> dict:
