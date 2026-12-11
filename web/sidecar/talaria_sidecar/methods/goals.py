@@ -7,6 +7,7 @@ the Agent's own ``dispatch_goal_command``, like its CLI, gateway and TUI.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 import re
@@ -241,10 +242,22 @@ def register(registry) -> None:
         try:
             if not mgr.is_active():
                 return _inactive("no active goal", getattr(mgr.state, "status", None) if mgr.state is not None else None)
-            decision = mgr.evaluate_after_turn(str(params.get("last_response") or ""), user_initiated=bool(params.get("user_initiated", True)))
+            last_response = str(params.get("last_response") or "")
+            user_initiated = bool(params.get("user_initiated", True))
+
+            def _run_evaluation():
+                # Guard verdict saves with GoalManager.unless_replaced() when the Agent ships it (v1.0.1+)
+                # so a slow judge cannot overwrite a newer /goal set while evaluation ran.
+                unless_replaced = getattr(mgr._manager, "unless_replaced", None)
+                with (unless_replaced() if callable(unless_replaced) else contextlib.nullcontext()):
+                    return mgr._manager.evaluate_after_turn(last_response, user_initiated=user_initiated)
+
+            decision = mgr.scoped(_run_evaluation)
         except Exception as exc:  # noqa: BLE001 - never fail a turn on goal evaluation
             log.debug("goal evaluation failed", exc_info=True)
             return {"status": None, "should_continue": False, "continuation_prompt": None, "verdict": "error", "reason": f"goal evaluation failed: {type(exc).__name__}", "message": ""}
+        if getattr(mgr, "superseded", False):
+            return _inactive("goal superseded")
         if not isinstance(decision, dict):
             decision = {}
         decision = dict(decision)
