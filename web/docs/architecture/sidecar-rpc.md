@@ -571,11 +571,18 @@ config, key resolver, TLS context and `websockets` client.
 
 `plugins.catalog` reads the native reviewed catalog/cache without loading plugins, filters and
 orders it on the sidecar, and returns at most 50 rows per page. Installer-owned metadata supplies
-the installed key and revision. `plugins.install` accepts only a catalog name and an optional
-single-use confirmation token. It uses the native catalog installer staging hook to preview and
-bind the profile, full catalog entry, staged bytes, requirements and scan. Publication remains
-Agent-owned with force and dependency consent disabled. No enable, host capability grant or
-sidecar-proxy permission is performed. Changed or expired evidence requires a new preview.
+the installed key and revision. `plugins.install` accepts a catalog name, an optional
+single-use confirmation token, and an optional `grant_capabilities` boolean (only with a
+confirmation token). It uses the native catalog installer staging hook to preview and
+bind the profile, full catalog entry, staged bytes, requirements, capability disclosure hash
+(on Agent v1.0.1+), and scan. Publication remains Agent-owned with force and dependency consent
+disabled, and no enable or sidecar-proxy permission is performed. On Agent v1.0.1+, previews return
+structured `capabilities` (`declared`, `supported`, `unsupported`, `hash`, `descriptions`, `can_grant`) from
+`hermes_cli.plugin_capabilities.capability_disclosure`, and confirming with `grant_capabilities: true`
+passes `capability_consent` to `install_catalog_entry` and records consent for the approved supported
+capabilities; omitting `grant_capabilities` or passing `false` keeps the zero-grant disabled install.
+Unsupported declared capabilities, changed or expired evidence, or `grant_capabilities: true` on
+older Agents (v0.23.6, v1.0.0) without `capability_disclosure`/`capability_consent` are refused.
 The HTTP write is owner-only and never retries an unknown outcome; clients refresh catalog and
 installed rows. Older Agents without the staging boundary report the catalog unsupported.
 

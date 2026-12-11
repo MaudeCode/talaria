@@ -181,6 +181,7 @@ const ROWS: Row[] = [
   { name: 'fetchPlugins', call: () => api.fetchPlugins('alpha'), sends: { method: 'GET', path: '/api/plugins', query: { q: 'alpha' } } },
   { name: 'fetchPluginCatalog', call: () => api.fetchPluginCatalog('voice', 20), sends: { method: 'GET', path: '/api/plugins/catalog', query: { query: 'voice', offset: '20', limit: '20' } } },
   { name: 'installPlugin', call: () => api.installPlugin('alpha', 'consent-1'), sends: { method: 'POST', path: '/api/plugins/install', body: { name: 'alpha', consent_token: 'consent-1' } }, deadline: null },
+  { name: 'installPlugin grant_capabilities', call: () => api.installPlugin('alpha', 'consent-1', true), sends: { method: 'POST', path: '/api/plugins/install', body: { name: 'alpha', consent_token: 'consent-1', grant_capabilities: true } }, deadline: null },
   { name: 'fetchMcpTools', call: () => api.fetchMcpTools('search'), sends: { method: 'GET', path: '/api/mcp/tools', query: { q: 'search' } } },
   { name: 'fetchConnectorTools', call: () => api.fetchConnectorTools('gmail', 'send'), sends: { method: 'GET', path: '/api/connectors/gmail/tools', query: { q: 'send' } } },
   { name: 'setConnectorRule', call: () => api.setConnectorRule('gmail', 'r1', { tool: 'send', tool_enabled: false }), sends: { method: 'POST', path: '/api/connectors/gmail/policy', body: { revision: 'r1', tool: 'send', tool_enabled: false } } },

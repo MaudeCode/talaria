@@ -63,7 +63,22 @@ export type PluginUpdateAllRow = z.infer<typeof PluginUpdateAllRowSchema>
 /** `current` counts the plugins the check found up to date; they have no row. */
 export const PluginUpdateAllResultSchema = z.object({ results: z.array(PluginUpdateAllRowSchema), current: z.number().int().nonnegative() })
 export const PluginCatalogQuerySchema = z.object({ query: z.string().trim().max(200).default(''), offset: z.coerce.number().int().min(0).max(10000).default(0), limit: z.coerce.number().int().min(1).max(50).default(20) })
-export const PluginInstallInputSchema = z.object({ name: z.string().regex(/^[a-z0-9_-]{1,64}$/), consent_token: z.string().min(1).max(128).optional() })
+/** TAL-3124: Agent v1.0.1+ structured capability disclosure for a catalog install preview. */
+export const PluginInstallCapabilitiesSchema = z.object({
+  declared: z.array(z.string()),
+  supported: z.array(z.string()),
+  unsupported: z.array(z.string()),
+  hash: z.string(),
+  descriptions: z.record(z.string(), z.string()),
+  /** Server-owned decision: whether the client may offer install-time host capability approval for this preview. */
+  can_grant: z.boolean(),
+})
+export type PluginInstallCapabilities = z.infer<typeof PluginInstallCapabilitiesSchema>
+export const PluginInstallInputSchema = z.object({
+  name: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+  consent_token: z.string().min(1).max(128).optional(),
+  grant_capabilities: z.boolean().optional(),
+})
 export const PluginCatalogSchema = z.object({ supported: z.boolean(), read_only: z.boolean().optional(), entries: z.array(z.object({
   name: z.string(), title: z.string(), description: z.string(), repo: z.string(), sha: z.string(), tier: z.string(), category: z.string(),
   requirements: z.array(z.string()), installed_key: z.string().nullable(), installed_sha: z.string().nullable(), can_install: z.boolean(), refusal: z.string().nullable(),
@@ -71,8 +86,8 @@ export const PluginCatalogSchema = z.object({ supported: z.boolean(), read_only:
   can_update: z.boolean(),
 })), total: z.number().int().nonnegative(), next_offset: z.number().int().nullable() })
 export const PluginInstallResultSchema = z.discriminatedUnion('status', [
-  z.object({ name: z.string(), key: z.string(), status: z.literal('installed'), enabled: z.literal(false) }),
-  z.object({ name: z.string(), status: z.literal('needs_consent'), findings: z.string(), consent_token: z.string() }),
+  z.object({ name: z.string(), key: z.string(), status: z.literal('installed'), enabled: z.literal(false), granted_capabilities: z.array(z.string()).optional() }),
+  z.object({ name: z.string(), status: z.literal('needs_consent'), findings: z.string(), consent_token: z.string(), capabilities: PluginInstallCapabilitiesSchema.nullable().optional() }),
   z.object({ name: z.string(), status: z.literal('blocked'), findings: z.string() }),
 ])
 export type PluginInstallResult = z.infer<typeof PluginInstallResultSchema>

@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Review declared host capability descriptions and opt in to granting them when installing catalog plugins on Hermes Agent 1.0.1 and newer.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

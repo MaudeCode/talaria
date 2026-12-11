@@ -60,6 +60,15 @@
         "web/sidecar/tests/probe_plugin_catalog.py",
         "web/sidecar/tests/test_plugin_catalog_consent.py"
       ]
+    },
+    {
+      "id": "plugin-capability-consent",
+      "lastRequired": "1.0.0",
+      "summary": "Agent v1.0.0 and older have no plugin_capabilities.capability_disclosure or install_catalog_entry(capability_consent=...), so catalog install omits structured capability disclosure and refuses install-time capability grants there.",
+      "tests": [
+        "web/sidecar/tests/probe_plugin_catalog.py",
+        "web/sidecar/tests/test_plugin_catalog_consent.py"
+      ]
     }
   ]
 }

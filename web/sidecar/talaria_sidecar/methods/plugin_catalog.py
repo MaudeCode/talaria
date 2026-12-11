@@ -1,6 +1,7 @@
 """Reviewed Agent catalog and disabled installs. Agent owns cache, scan and publication."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import inspect
 import json
@@ -156,9 +157,80 @@ def _staged_plugin_active(workspace, tree, target):
     return target.resolve() in {Path(p).resolve() for p in dirs}
 
 
-def install(name, consent_token=None):
-    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9_-]{1,64}', name) or consent_token is not None and not isinstance(consent_token, str):
+def _accepts_capability_consent(native):
+    # agent-shim: plugin-capability-consent
+    try:
+        params = inspect.signature(native.install_catalog_entry).parameters
+    except (ValueError, TypeError):
+        return False
+    return 'capability_consent' in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
+def _capability_disclosure(manifest, raw_declared, cap_mod, pc):
+    raw = cap_mod.capability_disclosure(manifest)
+    if not isinstance(raw, dict):
+        raise pc.PluginOperationError('The Agent did not return a valid capability disclosure.')
+    disc_declared = [c for c in (raw.get('declared') or []) if isinstance(c, str)]
+    raw_supported = raw.get('supported')
+    disc_supported = [c for c in (raw_supported if isinstance(raw_supported, list) else disc_declared) if isinstance(c, str)]
+    disc_unsupported = [c for c in (raw.get('unsupported') or []) if isinstance(c, str)]
+    for cap in raw_declared:
+        if cap not in disc_supported and cap not in disc_unsupported:
+            disc_unsupported.append(cap)
+    declared = list(dict.fromkeys([*disc_declared, *disc_supported, *disc_unsupported]))
+    supported = list(dict.fromkeys(disc_supported))
+    unsupported = list(dict.fromkeys(disc_unsupported))
+    cap_hash = raw.get('hash')
+    if not isinstance(cap_hash, str) or not cap_hash:
+        raise pc.PluginOperationError('The Agent did not return a capability disclosure hash.')
+    raw_descriptions = raw.get('descriptions') or {}
+    descriptions = {c: str(raw_descriptions[c]) for c in supported if isinstance(raw_descriptions.get(c), str)}
+    if unsupported:
+        raise pc.PluginOperationError('The plugin declares capabilities this Agent cannot verify.')
+    return {
+        'declared': declared,
+        'supported': supported,
+        'unsupported': unsupported,
+        'hash': cap_hash,
+        'descriptions': descriptions,
+        'can_grant': bool(supported and not unsupported),
+    }
+
+
+def _record_capability_consent(target, installed_manifest, key, entry_sha, capability_consent, pc, cap_mod, source_moved_types, refuse_changed):
+    try:
+        from hermes_cli.plugins_auto_update import plugin_update_lock
+        lock_cm = plugin_update_lock(target)
+    except (ImportError, AttributeError):
+        lock_cm = nullcontext()
+    with lock_cm:
+        read_manifest = getattr(pc, '_read_manifest', None)
+        published_manifest = read_manifest(target) if callable(read_manifest) else installed_manifest
+        published_sha = entry_sha
+        try:
+            from hermes_cli.plugins_cmd_install import _installed_revision_for_consent
+            resolved_sha = _installed_revision_for_consent(target, key)
+            if isinstance(resolved_sha, str) and resolved_sha:
+                published_sha = resolved_sha
+        except (ImportError, AttributeError):
+            pass
+        validate_consent = getattr(cap_mod, 'validate_install_consent', None)
+        if callable(validate_consent):
+            try:
+                validate_consent(published_manifest, published_sha, capability_consent)
+            except source_moved_types:
+                refuse_changed()
+        approved = list(capability_consent['approved'])
+        cap_mod.record_consent(key, approved, approved)
+
+
+def install(name, consent_token=None, grant_capabilities=False):
+    if (not isinstance(name, str) or not re.fullmatch(r'[a-z0-9_-]{1,64}', name)
+            or (consent_token is not None and not isinstance(consent_token, str))
+            or type(grant_capabilities) is not bool):
         raise InvalidParams('Choose a catalog name, without a URL or ref override')
+    if grant_capabilities and not consent_token:
+        raise InvalidParams('Granting capabilities requires a preview confirmation token')
     agent = _agent()
     if agent is None:
         raise RpcError('This Agent cannot install reviewed catalog plugins', condition='plugin_catalog_unsupported')
@@ -166,7 +238,16 @@ def install(name, consent_token=None):
     from hermes_constants import get_hermes_home
     from pm import workspace
     from pm.plugin_declarations import read_python_declaration
-    from hermes_cli.plugin_capabilities import VALID_CAPABILITY_IDS
+    from hermes_cli import plugin_capabilities as cap_mod
+    VALID_CAPABILITY_IDS = cap_mod.VALID_CAPABILITY_IDS
+    # agent-shim: plugin-capability-consent
+    supports_cap_consent = (
+        callable(getattr(cap_mod, 'capability_disclosure', None))
+        and callable(getattr(cap_mod, 'record_consent', None))
+        and _accepts_capability_consent(native)
+    )
+    source_moved_cls = getattr(pc, 'PluginSourceMoved', None)
+    source_moved_types = (source_moved_cls,) if isinstance(source_moved_cls, type) and issubclass(source_moved_cls, BaseException) else ()
 
     with _lock:
         now = time.monotonic()
@@ -179,6 +260,8 @@ def install(name, consent_token=None):
         raise RpcError(changed, condition='plugin_install_consent_changed')
     if consent_token and receipt is None:
         refuse_changed()
+    if grant_capabilities and not supports_cap_consent:
+        raise RpcError('This Agent does not support install-time host capability consent.', condition='plugin_install_refused')
     entry = next((e for e in source.load_catalog_live() if e.name == name), None)
     if entry is None:
         raise RpcError('This plugin is no longer in the catalog', condition='plugin_install_refused')
@@ -188,14 +271,25 @@ def install(name, consent_token=None):
     refusal = _refusal(entry, pc, native)
     if refusal:
         return {'name': name, 'status': 'blocked', 'findings': refusal}
+    capability_consent = None
+    if receipt and grant_capabilities:
+        receipt_caps = receipt.get('capabilities')
+        if not isinstance(receipt_caps, dict) or not isinstance(receipt_caps.get('hash'), str) or not receipt_caps['hash']:
+            refuse_changed()
+        if receipt_caps.get('unsupported'):
+            raise RpcError('The plugin declares capabilities this Agent cannot verify.', condition='plugin_install_refused')
+        approved = [c for c in (receipt_caps.get('supported') or []) if isinstance(c, str)]
+        if approved:
+            capability_consent = {'sha': entry.sha, 'hash': receipt_caps['hash'], 'approved': approved}
     preview = {}
     findings = ''
+    capabilities_info = None
 
     class ReviewNeeded(Exception):
         pass
 
     def check_tree(manifest, tree):
-        nonlocal preview, findings
+        nonlocal preview, findings, capabilities_info
         key = manifest.get('name')
         if not isinstance(key, str) or not key:
             raise pc.PluginOperationError('The plugin needs an explicit manifest name for reviewed installation.')
@@ -211,19 +305,49 @@ def install(name, consent_token=None):
         reason = requires_hermes_error(manifest)
         if reason:
             raise pc.PluginOperationError(reason)
-        raw_caps = manifest.get('capabilities') or []
-        if not isinstance(raw_caps, list) or any(not isinstance(c, str) or c not in VALID_CAPABILITY_IDS for c in raw_caps):
+        raw_caps = manifest.get('capabilities')
+        if raw_caps is None:
+            raw_caps = []
+        if not isinstance(raw_caps, list) or any(not isinstance(c, str) for c in raw_caps):
             raise pc.PluginOperationError('The plugin declares capabilities this Agent cannot verify.')
+        raw_declared = list(dict.fromkeys(c.strip() for c in raw_caps))
+        if any(c not in VALID_CAPABILITY_IDS for c in raw_declared):
+            raise pc.PluginOperationError('The plugin declares capabilities this Agent cannot verify.')
+        if supports_cap_consent:
+            capabilities_info = _capability_disclosure(manifest, raw_declared, cap_mod, pc)
+        else:
+            # agent-shim: plugin-capability-consent
+            capabilities_info = None
         deps = list(read_python_declaration(tree).install_requirements)
-        preview = {'tree': _tree_digest(tree), 'key': key, 'dependencies': deps, 'capabilities': raw_caps}
+        preview = {
+            'tree': _tree_digest(tree),
+            'key': key,
+            'dependencies': deps,
+            'capabilities': raw_declared,
+            **({'capability_hash': capabilities_info['hash'], 'supported_capabilities': capabilities_info['supported'],
+                'unsupported_capabilities': capabilities_info['unsupported']} if capabilities_info is not None else {}),
+        }
+        if capabilities_info is not None and capabilities_info['supported']:
+            capability_notice = 'Installs disabled. No dependency or sidecar permission is granted. Declared host capabilities are granted only if approved.'
+            raw_cap_lines = []
+        else:
+            capability_notice = 'Installs disabled. No dependency, host capability or sidecar permission is granted.'
+            raw_cap_lines = [f'Host capabilities, not granted: {", ".join(raw_declared)}'] if raw_declared else []
         findings = '\n'.join([f'{entry.name} · {entry.tier} · {entry.sha}', entry.repo, *_requirements(entry),
                               *([f'Python dependencies, not approved: {", ".join(deps)}'] if deps else []),
-                              *([f'Host capabilities, not granted: {", ".join(raw_caps)}'] if raw_caps else []),
-                              'Installs disabled. No dependency, host capability or sidecar permission is granted.',
+                              *raw_cap_lines,
+                              capability_notice,
                               'Native Desktop contributions are unverified and do not run in Talaria.'])
         if not receipt:
             raise ReviewNeeded()
         if receipt['preview'] != preview:
+            refuse_changed()
+        if capability_consent is not None and (
+            capabilities_info is None
+            or capabilities_info['unsupported']
+            or capabilities_info['hash'] != capability_consent['hash']
+            or capabilities_info['supported'] != capability_consent['approved']
+        ):
             refuse_changed()
         # Revalidate removal/repin immediately before the native scan/publication path.
         current = next((e for e in source.load_catalog_live() if e.name == name), None)
@@ -234,11 +358,25 @@ def install(name, consent_token=None):
 
     try:
         # Same native core as dashboard_install_plugin(enable=False), with its staging hook binding review.
-        target, _manifest, key = native.install_catalog_entry(entry, force=False, ref=entry.sha,
-            allow_removed=False, assume_deps_consent=False, before_swap=check_tree)
-        return {'name': name, 'key': key, 'status': 'installed', 'enabled': False}
+        install_kwargs = {'capability_consent': capability_consent} if capability_consent is not None else {}
+        target, installed_manifest, key = native.install_catalog_entry(entry, force=False, ref=entry.sha,
+            allow_removed=False, assume_deps_consent=False, before_swap=check_tree, **install_kwargs)
+        if capability_consent is not None:
+            _record_capability_consent(
+                target, installed_manifest, key, entry.sha, capability_consent,
+                pc, cap_mod, source_moved_types, refuse_changed,
+            )
+        return {
+            'name': name,
+            'key': key,
+            'status': 'installed',
+            'enabled': False,
+            **({'granted_capabilities': list(capability_consent['approved'])} if capability_consent is not None else {}),
+        }
     except ReviewNeeded:
         pass
+    except source_moved_types:
+        refuse_changed()
     except pc.PluginScanBlocked as exc:
         return {'name': name, 'status': 'blocked', 'findings': str(exc)}
     except pc.PluginOperationError as exc:
@@ -247,8 +385,14 @@ def install(name, consent_token=None):
     with _lock:
         if len(_receipts) >= 64:
             del _receipts[next(iter(_receipts))]
-        _receipts[token] = {'identity': identity, 'preview': preview, 'expires': time.monotonic() + 300}
-    return {'name': name, 'status': 'needs_consent', 'findings': findings, 'consent_token': token}
+        _receipts[token] = {'identity': identity, 'preview': preview, 'capabilities': capabilities_info, 'expires': time.monotonic() + 300}
+    return {
+        'name': name,
+        'status': 'needs_consent',
+        'findings': findings,
+        'consent_token': token,
+        **({'capabilities': capabilities_info} if capabilities_info is not None else {}),
+    }
 
 
 def reviewed_importer(home):

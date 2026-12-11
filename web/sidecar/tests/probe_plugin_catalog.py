@@ -18,8 +18,9 @@ home.mkdir(parents=True, exist_ok=True)
 def call(method, **params):
     return registry.methods[method](None, {'profile_home': str(home), **params})
 
-from hermes_cli import plugin_catalog as catalog, plugins_cmd as pc, plugins_cmd_catalog as native
+from hermes_cli import plugin_capabilities, plugin_catalog as catalog, plugins_cmd as pc, plugins_cmd_catalog as native
 from pm import workspace
+from talaria_sidecar.errors import RpcError
 
 def make_repo(dirname, manifest_yaml, deps):
     repo = home.parent / dirname
@@ -42,6 +43,12 @@ mp_nodeps_repo, mp_nodeps_sha = make_repo(
     'mp-nodeps', 'name: mp-nodeps\nkind: model-provider\nversion: 1.0.0\n', [])
 mp_deps_repo, mp_deps_sha = make_repo(
     'mp-withdeps', 'name: mp-withdeps\nkind: model-provider\nversion: 1.0.0\n', ['synthetic-never-install==1'])
+cap_approved_repo, cap_approved_sha = make_repo(
+    'cap-approved', 'name: cap-approved\nversion: 1.0.0\ncapabilities:\n  - tools.override\n', [])
+cap_unapproved_repo, cap_unapproved_sha = make_repo(
+    'cap-unapproved', 'name: cap-unapproved\nversion: 1.0.0\ncapabilities:\n  - tools.override\n', [])
+cap_unsupported_repo, cap_unsupported_sha = make_repo(
+    'cap-unsupported', 'name: cap-unsupported\nversion: 1.0.0\ncapabilities:\n  - future.unknown\n', [])
 
 entry = catalog.PluginCatalogEntry(name='catalog-probe', repo=repo.as_uri(), sha=sha,
                                    description='Synthetic pinned plugin', maintainer='Fixture', tier='official', category='tools')
@@ -49,7 +56,20 @@ mp_nodeps_entry = catalog.PluginCatalogEntry(name='mp-nodeps', repo=mp_nodeps_re
                                              description='Synthetic model-provider plugin', maintainer='Fixture', tier='official', category='providers')
 mp_deps_entry = catalog.PluginCatalogEntry(name='mp-withdeps', repo=mp_deps_repo.as_uri(), sha=mp_deps_sha,
                                            description='Synthetic model-provider plugin with deps', maintainer='Fixture', tier='official', category='providers')
-entries = {'catalog-probe': entry, 'mp-nodeps': mp_nodeps_entry, 'mp-withdeps': mp_deps_entry}
+cap_approved_entry = catalog.PluginCatalogEntry(name='cap-approved', repo=cap_approved_repo.as_uri(), sha=cap_approved_sha,
+                                                description='Synthetic capability plugin (approved)', maintainer='Fixture', tier='official', category='tools')
+cap_unapproved_entry = catalog.PluginCatalogEntry(name='cap-unapproved', repo=cap_unapproved_repo.as_uri(), sha=cap_unapproved_sha,
+                                                  description='Synthetic capability plugin (unapproved)', maintainer='Fixture', tier='official', category='tools')
+cap_unsupported_entry = catalog.PluginCatalogEntry(name='cap-unsupported', repo=cap_unsupported_repo.as_uri(), sha=cap_unsupported_sha,
+                                                   description='Synthetic unsupported capability plugin', maintainer='Fixture', tier='official', category='tools')
+entries = {
+    'catalog-probe': entry,
+    'mp-nodeps': mp_nodeps_entry,
+    'mp-withdeps': mp_deps_entry,
+    'cap-approved': cap_approved_entry,
+    'cap-unapproved': cap_unapproved_entry,
+    'cap-unsupported': cap_unsupported_entry,
+}
 
 with patch.object(catalog, 'load_catalog_live', return_value=list(entries.values())), \
      patch.object(native, 'get_live_catalog_entry', side_effect=lambda name: entries.get(name)), \
@@ -101,9 +121,46 @@ with patch.object(catalog, 'load_catalog_live', return_value=list(entries.values
         mp_listed = call('plugins.list', selected_providers={})
         mp_row = next(row for row in mp_listed['plugins'] if row['key'] == mp_name)
         assert mp_row['enabled'] is False, mp_row
+    # Capability disclosure and install-time consent (TAL-3124): v1.0.1+ exposes capability_disclosure and
+    # install_catalog_entry(..., capability_consent=...); older releases keep zero-grant disabled installs.
+    # agent-shim: plugin-capability-consent
+    cap_unsupported = call('plugins.install', name='cap-unsupported')
+    assert cap_unsupported['status'] == 'blocked' and not (home / 'plugins' / 'cap-unsupported').exists(), cap_unsupported
+    cap_review = None
+    cap_installed = None
+    if hasattr(plugin_capabilities, 'capability_disclosure'):
+        cap_review = call('plugins.install', name='cap-approved')
+        assert cap_review['status'] == 'needs_consent', cap_review
+        caps = cap_review.get('capabilities')
+        assert isinstance(caps, dict) and caps['declared'] == ['tools.override'] and caps['supported'] == ['tools.override'] and caps['unsupported'] == [] and caps['can_grant'] is True, cap_review
+        assert isinstance(caps['hash'], str) and caps['hash'] and caps['descriptions'].get('tools.override'), cap_review
+        cap_installed = call('plugins.install', name='cap-approved', consent_token=cap_review['consent_token'], grant_capabilities=True)
+        assert cap_installed['status'] == 'installed' and cap_installed['enabled'] is False, cap_installed
+        assert cap_installed.get('granted_capabilities') == ['tools.override'], cap_installed
+        assert plugin_capabilities.granted_capabilities('cap-approved') == frozenset({'tools.override'})
+        # Unapproved install leaves capabilities ungranted.
+        unapproved_review = call('plugins.install', name='cap-unapproved')
+        assert unapproved_review['status'] == 'needs_consent', unapproved_review
+        unapproved_installed = call('plugins.install', name='cap-unapproved', consent_token=unapproved_review['consent_token'], grant_capabilities=False)
+        assert unapproved_installed['status'] == 'installed' and unapproved_installed['enabled'] is False, unapproved_installed
+        assert plugin_capabilities.granted_capabilities('cap-unapproved') == frozenset()
+    else:
+        legacy_review = call('plugins.install', name='cap-unapproved')
+        assert legacy_review['status'] == 'needs_consent' and 'capabilities' not in legacy_review, legacy_review
+        try:
+            call('plugins.install', name='cap-unapproved', consent_token=legacy_review['consent_token'], grant_capabilities=True)
+            raise AssertionError('Expected older Agent to refuse grant_capabilities=True')
+        except RpcError as exc:
+            assert exc.data.get('condition') == 'plugin_install_refused', exc.data
+        legacy_review2 = call('plugins.install', name='cap-unapproved')
+        legacy_installed = call('plugins.install', name='cap-unapproved', consent_token=legacy_review2['consent_token'])
+        assert legacy_installed['status'] == 'installed' and legacy_installed['enabled'] is False, legacy_installed
+        assert plugin_capabilities.granted_capabilities('cap-unapproved') == frozenset()
     # Use the native dependency-consent boundary; never run the package resolver for this fixture.
     (repo / 'pyproject.toml').write_text('[project]\nname="dependency-probe"\nversion="1.0.0"\ndependencies=["synthetic-never-install==1"]\n')
     consented, _reason = pc._install_plugin_python_deps({'name': 'dependency-probe'}, repo, pc._console(), assume_yes=False)
     assert consented is False, 'Nonempty dependencies were approved without owner consent'
 print('TYPED_CATALOG=' + json.dumps({'catalog': rows, 'review': review, 'blocked': blocked, 'installed': result,
-                                     **({'mp_blocked': mp_blocked} if mp_blocked is not None else {})}))
+                                     **({'mp_blocked': mp_blocked} if mp_blocked is not None else {}),
+                                     **({'cap_review': cap_review, 'cap_installed': cap_installed} if cap_review is not None else {}),
+                                     'cap_unsupported': cap_unsupported}))
