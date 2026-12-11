@@ -13,7 +13,7 @@ import { HelpTip } from '../../ui/Field'
 import { SectionHeader } from '../../ui/List'
 import { Dialog } from '../../ui/Dialog'
 import { useProjectsQuery } from '../../app/queries'
-import { useSettingsQuery } from '../../app/settings'
+import { useSettingIntents, useSettingsQuery } from '../../app/settings'
 import { OUTSIDE_SOURCE_SETTING_KEYS, SESSIONS_BULK_MAX } from '@maudecode/talaria-web-contracts'
 import { SessionActions, SessionContextMenu, SessionMenuItems } from './SessionContextMenu'
 import { SessionSelectionBar } from './SessionSelectionBar'
@@ -45,17 +45,19 @@ function localCalendarDay(date: Date): number {
 const sourceGroupKind = (id: string): SidebarGroupKind => (id === 'cron' ? 'scheduled' : id)
 
 /**
- * Session rows as the user's pending writes show them: resource effects applied, (TAL-2159) a row whose
- * `visibility_setting` switch shows off hidden at once, and (TAL-3121) each row filed by the display mode Settings shows
- * for its `source_display_id`: hidden, under its source's section, or in Recents, before the server's next list converges.
+ * Session rows as the user's pending writes show them: resource effects applied, and each row filed by this tab's own
+ * unconfirmed Settings write until the server's next list converges: (TAL-2159) a row whose `visibility_setting` switch it
+ * turns off hidden, and (TAL-3121) a row whose `source_display_id` it moves hidden, under its source's section, or into
+ * Recents. Without such a write the server's rows and `sidebar_group` stand.
  */
 function useShownSessionRows() {
   const effects = useResourceEffects()
-  const settings = useSettingsQuery([...OUTSIDE_SOURCE_SETTING_KEYS, 'sidebar_source_display']).data
+  const pending = useSettingIntents([...OUTSIDE_SOURCE_SETTING_KEYS, 'sidebar_source_display'])
+  const modes = pending.sidebar_source_display as Record<string, string> | undefined
   return (rows: readonly SessionRow[]) => withEffects(rows, (r) => `session:${r.session_id}`, effects).flatMap((r): SessionRow[] => {
-    if (r.visibility_setting && settings?.[r.visibility_setting] === false) return []
+    if (r.visibility_setting && pending[r.visibility_setting] === false) return []
     const source = r.source_display_id
-    const mode = source ? settings?.sidebar_source_display?.[source] : undefined
+    const mode = source ? modes?.[source] : undefined
     if (!source || !mode) return [r]
     if (mode === 'hidden') return []
     const own = sourceGroupKind(source)

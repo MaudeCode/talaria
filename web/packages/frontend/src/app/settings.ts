@@ -150,12 +150,13 @@ async function writeSettings(qc: QueryClient, patch: Record<string, unknown>) {
   publish()
   // Settings the server reads into other payloads: once one is stored (or a reread settles an unknown outcome) those
   // queries re-read, even after the page that wrote it has closed: open transcripts read `SESSION_DETAIL_SETTINGS`, the
-  // chat list and sidebar searches `SESSION_LIST_SETTINGS`, the composer quota chip `quota_chip_window`.
-  const refreshDependents = () => {
+  // chat list and sidebar searches `SESSION_LIST_SETTINGS`, the composer quota chip `quota_chip_window`. TAL-3121: the
+  // returned chat list reread is what this write's shown value waits for, since the list files rows by the server's verdict.
+  const refreshDependents = (): Promise<void> | undefined => {
     if (fields.some((key) => SESSION_DETAIL_SETTINGS.has(key))) void qc.invalidateQueries({ queryKey: [...keys.sessions.all, 'detail'] })
-    if (fields.some((key) => SESSION_LIST_SETTINGS.has(key))) void invalidateSessionQueries(qc)
     // TAL-2513: the composer chip's window is the server's pick from `quota_chip_window`.
     if (fields.includes('quota_chip_window')) void qc.invalidateQueries({ queryKey: keys.providerQuotas })
+    return fields.some((key) => SESSION_LIST_SETTINGS.has(key)) ? invalidateSessionQueries(qc) : undefined
   }
   let unknown = false
   try {
@@ -163,7 +164,7 @@ async function writeSettings(qc: QueryClient, patch: Record<string, unknown>) {
     await Promise.all(predecessors)
     if (!current()) throw new Error(m.error_generic())
     const data = await api.saveSettings(sent)
-    if (data.ok !== false && !data.error) refreshDependents()
+    const listed = data.ok !== false && !data.error ? refreshDependents() : undefined
     if (!current()) return data
     if (typeof data.error === 'string' && data.error) throw new Error(data.error)
     if (data.ok === false) throw new Error(m.error_generic())
@@ -177,6 +178,8 @@ async function writeSettings(qc: QueryClient, patch: Record<string, unknown>) {
       }
       return confirmed
     })
+    // The chat list shows this write until its reread files the rows by the server's verdict (TAL-3121).
+    await listed
     return data
   } catch (error) {
     unknown = !isDefiniteRefusal(error)
@@ -194,10 +197,10 @@ async function writeSettings(qc: QueryClient, patch: Record<string, unknown>) {
       try {
         await qc.cancelQueries({ queryKey: keys.settings })
         await qc.query({ queryKey: keys.settings, queryFn: api.fetchSettings, staleTime: 0 })
+        await refreshDependents()
         settle()
-        refreshDependents()
       } catch {
-        settleOnNextRead(qc, () => current() && paths.some(([path]) => state.fields.get(path)?.sequence === sequence), () => { settle(); refreshDependents() }, keys.settings)
+        settleOnNextRead(qc, () => current() && paths.some(([path]) => state.fields.get(path)?.sequence === sequence), () => { settle(); void refreshDependents() }, keys.settings)
       }
     } else if (current() && state.active.size === 0) {
       await qc.cancelQueries({ queryKey: keys.settings })

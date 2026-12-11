@@ -395,6 +395,36 @@ describe('a source\'s display mode files its chats while its save is held (TAL-3
     await waitFor(() => expect(api.fetchSettings).toHaveBeenCalled())
   }
 
+  it('keeps the server\'s filing when another client changed the source and this tab has no write in flight', async () => {
+    // This tab's settings still say Section; the server's fresh list already files Cowtail in Recents.
+    vi.mocked(api.fetchSettings).mockResolvedValue({ sidebar_source_display: { messaging: 'inline', 'source:cowtail': 'grouped' } })
+    vi.mocked(api.fetchSessions).mockResolvedValue(sessionsList({ sessions: [alpha, ...cow.map((r) => ({ ...r, sidebar_group: 'recent' as const }))], sidebar_groups: [{ kind: 'recent', title: 'Recents' }] }))
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /></QueryClientProvider>)
+    await screen.findByText('Cowtail run 5')
+    await waitFor(() => expect(api.fetchSettings).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: /Cowtail/ })).toBeNull()
+    expect(visible()).toEqual(['alpha', 'cow-0', 'cow-1', 'cow-2', 'cow-3', 'cow-4', 'cow-5'])
+  })
+
+  it('keeps a confirmed move shown until the chat list reread files it', async () => {
+    let confirm!: (value: Awaited<ReturnType<typeof api.saveSettings>>) => void
+    vi.mocked(api.saveSettings).mockReturnValue(new Promise((resolve) => { confirm = resolve }))
+    await listed()
+    let reread!: () => void
+    const inRecents = sessionsList({ sessions: [alpha, telegram, ...cow.map((r) => ({ ...r, sidebar_group: 'recent' as const }))], sidebar_groups: [{ kind: 'recent', title: 'Recents' }] })
+    vi.mocked(api.fetchSessions).mockReturnValue(new Promise((resolve) => { reread = () => resolve(inRecents) }))
+    await userEvent.click(screen.getByRole('button', { name: 'source:cowtail inline' }))
+    const all = ['alpha', 'tg', 'cow-0', 'cow-1', 'cow-2', 'cow-3', 'cow-4', 'cow-5']
+    await waitFor(() => expect(visible()).toEqual(all))
+    vi.mocked(api.fetchSettings).mockResolvedValue({ sidebar_source_display: { messaging: 'inline', 'source:cowtail': 'inline' } })
+    act(() => { confirm({ sidebar_source_display: { messaging: 'inline', 'source:cowtail': 'inline' } }) })
+    await waitFor(() => expect(api.fetchSessions).toHaveBeenCalledTimes(2))
+    expect(visible()).toEqual(all)
+    act(() => { reread() })
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Cowtail/ })).toBeNull())
+    expect(visible()).toEqual(all)
+  })
+
   it('moves its chats into Recents at once and back into its group when the server refuses', async () => {
     let refuse!: (error: unknown) => void
     vi.mocked(api.saveSettings).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
