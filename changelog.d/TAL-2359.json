@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A slow tap on the composer mic now starts dictation in chats where a voice note can't be recorded.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
