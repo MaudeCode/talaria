@@ -98,8 +98,11 @@ export interface JournalWriter {
   readonly runId: string
   append(row: JournalInput, opts: { terminal: boolean }): Promise<JournalEvent>
   appendSseEvent(event: string, payload: unknown, meta?: JournalEventMeta): Promise<JournalEvent>
+  /** Takes the row's place and id now, in order with every other append; `written` settles as `appendSseEvent` would (TAL-3140). */
+  stageSseEvent(event: string, payload: unknown, meta?: JournalEventMeta): StagedJournalEvent
   close(): Promise<void>
 }
+export interface StagedJournalEvent { event: JournalEvent; written: Promise<JournalEvent> }
 export interface SessionJournalReplay {
   status: string
   events: JournalEvent[]

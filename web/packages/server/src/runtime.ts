@@ -480,7 +480,13 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       automaticTurnsHeld: async (sid: string): Promise<boolean> => (await turns.automaticTurnsHeld(sid)),
       sessionNotices: (sid: string): SessionNotice[] => turns.sessionNotices(sid),
       sessionGoal: (sid: string): SessionGoal | null => turns.sessionGoal(sid),
-      evictAgent: async (sid, endSession) => { if (sidecar && (!endSession || !(await sessions.readOnlyReason(sid)))) sidecar.call('chat.evict_agent', endSession ? { session_id: sid, clear_session: true } : { session_id: sid }).catch(() => undefined) },
+      evictAgent: async (sid, endSession) => {
+        if (!sidecar || (endSession && (await sessions.readOnlyReason(sid)))) return
+        // TAL-3140: an ended session loses its sidecar YOLO flag, so its next turn pushes the flag again.
+        const forget = () => { if (endSession) turns.forgetSyncedYolo(sid) }
+        forget()
+        sidecar.call('chat.evict_agent', endSession ? { session_id: sid, clear_session: true } : { session_id: sid }).catch(() => undefined).finally(forget)
+      },
       closeTerminal: (sid) => { deps.terminals.close(sid) },
       openDecisionReview: (sid) => decisions.openRef(sid),
       deleteAgentRequests: async (sid) => { await decisions.deleteForSession(sid); await proposals.deleteForSession(sid); await show.deleteForSession(sid) },

@@ -13,6 +13,7 @@ import { UNSETTLED_TODO_KEY } from './todo.js'
 import { Session } from './session.js'
 import { SessionService } from './service.js'
 import { JsonJournalWriter } from './storage/json-journal.js'
+import { StreamChannel } from './streams.js'
 import { settler, runTurn } from '../test/turns.js'
 import { tempDir } from '../test/temp-dir.js'
 
@@ -4204,10 +4205,19 @@ describe('chat turns through the sidecar', () => {
     sidecar.respond('approval.set_yolo', (params) => { pushes.push(params.enabled); return { yolo_enabled: params.enabled, released: 0 } })
     expect(await json(await post(s, '/api/session/yolo', { session_id: sid, enabled: false }))).toEqual({ ok: true, yolo_enabled: false })
     expect(pushes).toEqual([true, false])
-    // Every turn start re-pushes the local flag, so a restarted sidecar never keeps a stale enable.
+    // TAL-3140: a turn pushes the local flag only when the running sidecar process has not confirmed it; the toggle did.
     sidecar.respond('chat.start', (params) => completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'ok' }]))
     await runTurn(s, sid, 'go')
+    expect(pushes).toEqual([true, false])
+    // A restarted sidecar (a new handshake) holds no session flags, so its first turn pushes and the next does not.
+    sidecar.describe = { ...sidecar.describe! }
+    await runTurn(s, sid, 'after restart')
+    await runTurn(s, sid, 'again')
     expect(pushes).toEqual([true, false, false])
+    // Clearing the chat ends the session in the sidecar, which drops its flag there.
+    expect((await post(s, '/api/session/clear', { session_id: sid })).status).toBe(200)
+    await runTurn(s, sid, 'after clear')
+    expect(pushes).toEqual([true, false, false, false])
   })
 
   it('opposing YOLO toggles are serialized per session so the sidecar and the local flag agree', async () => {
@@ -6092,6 +6102,86 @@ describe('chat streams, cancel, and error settlement', () => {
       }
       for (const streamId of followUps) await s.deps.turns.finished(streamId)
     } finally { spy.mockRestore() }
+  })
+
+  it('/api/chat/start answers without waiting for the last-workspace write (TAL-3140)', async () => {
+    const sid = await newSession(s)
+    const write = deferred()
+    let writing = false
+    const setLastWorkspace = s.deps.workspaces.setLastWorkspace.bind(s.deps.workspaces)
+    const spy = vi.spyOn(s.deps.workspaces, 'setLastWorkspace').mockImplementation(async (...args) => { writing = true; await write.promise; return setLastWorkspace(...args) })
+    try {
+      sidecar.respond('chat.start', (params) => completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'ok' }]))
+      let answer: Json | null = null
+      void post(s, '/api/chat/start', { session_id: sid, message: 'hi' }).then(async (res) => { answer = await json(res) })
+      await vi.waitFor(() => { expect(answer).toMatchObject({ stream_id: expect.any(String) as unknown }) })
+      expect(writing).toBe(true)
+      write.resolve()
+      await s.deps.turns.finished(String(answer!.stream_id))
+    } finally { write.resolve(); spy.mockRestore() }
+  })
+
+  it('a token reaches the live stream before its journal row is written, and later frames wait for it (TAL-3140)', async () => {
+    const sid = await newSession(s)
+    const tokenRows = deferred()
+    let released = false
+    // Resolves once a frame journaled after a token has its own row written.
+    let afterToken: (() => void) | null = null
+    const nextWritten = new Promise<void>((resolve) => { afterToken = resolve })
+    const journal = s.deps.journal
+    const writer = journal.writer.bind(journal)
+    const spy = vi.spyOn(journal, 'writer').mockImplementation(async (sessionId, streamId) => {
+      const w = await writer(sessionId, streamId)
+      // Every token row's write is held, whichever writer call journals it.
+      type Stage = (this: typeof w, ...args: Parameters<typeof w.stageSseEvent>) => ReturnType<typeof w.stageSseEvent>
+      const stage: Stage = Reflect.get(w, 'stageSseEvent')
+      let tokens = false
+      w.stageSseEvent = (event, payload, meta) => {
+        const row = stage.call(w, event, payload, meta)
+        tokens = true
+        return { event: row.event, written: tokenRows.promise.then(() => row.written) }
+      }
+      const append = w.appendSseEvent.bind(w)
+      w.appendSseEvent = async (event, payload, meta) => {
+        if (event === 'token') { tokens = true; await tokenRows.promise }
+        const row = await append(event, payload, meta)
+        if (tokens && event !== 'token') afterToken?.()
+        return row
+      }
+      return w
+    })
+    // Each frame the live stream sends, and whether the token rows were written when it went.
+    const sent: { event: string; data: unknown; id: string | null; released: boolean }[] = []
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- invoked with the captured receiver below
+    const put = StreamChannel.prototype.put
+    const puts = vi.spyOn(StreamChannel.prototype, 'put').mockImplementation(function (this: StreamChannel, item) {
+      sent.push({ event: item[0], data: item[1], id: item[2], released })
+      put.call(this, item)
+    })
+    try {
+      sidecar.respond('chat.start', (params, emit) => {
+        emit({ event: 'token', data: { text: 'Hel' } })
+        emit({ event: 'token', data: { text: 'lo' } })
+        return completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Hello' }])
+      })
+      const streamId = String((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'hi' }))).stream_id)
+      const ours = () => sent.filter((frame) => frame.id?.startsWith(`${streamId}:`))
+      // The token goes out with its row's id while that row is unwritten.
+      await vi.waitFor(() => { expect(ours().filter((frame) => frame.event === 'token')).toEqual([{ event: 'token', data: { text: 'Hel' }, id: expect.any(String) as unknown, released: false }]) })
+      await nextWritten
+      released = true
+      tokenRows.resolve()
+      await s.deps.turns.finished(streamId)
+      // Every later journaled frame, the outcome included, went out only once the token rows were written.
+      const after = ours().slice(ours().findIndex((frame) => frame.event === 'token') + 1)
+      expect(after.filter((frame) => frame.event !== 'token' && !frame.released)).toEqual([])
+      // Live order is journal order, ids included.
+      const journaled = (await journal.readRunEvents(sid, streamId)).map((row) => [row.event, row.event_id])
+      expect(ours().map((frame) => [frame.event, frame.id])).toEqual(journaled)
+      expect(journaled.filter(([event]) => event === 'token')).toHaveLength(2)
+      expect(journaled.map(([event]) => event)).toContain('done')
+      expect(journaled.at(-1)?.[0]).toBe('stream_end')
+    } finally { puts.mockRestore(); spy.mockRestore() }
   })
 
   /** Resolves once the next settling worker has read its settlement: it holds its Agent result and next waits on any Stop's interrupt. */

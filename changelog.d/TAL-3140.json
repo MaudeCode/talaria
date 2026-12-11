@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Replies, including spoken Talk mode replies, start sooner after you send a message.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

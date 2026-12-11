@@ -21,7 +21,7 @@ import type { SessionGateReads, SessionService, TitleProvenance } from './servic
 import type { StateDbRead, StateDbSettlementRead } from './state-db.js'
 import { HttpFailure, markSessionTitleGenerated, refuseClosedClient, TENTATIVE_TITLE_KEY, UNSAVED_REPLY } from './service.js'
 import type { SessionEventBus } from './events.js'
-import { CONTENT_EVENTS, StreamRegistry, SessionChannels, type StreamChannel } from './streams.js'
+import { CONTENT_EVENTS, StreamRegistry, SessionChannels, type StreamChannel, type StreamItem } from './streams.js'
 import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationSnapshotSchema, type ProviderPhase, type RateLimitWait, type RunStatus, type ApprovalAnswerer, type ApprovalInstructionOutcome, type ClarifyAnswers, type VaultPrompt, type PendingSteer, type SessionGoal, type SessionNotice, type SidecarResult, type SteerWithdrawn, type SteerWithdrawRequest, type SteerSendNowResponse, type AutoTitleTiming } from '@maudecode/talaria-web-contracts'
 import { connectorLogoUnread, startedProcessId, toolProgress } from './tool-display.js'
 import { catalogNames, connectorOperation, rememberCatalogNames } from '../tools/connectors.js'
@@ -396,6 +396,11 @@ export class TurnRunner {
   private readonly sessionPuts = new Map<string, (event: string, data: Record<string, unknown>) => Promise<void>>()
   /** Per-session chain for sidecar YOLO mutation + local commit, so opposing toggles cannot interleave. */
   private readonly yoloChains = new Map<string, Promise<unknown>>()
+  /**
+   * TAL-3140: the YOLO flag each sidecar process last confirmed per session. Keyed by its handshake, which every
+   * (re)start replaces: the client object outlives restarts, while the Agent's per-session set starts empty in each process.
+   */
+  private readonly yoloSynced = new WeakMap<object, Map<string, boolean>>()
   private readonly abortControllers = new Map<string, AbortController>()
   /** Runs registered but not yet given a worker, resolved once admission ends either way. */
   private readonly admissions = new Map<string, Promise<void>>()
@@ -805,7 +810,8 @@ export class TurnRunner {
       // A new chat appears in the list; every turn tells open clients a run started (TAL-434).
       this.deps.events.publish(wasHiddenEmpty ? 'session_new' : 'turn_started', { profile: s.profile, sessionId: s.session_id })
       try { this.deps.onTurnStart?.(s.session_id) } catch { /* best effort */ }
-      try { await timing.measure('workspace_persistence', () => this.deps.workspaces.setLastWorkspace(opts.workspace, s.profile)) } catch { /* best effort */ }
+      // TAL-3140: best effort, so the reply that carries the turn id does not wait for it.
+      void timing.measure('workspace_persistence', () => this.deps.workspaces.setLastWorkspace(opts.workspace, s.profile)).catch(() => undefined)
       // TAL-1628: a drain that already returned reported this run unresolved; its saved pending prompt recovers on next open.
       if (this.drainFinished) {
         this.registry.activeRuns.delete(streamId)
@@ -920,6 +926,20 @@ export class TurnRunner {
     }
     // TAL-2903: streamed prose leaves without audio tags; the speech stream reads the spoken text beside it.
     const audioTags = new AudioTagStream()
+    // TAL-3140: frames reach the channel in the order their rows were journaled. A token is ready once its row has its
+    // id; any other frame once its row and every earlier token row are written, so a terminal frame never goes out
+    // before the journal holds the turn.
+    interface Outgoing { item: StreamItem; ready: boolean; sent: () => void }
+    const outbox: Outgoing[] = []
+    let tokenWrites: Promise<void> = Promise.resolve()
+    const send = (outgoing?: Outgoing): void => {
+      if (outgoing) outbox.push(outgoing)
+      for (let next = outbox[0]; next?.ready; next = outbox[0]) {
+        outbox.shift()
+        channel.put(next.item)
+        next.sent()
+      }
+    }
     const put = async (event: string, data: Record<string, unknown>, meta: JournalEventMeta = {}): Promise<void> => {
       for (const [name, frame] of audioTags.frames(event, data)) await publishFrame(name, frame, meta)
     }
@@ -994,16 +1014,33 @@ export class TurnRunner {
         this.registry.activeRuns.delete(streamId)
         this.settledStreams.add(streamId)
       }
-      let eventId: string | null = null
-      if (writer && event !== 'tool_progress') {
-        try {
-          eventId = (await writer.appendSseEvent(event, data, meta)).event_id
-        } catch (error) {
-          this.registry.degradedJournals.add(streamId)
-          deps.log(`[webui] WARNING: run journal append failed for ${streamId}/${event}: ${(error as Error).message}`)
-        }
+      const item: StreamItem = [event, data, null, meta.redacted]
+      const journalFailed = (error: unknown): null => {
+        this.registry.degradedJournals.add(streamId)
+        deps.log(`[webui] WARNING: run journal append failed for ${streamId}/${event}: ${(error as Error).message}`)
+        return null
       }
-      channel.put([event, data, eventId, meta.redacted])
+      if (writer && event === 'token') {
+        // TAL-3140: a token goes live with the id its row takes, without waiting for the write.
+        try {
+          const staged = writer.stageSseEvent(event, data, meta)
+          item[2] = staged.event.event_id
+          tokenWrites = Promise.all([tokenWrites, staged.written.then(() => undefined, journalFailed)]).then(() => undefined)
+        } catch (error) { journalFailed(error) }
+        send({ item, ready: true, sent: () => undefined })
+      } else if (writer && event !== 'tool_progress') {
+        // Any other frame, terminal ones included, waits for its row and every token row before it.
+        let sent: () => void = () => undefined
+        const published = new Promise<void>((resolve) => { sent = resolve })
+        const outgoing: Outgoing = { item, ready: false, sent }
+        send(outgoing)
+        let row: Promise<string | null>
+        try { row = writer.appendSseEvent(event, data, meta).then((r) => r.event_id, journalFailed) } catch (error) { row = Promise.resolve(journalFailed(error)) }
+        item[2] = (await Promise.all([tokenWrites, row]))[1]
+        outgoing.ready = true
+        send()
+        await published
+      } else send({ item, ready: true, sent: () => undefined })
       timing?.frame(event, data)
     }
     this.sessionPuts.set(sessionId, put)
@@ -1045,6 +1082,13 @@ export class TurnRunner {
       if (!this.registry.cancelled.has(streamId)) this.stopContexts.set(streamId, { previousContext, historyLength: apiHistory.length, prompt: msgText, msgText, checkpointed: false, stateDbStartId: startRead.ok ? stateDbSeenId(startRead.rows) ?? 0 : null, stateDbStartGeneration: startRead.generation, startReadPending: false })
       return { previousMessages, previousContext, apiHistory }
     }
+    // TAL-3140: setup reads that depend on neither the history nor compaction start beside them; each is awaited where
+    // its value is needed, so a failure still fails the turn there. The persistent-state snapshot waits for compaction,
+    // which can flush memory files.
+    const handled = <T>(started: PromiseLike<T>): Promise<T> => { const promise = Promise.resolve(started); promise.catch(() => undefined); return promise }
+    const configRead = handled(Promise.resolve().then(() => deps.profileConfig?.(s.profile ?? null)))
+    const personalitiesRead = str(s.personality) && deps.personalities ? handled(deps.personalities(s.profile ?? null)) : null
+    const sessionOpen = handled(deps.service().waitForSessionOpen(sessionId))
     // Before the first await: a Stop can land at any point after admission.
     const controller = new AbortController()
     if (opts.voiceTurn) controller.signal.addEventListener('abort', () => { deps.talkCheckins.stop(sessionId, talkProfile, streamId, true) }, { once: true })
@@ -1058,6 +1102,8 @@ export class TurnRunner {
       ;({ previousMessages, previousContext, apiHistory } = await history())
       await put('compressed', this.compressedFrame(s))
     }
+    const persistentHome = deps.profileHome(s.profile)
+    const persistentRead = handled(persistentStateSnapshot(persistentHome))
     const activeTurnToken = buildActiveTurnToken(streamId, s.pending_started_at)
     const sidecar = deps.sidecar()
     const live = this.registry.liveText.get(streamId) ?? { text: '', reasoning: '' }
@@ -1131,16 +1177,20 @@ export class TurnRunner {
       // Python: budgets, reasoning config, personality and delivery context come from the profile's config.yaml; the
       // system message carries the frozen session workspace, the WebUI guidance rides as the ephemeral prompt with this
       // turn's workspace (TAL-710: never a tag on the user's message, which the Agent can persist from memory).
-      const cfg = (await deps.profileConfig?.(s.profile ?? null)) ?? {}
+      const cfg = (await configRead) ?? {}
       const personality = str(s.personality)
       // A selected personality never silently drops: an unknown catalog fails the turn (an absent name is the Agent's no-overlay).
       const personalities = personality && deps.personalities
-        ? await deps.personalities(s.profile ?? null).catch((error: unknown) => { throw new SidecarError(`The session's personality "${personality}" could not be resolved: ${error instanceof Error ? error.message : String(error)}`, { condition: 'sidecar_error' }) })
+        ? await (personalitiesRead ?? deps.personalities(s.profile ?? null)).catch((error: unknown) => { throw new SidecarError(`The session's personality "${personality}" could not be resolved: ${error instanceof Error ? error.message : String(error)}`, { condition: 'sidecar_error' }) })
         : []
       // The sidecar's per-session YOLO state does not survive its restarts: push the local flag (either way) before
       // the turn so a stale sidecar-side enable cannot auto-approve a session the UI reports as guarded.
       // The pre-dispatch `assertWritable` below fences this turn, so the push skips the lock's own owner read (TAL-3092).
-      await this.withYoloLock(sessionId, async () => { try { await sidecar.call('approval.set_yolo', { session_id: sessionId, enabled: deps.service().yolo(sessionId).yolo_enabled === true }) } catch { /* the approval path re-asserts it */ } }, false)
+      // TAL-3140: a sidecar process that already confirmed this flag for the session is not asked again.
+      await this.withYoloLock(sessionId, async () => {
+        const enabled = deps.service().yolo(sessionId).yolo_enabled === true
+        if (this.yoloSyncedFor(sidecar)?.get(sessionId) !== enabled) await this.pushYolo(sidecar, sessionId, enabled).catch(() => undefined) /* the approval path re-asserts it */
+      }, false)
       // Last yield before `chat.start`: a cancel that landed during the attachment, config or YOLO awaits must not
       // start an Agent turn (the client also refuses an already-aborted signal outright).
       if (this.registry.cancelled.has(streamId)) {
@@ -1155,10 +1205,9 @@ export class TurnRunner {
       }
       // Python `_public_prefill_context_status`: the session-recall prefill hook was dropped with TAL-245, so the
       // context frame always reports the not-configured shape.
-      const persistentHome = deps.profileHome(s.profile)
-      const persistentBefore = await persistentStateSnapshot(persistentHome)
+      const persistentBefore = await persistentRead
       await put('context_status', { session_id: sessionId, prefill: { status: 'not_configured', source: 'none', label: '', message_count: 0 } })
-      await deps.service().waitForSessionOpen(sessionId)
+      await sessionOpen
       // Setup awaits can outlive a gateway adoption, so the owner is rechecked right before dispatch.
       await deps.service().assertWritable(s)
       closePreparation?.()
@@ -3035,10 +3084,10 @@ export class TurnRunner {
     }
     let yoloEnabled: boolean | undefined
     if (enableYolo) {
-      // The local flag is authoritative (it is re-pushed to the sidecar at every turn start); a running sidecar must
+      // The local flag is authoritative (a turn re-pushes it when the sidecar process has not confirmed it); a running sidecar must
       // still confirm now so parked Agent waiters are released before YOLO is reported as on.
       const failure = await this.withYoloLock(sessionId, async (): Promise<Record<string, unknown> | null> => {
-        if (sidecar) { try { await sidecar.call('approval.set_yolo', { session_id: sessionId, enabled: true }) } catch (error) { return relayFailure(str((error as Error).message)) } }
+        if (sidecar) { try { await this.pushYolo(sidecar, sessionId, true) } catch (error) { return relayFailure(str((error as Error).message)) } }
         await this.deps.service().setYolo(sessionId, true)
         return null
       })
@@ -3073,6 +3122,28 @@ export class TurnRunner {
     if (this.deps.pending.dropApprovals(sessionId, new Set(before.filter((id) => !live.has(id)))).length) (await this.emitToSession(sessionId, ...this.approvalHeadFrame(sessionId)))
   }
 
+  /** The flags `sidecar`'s current process confirmed; null while it has no handshake, so nothing is assumed. */
+  private yoloSyncedFor(sidecar: SidecarLike): Map<string, boolean> | null {
+    const generation = sidecar.describe
+    if (!generation) return null
+    let synced = this.yoloSynced.get(generation)
+    if (!synced) this.yoloSynced.set(generation, synced = new Map<string, boolean>())
+    return synced
+  }
+
+  /** Every `approval.set_yolo` goes through here: a confirmed push is remembered, a failed one leaves the state unknown. */
+  private async pushYolo(sidecar: SidecarLike, sessionId: string, enabled: boolean): Promise<void> {
+    const synced = this.yoloSyncedFor(sidecar)
+    try { await sidecar.call('approval.set_yolo', { session_id: sessionId, enabled }) } catch (error) { synced?.delete(sessionId); throw error }
+    synced?.set(sessionId, enabled)
+  }
+
+  /** A sidecar that ends a session (`chat.evict_agent` with `clear_session`) drops its YOLO flag: the next turn pushes it again. */
+  forgetSyncedYolo(sessionId: string): void {
+    const sidecar = this.deps.sidecar()
+    if (sidecar) this.yoloSyncedFor(sidecar)?.delete(sessionId)
+  }
+
   private withYoloLock<T>(sessionId: string, fn: () => Promise<T>, fenced = true): Promise<T> {
     const run = (this.yoloChains.get(sessionId) ?? Promise.resolve()).then(async () => {
       if (fenced) sessionId = (await this.deps.service().idForMutation(sessionId))
@@ -3089,7 +3160,7 @@ export class TurnRunner {
     return this.withYoloLock(sessionId, async () => {
       const sidecar = this.deps.sidecar()
       if (sidecar) {
-        try { await sidecar.call('approval.set_yolo', { session_id: sessionId, enabled: false }) } catch (error) {
+        try { await this.pushYolo(sidecar, sessionId, false) } catch (error) {
           return { ok: false, error: `The Agent sidecar did not disable YOLO (${str((error as Error).message)}); retry in a moment.`, yolo_enabled: this.deps.service().yolo(sessionId).yolo_enabled === true, _status: 503 }
         }
       }
