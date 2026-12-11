@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 
-from conftest import SidecarProcess, load_schema, requires_agent, validate
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, load_schema, requires_agent, validate
 
 SIDE = "register_auxiliary_task('side_task', display_name='Side model', description='side summaries', inherit_from='compression')"
 ALPHA = "register_auxiliary_task('alpha_task', display_name='Alpha model', description='alpha scoring', defaults={'timeout': 7})"
@@ -21,6 +22,12 @@ def _plugin(home: pathlib.Path, name: str, call: str) -> None:
     # JSON is valid YAML.
     (path / "plugin.yaml").write_text(json.dumps({"name": name, "version": "0.1.0", "description": f"{name} probe"}))
     (path / "__init__.py").write_text(f"def register(ctx):\n    ctx.{call}\n")
+
+
+def _agent_voice_effort() -> str:
+    """The installed Agent's own ``auxiliary.voice_chat`` effort default: "none" before v1.0.1, "" (inherit) from it."""
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from hermes_cli.config import DEFAULT_CONFIG; print(DEFAULT_CONFIG['auxiliary']['voice_chat'].get('reasoning_effort') or '')"
+    return subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR)], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def _rows(sidecar: SidecarProcess, home: pathlib.Path) -> dict[str, dict]:
@@ -50,7 +57,7 @@ def test_slots_follow_the_agent_with_plugin_tasks_per_profile(tmp_path: pathlib.
         keys = list(rows)
         # The Agent's built-ins in its order, then this profile's plugin tasks, then the delegation row (TAL-1273).
         assert keys[:4] == ["vision", "compression", "approval", "mcp"] and keys[-3:] == ["alpha_task", "side_task", "delegation"], keys
-        assert rows["voice_chat"] == {"key": "voice_chat", "label": "Voice chat", "description": "spoken voice-mode replies", "inherit_from": None, "reasoning_effort": "none", "effective": None, "takes_reasoning": True}
+        assert rows["voice_chat"] == {"key": "voice_chat", "label": "Voice chat", "description": "spoken voice-mode replies", "inherit_from": None, "reasoning_effort": _agent_voice_effort(), "effective": None, "takes_reasoning": True}
         assert rows["compression"]["reasoning_effort"] == ""
         # A slot without a reasoning default (memory_query_rewrite) and review, which runs on delegation's effort, ignore one.
         assert {key: rows[key]["takes_reasoning"] for key in ("compression", "memory_query_rewrite", "review")} == {"compression": True, "memory_query_rewrite": False, "review": False}

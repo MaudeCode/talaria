@@ -13,7 +13,7 @@ import pytest
 
 from conftest import fake_module
 from talaria_sidecar.errors import Cancelled, RpcError
-from talaria_sidecar.methods import aux, chat, providers
+from talaria_sidecar.methods import Registry, aux, chat, providers
 
 
 class FakeAgent:
@@ -231,6 +231,24 @@ def test_a_whole_response_to_a_stream_request_is_read_once(monkeypatch) -> None:
     _install_call_llm(monkeypatch, STREAMING_CLIENT, call_llm)
     result = aux.complete("title_generation", MESSAGES, main_runtime=None, max_tokens=None, temperature=None, ctx=CancellableCtx())
     assert result["text"] == "Fallback title" and calls == [True]
+
+
+def test_a_reasoning_disabled_check_in_is_answered_within_its_token_cap(monkeypatch, tmp_path) -> None:
+    """TAL-3101: from Agent v1.0.1 ``voice_chat`` inherits the session's thinking. Like a reasoning model, the fake
+    spends a 48-token cap on reasoning and answers nothing unless the call turns reasoning off."""
+
+    def call_llm(task, *, main_runtime=None, messages, stream=False, reasoning_config=None, max_tokens=None, **kwargs):
+        if reasoning_config == {"enabled": False}:
+            return _response("On it")
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=""), finish_reason="length")], usage=None)
+
+    _install_call_llm(monkeypatch, STREAMING_CLIENT, call_llm)
+    monkeypatch.setattr(chat, "agent_scope", lambda home: contextlib.nullcontext())
+    registry = Registry(SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
+    aux.register(registry)
+    params = {"profile_home": str(tmp_path), "task": "voice_chat", "messages": MESSAGES, "max_tokens": 48, "reasoning_disabled": True}
+    result = registry.methods["aux.complete"](CancellableCtx(), params)
+    assert (result["text"], result["finish_reason"]) == ("On it", "stop")
 
 
 def test_explicit_title_auxiliary_wins_over_main_fallback(monkeypatch) -> None:

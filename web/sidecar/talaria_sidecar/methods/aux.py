@@ -104,12 +104,13 @@ def _response_result(model: str, response) -> dict:
 
 
 def complete(task: str, messages: list, *, main_runtime: dict | None, max_tokens: int | None, temperature: float | None, ctx: CallContext, main_fallback: bool = False,
-             model: str | None = None, provider: str | None = None) -> dict:
+             model: str | None = None, provider: str | None = None, reasoning_disabled: bool = False) -> dict:
     """One auxiliary completion; streams ``token`` frames when the client supports it.
 
     With ``main_fallback`` the main model answers (through ``AIAgent``) when no auxiliary client is configured or the
     auxiliary call fails, as the predecessor's git commit-message route did. An explicit ``model`` skips the auxiliary
-    route: that model answers (``_model_completion``)."""
+    route: that model answers (``_model_completion``). ``reasoning_disabled`` turns the auxiliary call's reasoning off
+    whatever the task's ``reasoning_effort`` (TAL-3101: from Agent v1.0.1 ``voice_chat`` inherits the session's)."""
     from .chat import _require_data_use_support
 
     protected = bool(_require_data_use_support(messages))
@@ -139,7 +140,8 @@ def complete(task: str, messages: list, *, main_runtime: dict | None, max_tokens
         if main_fallback and main_runtime and main_runtime.get("model"):
             return _main_model_completion(messages, main_runtime, task=task, ctx=ctx)
         raise RpcError(f"no auxiliary model configured for task {task!r}", condition="aux_unconfigured")
-    create, stream = _aux_request(task, client, model, messages, main_runtime=main_runtime, max_tokens=max_tokens, temperature=temperature, ctx=ctx, selected_provider=selected_provider)
+    create, stream = _aux_request(task, client, model, messages, main_runtime=main_runtime, max_tokens=max_tokens, temperature=temperature, ctx=ctx, selected_provider=selected_provider,
+                                  reasoning_disabled=reasoning_disabled)
     if main_fallback and main_runtime and main_runtime.get("model"):
         try:
             return _stream_completion(create, model, stream=stream, ctx=ctx, retry_nonstream=not protected)
@@ -206,7 +208,8 @@ def _privacy_request_kwargs(messages: list, *, provider, model, base_url, api_ke
     return {"provider": provider, "model": model, "base_url": str(base_url), "api_key": api_key, "extra_body": {"provider": policy}}
 
 
-def _aux_request(task: str, client, model: str, messages: list, *, main_runtime: dict | None, max_tokens: int | None, temperature: float | None, ctx: CallContext, selected_provider: str | None = None):
+def _aux_request(task: str, client, model: str, messages: list, *, main_runtime: dict | None, max_tokens: int | None, temperature: float | None, ctx: CallContext, selected_provider: str | None = None,
+                 reasoning_disabled: bool = False):
     """``(create(**stream), stream)`` for one auxiliary request. TAL-823: through the Agent's ``call_llm`` funnel (plugin
     hooks, a custom provider's ``extra_body``, watchdogs, response unwrap, fallbacks). ``stream`` is False for a
     permit-limited task (its call must stay cancellable, see ``_call_llm``) and for the Agent's Codex, Anthropic and
@@ -216,6 +219,8 @@ def _aux_request(task: str, client, model: str, messages: list, *, main_runtime:
         kwargs["max_tokens"] = int(max_tokens)
     if temperature is not None:
         kwargs["temperature"] = float(temperature)
+    if reasoning_disabled:
+        kwargs["reasoning_config"] = {"enabled": False}
     from .chat import _require_data_use_support
 
     if _require_data_use_support(messages):
@@ -353,7 +358,7 @@ def register(registry) -> None:
         with agent_scope(profile_home_param(params)):
             model = params.get("model")
             return complete(task, messages, main_runtime=main_runtime, max_tokens=params.get("max_tokens"), temperature=params.get("temperature"), ctx=ctx, main_fallback=bool(params.get("main_fallback")),
-                            model=str(model).strip() if isinstance(model, str) else None, provider=str(params.get("provider") or "").strip() or None)
+                            reasoning_disabled=params.get("reasoning_disabled") is True, model=str(model).strip() if isinstance(model, str) else None, provider=str(params.get("provider") or "").strip() or None)
 
     @registry.method("aux.tasks", scoped=True)
     def tasks(ctx: CallContext, params: dict) -> dict:
