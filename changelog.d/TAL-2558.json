@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Settings now uses your device’s native scroll indicators on touchscreens.",
+      "components": ["web"],
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}
