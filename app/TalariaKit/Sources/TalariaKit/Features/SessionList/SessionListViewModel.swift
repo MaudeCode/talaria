@@ -371,9 +371,9 @@ public final class SessionListViewModel {
     /// read is the server's answer, and the choice gives way to it, rolled back if the server refused it.
     @discardableResult
     public func applySourceDisplayChange(_ change: SidebarSourceDisplayChange) -> Bool {
-        // Writes settle in order, so an earlier choice's settling never replaces a later one still being written.
+        // An earlier write settling never replaces a later choice still being written, even one with the same mode.
         if change.settled, let pending = sourceDisplayOverrides[change.sourceID],
-           pending.settledAtLoad == nil, pending.change.mode != change.mode {
+           pending.settledAtLoad == nil, pending.change.writeID != change.writeID {
             return false
         }
         sourceDisplayIsServerDriven = true

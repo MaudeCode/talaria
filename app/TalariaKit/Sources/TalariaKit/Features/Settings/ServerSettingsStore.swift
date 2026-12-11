@@ -316,8 +316,11 @@ public final class ServerSettingsStore {
             settings.sidebarSources?[index].mode = mode
         }
         let server = client.baseURL
+        let writeID = UUID()
         func announce(settled: Bool) {
-            let change = SidebarSourceDisplayChange(sourceID: sourceID, mode: mode, title: title, settled: settled)
+            let change = SidebarSourceDisplayChange(
+                sourceID: sourceID, mode: mode, title: title, settled: settled, writeID: writeID
+            )
             NotificationCenter.default.post(name: .talariaSidebarSourceDisplayChanged, object: server,
                                             userInfo: [SidebarSourceDisplayChange.userInfoKey: change])
         }

@@ -78,17 +78,23 @@ extension SessionListMutationTests {
         XCTAssertEqual(sections().ordinary.compactMap(\.sessionId), ["talaria"])
         XCTAssertEqual(sections().groups, [])
 
-        // The first choice's write settles while the second is still being written: the later choice stays.
-        XCTAssertFalse(viewModel.applySourceDisplayChange(
-            .init(sourceID: "source:cowtail", mode: .inline, title: "Cowtail", settled: true)
-        ))
-        XCTAssertEqual(sections().ordinary.compactMap(\.sessionId), ["talaria"])
+        // In Recents again before the earlier writes finish: an earlier write settling, even one with this mode,
+        // leaves the latest choice showing until its own write settles.
+        let latest = SidebarSourceDisplayChange(sourceID: "source:cowtail", mode: .inline, title: "Cowtail", settled: false)
+        viewModel.applySourceDisplayChange(latest)
+        for earlier in [SidebarSourceDisplayMode.inline, .hidden] {
+            XCTAssertFalse(viewModel.applySourceDisplayChange(
+                .init(sourceID: "source:cowtail", mode: earlier, title: "Cowtail", settled: true)
+            ))
+            XCTAssertEqual(sections().ordinary.compactMap(\.sessionId), ["talaria", "cowtail-1", "cowtail-2"])
+        }
 
-        // The write settled and the server's list still groups the source: the refused choice rolls back.
+        // Its write settled and the server's list still groups the source: the refused choice rolls back.
         XCTAssertTrue(viewModel.applySourceDisplayChange(
-            .init(sourceID: "source:cowtail", mode: .hidden, title: "Cowtail", settled: true)
+            .init(sourceID: "source:cowtail", mode: .inline, title: "Cowtail", settled: true, writeID: latest.writeID)
         ))
-        XCTAssertEqual(sections().ordinary.compactMap(\.sessionId), ["talaria"], "Until the server's next list answers")
+        XCTAssertEqual(sections().ordinary.compactMap(\.sessionId), ["talaria", "cowtail-1", "cowtail-2"],
+                       "Until the server's next list answers")
         await viewModel.load()
         XCTAssertEqual(sections().ordinary.compactMap(\.sessionId), ["talaria"])
         XCTAssertEqual(sections()["source:cowtail"].sessions.compactMap(\.sessionId), ["cowtail-1", "cowtail-2"])

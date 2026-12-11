@@ -32,6 +32,8 @@ public struct SidebarSourceDisplayChange: Equatable, Sendable {
     public let title: String
     /// The write finished, accepted or refused: the list's next read is the server's answer.
     public let settled: Bool
+    /// The one write both of its notices belong to, so a choice settles only with its own write.
+    public var writeID = UUID()
 
     public static let userInfoKey = "sidebarSourceDisplayChange"
 }

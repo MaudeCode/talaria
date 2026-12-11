@@ -47,7 +47,9 @@ final class ServerSettingsStoreTests: XCTestCase {
         let write = model.setSidebarSourceDisplay(sourceID: "source:cowtail", mode: .hidden)
         XCTAssertEqual(cowtailMode(), .hidden, "The picker moves before any server response")
         XCTAssertEqual(model.settings?.sidebarSourceDisplay?["source:cowtail"], .hidden)
-        XCTAssertEqual(changes.value, [.init(sourceID: "source:cowtail", mode: .hidden, title: "Cowtail", settled: false)])
+        let announced = try XCTUnwrap(changes.value.first)
+        XCTAssertEqual(changes.value, [.init(sourceID: "source:cowtail", mode: .hidden, title: "Cowtail", settled: false,
+                                             writeID: announced.writeID)])
         await fulfillment(of: [arrived], timeout: 10)
         let post = writes.request(at: 0)
         post.complete(withJSON: #"{"error":"Invalid source"}"#, statusCode: 400)
@@ -57,7 +59,8 @@ final class ServerSettingsStoreTests: XCTestCase {
         XCTAssertEqual(body, ["sidebar_source_display": .object(["source:cowtail": .string("hidden")])])
         XCTAssertEqual(cowtailMode(), .grouped, "A refused choice rolls back to the server's mode")
         XCTAssertNotNil(model.errorMessage)
-        XCTAssertEqual(changes.value.last, .init(sourceID: "source:cowtail", mode: .hidden, title: "Cowtail", settled: true))
+        XCTAssertEqual(changes.value.last, .init(sourceID: "source:cowtail", mode: .hidden, title: "Cowtail", settled: true,
+                                                 writeID: announced.writeID), "Both notices name the same write")
     }
 
     func testToolsetRefusalRollsBackTheOptimisticToggle() async throws {
