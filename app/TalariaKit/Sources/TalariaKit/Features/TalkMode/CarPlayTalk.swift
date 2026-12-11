@@ -91,6 +91,9 @@ public protocol CarPlayInterfaceControlling: AnyObject {
     func present(_ template: CarPlayTemplate)
     func dismissPresented()
     func show(_ state: CarPlayVoiceState)
+    /// Resume beside Chats in the navigation bar, while a muted Talk mode still thinks or speaks: CarPlay keeps five
+    /// voice control states, so those states keep their Mute (TAL-3135).
+    func offerResume(_ offered: Bool)
 }
 
 /// A chat Talk mode talks in from the car, with its own capture.
@@ -140,6 +143,7 @@ public final class CarPlayTalkCoordinator {
     /// Chats muted Talk mode, so the voice control screen unmutes it when it returns.
     private var mutedForChats = false
     private var shownState: CarPlayVoiceState?
+    private var resumeOffered = false
     private var alert: AlertReason?
     /// The driver dismissed this pause's alert; the next pause shows it again.
     private var attentionDismissed = false
@@ -183,6 +187,7 @@ public final class CarPlayTalkCoordinator {
         current = nil
         mutedForChats = false
         shownState = nil
+        resumeOffered = false
         alert = nil
         attentionDismissed = false
         talkWasOwn = false
@@ -194,9 +199,9 @@ public final class CarPlayTalkCoordinator {
     private func perform(_ action: CarPlayAction) {
         switch action {
         case .mute:
-            if ownsTalk, talk.state != .muted { talk.toggleMute() }
+            if ownsTalk, !talk.isMuted { talk.toggleMute() }
         case .resume:
-            if ownsTalk, talk.state == .muted { talk.toggleMute() }
+            if ownsTalk, talk.isMuted { talk.toggleMute() }
         case .end:
             if ownsTalk { talk.end(.ended) }
         case .talk:
@@ -213,7 +218,7 @@ public final class CarPlayTalkCoordinator {
         case .voiceControlShown:
             guard mutedForChats else { return }
             mutedForChats = false
-            if ownsTalk, talk.state == .muted { talk.toggleMute() }
+            if ownsTalk, talk.isMuted { talk.toggleMute() }
         }
         render()
     }
@@ -258,7 +263,7 @@ public final class CarPlayTalkCoordinator {
             self.load = nil
             guard let rows else { return self.presentNotice(String(localized: "Couldn't load your chats.")) }
             guard let interface = self.interface, interface.depth == 1 else { return }
-            if self.ownsTalk, self.talk.state != .muted, !self.talk.isPausedForAttention {
+            if self.ownsTalk, !self.talk.isMuted, !self.talk.isPausedForAttention {
                 self.talk.toggleMute()
                 self.mutedForChats = true
             }
@@ -286,6 +291,7 @@ public final class CarPlayTalkCoordinator {
         withObservationTracking {
             _ = talk.isActive
             _ = talk.state
+            _ = talk.isMuted
             _ = talk.isPausedForAttention
             _ = talk.conversationID
             _ = talk.notice
@@ -316,6 +322,11 @@ public final class CarPlayTalkCoordinator {
         if state != shownState {
             shownState = state
             interface.show(state)
+        }
+        let offersResume = owns && talk.isMuted && (state == .thinking || state == .speaking)
+        if offersResume != resumeOffered {
+            resumeOffered = offersResume
+            interface.offerResume(offersResume)
         }
         if owns, talk.isPausedForAttention {
             if alert == nil, !attentionDismissed {

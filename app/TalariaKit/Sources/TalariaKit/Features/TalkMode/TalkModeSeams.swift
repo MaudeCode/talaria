@@ -82,8 +82,9 @@ public protocol TalkConversation: AnyObject {
     func stopTalkTurn()
     /// The chat's server speech.
     var talkSpeech: any TalkSpeechProviding { get }
-    /// Shows Talk mode's state on the chat's Live Activity, or removes it with nil (TAL-2858).
-    func showTalkActivity(_ state: TalkModeState?)
+    /// Shows Talk mode's state on the chat's Live Activity, or removes it with nil (TAL-2858); `muted` fills its Mute
+    /// control, also while a reply plays (TAL-3135).
+    func showTalkActivity(_ state: TalkModeState?, muted: Bool)
 }
 
 public extension TalkConversation {

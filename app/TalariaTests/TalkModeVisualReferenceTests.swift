@@ -67,6 +67,17 @@ final class TalkModeVisualReferenceTests: XCTestCase {
         }
     }
 
+    /// TAL-3135: a reply plays on through Mute, so Speaking shows with Mute filled.
+    func testMutedReplyReferences() throws {
+        talk.stage(.speaking, isMuted: true, caption: Self.answer)
+        try VisualReference.assertMatchesReference(
+            fullScreen(), named: "talk-full-speaking-muted", size: TalkModeLayout.phoneScreen, colorScheme: .dark
+        )
+        try VisualReference.assertMatchesReference(
+            strip(), named: "talk-strip-speaking-muted", size: CGSize(width: 402, height: 76), colorScheme: .dark
+        )
+    }
+
     /// TAL-3086: why the device voice now speaks, above the controls on the iPhone and beside the Duo's bar.
     func testDeviceVoiceNoticeReferences() throws {
         stage(.speaking)

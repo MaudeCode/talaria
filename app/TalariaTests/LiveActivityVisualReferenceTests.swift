@@ -196,6 +196,8 @@ final class LiveActivityVisualReferenceTests: XCTestCase {
     func testTalkModeThinkingLockScreenReference() throws { try assertTalkModeLockScreen(.thinking) }
     func testTalkModeSpeakingLockScreenReference() throws { try assertTalkModeLockScreen(.speaking) }
     func testTalkModeMutedLockScreenReference() throws { try assertTalkModeLockScreen(.muted) }
+    /// TAL-3135: a reply plays on through Mute, so Speaking shows with Mute filled.
+    func testTalkModeMutedReplyLockScreenReference() throws { try assertTalkModeLockScreen(.speaking, muted: true) }
 
     /// The island's expanded view gains the Lock Screen's row; its other layouts are the run's.
     func testTalkModeExpandedIslandReference() throws {
@@ -209,11 +211,12 @@ final class LiveActivityVisualReferenceTests: XCTestCase {
         )
     }
 
-    private func assertTalkModeLockScreen(_ talk: TalkModeState, file: StaticString = #filePath, line: UInt = #line) throws {
+    private func assertTalkModeLockScreen(_ talk: TalkModeState, muted: Bool = false, file: StaticString = #filePath,
+                                          line: UInt = #line) throws {
         try VisualReference.assertMatchesReference(
-            AgentRunLockScreenView(state: AgentRunScenario.talk(talk))
+            AgentRunLockScreenView(state: AgentRunScenario.talk(talk, muted: muted || talk == .muted))
                 .environment(\.agentRunFrozenClock, AgentRunScenario.frozenClock),
-            named: "live-activity-lock-screen-talk-\(talk.rawValue)",
+            named: "live-activity-lock-screen-talk-\(talk.rawValue)\(muted ? "-muted" : "")",
             size: CGSize(width: 360, height: 170),
             colorScheme: .dark,
             background: AgentRunLiveActivityTheme.background,
@@ -484,8 +487,8 @@ enum AgentRunScenario: String, CaseIterable {
     static let approvalText = "rm -rf build/cache"
 
     /// TAL-2858: the Talk mode activity the design shows, in `talk`.
-    static func talk(_ talk: TalkModeState) -> AgentRunActivityAttributes.ContentState {
-        AgentRunActivityStateReducer.talking(talk, state: AgentRunActivityAttributes.ContentState(
+    static func talk(_ talk: TalkModeState, muted: Bool = false) -> AgentRunActivityAttributes.ContentState {
+        AgentRunActivityStateReducer.talking(talk, muted: muted, state: AgentRunActivityAttributes.ContentState(
             sessionID: "session-visual-reference", sessionTitle: "Tomorrow's schedule", status: .responding,
             currentActivity: "Writing response",
             responseExcerpt: "You have three things tomorrow. Standup at nine, lunch with Sam at noon, and the dentist at four thirty.",

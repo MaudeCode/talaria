@@ -143,13 +143,13 @@ extension ChatViewModelSendTests {
             throw URLError(.badURL)
         }
 
-        viewModel.showTalkActivity(.speaking)
-        viewModel.showTalkActivity(nil)
+        viewModel.showTalkActivity(.speaking, muted: true)
+        viewModel.showTalkActivity(nil, muted: false)
 
         let chat = (sessionID: viewModel.talkSessionID, title: viewModel.displayTitle)
         XCTAssertNotNil(chat.sessionID)
         XCTAssertEqual(activities.talks, [
-            .init(state: .speaking, sessionID: chat.sessionID, sessionTitle: chat.title),
+            .init(state: .speaking, muted: true, sessionID: chat.sessionID, sessionTitle: chat.title),
             .init(state: nil, sessionID: chat.sessionID, sessionTitle: chat.title),
         ])
     }

@@ -38,6 +38,9 @@ public struct AgentRunActivityAttributes: Codable, Sendable {
         /// TAL-2858: Talk mode's state while it runs in this chat; the activity then shows it with Mute and End. Device-local:
         /// Relay never sends it.
         public var talk: TalkModeState?
+        /// TAL-3135: Talk mode's microphone is muted, also while a reply still plays as Thinking or Speaking; it fills the
+        /// Mute control. Nil without Talk mode.
+        public var talkMuted: Bool?
 
         /// TAL-1422: the plan and worker counts to show, or nil when there are none.
         public var workCounts: AgentRunWorkCounts? {
@@ -95,7 +98,8 @@ public struct AgentRunActivityAttributes: Codable, Sendable {
             planTotal: Int? = nil,
             workerCount: Int? = nil,
             currentTool: AgentRunActivityTool? = nil,
-            talk: TalkModeState? = nil
+            talk: TalkModeState? = nil,
+            talkMuted: Bool? = nil
         ) {
             self.sessionID = sessionID
             self.sessionTitle = AgentRunActivitySanitizer.sessionTitle(sessionTitle)
@@ -116,6 +120,7 @@ public struct AgentRunActivityAttributes: Codable, Sendable {
             self.workerCount = workerCount
             self.currentTool = currentTool
             self.talk = talk
+            self.talkMuted = talkMuted
         }
     }
 
@@ -861,10 +866,12 @@ public enum AgentRunActivityStateReducer {
     /// as the reply, whatever the turn is doing, unless the turn waits on the user.
     public static func talking(
         _ talk: TalkModeState?,
+        muted: Bool,
         state: AgentRunActivityAttributes.ContentState
     ) -> AgentRunActivityAttributes.ContentState {
         var result = state
         result.talk = talk
+        result.talkMuted = talk == nil ? nil : muted
         guard talk != nil else { return result }
         if state.status != .waitingForApproval, state.status != .waitingForClarification {
             result.status = .responding

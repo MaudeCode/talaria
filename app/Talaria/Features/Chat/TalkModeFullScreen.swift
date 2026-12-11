@@ -218,7 +218,7 @@ struct TalkModeFullScreen: View {
     private var bottomRow: some View {
         HStack(spacing: 30) {
             TalkModeRoundButton(kind: .showChat, isMuted: false, size: 64) { talk.setSize(.strip) }
-            TalkModeRoundButton(kind: .mute, isMuted: talk.state == .muted, size: 64) { talk.toggleMute() }
+            TalkModeRoundButton(kind: .mute, isMuted: talk.isMuted, size: 64) { talk.toggleMute() }
             TalkModeRoundButton(kind: .end, isMuted: false, size: 64) { talk.end() }
         }
     }
@@ -270,7 +270,7 @@ private struct TalkModeBarMuteButton: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        if talk.state == .muted {
+        if talk.isMuted {
             TalkModeActionButton(kind: .mute, isMuted: true) { talk.toggleMute() }
                 .buttonStyle(.borderedProminent)
                 .tint(TalkModePalette.mutedButton(colorScheme))

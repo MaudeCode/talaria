@@ -7952,7 +7952,7 @@ extension ChatViewModel: TalkConversation {
 
     public var talkSpeech: any TalkSpeechProviding { ServerTalkSpeech(client: client, deviceVoice: renderOnDeviceSpeech) }
 
-    public func showTalkActivity(_ state: TalkModeState?) {
-        liveActivityManager.showTalk(state, sessionID: sessionID, sessionTitle: displayTitle)
+    public func showTalkActivity(_ state: TalkModeState?, muted: Bool) {
+        liveActivityManager.showTalk(state, muted: muted, sessionID: sessionID, sessionTitle: displayTitle)
     }
 }

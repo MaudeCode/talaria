@@ -28,7 +28,7 @@ struct TalkModeStrip: View {
             line
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            TalkModeRoundButton(kind: .mute, isMuted: talk.state == .muted, size: 38) { talk.toggleMute() }
+            TalkModeRoundButton(kind: .mute, isMuted: talk.isMuted, size: 38) { talk.toggleMute() }
             TalkModeRoundButton(kind: .end, isMuted: false, size: 38) { talk.end() }
         }
         .padding(.vertical, 9)

@@ -307,13 +307,14 @@ final class SpyChatLiveActivityManager: AgentLiveActivityManaging {
 
     struct Talk: Equatable {
         let state: TalkModeState?
+        var muted = false
         let sessionID: String?
         let sessionTitle: String
     }
 
     private(set) var talks: [Talk] = []
-    func showTalk(_ talk: TalkModeState?, sessionID: String?, sessionTitle: String) {
-        talks.append(Talk(state: talk, sessionID: sessionID, sessionTitle: sessionTitle))
+    func showTalk(_ talk: TalkModeState?, muted: Bool, sessionID: String?, sessionTitle: String) {
+        talks.append(Talk(state: talk, muted: muted, sessionID: sessionID, sessionTitle: sessionTitle))
     }
 }
 

@@ -421,17 +421,24 @@ final class LiveActivityTests: XCTestCase {
         let initial = AgentRunActivityStateReducer.initialState(sessionID: "talk", sessionTitle: "Talk", startedAt: start)
         let failed = AgentRunActivityStateReducer.final(status: .failed, activity: "Response failed", state: initial, errorSummary: "Boom")
 
-        let talking = AgentRunActivityStateReducer.talking(.listening, state: failed)
+        let talking = AgentRunActivityStateReducer.talking(.listening, muted: false, state: failed)
         XCTAssertEqual(talking.talk, .listening)
         XCTAssertEqual(talking.status, .responding)
         XCTAssertFalse(talking.isFinal)
         XCTAssertNil(talking.errorSummary)
 
         let asking = AgentRunActivityStateReducer.waitingForApproval(state: talking, approvalHeadID: "head", now: start)
-        XCTAssertEqual(AgentRunActivityStateReducer.talking(.listening, state: asking).status, .waitingForApproval)
+        XCTAssertEqual(AgentRunActivityStateReducer.talking(.listening, muted: false, state: asking).status, .waitingForApproval)
 
-        let ended = AgentRunActivityStateReducer.talking(nil, state: talking)
+        // TAL-3135: a muted microphone fills Mute while the reply still reads as Speaking.
+        XCTAssertEqual(talking.talkMuted, false)
+        let mutedReply = AgentRunActivityStateReducer.talking(.speaking, muted: true, state: talking)
+        XCTAssertEqual(mutedReply.talk, .speaking)
+        XCTAssertEqual(mutedReply.talkMuted, true)
+
+        let ended = AgentRunActivityStateReducer.talking(nil, muted: false, state: mutedReply)
         XCTAssertNil(ended.talk)
+        XCTAssertNil(ended.talkMuted)
         XCTAssertEqual(ended.status, .responding)
     }
 

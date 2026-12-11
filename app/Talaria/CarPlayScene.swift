@@ -46,6 +46,7 @@ private final class CarPlayTemplateInterface: NSObject, CarPlayInterfaceControll
     /// A state shown before the root finished appearing; CarPlay activates states only on a presented template.
     private var pendingState: CarPlayVoiceState?
     private var shownState: CarPlayVoiceState?
+    private var resumeOffered = false
     private var isDark: Bool
     /// What the voice control screen's rings were drawn with.
     private var drawnStyle: CarPlayRingStyle?
@@ -90,6 +91,12 @@ private final class CarPlayTemplateInterface: NSObject, CarPlayInterfaceControll
             pendingState = nil
             voiceControl?.activateVoiceControlState(withIdentifier: state.rawValue)
         })
+    }
+
+    func offerResume(_ offered: Bool) {
+        resumeOffered = offered
+        guard let bar = voiceControl as AnyObject as? CPBarButtonProviding else { return }
+        bar.leadingNavigationBarButtons = CarPlayTemplates.leadingButtons(resume: offered) { [weak self] in self?.onAction?($0) }
     }
 
     func push(_ template: CarPlayTemplate) {
@@ -137,7 +144,9 @@ private final class CarPlayTemplateInterface: NSObject, CarPlayInterfaceControll
 
     private func make(_ template: CarPlayTemplate) -> CPTemplate {
         let style = ringStyle
-        let made = CarPlayTemplates.make(template, ring: style) { [weak self] action in self?.onAction?(action) }
+        let made = CarPlayTemplates.make(template, ring: style, resumes: resumeOffered) { [weak self] action in
+            self?.onAction?(action)
+        }
         if let voiceControl = made as? CPVoiceControlTemplate {
             self.voiceControl = voiceControl
             drawnStyle = style
@@ -152,8 +161,8 @@ enum CarPlayTemplates {
     typealias Action = @MainActor @Sendable (CarPlayAction) -> Void
     typealias Work = @MainActor @Sendable () -> Void
 
-    /// `ring` is the look of the voice control screen's rings.
-    static func make(_ template: CarPlayTemplate, ring: CarPlayRingStyle, onAction: @escaping Action) -> CPTemplate {
+    /// `ring` is the look of the voice control screen's rings; `resumes` adds Resume to its navigation bar.
+    static func make(_ template: CarPlayTemplate, ring: CarPlayRingStyle, resumes: Bool = false, onAction: @escaping Action) -> CPTemplate {
         switch template {
         case .voiceControl:
             let voiceControl = CPVoiceControlTemplate(voiceControlStates: CarPlayVoiceState.allCases.map {
@@ -162,9 +171,7 @@ enum CarPlayTemplates {
             // The SDK declares the bar buttons only for an iOS 26.4 deployment target; the template has them from 26.4,
             // which the voice-based conversational category needs anyway.
             if let bar = voiceControl as AnyObject as? CPBarButtonProviding {
-                bar.leadingNavigationBarButtons = [
-                    CPBarButton(title: CarPlayAction.openChats.title, handler: handler { onAction(.openChats) }),
-                ]
+                bar.leadingNavigationBarButtons = leadingButtons(resume: resumes, onAction: onAction)
             }
             return voiceControl
         case .chats(let rows):
@@ -178,6 +185,13 @@ enum CarPlayTemplates {
             let dismiss = CPAlertAction(title: CarPlayAction.dismissAlert.title, style: .cancel,
                                         handler: handler { onAction(.dismissAlert) })
             return CPAlertTemplate(titleVariants: [text], actions: [dismiss])
+        }
+    }
+
+    /// Chats, then Resume while a muted Talk mode still thinks or speaks (TAL-3135).
+    static func leadingButtons(resume: Bool, onAction: @escaping Action) -> [CPBarButton] {
+        (resume ? [CarPlayAction.openChats, .resume] : [.openChats]).map { action in
+            CPBarButton(title: action.title, handler: handler { onAction(action) })
         }
     }
 
