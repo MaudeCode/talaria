@@ -26,12 +26,12 @@ const IDLE = 1_000
 function watched(busy = () => false) {
   const root = tempDir('talaria-plugin-watch-')
   const work = join(root, 'profiles', 'work')
-  const plugin = (home: string, name: string) => {
-    mkdirSync(join(home, 'plugins', name), { recursive: true })
-    writeFileSync(join(home, 'plugins', name, 'plugin.yaml'), `name: ${name}\n`)
+  const plugin = (dir: string, name: string) => {
+    mkdirSync(join(dir, name), { recursive: true })
+    writeFileSync(join(dir, name, 'plugin.yaml'), `name: ${name}\n`)
   }
-  plugin(root, 'provider')
-  plugin(work, 'tools')
+  plugin(join(root, 'plugins'), 'provider')
+  plugin(join(work, 'plugins'), 'tools')
   writeFileSync(join(root, 'plugins', '.install-metadata.json'), '{"provider":"v1"}')
   const sidecar = new HandshakingSidecar()
   const reloaded = vi.fn()
@@ -39,12 +39,12 @@ function watched(busy = () => false) {
   const watch = new PluginWatch({ sidecar, homes: () => [root, work], busy, pluginsReloaded: reloaded, log: () => undefined, pollMs: POLL, debounceMs: DEBOUNCE, idleRetryMs: IDLE })
   onTestFinished(() => { watch.stop() })
   /** Swap a plugin directory the way `hermes plugins update` does: build the new one beside it, then rename it in. */
-  const replace = (home: string, name: string) => {
-    plugin(home, `.${name}.new`)
-    renameSync(join(home, 'plugins', name), join(home, 'plugins', `.${name}.old`))
-    renameSync(join(home, 'plugins', `.${name}.new`), join(home, 'plugins', name))
+  const replace = (dir: string, name: string) => {
+    plugin(dir, `.${name}.new`)
+    renameSync(join(dir, name), join(dir, `.${name}.old`))
+    renameSync(join(dir, `.${name}.new`), join(dir, name))
   }
-  return { root, work, sidecar, reloaded, watch, replace }
+  return { root, work, sidecar, reloaded, watch, plugin, replace }
 }
 
 describe('PluginWatch (TAL-3134)', () => {
@@ -54,7 +54,7 @@ describe('PluginWatch (TAL-3134)', () => {
     const { root, work, sidecar, watch, replace } = watched()
     writeFileSync(join(root, 'plugins', '.install-metadata.json'), '{"provider":"v2"}')
     watch.check()
-    replace(work, 'tools')
+    replace(join(work, 'plugins'), 'tools')
     await vi.advanceTimersByTimeAsync(DEBOUNCE - 1)
     watch.check()
     expect(sidecar.recycled).toEqual([])
@@ -63,6 +63,17 @@ describe('PluginWatch (TAL-3134)', () => {
     expect(sidecar.recycled).toEqual(['installed plugins changed on disk'])
     expect(sidecar.recycleOptions).toEqual([{ graceful: true }])
     expect(watch.pluginRestartNeeded).toBe(false)
+  })
+
+  it('sees a provider plugin replaced inside the model-providers category', async () => {
+    const { root, sidecar, watch, plugin, replace } = watched()
+    const providers = join(root, 'plugins', 'model-providers')
+    plugin(providers, 'nested')
+    sidecar.handshake()
+    replace(providers, 'nested')
+    watch.check()
+    await vi.advanceTimersByTimeAsync(DEBOUNCE)
+    expect(sidecar.recycled).toEqual(['installed plugins changed on disk'])
   })
 
   it.each([

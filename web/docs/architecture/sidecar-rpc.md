@@ -777,7 +777,9 @@ application errors in `-32000..-32099`, one per error condition
 7. Installed plugins are watched from the server (TAL-3134): every 30 s, and at
    once after Web's own plugin install, update or switch, it stats each Agent
    home's `plugins` directory, `.install-metadata.json`, each plugin directory
-   and its `plugin.yaml`, `plugin.json` and `__init__.py`. A change from what the
+   (one level into a manifest-less category such as `model-providers`, as the
+   Agent's discovery reads it) and its `plugin.yaml`, `plugin.yml`,
+   `plugin.json` and `__init__.py`. A change from what the
    running sidecar loaded (after a 2 s debounce) restarts the sidecar once no
    stream, run, cron job, profile operation or sidecar request is active; turns
    are never refused while it waits, and a browser terminal, which runs in Node,

@@ -11,8 +11,10 @@ import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SidecarLike } from './client.js'
 
+/** The manifests the Agent's discovery reads; a top-level directory with none is a category (`model-providers`). */
+const MANIFESTS = ['plugin.yaml', 'plugin.yml', 'plugin.json']
 /** The files whose stats stand for a plugin's identity: its manifest and entry point. */
-const PLUGIN_FILES = ['plugin.yaml', 'plugin.json', '__init__.py']
+const PLUGIN_FILES = [...MANIFESTS, '__init__.py']
 
 export interface PluginWatchOptions {
   sidecar: SidecarLike
@@ -42,20 +44,27 @@ function statLine(path: string): string {
   }
 }
 
-/** Stats of `<home>/plugins`, its install metadata, each plugin directory and its manifest files; no deep walk. */
+/** Each plugin directory directly under `root`, with its manifest and entry stats; `category` descends one level. */
+function pluginLines(root: string, category: boolean): string[] {
+  let names: string[]
+  try { names = readdirSync(root).sort() } catch { return [] }
+  return names.flatMap((name) => {
+    const dir = join(root, name)
+    // A symlinked plugin (a development checkout) counts by its target, like the Agent's loader sees it.
+    try { if (!statSync(dir).isDirectory()) return [] } catch { return [] }
+    const lines = [statLine(dir), ...PLUGIN_FILES.map((file) => statLine(join(dir, file)))]
+    // As the Agent's discovery does, a top-level directory without a manifest holds plugins one level down.
+    if (category && !lines.slice(1, 1 + MANIFESTS.length).some((line) => !line.endsWith('\t-'))) lines.push(...pluginLines(dir, false))
+    return lines
+  })
+}
+
+/** Stats of `<home>/plugins`, its install metadata, each plugin (in a category too) and its manifest files; no deep walk. */
 export function pluginFingerprint(homes: string[]): string {
   const lines: string[] = []
   for (const home of [...new Set(homes)].sort()) {
     const root = join(home, 'plugins')
-    lines.push(statLine(root), statLine(join(root, '.install-metadata.json')))
-    let names: string[]
-    try { names = readdirSync(root).sort() } catch { continue }
-    for (const name of names) {
-      const dir = join(root, name)
-      // A symlinked plugin (a development checkout) counts by its target, like the Agent's loader sees it.
-      try { if (!statSync(dir).isDirectory()) continue } catch { continue }
-      lines.push(statLine(dir), ...PLUGIN_FILES.map((file) => statLine(join(dir, file))))
-    }
+    lines.push(statLine(root), statLine(join(root, '.install-metadata.json')), ...pluginLines(root, true))
   }
   return lines.join('\n')
 }
