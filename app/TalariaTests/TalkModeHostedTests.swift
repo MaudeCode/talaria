@@ -273,6 +273,35 @@ final class TalkModeHostedTests: XCTestCase {
         XCTAssertTrue(ended)
     }
 
+    /// TAL-3133: a reply longer than the full screen has room for opens at its first word and scrolls, and live
+    /// dictation that outgrows it keeps its newest words in view.
+    func testALongCaptionOpensAtItsFirstWordAndDictationFollowsItsNewestWords() async throws {
+        let reply = String(repeating: "Standup at nine, lunch with Sam at noon, and the dentist at four thirty. ", count: 8)
+        talk.stage(.speaking, caption: reply)
+        let view = TalkModeFullScreen(talk: talk, title: "Tomorrow's schedule", subtitle: nil,
+                                      accentHex: HeaderLogoColor.defaultHex, hinge: .closed, barEdge: .leading)
+            .environment(\.talkModeHoldsStill, true)
+        let window = try hostWindow(view, size: HostedSize.duoOuterLandscape)
+        func caption() -> UIScrollView? {
+            var found: UIScrollView?
+            func visit(_ view: UIView) {
+                if found == nil, let scroll = view as? UIScrollView { found = scroll }
+                view.subviews.forEach(visit)
+            }
+            visit(window)
+            return found
+        }
+        let scrolls = await awaitCondition { caption().map { $0.contentSize.height > $0.bounds.height } ?? false }
+        XCTAssertTrue(scrolls, "A reply past the available height scrolls")
+        let scroll = try XCTUnwrap(caption())
+        XCTAssertEqual(scroll.contentOffset.y, -scroll.adjustedContentInset.top, "The reply opens at its first word")
+
+        talk.stage(.listening, isVoiced: true, caption: reply + "Move the dentist")
+        let newest = { scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height }
+        let follows = await awaitCondition { abs(scroll.contentOffset.y - newest()) < 1 }
+        XCTAssertTrue(follows, "Dictation keeps its newest words in view: \(scroll.contentOffset.y) of \(newest())")
+    }
+
     private func awaitValue<T>(_ read: @escaping () -> T?) async throws -> T {
         _ = await awaitCondition { read() != nil }
         return try XCTUnwrap(read())

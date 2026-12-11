@@ -569,6 +569,50 @@ test('Talk mode fits every foldable viewport and both themes', async ({ page, li
   }
 })
 
+test('a long question or reply reads from its first word and scrolls, and dictation keeps its newest words in view (TAL-3133)', async ({ page, liveStream }, testInfo) => {
+  const devices = await fakeDevices(page)
+  const chat = await talkChat(page, liveStream)
+  const cap = full(page).locator('.talk-cap')
+  const top = () => cap.evaluate((el) => el.scrollTop)
+  const hidden = () => cap.evaluate((el) => el.scrollHeight - el.clientHeight)
+  const question = 'Move the dentist to Friday morning, push standup to ten, tell Sam lunch is still on at noon, and remind me to buy flowers on the way home tonight.'
+  const reply = 'Good catch, you’re right. For anything that takes more than a quick lookup, I should hand it off to a background task so I don’t block the voice. Want me to test a background run now?'
+  try {
+    await page.setViewportSize({ width: 382, height: 580 })
+    await page.goto(`/session/${SESSION}`)
+    await settle(page)
+    await page.locator('#btnTalk').click()
+    await devices.loud(0.4)
+    await devices.say(question)
+    await expect(full(page)).toHaveAttribute('data-state', 'listening')
+    await expect.poll(hidden).toBeGreaterThan(0)
+    await expect.poll(async () => await hidden() - await top(), 'dictation shows its newest words').toBeLessThan(1)
+    await devices.loud(0)
+    await expect(full(page)).toHaveAttribute('data-state', 'thinking')
+    await expect.poll(top, 'the question shows from its first word').toBe(0)
+    await chat.reply(reply)
+    await expect(full(page)).toHaveAttribute('data-state', 'speaking')
+    await expect(cap).toHaveText(reply)
+    for (const { name, width, height } of DUO_VIEWPORTS) {
+      await page.setViewportSize({ width, height })
+      await painted(page)
+      expect(await top(), `${name}: the reply shows from its first word`).toBe(0)
+      // The inner display has the room for the whole reply.
+      if (name.startsWith('inner-') && name !== 'inner-split') expect(await hidden(), `${name}: the reply fits`).toBeLessThanOrEqual(0)
+      await settledShot(page, testInfo.outputPath(`long-reply-${name}.png`))
+    }
+    // Where it does not fit, the rest scrolls into view.
+    await page.setViewportSize({ width: 382, height: 580 })
+    await painted(page)
+    expect(await hidden()).toBeGreaterThan(0)
+    await cap.hover()
+    await page.mouse.wheel(0, 400)
+    await expect.poll(async () => await hidden() - await top(), 'the reply scrolls to its last word').toBeLessThan(1)
+  } finally {
+    chat.close()
+  }
+})
+
 test('with two viewport segments each group keeps to its own segment, and a desktop window covers the sidebar', async ({ page, liveStream }) => {
   // A dual-screen browser side by side, as the Viewport Segments API reports it.
   await page.addInitScript(() => {

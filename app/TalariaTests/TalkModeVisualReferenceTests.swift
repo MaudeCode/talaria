@@ -11,6 +11,9 @@ final class TalkModeVisualReferenceTests: XCTestCase {
     private static let question = "What's on my calendar tomorrow?"
     private static let answer = "You have three things tomorrow. Standup at nine, lunch with Sam at noon, and the dentist at four thirty."
     private static let blue = "#5B7CFF"
+    /// The reply a user saw lose its first line on the Duo's outer display (TAL-3133).
+    private static let longAnswer = "Good catch, you're right. For anything that takes more than a quick lookup, I should "
+        + "hand it off to a background task so I don't block the voice. Want me to test a background run now?"
 
     private var talk: TalkModeController!
 
@@ -73,6 +76,18 @@ final class TalkModeVisualReferenceTests: XCTestCase {
         )
         try VisualReference.assertMatchesReference(
             fullScreen(hinge: .closed, bar: .trailing, notice: notice), named: "talk-duo-outer-portrait-notice",
+            size: HostedSize.duoOuter, colorScheme: .dark
+        )
+    }
+
+    /// TAL-3133: a reply past the old five lines reads from its first word, on the iPhone and the Duo's outer display.
+    func testLongReplyReferences() throws {
+        talk.stage(.speaking, caption: Self.longAnswer)
+        try VisualReference.assertMatchesReference(
+            fullScreen(), named: "talk-full-long-reply", size: TalkModeLayout.phoneScreen, colorScheme: .dark
+        )
+        try VisualReference.assertMatchesReference(
+            fullScreen(hinge: .closed, bar: .trailing), named: "talk-duo-outer-portrait-long-reply",
             size: HostedSize.duoOuter, colorScheme: .dark
         )
     }

@@ -26,7 +26,7 @@ public struct TalkModeLayout: Equatable, Sendable {
     public let controls: Controls
     /// The ring's side.
     public let ringSize: CGFloat
-    /// The caption's height in lines of the caption's text style.
+    /// The caption's least height in lines of the caption's text style; a longer caption grows into the space under it.
     public let captionLines: Int
     /// The first group's length along the arrangement's axis, measured from the start of the area the bar leaves.
     /// Nil sizes the group to the ring.
@@ -114,7 +114,23 @@ public enum TalkModePhoneMetrics {
     public static let ringTop: CGFloat = 132
     public static let stateTop: CGFloat = 458
     public static let captionTop: CGFloat = 490
+    /// The caption's least height; a longer caption grows towards the controls.
     public static let captionHeight: CGFloat = 150
     public static let captionSideInset: CGFloat = 28
     public static let controlsBottom: CGFloat = 62
+}
+
+extension TalkModeLayout {
+    /// The space the full screen keeps between the caption and whatever sits under it.
+    public static let captionClearance: CGFloat = 16
+
+    /// The edge the full screen's caption scrolls to when its state or words change, nil to stay where it is
+    /// (TAL-3133). Live dictation keeps its newest words in view. A question or reply shows from its first word, and
+    /// while it grows the caption stays where the reader left it.
+    public static func captionScrollEdge(
+        from old: (state: TalkModeState, caption: String), to new: (state: TalkModeState, caption: String)
+    ) -> Edge? {
+        if new.state == .listening { return .bottom }
+        return new.state != old.state || !new.caption.hasPrefix(old.caption) ? .top : nil
+    }
 }

@@ -21,11 +21,13 @@ struct TalkModeFullScreen: View {
     /// itself brings its own leading, which moves the lines off the mock's.
     @ScaledMetric(relativeTo: .title2) private var captionSize: CGFloat = 22
     private var captionLineHeight: CGFloat { captionSize * 1.3 }
+    @State private var captionScroll = ScrollPosition(edge: .top)
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         GeometryReader { proxy in
-            content(TalkModeLayout.resolve(window: proxy.size, barEdge: barEdge, hinge: hinge), window: proxy.size)
+            content(TalkModeLayout.resolve(window: proxy.size, barEdge: barEdge, hinge: hinge), window: proxy.size,
+                    bottomInset: proxy.safeAreaInsets.bottom)
         }
         .ignoresSafeArea()
         .background(Color(.systemBackground))
@@ -38,15 +40,15 @@ struct TalkModeFullScreen: View {
     // MARK: - Arrangements
 
     @ViewBuilder
-    private func content(_ layout: TalkModeLayout, window: CGSize) -> some View {
+    private func content(_ layout: TalkModeLayout, window: CGSize, bottomInset: CGFloat) -> some View {
         let leading: CGFloat = barEdge == .leading ? TalkModeLayout.barWidth : 0
         let trailing: CGFloat = barEdge == .trailing ? TalkModeLayout.barWidth : 0
         let area = CGSize(width: window.width - leading - trailing, height: window.height)
         Group {
             switch layout.arrangement {
             case .phone: phone(layout, area: area)
-            case .stacked: stacked(layout, area: area)
-            case .sideBySide: sideBySide(layout, area: area)
+            case .stacked: stacked(layout, area: area, bottomInset: bottomInset)
+            case .sideBySide: sideBySide(layout, area: area, bottomInset: bottomInset)
             }
         }
         .frame(width: area.width, height: area.height)
@@ -54,7 +56,8 @@ struct TalkModeFullScreen: View {
         .padding(.trailing, trailing)
     }
 
-    /// The iPhone mock: each element at its own distance from the top, the controls 62 pt from the bottom.
+    /// The iPhone mock: each element at its own distance from the top, the controls 62 pt from the bottom. The caption
+    /// takes the space between its top and the controls.
     private func phone(_ layout: TalkModeLayout, area: CGSize) -> some View {
         ZStack(alignment: .top) {
             titleBlock.padding(.top, TalkModePhoneMetrics.titleTop)
@@ -62,33 +65,34 @@ struct TalkModeFullScreen: View {
             stateWord
                 .frame(height: 20)
                 .padding(.top, TalkModePhoneMetrics.stateTop)
-            caption(height: TalkModePhoneMetrics.captionHeight)
-                .padding(.horizontal, TalkModePhoneMetrics.captionSideInset)
-                .padding(.top, TalkModePhoneMetrics.captionTop)
             VStack(spacing: 0) {
-                Spacer(minLength: 0)
+                caption(minHeight: TalkModePhoneMetrics.captionHeight)
+                    .padding(.horizontal, TalkModePhoneMetrics.captionSideInset)
+                    .padding(.bottom, TalkModeLayout.captionClearance)
+                    .frame(maxHeight: .infinity, alignment: .top)
                 noticeChip
                 bottomRow.padding(.bottom, TalkModePhoneMetrics.controlsBottom)
             }
+            .padding(.top, TalkModePhoneMetrics.captionTop)
         }
         .frame(width: area.width, height: area.height, alignment: .top)
     }
 
     /// The ring's group above the words' group; on the inner display the hinge zone between them.
-    private func stacked(_ layout: TalkModeLayout, area: CGSize) -> some View {
+    private func stacked(_ layout: TalkModeLayout, area: CGSize, bottomInset: CGFloat) -> some View {
         VStack(spacing: 0) {
             ringGroup(layout)
                 .frame(height: layout.firstGroupLength ?? (layout.ringTopPadding + layout.ringSize))
             Color.clear.frame(height: layout.hingeGap)
-            wordsGroup(layout, centersWords: false)
+            wordsGroup(layout, centersWords: false, bottomInset: bottomInset)
         }
     }
 
     /// The ring's group beside the words' group, the words centred on their side.
-    private func sideBySide(_ layout: TalkModeLayout, area: CGSize) -> some View {
+    private func sideBySide(_ layout: TalkModeLayout, area: CGSize, bottomInset: CGFloat) -> some View {
         HStack(spacing: 0) {
             if layout.ringIsTrailing {
-                wordsGroup(layout, centersWords: true)
+                wordsGroup(layout, centersWords: true, bottomInset: bottomInset)
                     .frame(width: layout.firstGroupLength ?? area.width / 2)
                 Color.clear.frame(width: layout.hingeGap)
                 ringGroup(layout)
@@ -98,7 +102,7 @@ struct TalkModeFullScreen: View {
                 ringGroup(layout)
                     .frame(width: layout.firstGroupLength ?? area.width / 2)
                 Color.clear.frame(width: layout.hingeGap)
-                wordsGroup(layout, centersWords: true)
+                wordsGroup(layout, centersWords: true, bottomInset: bottomInset)
             }
         }
     }
@@ -112,13 +116,16 @@ struct TalkModeFullScreen: View {
         }
     }
 
-    private func wordsGroup(_ layout: TalkModeLayout, centersWords: Bool) -> some View {
+    /// The caption grows into the group's height; centred words keep clear of both ends so they stay centred. Where
+    /// the bar holds the controls, the words end at the bottom safe area.
+    private func wordsGroup(_ layout: TalkModeLayout, centersWords: Bool, bottomInset: CGFloat) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 stateWord.frame(minHeight: 20)
-                caption(height: CGFloat(layout.captionLines) * captionLineHeight)
+                caption(minHeight: CGFloat(layout.captionLines) * captionLineHeight)
             }
             .frame(maxWidth: 420)
+            .padding(centersWords ? .vertical : .bottom, TalkModeLayout.captionClearance)
             .frame(maxHeight: .infinity, alignment: centersWords ? .center : .top)
             noticeChip
             if layout.controls == .bottomRow {
@@ -126,6 +133,7 @@ struct TalkModeFullScreen: View {
             }
         }
         .padding(.top, layout.wordsTopPadding)
+        .padding(.bottom, layout.controls == .bottomRow ? 0 : bottomInset)
         .padding(.horizontal, layout.wordsSidePadding)
     }
 
@@ -168,20 +176,32 @@ struct TalkModeFullScreen: View {
             .accessibilityHidden(true)
     }
 
-    /// The caption keeps its newest lines in view.
-    private func caption(height: CGFloat) -> some View {
-        TalkModeNewestLayout(axis: .vertical) {
-            Text(talk.caption)
-                .font(.system(size: captionSize, weight: .semibold))
-                .kerning(-0.2)
-                .lineSpacing(captionSize * 0.3 - 4)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(talk.captionIsDimmed ? TalkModePalette.dimmedCaption(colorScheme) : Color(.label))
-                .animation(.easeInOut(duration: 0.2), value: talk.captionIsDimmed)
-                .frame(maxWidth: .infinity)
+    /// The caption's words, from the top of at least `minHeight` while they fit, and scrolling once they outgrow the
+    /// space the caption is offered (TAL-3133).
+    private func caption(minHeight: CGFloat) -> some View {
+        ViewThatFits(in: .vertical) {
+            captionText
+            ScrollView { captionText }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollPosition($captionScroll)
         }
-        .frame(height: height)
-        .clipped()
+        .frame(minHeight: minHeight, alignment: .top)
+        .onChange(of: TalkModeCaptionShown(state: talk.state, caption: talk.caption)) { old, new in
+            if let edge = TalkModeLayout.captionScrollEdge(from: (old.state, old.caption), to: (new.state, new.caption)) {
+                captionScroll.scrollTo(edge: edge)
+            }
+        }
+    }
+
+    private var captionText: some View {
+        Text(talk.caption)
+            .font(.system(size: captionSize, weight: .semibold))
+            .kerning(-0.2)
+            .lineSpacing(captionSize * 0.3 - 4)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(talk.captionIsDimmed ? TalkModePalette.dimmedCaption(colorScheme) : Color(.label))
+            .animation(.easeInOut(duration: 0.2), value: talk.captionIsDimmed)
+            .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -361,11 +381,9 @@ enum TalkModePalette {
     static func mutedGlyph(_ scheme: ColorScheme) -> Color { scheme == .dark ? .black : .white }
 }
 
-/// Shows its content from the start while it fits, and its end once it does not: the newest lines of a caption, the
-/// newest words of the strip's line. The caller clips.
+/// Shows its content from the start while it fits, and its end once it does not: the newest words of the strip's
+/// line. The caller clips.
 struct TalkModeNewestLayout: Layout {
-    let axis: Axis
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.first?.sizeThatFits(.unspecified) ?? .zero
         return CGSize(width: proposal.width ?? ideal.width, height: proposal.height ?? ideal.height)
@@ -373,15 +391,13 @@ struct TalkModeNewestLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let subview = subviews.first else { return }
-        switch axis {
-        case .vertical:
-            let height = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
-            subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY - max(0, height - bounds.height)),
-                          proposal: ProposedViewSize(width: bounds.width, height: height))
-        case .horizontal:
-            let width = subview.sizeThatFits(ProposedViewSize(width: nil, height: bounds.height)).width
-            subview.place(at: CGPoint(x: bounds.minX - max(0, width - bounds.width), y: bounds.midY),
-                          anchor: .leading, proposal: ProposedViewSize(width: width, height: bounds.height))
-        }
+        let width = subview.sizeThatFits(ProposedViewSize(width: nil, height: bounds.height)).width
+        subview.place(at: CGPoint(x: bounds.minX - max(0, width - bounds.width), y: bounds.midY),
+                      anchor: .leading, proposal: ProposedViewSize(width: width, height: bounds.height))
     }
+}
+
+private struct TalkModeCaptionShown: Equatable {
+    let state: TalkModeState
+    let caption: String
 }
