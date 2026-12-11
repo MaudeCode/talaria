@@ -48,7 +48,7 @@ struct TalkModeStrip: View {
                 .lineLimit(1)
                 .accessibilityHidden(true)
         } else {
-            TalkModeNewestLayout(axis: .horizontal) {
+            TalkModeNewestLayout {
                 Text(heard)
                     .font(AppFont.body())
                     .foregroundStyle(Color(.label))

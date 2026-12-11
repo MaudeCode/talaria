@@ -82,4 +82,15 @@ final class TalkModeLayoutTests: XCTestCase {
             XCTAssertEqual(layout.controls, .bottomRow)
         }
     }
+
+    /// TAL-3133: live dictation follows its newest words; a question or a reply opens at its first word and, while it
+    /// grows, stays where the reader scrolled it.
+    func testTheCaptionFollowsDictationAndShowsAQuestionOrReplyFromItsFirstWord() {
+        let edge = TalkModeLayout.captionScrollEdge
+        XCTAssertEqual(edge((.listening, "What's on"), (.listening, "What's on my calendar")), .bottom)
+        XCTAssertEqual(edge((.listening, "What's on my calendar"), (.thinking, "What's on my calendar")), .top)
+        XCTAssertEqual(edge((.thinking, "What's on my calendar"), (.speaking, "You have")), .top)
+        XCTAssertNil(edge((.speaking, "You have"), (.speaking, "You have three things")))
+        XCTAssertEqual(edge((.speaking, "You have three things"), (.speaking, "I'm still checking")), .top)
+    }
 }

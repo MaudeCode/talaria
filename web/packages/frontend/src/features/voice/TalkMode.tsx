@@ -253,9 +253,18 @@ export function TalkFullScreen({ talk, title, workspace }: { talk: TalkSnapshot;
   const open = talk.size === 'full'
   const layout = useTalkLayout()
   const caption = state === 'listening' ? talk.heard : state === 'thinking' ? talk.question : state === 'speaking' ? talk.replyText || talk.question : ''
-  // The newest lines stay in view when the words outgrow the caption.
+  // Dictation keeps its newest words in view. A question or reply shows from its first word, and while it grows the
+  // caption stays where the reader scrolled it (TAL-3133).
   const cap = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => { const el = cap.current; if (el) el.scrollTop = el.scrollHeight }, [caption, layout])
+  const shown = useRef({ state, caption })
+  useLayoutEffect(() => {
+    const el = cap.current
+    const last = shown.current
+    shown.current = { state, caption }
+    if (!el) return
+    if (state === 'listening') el.scrollTop = el.scrollHeight
+    else if (state !== last.state || !caption.startsWith(last.caption)) el.scrollTop = 0
+  }, [state, caption, layout])
   return createPortal(
     <div className={cn('talk-voice', open && 'is-open')} data-state={state} data-orient={layout.orient} style={layout.vars} inert={!open} aria-hidden={!open} role="dialog" aria-modal={open} aria-label={m.talk_mode()}>
       <div className="talk-pa">
