@@ -39,7 +39,15 @@
     {
       "id": "pre-retired-profile-restore",
       "lastRequired": "1.0.0",
-      "summary": "Agent v1.0.0 and older classify a backup member without the Hermes root and have no archived_tombstone_name or restoring_profile_homes, so the restore worker calls the two-argument classifier, matches profiles/.deleted records itself and runs without a restore context there.",
+      "summary": "Agent v1.0.0 and older have no archived_tombstone_name or restoring_profile_homes, so the restore worker matches profiles/.deleted records itself and runs without a restore context there.",
+      "tests": [
+        "web/sidecar/tests/test_agent_backup.py"
+      ]
+    },
+    {
+      "id": "pre-external-plan-restore",
+      "lastRequired": "1.0.1",
+      "summary": "Agent v1.0.1 alone classifies a backup member with the Hermes root, and v1.0.1 and older import backup members without an external-memory plan, so the restore worker calls the three-argument classifier and omits external= there.",
       "tests": [
         "web/sidecar/tests/test_agent_backup.py"
       ]
