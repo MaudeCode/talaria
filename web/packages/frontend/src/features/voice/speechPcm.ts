@@ -94,6 +94,7 @@ export async function playPcmSpeech(audio: AudioContext, url: URL, signal: Abort
     return true
   } finally {
     node.port.onmessage = null
+    node.port.postMessage('stop')
     node.disconnect()
     route(null)
   }

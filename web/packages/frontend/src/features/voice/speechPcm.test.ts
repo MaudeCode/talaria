@@ -101,7 +101,7 @@ describe('PCM speech playback (TAL-3141)', () => {
     stop.abort()
     await expect(played).resolves.toBe(true)
     expect(reply.cancelled).toHaveBeenCalled()
-    expect(FakePlayer.last!.posted).not.toContain('end')
+    expect(FakePlayer.last!.posted.filter((message) => typeof message === 'string')).toEqual(['stop'])
     expect(routed.at(-1)).toBeNull()
   })
 
@@ -133,7 +133,7 @@ describe('pcm-player worklet (TAL-3141)', () => {
   function player(rate: number, contextRate: number) {
     vi.stubGlobal('sampleRate', contextRate)
     const processor = new PlayerProcessor({ processorOptions: { sampleRate: rate } })
-    const send = (data: Float32Array | 'end') => { processor.port.onmessage?.({ data }) }
+    const send = (data: Float32Array | 'end' | 'stop') => { processor.port.onmessage?.({ data }) }
     const render = (frames: number) => {
       const output = new Float32Array(frames)
       const running = processor.process([], [[output]])
@@ -151,6 +151,14 @@ describe('pcm-player worklet (TAL-3141)', () => {
     send('end')
     expect(render(6)).toEqual({ output: [1, 0.75, 0.5, 0.5, 0, 0], running: false })
     expect(said()).toEqual(['playing', 'waiting', 'playing', 'drained'])
+  })
+
+  it('stops at once on stop, samples still queued', () => {
+    const { send, render, said } = player(24000, 24000)
+    send(Float32Array.of(0.5, 0.5, 0.5))
+    send('stop')
+    expect(render(2)).toEqual({ output: [0, 0], running: false })
+    expect(said()).toEqual([])
   })
 
   it('keeps every sample in order when a reply arrives faster than it plays', () => {

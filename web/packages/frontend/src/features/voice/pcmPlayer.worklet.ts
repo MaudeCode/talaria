@@ -2,7 +2,7 @@
  * TAL-3141: plays Talk mode's PCM reply as it arrives. Float samples at the stream's own rate (`processorOptions.sampleRate`)
  * queue in a ring buffer that grows as needed, read out at the context's rate by linear interpolation. The port answers
  * `playing` when output starts or resumes, `waiting` when the buffer runs dry before `end`, and `drained` once it has
- * played everything after `end`, when the processor stops. Its globals are not in the DOM library, so they are declared here.
+ * played everything after `end`, when the processor stops. `stop` ends it at once, queued samples unplayed. Its globals are not in the DOM library, so they are declared here.
  */
 declare abstract class AudioWorkletProcessor {
   readonly port: MessagePort
@@ -22,13 +22,15 @@ class PcmPlayer extends AudioWorkletProcessor {
   private fraction = 0
   private readonly step: number
   private ended = false
+  private stopped = false
   private playing = false
 
   constructor(options: { processorOptions: { sampleRate: number } }) {
     super()
     this.step = options.processorOptions.sampleRate / sampleRate
-    this.port.onmessage = (event: MessageEvent<Float32Array | 'end'>) => {
+    this.port.onmessage = (event: MessageEvent<Float32Array | 'end' | 'stop'>) => {
       if (event.data === 'end') this.ended = true
+      else if (event.data === 'stop') this.stopped = true
       else this.queue(event.data)
     }
   }
@@ -45,6 +47,8 @@ class PcmPlayer extends AudioWorkletProcessor {
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    // A processor that returns true lives on after its node is disconnected, ring buffer and all.
+    if (this.stopped) return false
     const output = outputs[0]?.[0]
     if (!output) return true
     let played = false
