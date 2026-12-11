@@ -18,8 +18,9 @@ import { providerEnvVar, type ModelsCatalog } from '../providers/catalog.js'
 import { oneLine, str } from '../util.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
 import { openAnchoredFd } from '../workspace/fs.js'
+import { ProfileError, retiredProfileName } from './home.js'
 
-export { PROFILE_ID_RE }
+export { PROFILE_ID_RE, ProfileError }
 
 /**
  * Python `_resolve_named_profile_home`: `<base>/profiles/<name>`, or null when it resolves outside the resolved
@@ -55,12 +56,6 @@ function boundedWarnings(warnings: string[]): string[] {
 }
 
 export const escapedProfileMessage = (name: string): string => `Profile '${name}' resolves outside the profiles directory.`
-
-export class ProfileError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message)
-  }
-}
 
 export interface ProfileDeps {
   sidecar: () => SidecarLike | null
@@ -433,9 +428,9 @@ export class ProfileService {
 
   /**
    * Lease a profile-scoped write for a request's lifetime. `'deleting'` while the profile's deletion RPC runs (409);
-   * `'missing'` for a profile this process deleted until a recreation fully succeeds (404) — a stale cookie must
-   * never recreate it, not even while `profiles.create` is mid-flight. Profiles that merely never existed keep lazy
-   * creation (group-mapped trusted identities).
+   * `'missing'` for a profile this process deleted until a recreation fully succeeds, or one the Agent retired on disk
+   * (404) — a stale cookie must never recreate it, not even while `profiles.create` is mid-flight. Profiles that merely
+   * never existed keep lazy creation (group-mapped trusted identities).
    */
   async beginWrite(name: string): Promise<(() => void) | 'deleting' | 'missing' | 'unreadable'> {
     if (this.deleting.has(name)) return 'deleting'
@@ -447,6 +442,8 @@ export class ProfileService {
     }
     if (this.deleting.has(name)) return 'deleting'
     if (this.deleted.has(name)) return 'missing'
+    // TAL-3105: a profile the Agent deleted or renamed outside Talaria (its CLI, Hermes Desktop) is missing too.
+    if (!this.isRootProfile(name) && retiredProfileName(join(this.deps.baseHome, 'profiles', name)) !== null) return 'missing'
     const lease = this.writeLeases.get(name) ?? { count: 0, drained: [] }
     lease.count += 1
     this.writeLeases.set(name, lease)

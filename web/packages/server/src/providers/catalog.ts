@@ -11,10 +11,11 @@
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import { updateDocument } from '../sessions/storage/document.js'
 import { homeDotenvKeys } from '../cli/dotenv.js'
-import { mkdirSync, readFileSync, statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { atomicWriteText } from '../fs/atomic.js'
+import { mkdirUnderHome } from '../profiles/home.js'
 import type { SidecarLike } from '../sidecar/client.js'
 import { providerIcon } from './icons.js'
 import type { CatalogAvailability, ConfiguredModelRole, QuotaChipWindow, QuotaCredits, ModelAllowance, ModelFavorite, SettingsModelPicker, SettingsModelPickerQuery, PlanUsage, ProviderIcon, KeySourceKind, ResetCreditRedemption, ResetCredits, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
@@ -2322,7 +2323,7 @@ export class ProviderCatalog {
     }
   }
 
-  /** Writes or updates the UTC day's OpenRouter usage snapshot; every successful key read (quota or cost history) records one. */
+  /** Writes or updates the UTC day's OpenRouter usage snapshot; every successful key read (quota or cost history) records one, except under a retired profile home (TAL-3105). */
   private recordCostSnapshot(profileHome: string, quota: Dict, at: number): CostSnapshot[] {
     let snapshots = this.readCostSnapshots(profileHome)
     try {
@@ -2333,7 +2334,7 @@ export class ProviderCatalog {
       if (existing) { existing.used = used; existing.limit = limit } else snapshots.push({ date: today, used, limit })
       snapshots.sort((a, b) => (a.date < b.date ? -1 : 1))
       if (snapshots.length > COST_SNAPSHOT_MAX_DAYS) snapshots = snapshots.slice(-COST_SNAPSHOT_MAX_DAYS)
-      mkdirSync(join(profileHome, 'cost-snapshots'), { recursive: true })
+      mkdirUnderHome(profileHome, join(profileHome, 'cost-snapshots'))
       atomicWriteText(join(profileHome, 'cost-snapshots', 'openrouter.json'), JSON.stringify({ provider: 'openrouter', snapshots }, null, 2))
       return snapshots
     } catch {

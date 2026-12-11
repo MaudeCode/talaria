@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A profile deleted or renamed outside Talaria stays gone: Talaria no longer recreates its folder when saving skills, memory, saved prompts or OpenRouter cost history.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
