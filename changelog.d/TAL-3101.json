@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Spoken check-ins during voice conversations stay short and are no longer cut off when the chat model is set to think.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
