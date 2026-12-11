@@ -18,7 +18,7 @@ import { teardownAll } from '../../stream/connection'
 import { showToast } from '../toast/toast'
 import { ApiError } from '../../schemas/common'
 
-vi.mock(import('../../api/endpoints'), () => ({ removeConnectorAccount: vi.fn(), fetchSkillContent: vi.fn(), deleteSkill: vi.fn(), saveSkill: vi.fn(), fetchSkills: vi.fn(), fetchSkillsUsage: vi.fn(), toggleSkill: vi.fn(), fetchMcpServers: vi.fn(), fetchMcpTools: vi.fn(), toggleMcpServer: vi.fn(), fetchToolsetDefaults: vi.fn(), saveToolsetDefault: vi.fn(), fetchExtensionRegistry: vi.fn(), extensionAction: vi.fn(), fetchConnectors: vi.fn(), fetchConnectorTools: vi.fn(), setConnectorRule: vi.fn() }))
+vi.mock(import('../../api/endpoints'), () => ({ removeConnectorAccount: vi.fn(), fetchSkillContent: vi.fn(), deleteSkill: vi.fn(), saveSkill: vi.fn(), fetchSkills: vi.fn(), fetchSkillsUsage: vi.fn(), toggleSkill: vi.fn(), fetchMcpServers: vi.fn(), fetchMcpTools: vi.fn(), toggleMcpServer: vi.fn(), fetchToolsetDefaults: vi.fn(), saveToolsetDefault: vi.fn(), fetchSettings: vi.fn(), saveSettings: vi.fn(), fetchExtensionRegistry: vi.fn(), extensionAction: vi.fn(), fetchConnectors: vi.fn(), fetchConnectorTools: vi.fn(), setConnectorRule: vi.fn() }))
 vi.mock('../../shell/AppShell', () => ({ HubPage: ({ children, toolbar }: { children: ReactNode; toolbar?: ReactNode }) => <main>{toolbar}{children}</main> }))
 vi.mock('../pending-writes/PendingWritesPanel', () => ({ PendingWritesPanel: () => null }))
 vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
@@ -51,6 +51,7 @@ beforeEach(() => {
   teardownAll()
   vi.mocked(api.fetchSkillsUsage).mockResolvedValue({ usage: {} })
   vi.mocked(api.fetchMcpTools).mockResolvedValue({ tools: [], total: 0 })
+  vi.mocked(api.fetchSettings).mockResolvedValue(contractOutput('settings.get', {}))
   vi.mocked(api.fetchExtensionRegistry).mockResolvedValue({ entries: [], total: 0 })
   vi.mocked(api.fetchConnectorTools).mockResolvedValue({ connector: 'alpha', policy_revision: 'rev-1', tools: [{ slug: 'read', name: 'Read', description: '', deprecated: false, enabled: false, editable: true, facet: 'read', locked: false }] })
 })
@@ -365,7 +366,7 @@ it('saves only the flipped default toolset, and offers no switch the server refu
   const qc = testQueryClient()
   const rows = toolsetDefaults()
   vi.mocked(api.fetchToolsetDefaults).mockResolvedValue({ ...rows, toolsets: [...rows.toolsets.map((row) => row.name === 'gamma' ? { ...row, can_deselect: false } : row), { name: 'browser', description: '', available: false, selected: false, unavailable_reason: 'unavailable', group: 'not_available', can_deselect: false }] })
-  render(<QueryClientProvider client={qc}><ToolsetDefaultsSection /></QueryClientProvider>)
+  render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><ToolsetDefaultsSection /></BootstrapContext.Provider></QueryClientProvider>)
   await screen.findByRole('switch', { name: 'alpha' })
   expect(control('gamma')).toHaveAttribute('aria-disabled', 'true')
   const unavailable = screen.getByRole('region', { name: 'Not available' })
