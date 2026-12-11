@@ -1071,7 +1071,7 @@ export class SessionService {
       if (!meta.model && row.model) meta.model = row.model
       if (!meta.workspace && row.cwd) meta.workspace = row.cwd
       if (!meta.created_at && row.started_at) meta.created_at = row.started_at
-      if (!meta.updated_at && (row.ended_at || row.started_at)) meta.updated_at = row.ended_at || row.started_at
+      if (!meta.updated_at && (row.last_activity_at || row.started_at)) meta.updated_at = row.last_activity_at || row.started_at
     }
     // An owner read that fails is an unknown owner, which never releases a claim (TAL-793).
     const claimable = owners !== null && isClaimableCliSource(meta, owners.get(sid) || stateDbSource)
