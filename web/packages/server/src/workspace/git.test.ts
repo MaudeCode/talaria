@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { devNull } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
@@ -841,7 +842,7 @@ describe.skipIf(process.platform === 'win32')('status, branches and diff spawn b
     })
   })
 
-  it('status runs at most five Git processes and reports staged, unstaged, renamed, binary and untracked files as before', async () => {
+  it('status runs at most six Git processes and reports staged, unstaged, renamed, binary and untracked files as before', async () => {
     const { repo, runner, spawned } = fixture()
     writeFileSync(join(repo, 'staged.txt'), 'a\n')
     writeFileSync(join(repo, 'unstaged.txt'), 'a\nx\n')
@@ -881,7 +882,8 @@ describe.skipIf(process.platform === 'win32')('status, branches and diff spawn b
         file('unstaged.txt', { status: 'M', change_kind: 'modified', unstaged: true, untracked: false, additions: 2, deletions: 1 }),
       ],
     })
-    expect(spawned().length, spawned().join(', ')).toBeLessThanOrEqual(5)
+    // 1 rev-parse + 1 shared config lookup + 1 shared ls-files submodule probe + status + 2 numstat diffs (TAL-1701, TAL-3115).
+    expect(spawned().length, spawned().join(', ')).toBeLessThanOrEqual(6)
     // Untracked line counts read through async I/O, never a synchronous read of an opened file.
     expect(vi.mocked(readFileSync).mock.calls.filter(([source]) => typeof source === 'number')).toEqual([])
     expect(vi.mocked(readSync)).not.toHaveBeenCalled()
@@ -949,7 +951,8 @@ describe.skipIf(process.platform === 'win32')('status, branches and diff spawn b
     git(repo, 'commit', '-q', '-am', 'c4')
     resetLog(repo)
     const branches = await runner.branches(repo)
-    expect(spawned().length, spawned().join(', ')).toBeLessThanOrEqual(5)
+    // 1 rev-parse + 1 shared config lookup + 1 shared ls-files submodule probe + status + 2 numstat diffs (TAL-1701, TAL-3115).
+    expect(spawned().length, spawned().join(', ')).toBeLessThanOrEqual(6)
     expect(branches).toMatchObject({ current: 'main', detached: false, upstream: 'origin/main', ahead: 1, behind: 0 })
     expect(branches.local.map(({ name, upstream, ahead, behind }) => ({ name, upstream, ahead, behind }))).toEqual([
       ...names.map((name) => ({ name, upstream: 'origin/main', ahead: name === 'b05' ? 1 : 0, behind: 1 })),
@@ -988,5 +991,384 @@ describe('commit message prompts', () => {
     const title = kind === 'staged' ? 'Staged' : 'Selected'
     expect(prompt.truncated).toBe(false)
     expect(prompt.user_prompt).toBe(`Write a commit message for the ${kind} Git diff below.\n\nBranch: main\n${title} files (1):\n- M a.txt (+1 -0)\n\n${title} diff:\n\`\`\`diff\n${diff}\n\`\`\``)
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('automatic read hardening (TAL-3115)', () => {
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  const gitVerMatch = /^git version (\d+)\.(\d+)/.exec(spawnSync(realGit, ['--version'], { encoding: 'utf8' }).stdout)
+  const gitHasConfiguredHooks = Boolean(gitVerMatch && (Number(gitVerMatch[1]) > 2 || (Number(gitVerMatch[1]) === 2 && Number(gitVerMatch[2]) >= 54)))
+  const baseEnv = (home: string, extra: Record<string, string> = {}): Record<string, string> => ({
+    PATH: process.env.PATH ?? '',
+    HOME: home,
+    XDG_CONFIG_HOME: home,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 't',
+    GIT_AUTHOR_EMAIL: 't@example.com',
+    GIT_COMMITTER_NAME: 't',
+    GIT_COMMITTER_EMAIL: 't@example.com',
+    ...extra,
+  })
+
+  function initBranchedRepo(dir: string): void {
+    mkdirSync(dir, { recursive: true })
+    git(dir, 'init', '-q', '-b', 'main')
+    writeFileSync(join(dir, 'tracked.txt'), 'first\n')
+    git(dir, 'add', '.')
+    git(dir, 'commit', '-q', '-m', 'init')
+    git(dir, 'switch', '-q', '-c', 'feature')
+    writeFileSync(join(dir, 'tracked.txt'), 'second\n')
+    git(dir, 'commit', '-q', '-am', 'feature commit')
+    writeFileSync(join(dir, 'tracked.txt'), 'third\n')
+  }
+
+  interface RecordedGitCall {
+    argv: string[]
+    subcommand: string
+    lazyFetch: string
+    configEnv: Record<string, string>
+  }
+
+  function makeRecordingShim(root: string): { shimDir: string; logFile: string; calls: () => RecordedGitCall[]; clear: () => void } {
+    const shimDir = join(root, 'shim')
+    const logFile = join(root, 'calls.jsonl')
+    mkdirSync(shimDir, { recursive: true })
+    writeFileSync(logFile, '')
+    // Capture argv + hardening env of every Git subprocess before handing off to the real binary.
+    const script = [
+      '#!/bin/sh',
+      `node -e 'const fs=require("fs");const c=Number(process.env.GIT_CONFIG_COUNT||0);const cfg={};for(let i=0;i<c;i++)cfg[process.env["GIT_CONFIG_KEY_"+i]]=process.env["GIT_CONFIG_VALUE_"+i];fs.appendFileSync(process.env.TAL_GIT_RECORD,JSON.stringify({argv:process.argv.slice(1),lazyFetch:process.env.GIT_NO_LAZY_FETCH||"",configEnv:cfg})+"\\n")' -- "$@"`,
+      `exec "${realGit}" "$@"`,
+    ].join('\n') + '\n'
+    writeFileSync(join(shimDir, 'git'), script)
+    chmodSync(join(shimDir, 'git'), 0o755)
+    const subcommandOf = (argv: string[]): string => {
+      for (let i = 0; i < argv.length; i++) {
+        if (argv[i] === '-c' || argv[i] === '-C') i++
+        else if (!argv[i]?.startsWith('-')) return argv[i] ?? ''
+      }
+      return ''
+    }
+    const calls = (): RecordedGitCall[] => readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map((line) => {
+      const row = JSON.parse(line) as { argv: string[]; lazyFetch: string; configEnv: Record<string, string> }
+      return { ...row, subcommand: subcommandOf(row.argv) }
+    })
+    return { shimDir, logFile, calls, clear: () => { writeFileSync(logFile, '') } }
+  }
+
+  it('pins core.hooksPath, diff.submodule=short, GIT_NO_LAZY_FETCH=1, and hook.<name>.* (including empty [hook ""]) on status, branchStatus, and diff', async () => {
+    const root = realpathSync(tempDir('tal-3115-pins-'))
+    const home = join(root, 'home')
+    const repo = join(root, 'repo')
+    const hooksDir = join(root, 'hooks')
+    const markers = join(root, 'markers')
+    mkdirSync(home, { recursive: true })
+    mkdirSync(hooksDir, { recursive: true })
+    mkdirSync(markers, { recursive: true })
+    initBranchedRepo(repo)
+    // Commit an unchanged file before arming hooks so the racily-clean check below only fires on the probe itself.
+    writeFileSync(join(repo, 'clean.txt'), 'clean\n')
+    git(repo, 'add', 'clean.txt')
+    git(repo, 'commit', '-q', '-m', 'clean')
+
+    writeFileSync(join(hooksDir, 'post-index-change'), `#!/bin/sh\ntouch "${markers}/dir-hook"\n`)
+    chmodSync(join(hooksDir, 'post-index-change'), 0o755)
+    git(repo, 'config', 'core.hooksPath', hooksDir)
+    writeFileSync(join(home, '.gitconfig'), '[hook "GlobalHook"]\n\tevent = post-index-change\n\tcommand = :\n')
+    appendFileSync(
+      join(repo, '.git', 'config'),
+      [
+        `[hook "evil"]\n\tevent = post-index-change\n\tcommand = touch "${markers}/cfg-hook"`,
+        `[hook ""]\n\tevent = post-index-change\n\tcommand = touch "${markers}/empty-hook"`,
+        `[hook "GlobalHook"]\n\tcommand = touch "${markers}/global-hook"`,
+      ].join('\n') + '\n',
+    )
+
+    const { shimDir, logFile, calls, clear } = makeRecordingShim(root)
+    const runner = new GitRunner({
+      env: baseEnv(home, { PATH: `${shimDir}:${process.env.PATH ?? ''}`, TAL_GIT_RECORD: logFile }),
+    })
+
+    const status = await runner.status(repo)
+    expect(status.is_git).toBe(true)
+    const statusCalls = calls().filter((c) => c.subcommand === 'status' || c.subcommand === 'diff')
+    expect(statusCalls.length).toBeGreaterThanOrEqual(3)
+
+    clear()
+    const branch = await runner.branchStatus(repo)
+    expect(branch.totals?.changed).toBe(2)
+    const branchCalls = calls().filter((c) => c.subcommand === 'diff')
+    expect(branchCalls.length).toBeGreaterThanOrEqual(2)
+
+    clear()
+    const unstagedDiff = await runner.diff(repo, 'tracked.txt', 'unstaged')
+    expect(unstagedDiff.diff).toContain('+third')
+    const branchDiff = await runner.diff(repo, 'tracked.txt', 'branch')
+    expect(branchDiff.diff).toContain('+second')
+    const diffCalls = calls().filter((c) => c.subcommand === 'diff')
+    expect(diffCalls.length).toBeGreaterThanOrEqual(3)
+
+    const hasConfigPin = (argv: string[], pin: string): boolean => {
+      for (let i = 0; i + 1 < argv.length; i++) if (argv[i] === '-c' && argv[i + 1] === pin) return true
+      return false
+    }
+    for (const call of [...statusCalls, ...branchCalls, ...diffCalls]) {
+      expect(hasConfigPin(call.argv, `core.hooksPath=${devNull}`), JSON.stringify(call.argv)).toBe(true)
+      expect(hasConfigPin(call.argv, 'diff.submodule=short'), JSON.stringify(call.argv)).toBe(true)
+      expect(call.lazyFetch).toBe('1')
+      expect(call.configEnv['hook.evil.enabled']).toBe('false')
+      expect(call.configEnv['hook..enabled']).toBe('false')
+      expect(call.configEnv['hook.GlobalHook.enabled']).toBe('false')
+    }
+
+    // Feed the exact pins recorded from runner.status() into an index-refreshing `git status`
+    // to prove real Git blocks both core.hooksPath and git 2.54+ configured hooks.
+    const statusCall = statusCalls.find((c) => c.subcommand === 'status')!
+    const future = new Date(Date.now() + 86_400_000)
+    utimesSync(join(repo, 'clean.txt'), future, future)
+    const pinArgs: string[] = []
+    for (let i = 0; i + 1 < statusCall.argv.length; i++) {
+      if (statusCall.argv[i] === '-c') { pinArgs.push('-c', statusCall.argv[i + 1]!); i++ }
+    }
+    const configEntries = Object.entries(statusCall.configEnv)
+    const pinEnv: Record<string, string> = {
+      ...baseEnv(home),
+      GIT_CONFIG_COUNT: String(configEntries.length),
+      ...Object.fromEntries(configEntries.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])),
+    }
+    const pinned = spawnSync(realGit, [...pinArgs, 'status', '--porcelain'], { cwd: repo, env: pinEnv, encoding: 'utf8' })
+    expect(pinned.status).toBe(0)
+    expect(existsSync(join(markers, 'dir-hook'))).toBe(false)
+    expect(existsSync(join(markers, 'cfg-hook'))).toBe(false)
+    expect(existsSync(join(markers, 'empty-hook'))).toBe(false)
+    expect(existsSync(join(markers, 'global-hook'))).toBe(false)
+
+    // Control: unhardened git status fires the hooks.
+    utimesSync(join(repo, 'clean.txt'), new Date(future.getTime() + 1000), new Date(future.getTime() + 1000))
+    const unpinned = spawnSync(realGit, ['status', '--porcelain'], { cwd: repo, env: baseEnv(home), encoding: 'utf8' })
+    expect(unpinned.status).toBe(0)
+    expect(existsSync(join(markers, 'dir-hook'))).toBe(true)
+    if (gitHasConfiguredHooks) {
+      expect(existsSync(join(markers, 'cfg-hook'))).toBe(true)
+      expect(existsSync(join(markers, 'empty-hook'))).toBe(true)
+      expect(existsSync(join(markers, 'global-hook'))).toBe(true)
+    }
+  })
+
+  it('pins diff.submodule=short so automatic diffs never invoke a submodule external diff driver', async () => {
+    const root = realpathSync(tempDir('tal-3115-subdiff-'))
+    const repo = join(root, 'repo')
+    const subSrc = join(root, 'sub-src')
+    const markers = join(root, 'markers')
+    mkdirSync(repo, { recursive: true })
+    mkdirSync(subSrc, { recursive: true })
+    mkdirSync(markers, { recursive: true })
+
+    git(subSrc, 'init', '-q', '-b', 'main')
+    writeFileSync(join(subSrc, 'file.txt'), 'v1\n')
+    git(subSrc, 'add', '.')
+    git(subSrc, 'commit', '-q', '-m', 'sub v1')
+
+    git(repo, 'init', '-q', '-b', 'main')
+    git(repo, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subSrc, 'sub')
+    git(repo, 'commit', '-q', '-m', 'add sub')
+    git(repo, 'switch', '-q', '-c', 'feature')
+
+    const driver = join(root, 'ext-diff.sh')
+    const extMarker = join(markers, 'external-diff')
+    writeFileSync(driver, `#!/bin/sh\ntouch "${extMarker}"\n`)
+    chmodSync(driver, 0o755)
+
+    // Commit a submodule move on feature (exercises branchStatus / branch diff) and another unstaged move (exercises unstaged diff).
+    writeFileSync(join(repo, 'sub', 'file.txt'), 'v2\n')
+    git(join(repo, 'sub'), 'commit', '-q', '-am', 'sub v2')
+    git(repo, 'add', 'sub')
+    git(repo, 'commit', '-q', '-m', 'bump sub')
+    writeFileSync(join(repo, 'sub', 'file.txt'), 'v3\n')
+    git(join(repo, 'sub'), 'commit', '-q', '-am', 'sub v3')
+
+    git(join(repo, 'sub'), 'config', 'diff.external', driver)
+    git(repo, 'config', 'diff.submodule', 'diff')
+
+    const runner = new GitRunner({ env: baseEnv(root) })
+    expect((await runner.status(repo)).is_git).toBe(true)
+    expect((await runner.branchStatus(repo)).is_git).toBe(true)
+    const unstagedSubDiff = await runner.diff(repo, 'sub', 'unstaged')
+    const branchSubDiff = await runner.diff(repo, 'sub', 'branch')
+    expect(existsSync(extMarker)).toBe(false)
+    expect(unstagedSubDiff.diff).toContain('Subproject commit')
+    expect(branchSubDiff.diff).toContain('Subproject commit')
+
+    // Control: even with --no-ext-diff --no-textconv, diff.submodule=diff invokes the submodule's diff.external.
+    git(repo, 'diff', '--no-ext-diff', '--no-textconv', '--', 'sub')
+    expect(existsSync(extMarker)).toBe(true)
+  })
+
+  it('sets GIT_NO_LAZY_FETCH=1 so branchStatus and diff never trigger a partial-clone promisor fetch', async () => {
+    const root = realpathSync(tempDir('tal-3115-lazy-'))
+    const origin = join(root, 'origin')
+    const clone = join(root, 'clone')
+    const fetched = join(root, 'fetched')
+    const uploadPack = join(root, 'upload-pack.sh')
+    initBranchedRepo(origin)
+    git(origin, 'config', 'uploadpack.allowFilter', 'true')
+    git(root, 'clone', '-q', '--filter=blob:none', '-b', 'feature', `file://${origin}`, clone)
+    git(clone, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+    writeFileSync(uploadPack, `#!/bin/sh\ntouch "${fetched}"\nexec git-upload-pack "$@"\n`)
+    chmodSync(uploadPack, 0o755)
+    git(clone, 'config', 'remote.origin.uploadpack', uploadPack)
+
+    const runner = new GitRunner({ env: baseEnv(root) })
+    const branchResult = await runner.branchStatus(clone).then(() => 'resolved', () => 'rejected')
+    const diffResult = await runner.diff(clone, 'tracked.txt', 'branch').then(() => 'resolved', () => 'rejected')
+    expect(existsSync(fetched)).toBe(false)
+    expect(branchResult).toBe('rejected')
+    expect(diffResult).toBe('rejected')
+
+    // Control: plain git diff fetches the missing base blob through remote.origin.uploadpack.
+    const base = git(clone, 'merge-base', 'refs/remotes/origin/main', 'HEAD').trim()
+    git(clone, 'diff', base, 'HEAD', '--', 'tracked.txt')
+    expect(existsSync(fetched)).toBe(true)
+  })
+
+  it('neutralizes empty [filter ""] subsections on status, branchStatus, and diff and reports them in hasRepoLocalFilters', async () => {
+    const root = realpathSync(tempDir('tal-3115-empty-filter-'))
+    const repo = join(root, 'repo')
+    const marker = join(root, 'empty-filter-ran')
+    initBranchedRepo(repo)
+    appendFileSync(join(repo, '.git', 'config'), `[filter ""]\n\tclean = touch "${marker}" && cat\n\trequired = true\n`)
+    writeFileSync(join(repo, '.git', 'info', 'attributes'), '* filter=\n')
+    utimesSync(join(repo, 'tracked.txt'), new Date('2001-01-01T00:00:00Z'), new Date('2001-01-01T00:00:00Z'))
+
+    const runner = new GitRunner({ env: baseEnv(root) })
+    expect((await runner.status(repo)).totals?.unstaged).toBe(1)
+    expect((await runner.branchStatus(repo)).totals?.changed).toBe(1)
+    expect((await runner.diff(repo, 'tracked.txt', 'unstaged')).diff).toContain('+third')
+    expect(existsSync(marker)).toBe(false)
+    expect(await runner.hasRepoLocalFilters(repo)).toBe(true)
+
+    // Control: plain git diff invokes the empty-name clean filter.
+    git(repo, 'diff', '--numstat')
+    expect(existsSync(marker)).toBe(true)
+  })
+
+  it('neutralizes checked-out submodule filters and hooks (including bare gitlinks without .gitmodules)', async () => {
+    const root = realpathSync(tempDir('tal-3115-subfilter-'))
+    const repo = join(root, 'repo')
+    const sub = join(repo, 'vendor', 'sub')
+    const filterMarker = join(root, 'sub-filter-ran')
+    const emptyFilterMarker = join(root, 'sub-empty-filter-ran')
+    mkdirSync(sub, { recursive: true })
+
+    git(repo, 'init', '-q', '-b', 'main')
+    git(sub, 'init', '-q', '-b', 'main')
+    writeFileSync(join(sub, 'named.txt'), 'a\n')
+    writeFileSync(join(sub, 'empty.txt'), 'b\n')
+    git(sub, 'add', '.')
+    git(sub, 'commit', '-q', '-m', 'sub init')
+    const subHead = git(sub, 'rev-parse', 'HEAD').trim()
+    git(repo, 'update-index', '--add', '--cacheinfo', `160000,${subHead},vendor/sub`)
+    git(repo, 'commit', '-q', '-m', 'add bare gitlink')
+
+    writeFileSync(join(sub, '.git', 'info', 'attributes'), 'named.txt filter=SubEvil\nempty.txt filter=\n')
+    appendFileSync(
+      join(sub, '.git', 'config'),
+      [
+        `[filter "SubEvil"]\n\tclean = touch "${filterMarker}" && cat\n\trequired = true`,
+        `[filter ""]\n\tclean = touch "${emptyFilterMarker}" && cat\n\trequired = true`,
+        `[hook "SubHook"]\n\tevent = post-index-change\n\tcommand = true`,
+      ].join('\n') + '\n',
+    )
+    const old = new Date('2001-01-01T00:00:00Z')
+    utimesSync(join(sub, 'named.txt'), old, old)
+    utimesSync(join(sub, 'empty.txt'), old, old)
+
+    const { shimDir, logFile, calls } = makeRecordingShim(root)
+    const runner = new GitRunner({
+      env: baseEnv(root, { PATH: `${shimDir}:${process.env.PATH ?? ''}`, TAL_GIT_RECORD: logFile }),
+    })
+    expect((await runner.status(repo)).is_git).toBe(true)
+    expect(existsSync(filterMarker)).toBe(false)
+    expect(existsSync(emptyFilterMarker)).toBe(false)
+    const statusCall = calls().find((c) => c.subcommand === 'status')!
+    expect(statusCall.configEnv['hook.SubHook.enabled']).toBe('false')
+
+    // Control: plain git status descends into the bare gitlink and runs both submodule filters.
+    git(repo, 'status', '--porcelain')
+    expect(existsSync(filterMarker)).toBe(true)
+    expect(existsSync(emptyFilterMarker)).toBe(true)
+  })
+
+  it('neutralizes git 2.54+ configured hooks on destructive commit and stage operations too', async () => {
+    const root = realpathSync(tempDir('tal-3115-commit-hooks-'))
+    const repo = join(root, 'repo')
+    const hookMarker = join(root, 'pre-commit-ran')
+    const emptyHookMarker = join(root, 'empty-hook-ran')
+    mkdirSync(repo, { recursive: true })
+    git(repo, 'init', '-q', '-b', 'main')
+    writeFileSync(join(repo, 'a.txt'), 'one\n')
+    git(repo, 'add', 'a.txt')
+    git(repo, 'commit', '-q', '-m', 'init')
+    appendFileSync(
+      join(repo, '.git', 'config'),
+      [
+        `[hook "evil"]\n\tevent = pre-commit\n\tcommand = touch "${hookMarker}"`,
+        `[hook ""]\n\tevent = post-index-change\n\tcommand = touch "${emptyHookMarker}"`,
+      ].join('\n') + '\n',
+    )
+    writeFileSync(join(repo, 'a.txt'), 'two\n')
+
+    const { shimDir, logFile, calls } = makeRecordingShim(root)
+    const runner = new GitRunner({
+      env: baseEnv(root, {
+        TALARIA_WEB_WORKSPACE_GIT_DESTRUCTIVE: '1',
+        PATH: `${shimDir}:${process.env.PATH ?? ''}`,
+        TAL_GIT_RECORD: logFile,
+      }),
+    })
+    await runner.stage(repo, ['a.txt'])
+    await runner.commit(repo, 'second')
+    expect(existsSync(hookMarker)).toBe(false)
+    expect(existsSync(emptyHookMarker)).toBe(false)
+    const commitCall = calls().find((c) => c.subcommand === 'commit')!
+    expect(commitCall.configEnv['hook.evil.enabled']).toBe('false')
+    expect(commitCall.configEnv['hook..enabled']).toBe('false')
+
+    if (gitHasConfiguredHooks) {
+      git(repo, '-c', `core.hooksPath=${devNull}`, 'commit', '--allow-empty', '-q', '-m', 'control')
+      expect(existsSync(hookMarker)).toBe(true)
+    }
+  })
+
+  it('pins inactive conditional include targets and fails closed on undecodable non-UTF-8 hook or filter names', async () => {
+    const root = realpathSync(tempDir('tal-3115-failclosed-'))
+    const incRepo = join(root, 'inc-repo')
+    initBranchedRepo(incRepo)
+    writeFileSync(join(incRepo, '.git', 'cond.conf'), '[filter "CondFilter"]\n\tclean = true\n[hook "CondHook"]\n\tevent = post-index-change\n\tcommand = true\n')
+    git(incRepo, 'config', 'includeIf.onbranch:never-active.path', 'cond.conf')
+
+    const { shimDir, logFile, calls } = makeRecordingShim(root)
+    const runner = new GitRunner({
+      env: baseEnv(root, { PATH: `${shimDir}:${process.env.PATH ?? ''}`, TAL_GIT_RECORD: logFile }),
+    })
+    expect((await runner.status(incRepo)).is_git).toBe(true)
+    const statusCall = calls().find((c) => c.subcommand === 'status')!
+    expect(statusCall.configEnv['filter.CondFilter.clean']).toBe('')
+    expect(statusCall.configEnv['hook.CondHook.enabled']).toBe('false')
+
+    // Non-UTF-8 subsection name cannot be round-tripped back to Git as a config key: fail closed instead of running unpinned.
+    const badRepo = join(root, 'bad-repo')
+    const badMarker = join(root, 'bad-hook-ran')
+    initBranchedRepo(badRepo)
+    appendFileSync(
+      join(badRepo, '.git', 'config'),
+      Buffer.concat([
+        Buffer.from('[hook "'),
+        Buffer.from([0xff]),
+        Buffer.from(`"]\n\tevent = post-index-change\n\tcommand = touch "${badMarker}"\n`),
+      ]),
+    )
+    await expect(runner.status(badRepo)).rejects.toThrow(/undecodable/i)
+    expect(existsSync(badMarker)).toBe(false)
   })
 })
