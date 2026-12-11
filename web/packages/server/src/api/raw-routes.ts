@@ -18,7 +18,7 @@ import { ownerImage } from '../sessions/owner-images.js'
 import { materializeAttachment } from '../sessions/storage/blobs.js'
 import { FileExistsError, makeAnchoredDir, openAnchoredCreateFd, openAnchoredFd, safeResolve, safeResolveWs, unlinkAnchored } from '../workspace/fs.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
-import { AUDIO_VIDEO_PDF_TYPES, contentDispositionValue, INLINE_IMAGE_TYPES, mediaAccessFor, mediaAnchorRoot, mediaTarget, mimeFor, previewHeaders, serveFileBytes, serveInlineHtmlPreview } from '../workspace/media.js'
+import { AUDIO_VIDEO_PDF_TYPES, contentDispositionValue, INLINE_IMAGE_TYPES, isHostMediaCacheFile, mediaAccessFor, mediaAnchorRoot, mediaTarget, mimeFor, previewHeaders, serveFileBytes, serveInlineHtmlPreview } from '../workspace/media.js'
 import { PREVIEW_CSP, PREVIEW_PREFIX, previewGrantRoot, previewTarget, reportThemeTag, REPORT_LINK_BRIDGE } from '../workspace/preview.js'
 import { SHOW_FRAME_CSP, SHOW_FRAME_PREFIX } from '../sessions/show.js'
 import { REMOTE_WORKSPACE_UNSUPPORTED_CODE, REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE } from '../workspace/workspaces.js'
@@ -204,16 +204,21 @@ async function handleMedia(ctx: RequestContext): Promise<void> {
   const readSession = async (opts?: { metadataOnly: boolean }): Promise<Session> => {
     try { return await deps.sessionStore.get(sessionId, opts) } catch { throw new HttpError(404, 'Session not found') }
   }
-  const localAllowed = deps.workspaces.profileSupportsLocalIo(sessionId ? (await readSession({ metadataOnly: true })).profile : null)
-  if (!localAllowed) {
-    await ctx.json({ error: REMOTE_WORKSPACE_UNSUPPORTED_CODE, message: REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE }, { status: 400 })
-    return
-  }
   let target: string
   try {
     target = mediaTarget(rawPath)
   } catch {
     throw new HttpError(400, 'Invalid path')
+  }
+  const sessionProfile = sessionId ? (await readSession({ metadataOnly: true })).profile : null
+  const localAllowed = deps.workspaces.profileSupportsLocalIo(sessionProfile)
+  if (!localAllowed) {
+    let cacheHome: string | null = null
+    try { cacheHome = deps.profileHome(sessionProfile ?? activeProfileName(ctx)) } catch { cacheHome = null }
+    if (!isHostMediaCacheFile(target, cacheHome)) {
+      await ctx.json({ error: REMOTE_WORKSPACE_UNSUPPORTED_CODE, message: REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE }, { status: 400 })
+      return
+    }
   }
   // The transcript is read only when nothing but its `MEDIA:` references can authorize the path. Its full read also
   // settles the profile: a legacy document keeps it past the transcript, where the metadata read above stops.
@@ -223,7 +228,7 @@ async function handleMedia(ctx: RequestContext): Promise<void> {
   }
   // TAL-2205: without server-owner authority the request reaches its own profile and session, not every Hermes home.
   const access = mediaAccessFor(deps.mediaAccess, await requestCanManageServer(ctx), activeProfileName(ctx), sessionId || null)
-  const anchorRoot = (await mediaAnchorRoot(target, sessionId ? fullSession : null, access))
+  const anchorRoot = (await mediaAnchorRoot(target, sessionId && localAllowed ? fullSession : null, access))
   if (!anchorRoot) throw new HttpError(403, 'Path not in allowed location')
   // An authorized attachment path whose bytes live in a remote store is downloaded before the anchored open.
   try { await materializeAttachment(deps.blobs, target) } catch (error) { deps.log(`[webui] could not load attachment ${basename(target)}: ${(error as Error).message}`) }

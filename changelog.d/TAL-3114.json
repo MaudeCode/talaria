@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Profiles with a remote terminal backend now serve host-cached images, audio, videos, documents, and screenshots in chat transcripts.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

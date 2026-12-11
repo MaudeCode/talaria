@@ -627,6 +627,45 @@ export function mediaTarget(rawPath: string): string {
   try { return realpathSync(target) } catch { return target } // a missing path keeps its lexical resolution
 }
 
+/**
+ * TAL-3114: host-owned profile media cache subdirectories served on remote-terminal profiles
+ * (matches upstream Hermes `hermes_cli/web_routers/files.py`).
+ */
+export const HOST_MEDIA_CACHE_DIRS = ['images', 'audio', 'videos', 'documents', 'screenshots'] as const
+
+/**
+ * TAL-3114: whether `target` resolves to an existing regular file directly inside one of
+ * `<profileHome>/cache/{images,audio,videos,documents,screenshots}` without symlink escape.
+ */
+export function isHostMediaCacheFile(target: string, profileHome: string | null): boolean {
+  if (!profileHome) return false
+  let realTarget: string
+  let realHome: string
+  try {
+    realTarget = realpathSync(target)
+    if (!statSync(realTarget).isFile()) return false
+    realHome = realpathSync(profileHome)
+  } catch {
+    return false
+  }
+  const cacheRoot = join(realHome, 'cache')
+  let realCacheRoot: string
+  try {
+    realCacheRoot = realpathSync(cacheRoot)
+  } catch {
+    return false
+  }
+  if (realCacheRoot !== cacheRoot) return false
+  const parent = dirname(realTarget)
+  for (const dir of HOST_MEDIA_CACHE_DIRS) {
+    const cacheDir = join(realCacheRoot, dir)
+    try {
+      if (realpathSync(cacheDir) === cacheDir && parent === cacheDir) return true
+    } catch { /* cache dir does not exist */ }
+  }
+  return false
+}
+
 /** The file a `MEDIA:` reference names, resolved once: `mediaRefPath` already yields what `mediaTarget` would. Throws on an invalid path. */
 export function mediaRefTarget(ref: string): string {
   if (ref.includes('\0')) throw new Error('embedded null byte')

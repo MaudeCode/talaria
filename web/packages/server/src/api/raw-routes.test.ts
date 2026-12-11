@@ -949,3 +949,231 @@ describe('GET /api/file?source=local and HTML export links (TAL-3093)', () => {
     expect(html).not.toContain('file:///etc/passwd')
   })
 })
+
+describe('/api/media on remote terminal profiles (TAL-3114)', () => {
+  const CACHE_CASES = [
+    ['images', 'pic.png', 'image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2])],
+    ['audio', 'clip.mp3', 'audio/mpeg', Buffer.from('mp3-bytes')],
+    ['videos', 'vid.mp4', 'video/mp4', Buffer.from('mp4-bytes')],
+    ['documents', 'doc.pdf', 'application/pdf', Buffer.from('%PDF-1.4')],
+    ['screenshots', 'shot.png', 'image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 3, 4])],
+  ] as const
+
+  async function bootRemoteServer(opts: { auth?: boolean } = {}): Promise<{ s: TestServer; configs: Map<string, Json>; configureRemote: (profile: string) => Promise<string> }> {
+    const sidecar = new FakeSidecar()
+    const configs = new Map<string, Json>()
+    sidecar.respond('config.get', (params) => {
+      const key = existsSync(params.profile_home) ? realpathSync(params.profile_home) : params.profile_home
+      return { path: join(params.profile_home, 'config.yaml'), exists: true, config: configs.get(key) ?? {} }
+    })
+    const s = await bootTestServer({
+      sidecar,
+      ...(opts.auth
+        ? {
+            env: {
+              TALARIA_WEB_OIDC_ISSUER: 'https://identity.invalid',
+              TALARIA_WEB_OIDC_CLIENT_ID: 'synthetic-client',
+              TALARIA_WEB_OIDC_ALLOW_CLAIM: 'email_verified',
+              TALARIA_WEB_OIDC_ALLOW_VALUES: 'true',
+              TALARIA_WEB_OIDC_OWNER_CLAIM: 'groups',
+              TALARIA_WEB_OIDC_OWNER_VALUES: 'admins',
+            },
+            deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) },
+          }
+        : {}),
+    })
+    const configureRemote = async (profile: string): Promise<string> => {
+      const home = s.deps.profileHome(profile)
+      mkdirSync(home, { recursive: true })
+      const realHome = realpathSync(home)
+      writeFileSync(join(home, 'config.yaml'), 'terminal:\n  backend: ssh\n  cwd: /remote/work\n')
+      configs.set(realHome, { terminal: { backend: 'ssh', cwd: '/remote/work' } })
+      s.deps.agentConfig.invalidate()
+      await s.deps.agentConfig.read(home)
+      return realHome
+    }
+    await configureRemote('default')
+    return { s, configs, configureRemote }
+  }
+
+  it('serves direct children of all five host-owned profile media caches and projects their transcript URLs', async () => {
+    const { s, configureRemote } = await bootRemoteServer()
+    try {
+      const ws = realpathSync(s.workspace)
+      const defaultHome = realpathSync(s.state)
+      const workHome = await configureRemote('work')
+
+      const defaultSession = await s.deps.sessionStore.newSession({ workspace: '/remote/work', profile: 'default' })
+      const workSession = await s.deps.sessionStore.newSession({ workspace: '/remote/work', profile: 'work' })
+      expect(s.deps.workspaces.profileSupportsLocalIo('default')).toBe(false)
+      expect(s.deps.workspaces.profileSupportsLocalIo('work')).toBe(false)
+
+      for (const [sub, file, mime, bytes] of CACHE_CASES) {
+        const defaultPath = join(defaultHome, 'cache', sub, file)
+        mkdirSync(join(defaultHome, 'cache', sub), { recursive: true })
+        writeFileSync(defaultPath, bytes)
+
+        const withoutSid = await s.get(`/api/media?path=${encodeURIComponent(defaultPath)}`)
+        expect(withoutSid.status, `default no-sid ${sub}`).toBe(200)
+        expect(withoutSid.headers.get('content-type')).toBe(mime)
+        expect(Buffer.from(await withoutSid.arrayBuffer()).equals(bytes)).toBe(true)
+
+        const withSid = await s.get(`/api/media?session_id=${defaultSession.session_id}&path=${encodeURIComponent(defaultPath)}`)
+        expect(withSid.status, `default with-sid ${sub}`).toBe(200)
+        expect(Buffer.from(await withSid.arrayBuffer()).equals(bytes)).toBe(true)
+
+        const workPath = join(workHome, 'cache', sub, file)
+        mkdirSync(join(workHome, 'cache', sub), { recursive: true })
+        writeFileSync(workPath, bytes)
+        const workRes = await s.get(`/api/media?session_id=${workSession.session_id}&path=${encodeURIComponent(workPath)}`, {
+          headers: { cookie: 'hermes_profile=work' },
+        })
+        expect(workRes.status, `work ${sub}`).toBe(200)
+        expect(Buffer.from(await workRes.arrayBuffer()).equals(bytes)).toBe(true)
+      }
+
+      // Transcript media projection rewrites host-owned cache files but leaves workspace/outside paths unrewritten.
+      const cacheImage = join(defaultHome, 'cache', 'images', 'pic.png')
+      const wsImage = join(ws, 'remote-only.png')
+      writeFileSync(wsImage, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+      defaultSession.messages = [
+        { role: 'assistant', content: `Host: MEDIA:${cacheImage}\nWorkspace: MEDIA:${wsImage}` },
+      ]
+      await s.deps.sessionStore.save(defaultSession)
+      const detail = await json(await s.get(`/api/session?session_id=${defaultSession.session_id}`))
+      const messages = (detail.session as Json).messages as Json[]
+      const expectedUrl = `./api/media?${new URLSearchParams({ path: cacheImage, session_id: defaultSession.session_id }).toString()}`
+      expect(messages[0]?._media).toEqual([
+        { url: expectedUrl, name: 'pic.png', mime: 'image/png', kind: 'image' },
+      ])
+      expect(messages[0]?._display_content).toContain(expectedUrl)
+      expect(messages[0]?._display_content).toContain(`MEDIA:${wsImage}`)
+    } finally {
+      await s.close()
+    }
+  })
+
+  it('refuses workspace files, non-cache paths, nested files, traversals, escaping symlinks, denied filenames, and hard links', async () => {
+    const { s, configureRemote } = await bootRemoteServer()
+    try {
+      const ws = realpathSync(s.workspace)
+      const defaultHome = realpathSync(s.state)
+      const otherHome = await configureRemote('other')
+      const session = await s.deps.sessionStore.newSession({ workspace: '/remote/work', profile: 'default' })
+
+      const wsFile = join(ws, 'photo.png')
+      const rootFile = join(defaultHome, 'root.png')
+      const cacheTopFile = join(defaultHome, 'cache', 'top.png')
+      const otherCacheSubdirFile = join(defaultHome, 'cache', 'other', 'x.png')
+      const nestedDir = join(defaultHome, 'cache', 'images', 'nested')
+      const nestedFile = join(nestedDir, 'deep.png')
+      const otherProfileCacheFile = join(otherHome, 'cache', 'images', 'secret.png')
+      const outsideDir = realpathSync(tempDir('tal3114-symlink-cache-'))
+      const outsideTarget = join(outsideDir, 'escaped.mp4')
+
+      mkdirSync(nestedDir, { recursive: true })
+      mkdirSync(join(defaultHome, 'cache', 'other'), { recursive: true })
+      mkdirSync(join(otherHome, 'cache', 'images'), { recursive: true })
+      writeFileSync(wsFile, 'ws-bytes')
+      writeFileSync(rootFile, 'root-bytes')
+      writeFileSync(cacheTopFile, 'top-bytes')
+      writeFileSync(otherCacheSubdirFile, 'other-sub-bytes')
+      writeFileSync(nestedFile, 'nested-bytes')
+      writeFileSync(otherProfileCacheFile, 'other-profile-bytes')
+      writeFileSync(outsideTarget, 'outside-bytes')
+
+      const escapeToWs = join(defaultHome, 'cache', 'images', 'escape-ws.png')
+      const escapeToHome = join(defaultHome, 'cache', 'images', 'escape-home.png')
+      const escapeToOther = join(defaultHome, 'cache', 'images', 'escape-other.png')
+      const danglingLink = join(defaultHome, 'cache', 'images', 'dangling.png')
+      symlinkSync(wsFile, escapeToWs)
+      symlinkSync(rootFile, escapeToHome)
+      symlinkSync(otherProfileCacheFile, escapeToOther)
+      symlinkSync(join(outsideDir, 'does-not-exist.png'), danglingLink)
+      symlinkSync(outsideDir, join(defaultHome, 'cache', 'videos'))
+
+      const remoteRefused = [
+        wsFile,
+        rootFile,
+        cacheTopFile,
+        otherCacheSubdirFile,
+        nestedDir,
+        nestedFile,
+        join(defaultHome, 'cache', 'images', '..', 'top.png'),
+        join(defaultHome, 'cache', 'images', '..', '..', 'root.png'),
+        escapeToWs,
+        escapeToHome,
+        escapeToOther,
+        danglingLink,
+        join(defaultHome, 'cache', 'videos', 'escaped.mp4'),
+        otherProfileCacheFile,
+      ]
+      for (const path of remoteRefused) {
+        const res = await s.get(`/api/media?session_id=${session.session_id}&path=${encodeURIComponent(path)}`)
+        expect(res.status, path).toBe(400)
+        expect((await json(res)).error, path).toBe('remote_workspace_unsupported')
+      }
+
+      // Denied filenames and hard links inside a host media cache still hit the media policy (403).
+      const deniedFilename = join(defaultHome, 'cache', 'images', 'settings.json')
+      writeFileSync(deniedFilename, '{"secret":true}')
+      const hardLink = join(defaultHome, 'cache', 'images', 'hardlink.png')
+      linkSync(rootFile, hardLink)
+      for (const path of [deniedFilename, hardLink]) {
+        const res = await s.get(`/api/media?session_id=${session.session_id}&path=${encodeURIComponent(path)}`)
+        expect(res.status, path).toBe(403)
+        expect((await json(res)).error, path).toBe('Path not in allowed location')
+      }
+    } finally {
+      await s.close()
+    }
+  })
+
+  it('scopes remote-profile host media caches to the caller profile for non-owner logins', async () => {
+    const { s, configureRemote } = await bootRemoteServer({ auth: true })
+    try {
+      const ws = realpathSync(s.workspace)
+      const defaultHome = realpathSync(s.state)
+      const workHome = await configureRemote('work')
+      const otherHome = await configureRemote('other')
+
+      const workFile = join(workHome, 'cache', 'images', 'mine.png')
+      const otherFile = join(otherHome, 'cache', 'images', 'theirs.png')
+      const defaultFile = join(defaultHome, 'cache', 'images', 'root.png')
+      const wsFile = join(ws, 'ws.png')
+      for (const [path, bytes] of [[workFile, 'mine'], [otherFile, 'theirs'], [defaultFile, 'root'], [wsFile, 'ws']] as const) {
+        mkdirSync(join(path, '..'), { recursive: true })
+        writeFileSync(path, bytes)
+      }
+
+      const workSession = await s.deps.sessionStore.newSession({ workspace: '/remote/work', profile: 'work' })
+      const boundToken = s.deps.auth.createSession({ authType: 'password', username: 'bound-work', boundProfile: 'work' })
+      const headers = { cookie: `${s.deps.auth.cookieName()}=${boundToken}; hermes_profile=work` }
+
+      const ok = await s.get(`/api/media?session_id=${workSession.session_id}&path=${encodeURIComponent(workFile)}`, { headers })
+      expect(ok.status).toBe(200)
+      expect(await ok.text()).toBe('mine')
+
+      for (const forbidden of [otherFile, defaultFile, wsFile]) {
+        const res = await s.get(`/api/media?session_id=${workSession.session_id}&path=${encodeURIComponent(forbidden)}`, { headers })
+        expect(res.status, forbidden).toBe(400)
+        expect((await json(res)).error, forbidden).toBe('remote_workspace_unsupported')
+      }
+
+      // A non-owner bound to the root profile reads its own cache but never a named profile's cache.
+      const defaultSession = await s.deps.sessionStore.newSession({ workspace: '/remote/work', profile: 'default' })
+      const rootToken = s.deps.auth.createSession({ authType: 'password', username: 'bound-root', boundProfile: 'default' })
+      const rootHeaders = { cookie: `${s.deps.auth.cookieName()}=${rootToken}; hermes_profile=default` }
+
+      const rootOk = await s.get(`/api/media?session_id=${defaultSession.session_id}&path=${encodeURIComponent(defaultFile)}`, { headers: rootHeaders })
+      expect(rootOk.status).toBe(200)
+      expect(await rootOk.text()).toBe('root')
+
+      const crossProfile = await s.get(`/api/media?session_id=${defaultSession.session_id}&path=${encodeURIComponent(otherFile)}`, { headers: rootHeaders })
+      expect(crossProfile.status).toBe(400)
+      expect((await json(crossProfile)).error).toBe('remote_workspace_unsupported')
+    } finally {
+      await s.close()
+    }
+  })
+})
