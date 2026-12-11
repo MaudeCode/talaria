@@ -3135,6 +3135,17 @@
                                       "can_wake": {
                                         "type": "boolean"
                                       },
+                                      "card_action": {
+                                        "enum": [
+                                          "install",
+                                          "update",
+                                          "enable",
+                                          "disable",
+                                          "remove",
+                                          "authorize"
+                                        ],
+                                        "type": "string"
+                                      },
                                       "targets": {
                                         "type": "array",
                                         "items": {
@@ -3204,6 +3215,16 @@
                                                           "type": "null"
                                                         }
                                                       ]
+                                                    },
+                                                    "previous_target": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
                                                     }
                                                   },
                                                   "required": [
@@ -3254,6 +3275,52 @@
                                                   "secret"
                                                 ]
                                               }
+                                            },
+                                            "action": {
+                                              "enum": [
+                                                "install",
+                                                "enable",
+                                                "disable",
+                                                "remove",
+                                                "authorize"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "update": {
+                                              "type": "boolean"
+                                            },
+                                            "disabled": {
+                                              "type": "boolean"
+                                            },
+                                            "removed": {
+                                              "type": "boolean"
+                                            },
+                                            "tool_count": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "display_action": {
+                                              "enum": [
+                                                "install",
+                                                "update",
+                                                "enable",
+                                                "disable",
+                                                "remove",
+                                                "authorize"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "done_state": {
+                                              "enum": [
+                                                "installed",
+                                                "updated",
+                                                "enabled",
+                                                "disabled",
+                                                "removed",
+                                                "authorized"
+                                              ],
+                                              "type": "string"
                                             }
                                           },
                                           "required": [
@@ -4443,6 +4510,17 @@
                                       "can_wake": {
                                         "type": "boolean"
                                       },
+                                      "card_action": {
+                                        "enum": [
+                                          "install",
+                                          "update",
+                                          "enable",
+                                          "disable",
+                                          "remove",
+                                          "authorize"
+                                        ],
+                                        "type": "string"
+                                      },
                                       "targets": {
                                         "type": "array",
                                         "items": {
@@ -4512,6 +4590,16 @@
                                                           "type": "null"
                                                         }
                                                       ]
+                                                    },
+                                                    "previous_target": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
                                                     }
                                                   },
                                                   "required": [
@@ -4562,6 +4650,52 @@
                                                   "secret"
                                                 ]
                                               }
+                                            },
+                                            "action": {
+                                              "enum": [
+                                                "install",
+                                                "enable",
+                                                "disable",
+                                                "remove",
+                                                "authorize"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "update": {
+                                              "type": "boolean"
+                                            },
+                                            "disabled": {
+                                              "type": "boolean"
+                                            },
+                                            "removed": {
+                                              "type": "boolean"
+                                            },
+                                            "tool_count": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "display_action": {
+                                              "enum": [
+                                                "install",
+                                                "update",
+                                                "enable",
+                                                "disable",
+                                                "remove",
+                                                "authorize"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "done_state": {
+                                              "enum": [
+                                                "installed",
+                                                "updated",
+                                                "enabled",
+                                                "disabled",
+                                                "removed",
+                                                "authorized"
+                                              ],
+                                              "type": "string"
                                             }
                                           },
                                           "required": [
@@ -5570,6 +5704,17 @@
                                       "can_wake": {
                                         "type": "boolean"
                                       },
+                                      "card_action": {
+                                        "enum": [
+                                          "install",
+                                          "update",
+                                          "enable",
+                                          "disable",
+                                          "remove",
+                                          "authorize"
+                                        ],
+                                        "type": "string"
+                                      },
                                       "targets": {
                                         "type": "array",
                                         "items": {
@@ -5639,6 +5784,16 @@
                                                           "type": "null"
                                                         }
                                                       ]
+                                                    },
+                                                    "previous_target": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
                                                     }
                                                   },
                                                   "required": [
@@ -5689,6 +5844,52 @@
                                                   "secret"
                                                 ]
                                               }
+                                            },
+                                            "action": {
+                                              "enum": [
+                                                "install",
+                                                "enable",
+                                                "disable",
+                                                "remove",
+                                                "authorize"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "update": {
+                                              "type": "boolean"
+                                            },
+                                            "disabled": {
+                                              "type": "boolean"
+                                            },
+                                            "removed": {
+                                              "type": "boolean"
+                                            },
+                                            "tool_count": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "display_action": {
+                                              "enum": [
+                                                "install",
+                                                "update",
+                                                "enable",
+                                                "disable",
+                                                "remove",
+                                                "authorize"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "done_state": {
+                                              "enum": [
+                                                "installed",
+                                                "updated",
+                                                "enabled",
+                                                "disabled",
+                                                "removed",
+                                                "authorized"
+                                              ],
+                                              "type": "string"
                                             }
                                           },
                                           "required": [
@@ -7046,6 +7247,17 @@
                                       "can_wake": {
                                         "type": "boolean"
                                       },
+                                      "card_action": {
+                                        "enum": [
+                                          "install",
+                                          "update",
+                                          "enable",
+                                          "disable",
+                                          "remove",
+                                          "authorize"
+                                        ],
+                                        "type": "string"
+                                      },
                                       "targets": {
                                         "type": "array",
                                         "items": {
@@ -7115,6 +7327,16 @@
                                                           "type": "null"
                                                         }
                                                       ]
+                                                    },
+                                                    "previous_target": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
                                                     }
                                                   },
                                                   "required": [
@@ -7165,6 +7387,52 @@
                                                   "secret"
                                                 ]
                                               }
+                                            },
+                                            "action": {
+                                              "enum": [
+                                                "install",
+                                                "enable",
+                                                "disable",
+                                                "remove",
+                                                "authorize"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "update": {
+                                              "type": "boolean"
+                                            },
+                                            "disabled": {
+                                              "type": "boolean"
+                                            },
+                                            "removed": {
+                                              "type": "boolean"
+                                            },
+                                            "tool_count": {
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "display_action": {
+                                              "enum": [
+                                                "install",
+                                                "update",
+                                                "enable",
+                                                "disable",
+                                                "remove",
+                                                "authorize"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "done_state": {
+                                              "enum": [
+                                                "installed",
+                                                "updated",
+                                                "enabled",
+                                                "disabled",
+                                                "removed",
+                                                "authorized"
+                                              ],
+                                              "type": "string"
                                             }
                                           },
                                           "required": [
@@ -14060,6 +14328,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -14129,6 +14408,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -14179,6 +14468,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -15102,6 +15437,17 @@
                                 "can_wake": {
                                   "type": "boolean"
                                 },
+                                "card_action": {
+                                  "enum": [
+                                    "install",
+                                    "update",
+                                    "enable",
+                                    "disable",
+                                    "remove",
+                                    "authorize"
+                                  ],
+                                  "type": "string"
+                                },
                                 "targets": {
                                   "type": "array",
                                   "items": {
@@ -15171,6 +15517,16 @@
                                                     "type": "null"
                                                   }
                                                 ]
+                                              },
+                                              "previous_target": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
                                               }
                                             },
                                             "required": [
@@ -15221,6 +15577,52 @@
                                             "secret"
                                           ]
                                         }
+                                      },
+                                      "action": {
+                                        "enum": [
+                                          "install",
+                                          "enable",
+                                          "disable",
+                                          "remove",
+                                          "authorize"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "update": {
+                                        "type": "boolean"
+                                      },
+                                      "disabled": {
+                                        "type": "boolean"
+                                      },
+                                      "removed": {
+                                        "type": "boolean"
+                                      },
+                                      "tool_count": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "display_action": {
+                                        "enum": [
+                                          "install",
+                                          "update",
+                                          "enable",
+                                          "disable",
+                                          "remove",
+                                          "authorize"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "done_state": {
+                                        "enum": [
+                                          "installed",
+                                          "updated",
+                                          "enabled",
+                                          "disabled",
+                                          "removed",
+                                          "authorized"
+                                        ],
+                                        "type": "string"
                                       }
                                     },
                                     "required": [
@@ -22607,6 +23009,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -22676,6 +23089,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -22726,6 +23149,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -29322,6 +29791,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -29391,6 +29871,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -29441,6 +29931,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -30481,6 +31017,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -30550,6 +31097,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -30600,6 +31157,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -31656,6 +32259,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -31725,6 +32339,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -31775,6 +32399,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -32838,6 +33508,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -32907,6 +33588,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -32957,6 +33648,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -39536,6 +40273,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -39605,6 +40353,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -39655,6 +40413,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -40723,6 +41527,17 @@
                                         "can_wake": {
                                           "type": "boolean"
                                         },
+                                        "card_action": {
+                                          "enum": [
+                                            "install",
+                                            "update",
+                                            "enable",
+                                            "disable",
+                                            "remove",
+                                            "authorize"
+                                          ],
+                                          "type": "string"
+                                        },
                                         "targets": {
                                           "type": "array",
                                           "items": {
@@ -40792,6 +41607,16 @@
                                                             "type": "null"
                                                           }
                                                         ]
+                                                      },
+                                                      "previous_target": {
+                                                        "anyOf": [
+                                                          {
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "type": "null"
+                                                          }
+                                                        ]
                                                       }
                                                     },
                                                     "required": [
@@ -40842,6 +41667,52 @@
                                                     "secret"
                                                   ]
                                                 }
+                                              },
+                                              "action": {
+                                                "enum": [
+                                                  "install",
+                                                  "enable",
+                                                  "disable",
+                                                  "remove",
+                                                  "authorize"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "update": {
+                                                "type": "boolean"
+                                              },
+                                              "disabled": {
+                                                "type": "boolean"
+                                              },
+                                              "removed": {
+                                                "type": "boolean"
+                                              },
+                                              "tool_count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "display_action": {
+                                                "enum": [
+                                                  "install",
+                                                  "update",
+                                                  "enable",
+                                                  "disable",
+                                                  "remove",
+                                                  "authorize"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "done_state": {
+                                                "enum": [
+                                                  "installed",
+                                                  "updated",
+                                                  "enabled",
+                                                  "disabled",
+                                                  "removed",
+                                                  "authorized"
+                                                ],
+                                                "type": "string"
                                               }
                                             },
                                             "required": [
@@ -41984,6 +42855,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -42053,6 +42935,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -42103,6 +42995,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -49016,6 +49954,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -49085,6 +50034,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -49135,6 +50094,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -50388,6 +51393,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -50457,6 +51473,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -50507,6 +51533,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -51561,6 +52633,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -51630,6 +52713,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -51680,6 +52773,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -59050,6 +60189,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -59119,6 +60269,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -59169,6 +60329,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -65709,6 +66915,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -65778,6 +66995,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -65828,6 +67055,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -72430,6 +73703,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -72499,6 +73783,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -72549,6 +73843,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -79149,6 +80489,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -79218,6 +80569,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -79268,6 +80629,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -84327,6 +85734,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -84396,6 +85814,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -84446,6 +85874,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -85499,6 +86973,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -85568,6 +87053,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -85618,6 +87113,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -100016,6 +101557,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -100085,6 +101637,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -100135,6 +101697,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -106850,6 +108458,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -106919,6 +108538,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -106969,6 +108598,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -107982,6 +109657,17 @@
                                 "can_wake": {
                                   "type": "boolean"
                                 },
+                                "card_action": {
+                                  "enum": [
+                                    "install",
+                                    "update",
+                                    "enable",
+                                    "disable",
+                                    "remove",
+                                    "authorize"
+                                  ],
+                                  "type": "string"
+                                },
                                 "targets": {
                                   "type": "array",
                                   "items": {
@@ -108051,6 +109737,16 @@
                                                     "type": "null"
                                                   }
                                                 ]
+                                              },
+                                              "previous_target": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
                                               }
                                             },
                                             "required": [
@@ -108101,6 +109797,52 @@
                                             "secret"
                                           ]
                                         }
+                                      },
+                                      "action": {
+                                        "enum": [
+                                          "install",
+                                          "enable",
+                                          "disable",
+                                          "remove",
+                                          "authorize"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "update": {
+                                        "type": "boolean"
+                                      },
+                                      "disabled": {
+                                        "type": "boolean"
+                                      },
+                                      "removed": {
+                                        "type": "boolean"
+                                      },
+                                      "tool_count": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "display_action": {
+                                        "enum": [
+                                          "install",
+                                          "update",
+                                          "enable",
+                                          "disable",
+                                          "remove",
+                                          "authorize"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "done_state": {
+                                        "enum": [
+                                          "installed",
+                                          "updated",
+                                          "enabled",
+                                          "disabled",
+                                          "removed",
+                                          "authorized"
+                                        ],
+                                        "type": "string"
                                       }
                                     },
                                     "required": [
@@ -114289,6 +116031,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -114358,6 +116111,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -114408,6 +116171,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -115301,6 +117110,17 @@
                                     "can_wake": {
                                       "type": "boolean"
                                     },
+                                    "card_action": {
+                                      "enum": [
+                                        "install",
+                                        "update",
+                                        "enable",
+                                        "disable",
+                                        "remove",
+                                        "authorize"
+                                      ],
+                                      "type": "string"
+                                    },
                                     "targets": {
                                       "type": "array",
                                       "items": {
@@ -115370,6 +117190,16 @@
                                                         "type": "null"
                                                       }
                                                     ]
+                                                  },
+                                                  "previous_target": {
+                                                    "anyOf": [
+                                                      {
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
                                                   }
                                                 },
                                                 "required": [
@@ -115420,6 +117250,52 @@
                                                 "secret"
                                               ]
                                             }
+                                          },
+                                          "action": {
+                                            "enum": [
+                                              "install",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "update": {
+                                            "type": "boolean"
+                                          },
+                                          "disabled": {
+                                            "type": "boolean"
+                                          },
+                                          "removed": {
+                                            "type": "boolean"
+                                          },
+                                          "tool_count": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "display_action": {
+                                            "enum": [
+                                              "install",
+                                              "update",
+                                              "enable",
+                                              "disable",
+                                              "remove",
+                                              "authorize"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "done_state": {
+                                            "enum": [
+                                              "installed",
+                                              "updated",
+                                              "enabled",
+                                              "disabled",
+                                              "removed",
+                                              "authorized"
+                                            ],
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -121164,6 +123040,17 @@
                                         "can_wake": {
                                           "type": "boolean"
                                         },
+                                        "card_action": {
+                                          "enum": [
+                                            "install",
+                                            "update",
+                                            "enable",
+                                            "disable",
+                                            "remove",
+                                            "authorize"
+                                          ],
+                                          "type": "string"
+                                        },
                                         "targets": {
                                           "type": "array",
                                           "items": {
@@ -121233,6 +123120,16 @@
                                                             "type": "null"
                                                           }
                                                         ]
+                                                      },
+                                                      "previous_target": {
+                                                        "anyOf": [
+                                                          {
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "type": "null"
+                                                          }
+                                                        ]
                                                       }
                                                     },
                                                     "required": [
@@ -121283,6 +123180,52 @@
                                                     "secret"
                                                   ]
                                                 }
+                                              },
+                                              "action": {
+                                                "enum": [
+                                                  "install",
+                                                  "enable",
+                                                  "disable",
+                                                  "remove",
+                                                  "authorize"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "update": {
+                                                "type": "boolean"
+                                              },
+                                              "disabled": {
+                                                "type": "boolean"
+                                              },
+                                              "removed": {
+                                                "type": "boolean"
+                                              },
+                                              "tool_count": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "display_action": {
+                                                "enum": [
+                                                  "install",
+                                                  "update",
+                                                  "enable",
+                                                  "disable",
+                                                  "remove",
+                                                  "authorize"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "done_state": {
+                                                "enum": [
+                                                  "installed",
+                                                  "updated",
+                                                  "enabled",
+                                                  "disabled",
+                                                  "removed",
+                                                  "authorized"
+                                                ],
+                                                "type": "string"
                                               }
                                             },
                                             "required": [
@@ -152512,6 +154455,17 @@
                     "can_wake": {
                       "type": "boolean"
                     },
+                    "card_action": {
+                      "enum": [
+                        "install",
+                        "update",
+                        "enable",
+                        "disable",
+                        "remove",
+                        "authorize"
+                      ],
+                      "type": "string"
+                    },
                     "targets": {
                       "type": "array",
                       "items": {
@@ -152581,6 +154535,16 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "previous_target": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -152631,6 +154595,52 @@
                                 "secret"
                               ]
                             }
+                          },
+                          "action": {
+                            "enum": [
+                              "install",
+                              "enable",
+                              "disable",
+                              "remove",
+                              "authorize"
+                            ],
+                            "type": "string"
+                          },
+                          "update": {
+                            "type": "boolean"
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          },
+                          "removed": {
+                            "type": "boolean"
+                          },
+                          "tool_count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "display_action": {
+                            "enum": [
+                              "install",
+                              "update",
+                              "enable",
+                              "disable",
+                              "remove",
+                              "authorize"
+                            ],
+                            "type": "string"
+                          },
+                          "done_state": {
+                            "enum": [
+                              "installed",
+                              "updated",
+                              "enabled",
+                              "disabled",
+                              "removed",
+                              "authorized"
+                            ],
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -152802,6 +154812,17 @@
                     "can_wake": {
                       "type": "boolean"
                     },
+                    "card_action": {
+                      "enum": [
+                        "install",
+                        "update",
+                        "enable",
+                        "disable",
+                        "remove",
+                        "authorize"
+                      ],
+                      "type": "string"
+                    },
                     "targets": {
                       "type": "array",
                       "items": {
@@ -152871,6 +154892,16 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "previous_target": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -152921,6 +154952,52 @@
                                 "secret"
                               ]
                             }
+                          },
+                          "action": {
+                            "enum": [
+                              "install",
+                              "enable",
+                              "disable",
+                              "remove",
+                              "authorize"
+                            ],
+                            "type": "string"
+                          },
+                          "update": {
+                            "type": "boolean"
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          },
+                          "removed": {
+                            "type": "boolean"
+                          },
+                          "tool_count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "display_action": {
+                            "enum": [
+                              "install",
+                              "update",
+                              "enable",
+                              "disable",
+                              "remove",
+                              "authorize"
+                            ],
+                            "type": "string"
+                          },
+                          "done_state": {
+                            "enum": [
+                              "installed",
+                              "updated",
+                              "enabled",
+                              "disabled",
+                              "removed",
+                              "authorized"
+                            ],
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -153075,6 +155152,17 @@
                     "can_wake": {
                       "type": "boolean"
                     },
+                    "card_action": {
+                      "enum": [
+                        "install",
+                        "update",
+                        "enable",
+                        "disable",
+                        "remove",
+                        "authorize"
+                      ],
+                      "type": "string"
+                    },
                     "targets": {
                       "type": "array",
                       "items": {
@@ -153144,6 +155232,16 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "previous_target": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -153194,6 +155292,52 @@
                                 "secret"
                               ]
                             }
+                          },
+                          "action": {
+                            "enum": [
+                              "install",
+                              "enable",
+                              "disable",
+                              "remove",
+                              "authorize"
+                            ],
+                            "type": "string"
+                          },
+                          "update": {
+                            "type": "boolean"
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          },
+                          "removed": {
+                            "type": "boolean"
+                          },
+                          "tool_count": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "display_action": {
+                            "enum": [
+                              "install",
+                              "update",
+                              "enable",
+                              "disable",
+                              "remove",
+                              "authorize"
+                            ],
+                            "type": "string"
+                          },
+                          "done_state": {
+                            "enum": [
+                              "installed",
+                              "updated",
+                              "enabled",
+                              "disabled",
+                              "removed",
+                              "authorized"
+                            ],
+                            "type": "string"
                           }
                         },
                         "required": [

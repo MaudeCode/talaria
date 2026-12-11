@@ -1408,7 +1408,7 @@ PUBLIC_CONNECTION = {
     "op_id": "op-native", "seq": 3, "settled": False, "owner": "session", "tool_call_id": "call-native",
     "targets": [
         {"name": "gmail", "kind": "connector", "state": "initiated", "detail": "", "connect_url": "https://vendor.example.test/a", "required_env": []},
-        {"name": "linear", "kind": "mcp", "state": "pending", "detail": "needs a key", "connect_url": None,
+        {"name": "linear", "kind": "mcp", "action": "install", "state": "pending", "detail": "needs a key", "connect_url": None,
          "required_env": [{"name": "LINEAR_API_KEY", "prompt": "API key", "required": True, "secret": True}],
          "launch": {"kind": "stdio", "target": "npx -y mcp-linear 'two  spaces'", "env": ["LINEAR_API_KEY"], "cwd": "/work"}},
     ],

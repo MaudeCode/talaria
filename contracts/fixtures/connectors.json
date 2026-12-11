@@ -327,5 +327,145 @@
         }
       ]
     }
+  },
+  "mcp_operations": {
+    "update": {
+      "op_id": "op-update",
+      "settled": false,
+      "outcome": null,
+      "can_continue": true,
+      "tool_call_id": "call-u",
+      "card_action": "update",
+      "targets": [
+        {
+          "name": "fs",
+          "title": "Fs",
+          "kind": "mcp",
+          "state": "pending",
+          "detail": "Updates existing server 'fs'",
+          "connect_url": null,
+          "launch": {
+            "kind": "stdio",
+            "target": "npx -y @mcp/fs /new",
+            "env": [
+              "FS_ROOT"
+            ],
+            "cwd": "/work",
+            "previous_target": "npx -y @mcp/fs /old"
+          },
+          "actions": [
+            "approve",
+            "skip"
+          ],
+          "env_fields": [],
+          "action": "install",
+          "update": true,
+          "display_action": "update"
+        },
+        {
+          "name": "search",
+          "title": "Search",
+          "kind": "mcp",
+          "state": "connected",
+          "detail": "",
+          "connect_url": null,
+          "launch": null,
+          "actions": [],
+          "env_fields": [],
+          "action": "install",
+          "update": true,
+          "tool_count": 5,
+          "display_action": "update",
+          "done_state": "updated"
+        }
+      ]
+    },
+    "disable": {
+      "op_id": "op-disable",
+      "settled": false,
+      "outcome": null,
+      "can_continue": true,
+      "tool_call_id": "call-d",
+      "card_action": "disable",
+      "targets": [
+        {
+          "name": "fs",
+          "title": "Fs",
+          "kind": "mcp",
+          "state": "pending",
+          "detail": "",
+          "connect_url": null,
+          "launch": {
+            "kind": "stdio",
+            "target": "npx -y @mcp/fs /new",
+            "env": [],
+            "cwd": null
+          },
+          "actions": [
+            "approve",
+            "skip"
+          ],
+          "env_fields": [],
+          "action": "disable",
+          "display_action": "disable"
+        },
+        {
+          "name": "old",
+          "title": "Old",
+          "kind": "mcp",
+          "state": "connected",
+          "detail": "",
+          "connect_url": null,
+          "launch": null,
+          "actions": [],
+          "env_fields": [],
+          "action": "disable",
+          "disabled": true,
+          "display_action": "disable",
+          "done_state": "disabled"
+        }
+      ]
+    },
+    "remove": {
+      "op_id": "op-remove",
+      "settled": false,
+      "outcome": null,
+      "can_continue": true,
+      "tool_call_id": "call-r",
+      "card_action": "remove",
+      "targets": [
+        {
+          "name": "fs",
+          "title": "Fs",
+          "kind": "mcp",
+          "state": "pending",
+          "detail": "",
+          "connect_url": null,
+          "launch": null,
+          "actions": [
+            "approve",
+            "skip"
+          ],
+          "env_fields": [],
+          "action": "remove",
+          "display_action": "remove"
+        },
+        {
+          "name": "gone",
+          "title": "Gone",
+          "kind": "mcp",
+          "state": "connected",
+          "detail": "",
+          "connect_url": null,
+          "launch": null,
+          "actions": [],
+          "env_fields": [],
+          "action": "remove",
+          "removed": true,
+          "display_action": "remove",
+          "done_state": "removed"
+        }
+      ]
+    }
   }
 }

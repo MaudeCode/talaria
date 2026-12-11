@@ -338,6 +338,12 @@
 	"compressing": "Requesting context compression...",
 	"connect_card_continue": "Continue",
 	"connect_card_heading": "Connect apps",
+	"connect_card_mcp_authorize_heading": "Authorize MCP servers",
+	"connect_card_mcp_disable_heading": "Disable MCP servers",
+	"connect_card_mcp_enable_heading": "Enable MCP servers",
+	"connect_card_mcp_install_heading": "Add MCP servers",
+	"connect_card_mcp_remove_heading": "Remove MCP servers",
+	"connect_card_mcp_update_heading": "Update MCP servers",
 	"connectors_account_expired": "Expired",
 	"connectors_account_failed": "Failed",
 	"connectors_account_inactive": "Inactive",
@@ -345,6 +351,11 @@
 	"connectors_account_revoked": "Revoked",
 	"connectors_account_row_menu": "Account actions",
 	"connectors_accounts_aria": "{name} accounts",
+	"connectors_action_disable": "Disable",
+	"connectors_action_enable": "Enable",
+	"connectors_action_install": "Install",
+	"connectors_action_remove": "Remove",
+	"connectors_action_update": "Update",
 	"connectors_add_account": "Add account",
 	"connectors_approve": "Approve",
 	"connectors_authorize": "Authorize",
@@ -363,6 +374,7 @@
 	"connectors_failed": "Connector request failed.",
 	"connectors_launch_cwd": "Working dir: {cwd}",
 	"connectors_launch_env": "Env: {names}",
+	"connectors_launch_previous": "Previously: {target}",
 	"connectors_launch_remote": "Connects to: {target}",
 	"connectors_launch_stdio": "Runs: {target}",
 	"connectors_not_connected_toast": "{name} not connected",
@@ -371,14 +383,35 @@
 	"connectors_row_menu": "App actions",
 	"connectors_rule_conflict": "Rules changed elsewhere; reloaded.",
 	"connectors_skip": "Skip",
+	"connectors_state_authorized": "Authorized",
 	"connectors_state_connected": "Connected",
+	"connectors_state_disabled": "Disabled",
+	"connectors_state_enabled": "Enabled",
 	"connectors_state_expired": "Link expired",
 	"connectors_state_failed": "Failed",
 	"connectors_state_initiated": "Waiting for authorization",
+	"connectors_state_installed": "Installed",
 	"connectors_state_not_connected": "Not connected",
 	"connectors_state_pending": "Starting",
+	"connectors_state_removed": "Removed",
 	"connectors_state_skipped": "Skipped",
+	"connectors_state_updated": "Updated",
 	"connectors_tool_aria": "{name} available to Hermes",
+	"connectors_tool_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 tool",
+				"countPlural=other": "{count} tools"
+			}
+		}
+	],
 	"connectors_tools": "Tools",
 	"connectors_tools_filter": "Filter tools",
 	"connectors_tools_filter_empty": "No tools match",

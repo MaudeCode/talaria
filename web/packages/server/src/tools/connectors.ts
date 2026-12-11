@@ -3,14 +3,14 @@
  * follows the Agent desktop's (`apps/desktop/.../connectors/data/join.ts`): the member layer is the user's own rules and
  * the one a change writes; organization and role layers lock an app or tool off.
  */
-import type { ConnectorOperationView, ConnectorsPage, ConnectorToolsView, ConnectorSignInOffer, SidecarResult } from '@maudecode/talaria-web-contracts'
+import type { ConnectorDisplayAction, ConnectorOperationView, ConnectorsPage, ConnectorToolsView, ConnectorSignInOffer, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { updateDocument } from '../sessions/storage/document.js'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import type { SidecarLike } from '../sidecar/client.js'
 import { redactString } from '../redact.js'
-import { appTitle, connectorLogo, rememberConnectorLogos } from '../sessions/tool-display.js'
+import { appTitle, connectorLogo, mcpDisplayAction, mcpDoneState, rememberConnectorLogos, settledToolCount } from '../sessions/tool-display.js'
 
 const OfferRecord = z.object({ guest_id: z.string(), offer_id: z.string(), visible: z.boolean() })
 
@@ -173,6 +173,15 @@ function authorizationLink(raw: string | null | undefined): string | null {
   }
 }
 
+function cardDisplayAction(targets: readonly ConnectorOperationView['targets'][number][]): ConnectorDisplayAction | undefined {
+  if (targets.length === 0) return undefined
+  if (!targets.every((target) => target.kind === 'mcp' && target.display_action !== undefined)) return undefined
+  const first = targets[0]!.display_action!
+  if (targets.every((target) => target.display_action === first)) return first
+  if (targets.every((target) => target.action === 'install')) return 'install'
+  return undefined
+}
+
 /**
  * The moves the user may make on each target now (the Agent's transition table, `tools/connectors/contract.py`): skip any
  * unresolved target, retry a failed or expired one, approve an MCP install the card holds. A settled operation is frozen.
@@ -180,26 +189,40 @@ function authorizationLink(raw: string | null | undefined): string | null {
  */
 export function connectorOperation(snapshot: Snapshot, names: Record<string, string> = {}): ConnectorOperationView {
   const open = !snapshot.settled
+  const targets = snapshot.targets.map((target): ConnectorOperationView['targets'][number] => {
+    const local = target.kind !== 'connector'
+    const actions: ('skip' | 'retry' | 'approve')[] = []
+    if (open && local && target.state === 'pending') actions.push('approve')
+    if (open && (target.state === 'failed' || target.state === 'expired')) actions.push('retry')
+    if (open && UNRESOLVED.has(target.state)) actions.push('skip')
+    const displayAction = mcpDisplayAction(target)
+    const doneState = mcpDoneState(target)
+    const toolCount = settledToolCount(target)
+    const hideLaunch = target.action === 'remove' || target.removed === true
+    return {
+      name: target.name, title: names[target.name] ?? appTitle(target.name), kind: target.kind, state: target.state, detail: target.detail,
+      connect_url: open && target.state === 'initiated' ? authorizationLink(target.connect_url) : null,
+      // The Agent's consent line as written: redaction could mask part of the program the user is approving. Omitted on remove.
+      launch: open && UNRESOLVED.has(target.state) && !hideLaunch ? target.launch ?? null : null,
+      actions,
+      // An approval (or a failed install's retry) sends the credentials the install still needs.
+      env_fields: open && local && (target.state === 'pending' || target.state === 'failed') ? target.required_env.map((field) => ({ name: field.name, label: field.prompt.trim() || field.name, required: field.required, secret: field.secret })) : [],
+      ...(target.action !== undefined ? { action: target.action } : {}),
+      ...(target.update !== undefined ? { update: target.update } : {}),
+      ...(target.disabled !== undefined ? { disabled: target.disabled } : {}),
+      ...(target.removed !== undefined ? { removed: target.removed } : {}),
+      ...(toolCount !== undefined ? { tool_count: toolCount } : {}),
+      ...(displayAction !== undefined ? { display_action: displayAction } : {}),
+      ...(doneState !== undefined ? { done_state: doneState } : {}),
+    }
+  })
+  const cardAction = cardDisplayAction(targets)
   return {
     op_id: snapshot.op_id, settled: snapshot.settled, tool_call_id: snapshot.tool_call_id,
     outcome: open ? null : snapshot.targets.every((target) => target.state === 'connected') ? 'connected' : 'not_connected',
     can_continue: open && snapshot.owner === 'session',
-    targets: snapshot.targets.map((target) => {
-      const local = target.kind !== 'connector'
-      const actions: ('skip' | 'retry' | 'approve')[] = []
-      if (open && local && target.state === 'pending') actions.push('approve')
-      if (open && (target.state === 'failed' || target.state === 'expired')) actions.push('retry')
-      if (open && UNRESOLVED.has(target.state)) actions.push('skip')
-      return {
-        name: target.name, title: names[target.name] ?? appTitle(target.name), kind: target.kind, state: target.state, detail: target.detail,
-        connect_url: open && target.state === 'initiated' ? authorizationLink(target.connect_url) : null,
-        // The Agent's consent line as written: redaction could mask part of the program the user is approving.
-        launch: open && UNRESOLVED.has(target.state) ? target.launch ?? null : null,
-        actions,
-        // An approval (or a failed install's retry) sends the credentials the install still needs.
-        env_fields: open && local && (target.state === 'pending' || target.state === 'failed') ? target.required_env.map((field) => ({ name: field.name, label: field.prompt.trim() || field.name, required: field.required, secret: field.secret })) : [],
-      }
-    }),
+    ...(cardAction !== undefined ? { card_action: cardAction } : {}),
+    targets,
   }
 }
 

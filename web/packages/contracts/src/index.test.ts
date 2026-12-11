@@ -8,6 +8,7 @@ import { RpcRequestSchema } from './sidecar/rpc.js'
 import { SIDECAR_METHODS } from './sidecar/index.js'
 import { ModelConfirmationRequiredSchema, sessionsContract } from './routes/sessions.js'
 import { BackgroundTasksResponseSchema, ConnectorsPageSchema, ChatStartResponseSchema, DelegationStatusSchema, MessageSchema, SessionSchema, ToolCallSchema } from './views.js'
+import { ConnectorOperationSnapshotSchema, ConnectorOperationViewSchema } from './connector-operation.js'
 import { ExecutionModesSchema, GatewaySessionParamsSchema, ModelChangeSchema, OwnerAttachmentSchema, OwnerActionRequestSchema, GatewaySessionResultSchema, SideLaunchSchema } from './gateway-session.js'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -94,10 +95,22 @@ describe('contracts package', () => {
     expect(SessionNewRequestSchema.safeParse({ source_references: [pointer] }).success).toBe(false)
   })
   it('preserves the Web connector sign-in state and accepts older page responses', () => {
-    const fixture = shared('fixtures/connectors.json') as { page: unknown; sign_in_page: unknown }
+    const fixture = shared('fixtures/connectors.json') as {
+      page: unknown
+      sign_in_page: unknown
+      connect_card: unknown
+      native_connection: { pending_connection: unknown; view: unknown }
+      mcp_operations: Record<'update' | 'disable' | 'remove', unknown>
+    }
     expect(ConnectorsPageSchema.parse(fixture.page)).toEqual(fixture.page)
     expect(ConnectorsPageSchema.parse(fixture.sign_in_page)).toEqual(fixture.sign_in_page)
     expect(ConnectorsPageSchema.parse({ available: false, connectors: [], policy_revision: null, rules_error: null }).sign_in_required).toBe(false)
+    expect(ConnectorOperationViewSchema.parse(fixture.connect_card)).toEqual(fixture.connect_card)
+    expect(ConnectorOperationSnapshotSchema.parse(fixture.native_connection.pending_connection)).toEqual(fixture.native_connection.pending_connection)
+    expect(ConnectorOperationViewSchema.parse(fixture.native_connection.view)).toEqual(fixture.native_connection.view)
+    for (const view of Object.values(fixture.mcp_operations)) {
+      expect(ConnectorOperationViewSchema.parse(view)).toEqual(view)
+    }
   })
   it('pins the server-computed reaction view and closed owner request', () => {
     const fixture = shared('fixtures/web-reactions.json') as { message: unknown }

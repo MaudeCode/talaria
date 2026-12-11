@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "MCP setup cards in chat now show action-specific titles and buttons for updates, disabling, and removing servers, display previous command or URL diffs on updates, omit launch commands on removal, and report settled tool counts.",
+      "highlight": false,
+      "announce": false,
+      "components": ["web"]
+    }
+  ]
+}
