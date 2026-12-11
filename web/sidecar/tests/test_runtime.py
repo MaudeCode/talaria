@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 import subprocess
 import sys
 import hashlib
@@ -641,3 +643,179 @@ def test_mcp_shutdown_uses_the_installed_agent_lifecycle(monkeypatch, layout, mo
     agent_mcp("lifecycle").shutdown_mcp_servers("profile")
 
     assert shutdowns == ["profile"], layout
+
+
+def test_agent_update_channel_syncs_under_update_lock_and_checks_selectability(tmp_path, monkeypatch) -> None:
+    """TAL-3125: unsealed git checkouts sync channel writes under UpdateLock; locked/managed/sealed installs fail closed."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from talaria_sidecar.methods import runtime as runtime_methods
+    from talaria_sidecar.runtime import AgentRuntime
+
+    root, home = tmp_path / "agent", tmp_path / "home"
+    (root / ".git").mkdir(parents=True)
+    home.mkdir()
+    rt = AgentRuntime(home, root)
+    rt.loaded = True
+    monkeypatch.setattr(rt, "ensure_current", lambda: None)
+    monkeypatch.setattr(runtime_methods, "scoped_home", lambda *_a, **_kw: nullcontext())
+
+    events: list[tuple] = []
+    state = {"lock_ok": True, "commit": False, "admission": None, "stamp": {}, "managed": False, "pins": [], "saved": None}
+
+    class FakeLock:
+        def __init__(self, *, install_root=None):
+            events.append(("init", install_root))
+
+        def acquire(self):
+            events.append(("acquire", state["lock_ok"]))
+            return state["lock_ok"]
+
+        def release(self):
+            events.append(("release",))
+
+    def fake_set(channel, project_root=None):
+        events.append(("set", channel, project_root))
+        state["saved"] = channel
+        return "0123456789abcdef"
+
+    fake_module(
+        monkeypatch,
+        "hermes_cli.update_channel",
+        set_install_channel=fake_set,
+        install_id=lambda _r: "0123456789abcdef",
+        _read_stamp=lambda _r: state["stamp"],
+        _package_channel=lambda s: s.get("payload") in ("bundled", "light", "runtime"),
+        read_channel_config=lambda _h: {"update": {"installs": {"0123456789abcdef": {"channel": state["saved"]}}}} if state["saved"] else {},
+        channel_record=lambda cfg, _r: (cfg.get("update") or {}).get("installs", {}).get("0123456789abcdef", {}),
+    )
+    fake_module(monkeypatch, "hermes_cli.update_lock", UpdateLock=FakeLock)
+    fake_module(
+        monkeypatch,
+        "hermes_cli.update_contract",
+        is_commit_build=lambda _r: state["commit"],
+        evaluate_update_admission=lambda _r: state["admission"],
+    )
+    fake_module(
+        monkeypatch,
+        "hermes_cli.config",
+        detect_install_method=lambda _r: "git",
+        is_managed=lambda: state["managed"],
+    )
+    fake_module(monkeypatch, "hermes_cli.managed_scope", managed_config_keys=lambda: state["pins"])
+
+    assert runtime_methods._agent_update_channel(rt, {"action": "status"}) == {
+        "ok": True, "supported": True, "selectable": True,
+    }
+    assert runtime_methods._agent_update_channel(rt, {"action": "set", "channel": "canary"}) == {
+        "ok": True, "supported": True, "selectable": True, "channel": "canary", "synced": True,
+    }
+    assert events == [("init", root), ("acquire", True), ("set", "canary", root), ("release",)]
+    assert runtime_methods._agent_update_channel(rt, {"action": "status"})["channel"] == "canary"
+
+    # Busy UpdateLock refuses without calling set_install_channel.
+    events.clear()
+    state["lock_ok"] = False
+    assert runtime_methods._agent_update_channel(rt, {"action": "set", "channel": "main"}) == {
+        "ok": False, "supported": True, "selectable": True, "synced": False, "reason": "update_in_progress",
+    }
+    assert events == [("init", root), ("acquire", False)]
+    state["lock_ok"] = True
+
+    # Commit build, sealed admission, packaged stamp, and managed config pin all report selectable=False and refuse.
+    for patch, expected_reason in [
+        ({"commit": True}, "commit_build"),
+        ({"admission": SimpleNamespace(code="docker")}, "docker"),
+        ({"stamp": {"payload": "bundled"}}, "packaged_or_external"),
+        ({"managed": True}, "managed"),
+        ({"pins": ["update.installs"]}, "managed_config"),
+    ]:
+        saved_state = dict(state)
+        state.update(patch)
+        events.clear()
+        status = runtime_methods._agent_update_channel(rt, {"action": "status"})
+        assert status["selectable"] is False and status["reason"] == expected_reason
+        refused = runtime_methods._agent_update_channel(rt, {"action": "set", "channel": "main"})
+        assert refused == {"ok": False, "supported": True, "selectable": False, "synced": False, "reason": expected_reason}
+        assert events == []
+        state.clear()
+        state.update(saved_state)
+
+
+def test_agent_update_channel_falls_back_cleanly_without_update_channel_module(tmp_path, monkeypatch) -> None:
+    """TAL-3125: older Agents lacking hermes_cli.update_channel fall back cleanly without failing channel saves."""
+    from talaria_sidecar.methods import runtime as runtime_methods
+    from talaria_sidecar.runtime import AgentRuntime
+
+    root, home = tmp_path / "agent", tmp_path / "home"
+    (root / ".git").mkdir(parents=True)
+    home.mkdir()
+    rt = AgentRuntime(home, root)
+    rt.loaded = True
+    monkeypatch.setattr(rt, "ensure_current", lambda: None)
+    monkeypatch.setitem(sys.modules, "hermes_cli.update_channel", None)
+    monkeypatch.setitem(sys.modules, "hermes_cli.config", None)
+    monkeypatch.delenv("HERMES_MANAGED", raising=False)
+
+    assert runtime_methods._agent_update_channel(rt, {"action": "status"}) == {
+        "ok": True, "supported": False, "selectable": True,
+    }
+    assert runtime_methods._agent_update_channel(rt, {"action": "set", "channel": "canary"}) == {
+        "ok": True, "supported": False, "selectable": True, "synced": False, "reason": "unsupported",
+    }
+
+    (root / ".git").rmdir()
+    assert runtime_methods._agent_update_channel(rt, {"action": "status"}) == {
+        "ok": True, "supported": False, "selectable": False, "reason": "not_git",
+    }
+    assert runtime_methods._agent_update_channel(rt, {"action": "set", "channel": "canary"}) == {
+        "ok": False, "supported": False, "selectable": False, "synced": False, "reason": "not_git",
+    }
+
+
+@requires_agent
+def test_real_agent_update_channel_syncs_per_install_record_under_update_lock(tmp_path) -> None:
+    """TAL-3125: real supported Agent set_install_channel + UpdateLock persist update.installs.<sha16>.channel in root config.yaml."""
+    from conftest import AGENT_PYTHON
+
+    home = tmp_path / "home"
+    checkout = tmp_path / "checkout"
+    home.mkdir()
+    (checkout / ".git").mkdir(parents=True)
+    (home / "config.yaml").write_text("model:\n  default: synthetic\n", encoding="utf-8")
+
+    probe = (
+        "import json, os, sys; from pathlib import Path\n"
+        "from talaria_sidecar.methods.runtime import _agent_update_channel\n"
+        "from talaria_sidecar.runtime import AgentRuntime\n"
+        "from hermes_cli.update_channel import install_id\n"
+        "from hermes_cli.update_lock import UpdateLock\n"
+        "home, checkout = Path(sys.argv[1]), Path(sys.argv[2])\n"
+        "rt = AgentRuntime(home, checkout)\n"
+        "rt.loaded = True\n"
+        "rt.ensure_current = lambda: None\n"
+        "status1 = _agent_update_channel(rt, {'action': 'status'})\n"
+        "set_canary = _agent_update_channel(rt, {'action': 'set', 'channel': 'canary'})\n"
+        "status2 = _agent_update_channel(rt, {'action': 'status'})\n"
+        "set_main = _agent_update_channel(rt, {'action': 'set', 'channel': 'main'})\n"
+        "cfg_text = (home / 'config.yaml').read_text(encoding='utf-8')\n"
+        "sha16 = install_id(checkout)\n"
+        "print(json.dumps({'status1': status1, 'set_canary': set_canary, 'status2': status2, 'set_main': set_main, 'sha16': sha16, 'cfg_text': cfg_text}))\n"
+    )
+    env = {
+        **dict(os.environ),
+        "HOME": str(tmp_path),
+        "HERMES_HOME": str(home),
+        "HERMES_DISABLE_LAZY_INSTALLS": "1",
+        "PYTHONPATH": f"{AGENT_DIR}{os.pathsep}{Path(__file__).resolve().parents[1]}",
+    }
+    env.pop("HERMES_MANAGED", None)
+    run = subprocess.run([AGENT_PYTHON, "-c", probe, str(home), str(checkout)], env=env, capture_output=True, text=True, timeout=30, check=False)
+    assert run.returncode == 0, run.stderr
+    payload = json.loads(run.stdout)
+    assert payload["status1"]["selectable"] is True
+    assert payload["set_canary"] == {"ok": True, "supported": True, "selectable": True, "channel": "canary", "synced": True}
+    assert payload["set_main"] == {"ok": True, "supported": True, "selectable": True, "channel": "main", "synced": True}
+    assert payload["sha16"] in payload["cfg_text"]
+    assert "channel: main" in payload["cfg_text"]

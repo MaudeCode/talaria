@@ -86,14 +86,22 @@ or requires manual handling. Applying Web does not also update Agent.
 
 **Web update channel** and **Agent update channel** are independent settings.
 The existing `update_channel` remains Web-only; `agent_update_channel` defaults
-to Stable and is never inherited from Web. Agent Stable selects the latest stable
-upstream release tag; Experimental selects the upstream default branch. Stable
-never falls back to a development branch or rewinds an ahead checkout. Agent
-Experimental refreshes `origin/HEAD` from the remote using Git's native
+to Stable (`stable`, `canary`, or `main`, advertised as `agent_update_channels`
+alongside `agent_channel_selectable`, with legacy saved `experimental` values
+read transparently as `main`) and is never inherited from Web. Agent Stable
+selects the latest stable upstream `vX.Y.Z` release tag; Canary selects the
+latest `canary.<YYYYMMDDTHHMMSSZ>-v<core>` prerelease tag; Main selects the
+upstream default branch. When the installed Agent provides
+`hermes_cli.update_channel.set_install_channel`, saving `agent_update_channel`
+for an unsealed git checkout syncs the Agent's per-install
+`update.installs.<sha16>.channel` record under `UpdateLock` through the sidecar,
+falling back cleanly on older Agents without `update_channel`. Stable and Canary
+never fall back to a development branch or rewind an ahead checkout. Agent Main
+refreshes `origin/HEAD` from the remote using Git's native
 `remote set-head --auto` after fetching. It never trusts a cached former default
 or guesses a branch when that refresh fails; the check remains unavailable until
-the authoritative default and its tracking ref can be resolved. Stable release
-selection does not depend on this refresh. Agent
+the authoritative default and its tracking ref can be resolved. Stable and Canary
+release selection do not depend on this refresh. Agent
 update counts are actual Git commits from the installed HEAD to the selected
 target, not the number of releases. A failed count is unavailable, not zero.
 

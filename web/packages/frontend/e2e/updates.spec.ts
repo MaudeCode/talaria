@@ -15,7 +15,7 @@ async function closeUpdating(page: Page, name: string, text: string) {
 test.use({ serviceWorkers: 'block' })
 
 test('automatic updates retain the selected channel and can apply a Stable npm update', async ({ page }, testInfo) => {
-  let settings = { update_channel: 'stable', update_channels: ['stable', 'nightly', 'experimental'], check_for_updates: true, auto_apply_updates: false }
+  let settings = { update_channel: 'stable', update_channels: ['stable', 'nightly', 'experimental'], agent_update_channel: 'stable', agent_update_channels: ['stable', 'canary', 'main'], agent_channel_selectable: true, check_for_updates: true, auto_apply_updates: false }
   let applied = false
   await page.route('**/api/settings', (route) => {
     if (route.request().method() === 'POST') settings = { ...settings, ...route.request().postDataJSON() as Partial<typeof settings> }
@@ -113,7 +113,7 @@ test('Experimental uses the existing check and update buttons', async ({ page },
       const body = route.request().postDataJSON() as { update_channel: string }
       channel = body.update_channel
     }
-    return route.fulfill({ json: { update_channel: channel, update_channels: ['stable', 'nightly', 'experimental'], check_for_updates: true, ignore_agent_updates: true } })
+    return route.fulfill({ json: { update_channel: channel, update_channels: ['stable', 'nightly', 'experimental'], agent_update_channel: 'stable', agent_update_channels: ['stable', 'canary', 'main'], agent_channel_selectable: true, check_for_updates: true, ignore_agent_updates: true } })
   })
   await page.route('**/api/updates/check', (route) => route.fulfill({ json: {
     channel, cached: false, webui: behind ? behindTarget(behind, { channel, branch: 'origin/main', release_based: false, current_sha: 'a'.repeat(40), latest_sha: 'b'.repeat(40) }) : upToDateTarget({ channel, branch: 'origin/main', release_based: false, current_sha: 'a'.repeat(40), latest_sha: 'b'.repeat(40) }),
@@ -142,8 +142,48 @@ test('Experimental uses the existing check and update buttons', async ({ page },
   expect(applied).toBe(1)
 })
 
+test('Agent update channel renders Stable, Canary, and Main and disables when non-selectable (TAL-3125)', async ({ page }, testInfo) => {
+  let selectable = true
+  let agentChannel = 'stable'
+  await page.route('**/api/settings', (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as { agent_update_channel?: string }
+      if (body.agent_update_channel) agentChannel = body.agent_update_channel
+    }
+    return route.fulfill({ json: {
+      update_channel: 'stable', update_channels: ['stable', 'nightly', 'experimental'],
+      agent_update_channel: agentChannel, agent_update_channels: ['stable', 'canary', 'main'], agent_channel_selectable: selectable,
+      check_for_updates: true, ignore_agent_updates: false,
+    } })
+  })
+  await page.route('**/api/updates/check', (route) => route.fulfill({ json: {
+    cached: false, channel: 'stable', agent_channel: agentChannel,
+    webui: upToDateTarget(),
+    agent: agentChannel === 'canary'
+      ? updateTarget('release_ready', 'available', { name: 'agent', channel: 'canary', behind: 2, release_based: true, current_version: 'v1.0.1', latest_version: 'canary.20261210T120000Z-v1.0.1', target_version: 'canary.20261210T120000Z-v1.0.1', can_apply: true, figure_tone: 'warning' })
+      : upToDateTarget({ name: 'agent', channel: agentChannel }),
+  } }))
+  await page.goto('/settings/system')
+  await settle(page)
+  const picker = page.getByRole('combobox', { name: 'Agent update channel', exact: true })
+  await expect(picker).toBeEnabled()
+  await picker.click()
+  await expect(page.getByRole('option')).toHaveText(['Stable', 'Canary', 'Main'])
+  await page.screenshot({ path: testInfo.outputPath('agent-channel-options.png'), fullPage: true })
+  await page.getByRole('option', { name: 'Canary', exact: true }).click()
+  await expect.poll(() => agentChannel).toBe('canary')
+  await expect(page.getByText('canary.20261210T120000Z-v1.0.1', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  selectable = false
+  await page.reload()
+  await settle(page)
+  await expect(page.getByRole('combobox', { name: 'Agent update channel', exact: true })).toBeDisabled()
+  await page.screenshot({ path: testInfo.outputPath('agent-channel-disabled.png'), fullPage: true })
+})
+
 test('ignoring Agent updates shows the server status and removes the Agent action (TAL-559)', async ({ page }, testInfo) => {
-  let settings = { update_channel: 'stable', agent_update_channel: 'stable', check_for_updates: true, ignore_agent_updates: false }
+  let settings = { update_channel: 'stable', update_channels: ['stable', 'nightly', 'experimental'], agent_update_channel: 'stable', agent_update_channels: ['stable', 'canary', 'main'], agent_channel_selectable: true, check_for_updates: true, ignore_agent_updates: false }
   await page.route('**/api/settings', (route) => {
     if (route.request().method() === 'POST') settings = { ...settings, ...route.request().postDataJSON() as Partial<typeof settings> }
     return route.fulfill({ json: settings })

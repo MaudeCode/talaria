@@ -81,6 +81,11 @@ export class FakeSidecar implements SidecarLike {
       return typeof cfg.url === 'string' ? [{ name, url: cfg.url, headers: Object.fromEntries(Object.entries(cfg.headers ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string')) }] : []
     }) }))
     this.respond('goals.evaluate', () => ({ status: null, should_continue: false, continuation_prompt: null, verdict: 'inactive', reason: 'no active goal', message: '' }))
+    this.respond('runtime.agent_update_channel', (params) => (
+      params.action === 'set'
+        ? { ok: true, supported: true, selectable: true, channel: params.channel, synced: true }
+        : { ok: true, supported: true, selectable: true }
+    ))
   }
 
   /** The responder currently installed for `method`, so a test can restore it. */

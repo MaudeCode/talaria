@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AgentRefreshConfirmationSchema, AgentUpdateOperationSchema, RecoveryFailureReasonSchema } from '../sidecar-shared.js'
+import { AgentRefreshConfirmationSchema, AgentUpdateChannelSchema, AgentUpdateOperationSchema, RecoveryFailureReasonSchema } from '../sidecar-shared.js'
 
 export const RuntimeHandshakeParamsSchema = z.object({
   rpc_version: z.number().int().positive(),
@@ -64,3 +64,17 @@ export const RuntimeAgentMutationResultSchema = RuntimeSyncDependenciesResultSch
 export const RuntimeAgentMutationStreamSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('progress'), data: z.object({ phase: z.literal('gateway_drain'), deadline_seconds: z.number().min(0), services: z.array(z.string()) }) }),
 ])
+
+/** TAL-3125: inspect Agent channel selectability and sync channel changes to `update.installs.<sha16>.channel` under `UpdateLock`. */
+export const RuntimeAgentUpdateChannelParamsSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('status') }),
+  z.object({ action: z.literal('set'), channel: AgentUpdateChannelSchema }),
+])
+export const RuntimeAgentUpdateChannelResultSchema = z.object({
+  ok: z.boolean(),
+  supported: z.boolean(),
+  selectable: z.boolean(),
+  channel: AgentUpdateChannelSchema.nullable().optional(),
+  synced: z.boolean().optional(),
+  reason: z.string().optional(),
+})

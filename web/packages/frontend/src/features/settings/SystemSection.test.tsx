@@ -12,7 +12,7 @@ import { keys } from '../../api/queryKeys'
 
 let settingsState: Record<string, unknown> = {}
 /** Fields the server derives into every settings response (TAL-1569). */
-const SERVER_FIELDS = { update_channels: ['stable', 'nightly', 'experimental'] }
+const SERVER_FIELDS = { update_channels: ['stable', 'nightly', 'experimental'], agent_update_channels: ['stable', 'canary', 'main'], agent_channel_selectable: true }
 vi.mock(import('../../api/endpoints'), async () => {
   const { agentHealth, contractOutput } = await import('../../test/responses')
   return {
@@ -220,18 +220,42 @@ describe('SystemSection "Check now"', () => {
     settingsState.update_channel = 'stable'
     vi.mocked(api.saveSettings).mockImplementation((patch) => { settingsState = { ...settingsState, ...patch }; return Promise.resolve(settingsState) })
     vi.mocked(api.fetchUpdatesCheck).mockResolvedValue({ webui: current, agent: behind(4914) })
-    vi.mocked(api.applyUpdates).mockResolvedValueOnce({ ok: false, confirmation_required: true, candidate_revision: 'b'.repeat(40), supported_version: '0.21.3', supported_revision: 'a'.repeat(40), agent_channel: 'experimental', notification_id: '00000000-0000-4000-8000-000000000001' }).mockResolvedValueOnce({ ok: true })
+    vi.mocked(api.applyUpdates).mockResolvedValueOnce({ ok: false, confirmation_required: true, candidate_revision: 'b'.repeat(40), supported_version: '0.21.3', supported_revision: 'a'.repeat(40), agent_channel: 'main', notification_id: '00000000-0000-4000-8000-000000000001' }).mockResolvedValueOnce({ ok: true })
     renderSystem()
     await userEvent.click(await screen.findByRole('combobox', { name: /^agent update channel$/i }))
-    await userEvent.click(await screen.findByRole('option', { name: /^experimental$/i }))
-    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith({ agent_update_channel: 'experimental' }))
+    await userEvent.click(await screen.findByRole('option', { name: /^main$/i }))
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith({ agent_update_channel: 'main' }))
     expect(screen.getByRole('combobox', { name: /^web update channel$/i })).toHaveTextContent(/stable/i)
     expect(screen.getByText('Hermes Agent is 4914 commits behind')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /update agent/i }))
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('This Agent version is not officially supported by Talaria and may cause issues.')
     await userEvent.click(screen.getByRole('button', { name: /update anyway/i }))
-    await waitFor(() => expect(api.applyUpdates).toHaveBeenLastCalledWith('apply', undefined, 'agent', { agent_channel: 'experimental', confirmed_agent_revision: 'b'.repeat(40) }))
+    await waitFor(() => expect(api.applyUpdates).toHaveBeenLastCalledWith('apply', undefined, 'agent', { agent_channel: 'main', confirmed_agent_revision: 'b'.repeat(40) }))
     expect(api.cancelUpdateNotification).not.toHaveBeenCalled()
+  })
+
+  it('renders server-owned Agent channels (Stable, Canary, Main) and disables when not selectable (TAL-3125)', async () => {
+    settingsState = {
+      ...SERVER_FIELDS,
+      bot_name: 'Hermes',
+      check_for_updates: true,
+      update_channel: 'stable',
+      agent_update_channel: 'stable',
+      agent_update_channels: ['stable', 'canary', 'main'],
+      agent_channel_selectable: true,
+    }
+    vi.mocked(api.fetchUpdatesCheck).mockResolvedValue({ webui: current, agent: current })
+    renderSystem()
+    const picker = await screen.findByRole('combobox', { name: /^agent update channel$/i })
+    expect(picker).toBeEnabled()
+    await userEvent.click(picker)
+    const options = await screen.findAllByRole('option')
+    expect(options.map((el) => el.textContent)).toEqual(['Stable', 'Canary', 'Main'])
+    cleanup()
+
+    settingsState = { ...settingsState, agent_channel_selectable: false }
+    renderSystem()
+    expect(await screen.findByRole('combobox', { name: /^agent update channel$/i })).toBeDisabled()
   })
 
   beforeEach(() => { settingsState = { ...SERVER_FIELDS, bot_name: 'Hermes', check_for_updates: false, auto_apply_updates: false, update_channel: 'experimental' }; vi.mocked(api.checkUpdatesNow).mockReset(); vi.mocked(api.applyUpdates).mockReset(); vi.mocked(api.cancelUpdateNotification).mockClear(); vi.mocked(api.saveSettings).mockReset(); vi.mocked(showToast).mockReset(); vi.mocked(api.fetchUpdatesCheck).mockResolvedValue({ cached: true, webui: current, agent: current }) })
@@ -467,16 +491,16 @@ describe('SystemSection update paths', () => {
     const webui = target('manual', 'on_server', { latest_release_tag: 'web-v2.0.0', latest_release_tag_distinct: true })
     vi.mocked(api.saveSettings).mockImplementation((patch) => { settingsState = { ...settingsState, ...patch }; return Promise.resolve(settingsState) })
     vi.mocked(api.fetchUpdatesCheck).mockImplementation(() => {
-      const experimental = settingsState.agent_update_channel === 'experimental'
+      const mainTrack = settingsState.agent_update_channel === 'main'
       return Promise.resolve({ webui, agent: target('up_to_date', 'up_to_date', {
-        latest_release_tag: experimental ? 'v3.0.0' : 'v2.0.0', latest_release_tag_distinct: true,
+        latest_release_tag: mainTrack ? 'v3.0.0' : 'v2.0.0', latest_release_tag_distinct: true,
       }) })
     })
     renderSystem()
     const agent = within(await screen.findByRole('region', { name: 'Hermes Agent' }))
     expect(await agent.findByText('Latest release tag: v2.0.0')).toBeInTheDocument()
     await userEvent.click(agent.getByRole('combobox', { name: 'Agent update channel' }))
-    await userEvent.click(await screen.findByRole('option', { name: 'Experimental' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Main' }))
     expect(await agent.findByText('Latest release tag: v3.0.0')).toBeInTheDocument()
     expect(agent.queryByText('Latest release tag: v2.0.0')).not.toBeInTheDocument()
     expect(within(path('Talaria Web')).getByText('Latest release tag: web-v2.0.0')).toBeInTheDocument()

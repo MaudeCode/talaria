@@ -12,7 +12,7 @@ import { withDocumentQueue } from './sessions/storage/document.js'
 import { resolveDefaultWorkspace, type Env } from './config.js'
 import { normalizeTrustedLinkHosts } from './links.js'
 import { DISPLAY_SETTING_DEFAULTS } from './sessions/display-settings.js'
-import { AutoTitleTimingSchema, KanbanPinnedBoardsSchema, MODEL_FAVORITES_MAX, ModelFavoritesSchema, HiddenModelsSchema, QuotaChipWindowSchema, SidebarSourceDisplayModeSchema, WebUpdateChannelSchema, type BuiltinSidebarSourceId, type CustomSidebarSourceId, type ModelFavorite, type OutsideSourceSettingKey, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId, type SidebarSourceSetting } from '@maudecode/talaria-web-contracts'
+import { AgentUpdateChannelSchema, AutoTitleTimingSchema, KanbanPinnedBoardsSchema, MODEL_FAVORITES_MAX, ModelFavoritesSchema, HiddenModelsSchema, QuotaChipWindowSchema, SidebarSourceDisplayModeSchema, WebUpdateChannelSchema, normalizeAgentChannel, parseAgentChannelInput, type BuiltinSidebarSourceId, type CustomSidebarSourceId, type ModelFavorite, type OutsideSourceSettingKey, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId, type SidebarSourceSetting } from '@maudecode/talaria-web-contracts'
 import { isBuiltinSidebarSourceId, isValidSidebarSourceId } from './sessions/source-kind.js'
 import { normalizeAgentSessionSource, type DiscoveredCustomSource } from './sessions/state-db.js'
 
@@ -299,7 +299,7 @@ const ENUM_VALUES: Record<string, Set<string>> = {
   sidebar_density: new Set(['compact', 'detailed']),
   quota_chip_window: new Set(QuotaChipWindowSchema.options),
   update_channel: new Set(WebUpdateChannelSchema.options),
-  agent_update_channel: new Set(['stable', 'experimental']),
+  agent_update_channel: new Set(AgentUpdateChannelSchema.options),
   font_size: new Set(['small', 'default', 'large', 'xlarge']),
   chat_width: new Set(['comfortable', 'wide', 'full']),
   auto_title_refresh_every: new Set(['0', '5', '10', '20']),
@@ -650,6 +650,8 @@ export class SettingsStore {
     settings.trusted_link_hosts = normalizeTrustedLinkHosts(settings.trusted_link_hosts)
     settings.sidebar_quota_sources = normalizeSidebarQuotaSources(settings.sidebar_quota_sources)
     settings.sidebar_source_display = resolveSidebarSourceDisplay(settings)
+    // TAL-3125: legacy 'experimental' (last written by web-v1.27.0) reads as 'main'.
+    settings.agent_update_channel = normalizeAgentChannel(settings.agent_update_channel)
     const hasStoredAppearance = 'theme' in stored || 'skin' in stored
     ;[settings.theme, settings.skin] = normalizeAppearance(
       hasStoredAppearance ? stored.theme : settings.theme,
@@ -809,6 +811,11 @@ export class SettingsStore {
         if (k === 'skin') {
           if (typeof v === 'string' && v.trim()) pendingSkin = v
           continue
+        }
+        if (k === 'agent_update_channel') {
+          const normalized = parseAgentChannelInput(v)
+          if (normalized === null) continue
+          v = normalized
         }
         const enumValues = ENUM_VALUES[k]
         if (enumValues && !(typeof v === 'string' && enumValues.has(v))) continue

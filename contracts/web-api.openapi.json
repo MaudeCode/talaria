@@ -854,9 +854,27 @@
                             "agent_update_channel": {
                               "enum": [
                                 "stable",
-                                "experimental"
+                                "canary",
+                                "main"
                               ],
-                              "type": "string"
+                              "type": "string",
+                              "description": "TAL-3125: the Hermes Agent update channel (`stable`, `canary`, or `main`). Legacy saved `experimental` reads as `main`."
+                            },
+                            "agent_update_channels": {
+                              "type": "array",
+                              "items": {
+                                "enum": [
+                                  "stable",
+                                  "canary",
+                                  "main"
+                                ],
+                                "type": "string"
+                              },
+                              "description": "TAL-3125: the Hermes Agent update channels this server offers, in display order."
+                            },
+                            "agent_channel_selectable": {
+                              "type": "boolean",
+                              "description": "TAL-3125: whether this installation can change the Hermes Agent update channel."
                             },
                             "update_channel_version": {
                               "anyOf": [
@@ -127732,9 +127750,27 @@
                     "agent_update_channel": {
                       "enum": [
                         "stable",
-                        "experimental"
+                        "canary",
+                        "main"
                       ],
-                      "type": "string"
+                      "type": "string",
+                      "description": "TAL-3125: the Hermes Agent update channel (`stable`, `canary`, or `main`). Legacy saved `experimental` reads as `main`."
+                    },
+                    "agent_update_channels": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "stable",
+                          "canary",
+                          "main"
+                        ],
+                        "type": "string"
+                      },
+                      "description": "TAL-3125: the Hermes Agent update channels this server offers, in display order."
+                    },
+                    "agent_channel_selectable": {
+                      "type": "boolean",
+                      "description": "TAL-3125: whether this installation can change the Hermes Agent update channel."
                     },
                     "update_channel_version": {
                       "anyOf": [
@@ -128469,9 +128505,27 @@
                     "agent_update_channel": {
                       "enum": [
                         "stable",
-                        "experimental"
+                        "canary",
+                        "main"
                       ],
-                      "type": "string"
+                      "type": "string",
+                      "description": "TAL-3125: the Hermes Agent update channel (`stable`, `canary`, or `main`). Legacy saved `experimental` reads as `main`."
+                    },
+                    "agent_update_channels": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "stable",
+                          "canary",
+                          "main"
+                        ],
+                        "type": "string"
+                      },
+                      "description": "TAL-3125: the Hermes Agent update channels this server offers, in display order."
+                    },
+                    "agent_channel_selectable": {
+                      "type": "boolean",
+                      "description": "TAL-3125: whether this installation can change the Hermes Agent update channel."
                     },
                     "update_channel_version": {
                       "anyOf": [
@@ -158704,7 +158758,8 @@
                     "agent_channel": {
                       "enum": [
                         "stable",
-                        "experimental"
+                        "canary",
+                        "main"
                       ],
                       "type": "string"
                     },
@@ -158742,7 +158797,9 @@
                               "enum": [
                                 "stable",
                                 "nightly",
-                                "experimental"
+                                "experimental",
+                                "canary",
+                                "main"
                               ],
                               "type": "string"
                             },
@@ -159107,7 +159164,9 @@
                               "enum": [
                                 "stable",
                                 "nightly",
-                                "experimental"
+                                "experimental",
+                                "canary",
+                                "main"
                               ],
                               "type": "string"
                             },
@@ -159478,6 +159537,8 @@
                   "agent_channel": {
                     "enum": [
                       "stable",
+                      "canary",
+                      "main",
                       "experimental"
                     ],
                     "type": "string"
@@ -159636,7 +159697,8 @@
                     "agent_channel": {
                       "enum": [
                         "stable",
-                        "experimental"
+                        "canary",
+                        "main"
                       ],
                       "type": "string"
                     },
@@ -159674,7 +159736,9 @@
                               "enum": [
                                 "stable",
                                 "nightly",
-                                "experimental"
+                                "experimental",
+                                "canary",
+                                "main"
                               ],
                               "type": "string"
                             },
@@ -160039,7 +160103,9 @@
                               "enum": [
                                 "stable",
                                 "nightly",
-                                "experimental"
+                                "experimental",
+                                "canary",
+                                "main"
                               ],
                               "type": "string"
                             },
@@ -160414,6 +160480,8 @@
                   "agent_channel": {
                     "enum": [
                       "stable",
+                      "canary",
+                      "main",
                       "experimental"
                     ],
                     "type": "string"
@@ -160430,7 +160498,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "description": "TAL-946: a Stable `versions[].ref` of this target to install instead of the newest. Rejected when it is not listed or on Experimental."
+                    "description": "TAL-946: a Stable `versions[].ref` of this target to install instead of the newest. Rejected when it is not listed or outside Stable."
                   },
                   "interrupt_token": {
                     "type": "string",
@@ -160547,7 +160615,8 @@
                     "agent_channel": {
                       "enum": [
                         "stable",
-                        "experimental"
+                        "canary",
+                        "main"
                       ],
                       "type": "string"
                     },
@@ -160684,6 +160753,8 @@
                   "agent_channel": {
                     "enum": [
                       "stable",
+                      "canary",
+                      "main",
                       "experimental"
                     ],
                     "type": "string"
@@ -160700,7 +160771,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "description": "TAL-946: a Stable `versions[].ref` of this target to install instead of the newest. Rejected when it is not listed or on Experimental."
+                    "description": "TAL-946: a Stable `versions[].ref` of this target to install instead of the newest. Rejected when it is not listed or outside Stable."
                   },
                   "interrupt_token": {
                     "type": "string",
@@ -160817,7 +160888,8 @@
                     "agent_channel": {
                       "enum": [
                         "stable",
-                        "experimental"
+                        "canary",
+                        "main"
                       ],
                       "type": "string"
                     },
@@ -160954,6 +161026,8 @@
                   "agent_channel": {
                     "enum": [
                       "stable",
+                      "canary",
+                      "main",
                       "experimental"
                     ],
                     "type": "string"
@@ -160970,7 +161044,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128,
-                    "description": "TAL-946: a Stable `versions[].ref` of this target to install instead of the newest. Rejected when it is not listed or on Experimental."
+                    "description": "TAL-946: a Stable `versions[].ref` of this target to install instead of the newest. Rejected when it is not listed or outside Stable."
                   },
                   "interrupt_token": {
                     "type": "string",
@@ -161087,7 +161161,8 @@
                     "agent_channel": {
                       "enum": [
                         "stable",
-                        "experimental"
+                        "canary",
+                        "main"
                       ],
                       "type": "string"
                     },

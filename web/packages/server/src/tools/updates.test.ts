@@ -24,7 +24,7 @@ import { UpdateNotificationStore, type VerifiedUpdateIdentity } from './update-n
 import { initializeStore } from '../test/storage.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
 import {
-  applyAgentUpdate, applyWebUpdate, AUTO_UPDATE_INTERVAL_MS, CACHE_TTL_S, checkAgentUpdate, checkWebUpdate, FETCH_RETRY_MS, forceAgentUpdate, githubJson, inventoryLocks, npmInstallInfo, publishedWebRelease, purgePycache, ReleaseUnavailable,
+  applyAgentUpdate, applyWebUpdate, AUTO_UPDATE_INTERVAL_MS, CACHE_TTL_S, checkAgentUpdate, checkWebUpdate, FETCH_RETRY_MS, forceAgentUpdate, githubJson, inventoryLocks, npmInstallInfo, publishedAgentTag, publishedWebRelease, purgePycache, ReleaseUnavailable,
   parseGitFetchProgress, REPOSITORY_URL, runGit, sanitizeGitDiagnostic, UpdateService, updatesCheckView, updateTargetView, waitUntilRestartSafe, type BuildRun, type GetJson, type GitOutcome, type GitRun, type PublishedRelease, type ReleaseIdentity, type RestartBlockers, type UpdateProgress, type UpdateServiceDeps,
 } from './updates.js'
 import type { UpdateNotificationScope } from './update-notifications.js'
@@ -1886,7 +1886,7 @@ describe('Agent checkout updates', () => {
         else transitions.push(state)
       }
     }
-    let channel: 'stable' | 'experimental' = 'experimental'
+    let channel: 'stable' | 'canary' | 'main' = 'main'
     wire.agentChannel = () => channel
     wire.checkEnabled = () => false
     wire.autoApply = () => false
@@ -2106,7 +2106,8 @@ describe('Agent checkout updates', () => {
     git(a.origin, 'commit', '--allow-empty', '-m', 'experimental only')
     const main = git(a.origin, 'rev-parse', 'HEAD')
     expect(await checkAgentUpdate(a.agent, runGit)).toMatchObject({ behind: 5, latest_sha: stable, channel: 'stable' })
-    expect(await checkAgentUpdate(a.agent, runGit, 'experimental')).toMatchObject({ behind: 6, latest_sha: main, channel: 'experimental' })
+    expect(await checkAgentUpdate(a.agent, runGit, 'main')).toMatchObject({ behind: 6, latest_sha: main, channel: 'main' })
+    expect(await checkAgentUpdate(a.agent, runGit, 'experimental')).toMatchObject({ behind: 6, latest_sha: main, channel: 'main' })
   })
 
   it('requires acknowledgement of the exact unsupported Agent target before changing files', async () => {
@@ -2219,15 +2220,17 @@ describe('Agent checkout updates', () => {
     expect(await checkAgentUpdate(a.agent, unreadable)).toMatchObject({ behind: null, error: 'Agent commit count is unavailable' })
     for (const repo of [a.origin, a.agent]) for (const tag of ['v1.0.0', 'v2.0.0']) git(repo, 'tag', '-d', tag)
     expect(await checkAgentUpdate(a.agent, runGit)).toMatchObject({ behind: null, error: 'No stable Agent release is available' })
-    const experimental = await checkAgentUpdate(a.agent, runGit, 'experimental')
-    expect(experimental).toMatchObject({ behind: 1, channel: 'experimental' })
-    expect(updateTargetView('agent', experimental, false)).not.toHaveProperty('latest_release_tag')
+    const main = await checkAgentUpdate(a.agent, runGit, 'main')
+    expect(main).toMatchObject({ behind: 1, channel: 'main' })
+    expect(updateTargetView('agent', main, false)).not.toHaveProperty('latest_release_tag')
+    // Legacy 'experimental' input normalizes transparently to 'main'.
+    expect(await checkAgentUpdate(a.agent, runGit, 'experimental')).toMatchObject({ behind: 1, channel: 'main' })
   })
 
   it('keys the update cache by the independent Agent channel', async () => {
     const a = agentInstall()
     const s = sourceInstall()
-    let channel: 'stable' | 'experimental' = 'stable'
+    let channel: 'stable' | 'canary' | 'main' = 'stable'
     const svc = updateService({
       webRoot: tmp(), git: runGit, getJson: s.getJson, identity: s.identity, webuiVersion: 'web-v3.0.0',
       agentDir: () => a.agent, channel: () => 'stable', agentChannel: () => channel, includeAgent: () => true,
@@ -2238,14 +2241,14 @@ describe('Agent checkout updates', () => {
     expect(updatesCheckView(await svc.check())).toMatchObject({ channel: 'stable', agent_channel: 'stable', webui,
       agent: { latest_sha: a.v2, behind: 1, latest_release_tag: 'v2.0.0', latest_release_tag_distinct: false },
     })
-    git(a.origin, 'commit', '--allow-empty', '-m', 'experimental branch release')
+    git(a.origin, 'commit', '--allow-empty', '-m', 'main branch release')
     git(a.origin, 'tag', 'v2.1.0')
-    git(a.origin, 'commit', '--allow-empty', '-m', 'experimental branch tip')
+    git(a.origin, 'commit', '--allow-empty', '-m', 'main branch tip')
     const latest = git(a.origin, 'rev-parse', 'HEAD')
     expect(updatesCheckView(svc.cachedStatus())).toMatchObject({ cached: true, webui, agent: { latest_release_tag: 'v2.0.0' } })
-    channel = 'experimental'
+    channel = 'main'
     expect(updatesCheckView(svc.cachedStatus())).toMatchObject({ webui, agent: null, stale_agent_channel: true })
-    expect(updatesCheckView(await svc.check())).toMatchObject({ channel: 'stable', agent_channel: 'experimental', webui,
+    expect(updatesCheckView(await svc.check())).toMatchObject({ channel: 'stable', agent_channel: 'main', webui,
       agent: { latest_sha: latest, behind: 3, latest_release_tag: 'v2.1.0', latest_release_tag_distinct: true },
     })
   })
@@ -2262,9 +2265,80 @@ describe('Agent checkout updates', () => {
     git(a.agent, 'fetch', '--prune', 'origin')
     const staleHead = git(a.agent, 'symbolic-ref', 'refs/remotes/origin/HEAD')
     expect(staleHead).not.toBe(`refs/remotes/origin/${branch}`)
-    expect(await checkAgentUpdate(a.agent, runGit, 'experimental')).toMatchObject({ channel: 'experimental', branch: `origin/${branch}`, behind: 1, latest_sha: a.v2 })
-    expect(await applyAgentUpdate(a.agent, runGit, 'experimental', { supportedRevisions: [a.v2], supportedRevision: a.v2, supportedVersion: '2.0.0' })).toMatchObject({ ok: true })
+    expect(await checkAgentUpdate(a.agent, runGit, 'main')).toMatchObject({ channel: 'main', branch: `origin/${branch}`, behind: 1, latest_sha: a.v2 })
+    expect(await applyAgentUpdate(a.agent, runGit, 'main', { supportedRevisions: [a.v2], supportedRevision: a.v2, supportedVersion: '2.0.0' })).toMatchObject({ ok: true })
     expect(git(a.agent, 'rev-parse', 'HEAD')).toBe(a.v2)
+  })
+
+  it('resolves Hermes Agent canary.<timestamp>-v<core> tags and main channel (TAL-3125)', async () => {
+    const a = agentInstall()
+    git(a.origin, 'commit', '--allow-empty', '-m', 'older canary')
+    git(a.origin, 'tag', 'canary.20261209T100000Z-v1.0.1')
+    git(a.origin, 'commit', '--allow-empty', '-m', 'newer canary')
+    const canarySha = git(a.origin, 'rev-parse', 'HEAD')
+    git(a.origin, 'tag', 'canary.20261210T120000Z-v1.0.1')
+    git(a.origin, 'commit', '--allow-empty', '-m', 'untagged commit on main')
+    const mainSha = git(a.origin, 'rev-parse', 'HEAD')
+    git(a.origin, 'tag', 'commit.20261210T130000Z-v1.0.1')
+    git(a.origin, 'tag', 'v1.0.2-canary')
+
+    const canary = await checkAgentUpdate(a.agent, runGit, 'canary')
+    expect(canary).toMatchObject({
+      channel: 'canary',
+      branch: 'canary.20261210T120000Z-v1.0.1',
+      latest_version: 'canary.20261210T120000Z-v1.0.1',
+      latest_sha: canarySha,
+      behind: 3,
+      release_based: true,
+    })
+    expect(updateTargetView('agent', canary, false)).toMatchObject({
+      state: 'release_ready',
+      can_apply: true,
+      target_version: 'canary.20261210T120000Z-v1.0.1',
+      versions: [],
+    })
+
+    const main = await checkAgentUpdate(a.agent, runGit, 'main')
+    expect(main).toMatchObject({
+      channel: 'main',
+      latest_sha: mainSha,
+      behind: 4,
+      release_based: false,
+    })
+
+    // Applying the canary tag advances HEAD and reports the canary tag as current_version.
+    expect(await applyAgentUpdate(a.agent, runGit, 'canary', { supportedRevisions: [canarySha], supportedRevision: canarySha, supportedVersion: '1.0.1' })).toMatchObject({
+      ok: true,
+      verified_revision: canarySha,
+      verified_version: 'canary.20261210T120000Z-v1.0.1',
+    })
+    expect(await checkAgentUpdate(a.agent, runGit, 'canary')).toMatchObject({
+      current_version: 'canary.20261210T120000Z-v1.0.1',
+      behind: 0,
+    })
+  })
+
+  it('filters canary tags by published prerelease and errors when no canary tag exists (TAL-3125)', async () => {
+    const a = agentInstall()
+    expect(await checkAgentUpdate(a.agent, runGit, 'canary')).toMatchObject({ behind: null, error: 'No canary Agent release is available' })
+
+    git(a.origin, 'commit', '--allow-empty', '-m', 'published canary')
+    const pubSha = git(a.origin, 'rev-parse', 'HEAD')
+    git(a.origin, 'tag', 'canary.20261209T100000Z-v1.0.1')
+    git(a.origin, 'commit', '--allow-empty', '-m', 'unpublished canary')
+    git(a.origin, 'tag', 'canary.20261210T120000Z-v1.0.1')
+
+    const published = publishedAgentTag(() => Promise.resolve([
+      { tag_name: 'canary.20261210T120000Z-v1.0.1', draft: true, prerelease: true },
+      { tag_name: 'v1.0.1', draft: false, prerelease: false },
+      { tag_name: 'canary.20261209T100000Z-v1.0.1', draft: false, prerelease: true },
+    ]))
+    expect(await published('https://github.com/NousResearch/hermes-agent', 'canary')).toBe('canary.20261209T100000Z-v1.0.1')
+    expect(await checkAgentUpdate(a.agent, runGit, 'canary', () => Promise.resolve('canary.20261209T100000Z-v1.0.1'))).toMatchObject({
+      branch: 'canary.20261209T100000Z-v1.0.1',
+      latest_sha: pubSha,
+      behind: 2,
+    })
   })
 
   it('preserves a resolvable custom default branch instead of preferring main', async () => {
@@ -2595,7 +2669,7 @@ describe('Agent checkout updates', () => {
   })
 
   /** TAL-350: a service whose Web root owns this test's `sidecar/agent_support.json` (`undefined` leaves it missing). */
-  function windowService(a: { agent: string }, support: unknown, opts: { agentChannel?: 'stable' | 'experimental'; pin?: string; deps?: Partial<UpdateServiceDeps>; onGit?: (args: string[]) => GitOutcome | undefined } = {}): UpdateService {
+  function windowService(a: { agent: string }, support: unknown, opts: { agentChannel?: 'stable' | 'canary' | 'main'; pin?: string; deps?: Partial<UpdateServiceDeps>; onGit?: (args: string[]) => GitOutcome | undefined } = {}): UpdateService {
     const s = sourceInstall()
     if (support !== undefined) write(join(web(s.client), 'sidecar/agent_support.json'), typeof support === 'string' ? support : JSON.stringify(support))
     if (opts.pin) s.id.release = { ...s.id.release, compatibleAgent: { ...(s.id.release.compatibleAgent as Dict), sourceRevision: opts.pin } }
@@ -2643,7 +2717,7 @@ describe('Agent checkout updates', () => {
     expect((await windowService(a, verified(a.v1, a.v2)).check(true)).agent).toMatchObject({ latest_version: 'v2.0.0', latest_sha: moved, support: 'unchecked' })
     git(a.origin, 'commit', '--allow-empty', '-m', 'experimental only')
     const main = git(a.origin, 'rev-parse', 'HEAD')
-    expect((await windowService(a, verified(a.v1, moved), { agentChannel: 'experimental' }).check(true)).agent).toMatchObject({ channel: 'experimental', latest_sha: main, support: 'unchecked' })
+    expect((await windowService(a, verified(a.v1, moved), { agentChannel: 'main' }).check(true)).agent).toMatchObject({ channel: 'main', latest_sha: main, support: 'unchecked' })
   })
 
   it.each<[string, (v2: string) => unknown]>([
@@ -2669,7 +2743,7 @@ describe('Agent checkout updates', () => {
     expect(git(a.agent, 'rev-parse', 'HEAD')).toBe(a.v1)
   })
 
-  function summaryService(a: { agent: string; origin: string }, opts: { channel?: 'stable' | 'experimental'; git?: GitRun; getPublicJson?: GetJson; llm?: (system: string, user: string) => Promise<string>; now?: () => number; stateDir?: string; summarizeAutomatically?: () => boolean; checkEnabled?: () => boolean; includeAgent?: () => boolean; log?: (line: string) => void } = {}): { svc: UpdateService; prompts: string[] } {
+  function summaryService(a: { agent: string; origin: string }, opts: { channel?: 'stable' | 'canary' | 'main'; git?: GitRun; getPublicJson?: GetJson; llm?: (system: string, user: string) => Promise<string>; now?: () => number; stateDir?: string; summarizeAutomatically?: () => boolean; checkEnabled?: () => boolean; includeAgent?: () => boolean; log?: (line: string) => void } = {}): { svc: UpdateService; prompts: string[] } {
     // The checkout fetches its local origin but reports a GitHub remote, whose releases `getPublicJson` stubs.
     const run: GitRun = (args, cwd, t) => (args[0] === 'remote' && args[1] === 'get-url' ? Promise.resolve({ ok: true, out: 'https://github.com/Synthetic/agent.git' }) : runGit(args, cwd, t))
     const prompts: string[] = []
@@ -2688,7 +2762,7 @@ describe('Agent checkout updates', () => {
     const stateDir = tmp()
     const commands: string[][] = []
     const run: GitRun = (args, cwd, timeout) => { commands.push(args); return runGit(args, cwd, timeout) }
-    const { svc, prompts } = summaryService(a, { channel: 'experimental', stateDir, git: run, summarizeAutomatically: () => true })
+    const { svc, prompts } = summaryService(a, { channel: 'main', stateDir, git: run, summarizeAutomatically: () => true })
     for (let i = 1; i <= 39; i++) git(a.origin, 'commit', '--allow-empty', '-m', `pending subject ${String(i)}`)
     await svc.check(true)
     await svc.summarize('agent')
@@ -2705,7 +2779,7 @@ describe('Agent checkout updates', () => {
     expect(commands.filter((args) => args[0] === 'log')).toEqual([['log', '--format=%H%x00%s', `${previous}..${git(a.origin, 'rev-parse', 'HEAD')}`]])
     expect(result.summary).not.toMatch(/latest 24|summary covers|commit subjects/)
     expect(await svc.summarize('agent')).toMatchObject({ cached: true })
-    const restarted = summaryService(a, { channel: 'experimental', stateDir, git: run })
+    const restarted = summaryService(a, { channel: 'main', stateDir, git: run })
     commands.length = 0
     await restarted.svc.check(true)
     expect(await restarted.svc.summarize('agent')).toMatchObject({ generated_by: 'llm', cached: true })
@@ -2718,7 +2792,7 @@ describe('Agent checkout updates', () => {
   it('collects without automatic AI and folds only unsummarized items on demand (TAL-1009)', async () => {
     const a = agentInstall()
     const stateDir = tmp()
-    const { svc, prompts } = summaryService(a, { channel: 'experimental', stateDir })
+    const { svc, prompts } = summaryService(a, { channel: 'main', stateDir })
     await svc.check(true)
     await vi.waitFor(() => { expect(pendingSummary(stateDir).items).toHaveLength(1) })
     expect(prompts).toHaveLength(0)
@@ -2737,7 +2811,7 @@ describe('Agent checkout updates', () => {
   it.each(['installed', 'diverged'])('rebuilds the pending list and drops prior sections when the range is %s (TAL-1009)', async (mode) => {
     const a = agentInstall()
     const stateDir = tmp()
-    const { svc, prompts } = summaryService(a, { channel: 'experimental', stateDir })
+    const { svc, prompts } = summaryService(a, { channel: 'main', stateDir })
     await svc.check(true)
     await svc.summarize('agent')
     if (mode === 'installed') git(a.agent, 'reset', '--hard', a.v2)
@@ -2757,7 +2831,7 @@ describe('Agent checkout updates', () => {
     const stateDir = tmp()
     let fail = false
     const run: GitRun = (args, cwd, timeout) => args[0] === 'log' && fail ? Promise.resolve({ ok: false, out: 'synthetic read failure' }) : runGit(args, cwd, timeout)
-    const { svc, prompts } = summaryService(a, { channel: 'experimental', stateDir, git: run })
+    const { svc, prompts } = summaryService(a, { channel: 'main', stateDir, git: run })
     await svc.check(true)
     await svc.summarize('agent')
     const before = readFileSync(join(stateDir, 'update-summaries.json'), 'utf8')
@@ -2781,7 +2855,7 @@ describe('Agent checkout updates', () => {
     const run: GitRun = (args, cwd, timeout) => args[0] === 'log' ? Promise.resolve({ ok: true, out: [...items].reverse().map((item) => `${item.id}\0${item.text}`).join('\n') }) : runGit(args, cwd, timeout)
     const stateDir = tmp()
     let calls = 0
-    const { svc, prompts } = summaryService(a, { channel: 'experimental', git: run, stateDir, llm: () => ++calls === 2 && partialFailure ? Promise.reject(new Error('model unavailable')) : Promise.resolve('- Notice: Chats open faster') })
+    const { svc, prompts } = summaryService(a, { channel: 'main', git: run, stateDir, llm: () => ++calls === 2 && partialFailure ? Promise.reject(new Error('model unavailable')) : Promise.resolve('- Notice: Chats open faster') })
     await svc.check(true)
     if (partialFailure) {
       expect(await svc.summarize('agent')).toMatchObject({ generated_by: 'fallback', cached: false })
@@ -2830,8 +2904,8 @@ describe('Agent checkout updates', () => {
     const a = agentInstall()
     const stateDir = tmp()
     let fail = false
-    const opts: { channel: 'stable' | 'experimental'; stateDir: string; getPublicJson: GetJson } = {
-      channel: mode === 'channel' ? 'experimental' : 'stable', stateDir,
+    const opts: { channel: 'stable' | 'main'; stateDir: string; getPublicJson: GetJson } = {
+      channel: mode === 'channel' ? 'main' : 'stable', stateDir,
       getPublicJson: () => fail ? Promise.reject(new Error('notes unavailable')) : Promise.resolve({ body: 'Earlier release notes' }),
     }
     const { svc, prompts } = summaryService(a, opts)
@@ -2857,7 +2931,7 @@ describe('Agent checkout updates', () => {
     const stateDir = tmp()
     let answer!: (text: string) => void
     let calls = 0
-    const { svc, prompts } = summaryService(a, { channel: 'experimental', stateDir, summarizeAutomatically: () => true, llm: () => ++calls === 1 ? new Promise<string>((resolve) => { answer = resolve }) : Promise.resolve('- Notice: Both updates') })
+    const { svc, prompts } = summaryService(a, { channel: 'main', stateDir, summarizeAutomatically: () => true, llm: () => ++calls === 1 ? new Promise<string>((resolve) => { answer = resolve }) : Promise.resolve('- Notice: Both updates') })
     await svc.check(true)
     await vi.waitFor(() => { expect(prompts).toHaveLength(1) })
     git(a.origin, 'commit', '--allow-empty', '-m', 'concurrent update')
@@ -2895,12 +2969,12 @@ describe('Agent checkout updates', () => {
 
   it.each(['channel', 'include-agent'])('pre-generates for the checked update identity instead of the saved %s (TAL-1008)', async (mode) => {
     let enabled = mode === 'channel'
-    const opts = { channel: 'stable' as 'stable' | 'experimental', includeAgent: () => enabled, summarizeAutomatically: () => true }
+    const opts = { channel: 'stable' as 'stable' | 'main', includeAgent: () => enabled, summarizeAutomatically: () => true }
     const { svc, prompts } = summaryService(agentInstall(), opts)
-    await svc.check(true, true, 'stable', mode === 'channel' ? 'experimental' : 'stable')
+    await svc.check(true, true, 'stable', mode === 'channel' ? 'main' : 'stable')
     await vi.waitFor(() => { expect(prompts).toHaveLength(1) })
     // Once the checked identity becomes the saved one, requests reuse that exact answer.
-    if (mode === 'channel') opts.channel = 'experimental'
+    if (mode === 'channel') opts.channel = 'main'
     enabled = true
     expect(await svc.summarize('agent')).toMatchObject({ generated_by: 'llm', cached: true })
     expect(prompts).toHaveLength(1)
@@ -3005,7 +3079,7 @@ describe('Agent checkout updates', () => {
     const a = agentInstall()
     git(a.origin, 'commit', '--allow-empty', '-m', 'synthetic experimental change')
     const paths: string[] = []
-    const { svc, prompts } = summaryService(a, { channel: 'experimental', getPublicJson: notesFor(paths) })
+    const { svc, prompts } = summaryService(a, { channel: 'main', getPublicJson: notesFor(paths) })
     await svc.check(true)
     expect(await svc.summarize('agent')).toMatchObject({ source: 'commits', generated_by: 'llm' })
     expect(prompts[0]).toContain('- synthetic experimental change')
@@ -3064,7 +3138,7 @@ describe('Agent checkout updates', () => {
     const a = agentInstall()
     // The range resolves (the log succeeds) but lists no commits.
     const run: GitRun = (args, cwd, t) => (args[0] === 'remote' && args[1] === 'get-url' ? Promise.resolve({ ok: true, out: 'https://github.com/Synthetic/agent.git' }) : args[0] === 'log' ? Promise.resolve({ ok: true, out: '' }) : runGit(args, cwd, t))
-    const { svc, prompts } = summaryService(a, { channel: 'experimental', git: run })
+    const { svc, prompts } = summaryService(a, { channel: 'main', git: run })
     await svc.check(true)
     expect(await svc.summarize('agent')).toMatchObject({ generated_by: 'fallback', source: 'commits', summary_sections: [{ title: 'About this update', items: ['This build has no Hermes Agent changes.'] }] })
     expect(prompts).toEqual([])
@@ -3659,7 +3733,7 @@ describe('Agent checkout updates', () => {
     ])
     const github: GitRun = (args, cwd, t) => (args[0] === 'remote' && args[1] === 'get-url' ? Promise.resolve({ ok: true, out: 'git@github.com:Synthetic/agent.git' }) : runGit(args, cwd, t))
     expect(((await checkAgentUpdate(r.agent, github)).versions as Dict[]).map((v) => v.release_url)).toEqual(['https://github.com/Synthetic/agent/releases/tag/v0.21.7', 'https://github.com/Synthetic/agent/releases/tag/v0.21.6'])
-    expect(updatesCheckView(await windowService(r, verified(r.v5, r.v6), { agentChannel: 'experimental' }).check(true)).agent).toMatchObject({ state: 'commits_behind', versions: [], folded_count: 0 })
+    expect(updatesCheckView(await windowService(r, verified(r.v5, r.v6), { agentChannel: 'main' }).check(true)).agent).toMatchObject({ state: 'commits_behind', versions: [], folded_count: 0 })
     expect(await svc.apply('agent', null, () => true, { confirmedRevision: r.v7 })).toMatchObject({ ok: true, verified_revision: r.v7 })
     expect(updatesCheckView(await svc.check(true)).agent).toMatchObject({ state: 'up_to_date', versions: [], folded_count: 0 })
   })

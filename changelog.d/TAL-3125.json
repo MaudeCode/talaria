@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Hermes Agent updates in Settings now offer the Stable, Canary, and Main channels, keep the Agent's update channel in sync, and disable channel changes on managed installs.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

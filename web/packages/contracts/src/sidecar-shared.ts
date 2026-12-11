@@ -7,6 +7,18 @@ import { z } from 'zod'
 /** TAL-2642: why the Agent refuses Run now on a task, by its own run-now rule: a paused, turned-off or finished task. Run now never resumes a schedule. */
 export const CronRunNowRefusalSchema = z.enum(['paused', 'disabled', 'terminal'])
 export type CronRunNowRefusal = z.infer<typeof CronRunNowRefusalSchema>
+/** TAL-3125: Hermes Agent update channels, in display order. */
+export const AgentUpdateChannelSchema = z.enum(['stable', 'canary', 'main'])
+export type AgentUpdateChannel = z.infer<typeof AgentUpdateChannelSchema>
+/** TAL-3125: Agent channel inputs also accept legacy `experimental` (normalized to `main`) for older clients. */
+export const AgentUpdateChannelInputSchema = z.enum(['stable', 'canary', 'main', 'experimental'])
+export type AgentUpdateChannelInput = z.infer<typeof AgentUpdateChannelInputSchema>
+/** TAL-3125: normalize Agent channel values, reading legacy `'experimental'` (last written by web-v1.27.0) as `'main'`. */
+export const normalizeAgentChannel = (channel: unknown): AgentUpdateChannel =>
+  channel === 'canary' ? 'canary' : channel === 'main' || channel === 'experimental' ? 'main' : 'stable'
+/** TAL-3125: parse an explicit Agent channel patch/input, mapping legacy `'experimental'` to `'main'`; returns null on invalid values. */
+export const parseAgentChannelInput = (channel: unknown): AgentUpdateChannel | null =>
+  channel === 'stable' || channel === 'canary' || channel === 'main' ? channel : channel === 'experimental' ? 'main' : null
 /** Warnings and wording come from the Agent's selection guard registry, including future guard kinds. */
 export const ModelSelectionWarningSchema = z.object({ kind: z.string(), title: z.string(), model: z.string(), provider: z.string(), message: z.string() })
 const Json = z.unknown()

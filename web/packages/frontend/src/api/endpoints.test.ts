@@ -165,7 +165,7 @@ const ROWS: Row[] = [
   { name: 'fetchUpdatesCheck', call: () => api.fetchUpdatesCheck(), sends: { method: 'GET', path: '/api/updates/check' }, deadline: 45_000 },
   { name: 'fetchUpdatesSummary', call: () => api.fetchUpdatesSummary('agent'), sends: { method: 'POST', path: '/api/updates/summary', body: { target: 'agent' } }, deadline: 60_000 },
   { name: 'checkUpdatesNow', call: () => api.checkUpdatesNow(), sends: { method: 'POST', path: '/api/updates/check', body: { force: true } }, deadline: 120_000 },
-  { name: 'checkUpdatesNow channels', call: () => api.checkUpdatesNow('stable', 'experimental'), sends: { method: 'POST', path: '/api/updates/check', body: { force: true, channel: 'stable', agent_channel: 'experimental' } }, deadline: 120_000 },
+  { name: 'checkUpdatesNow channels', call: () => api.checkUpdatesNow('stable', 'canary'), sends: { method: 'POST', path: '/api/updates/check', body: { force: true, channel: 'stable', agent_channel: 'canary' } }, deadline: 120_000 },
   ...([['apply', '/api/updates/apply'], ['force', '/api/updates/force'], ['clear_lock', '/api/updates/clear_lock']] as const).map(([action, path]): Row => (
     { name: `applyUpdates ${action}`, call: () => api.applyUpdates(action, 'stable', 'agent', { version: '1.2.3' }), sends: { method: 'POST', path, body: { target: 'agent', channel: 'stable', version: '1.2.3', tab_id: tabId } }, deadline: 300_000 }
   )),

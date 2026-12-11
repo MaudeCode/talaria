@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import re
@@ -13,12 +14,164 @@ from pathlib import Path
 
 from .. import SIDECAR_RPC_VERSION
 from ..errors import InvalidParams, RpcError
-from ..home import edit_launch_env, _frozen_launch_env
+from ..home import edit_launch_env, _frozen_launch_env, scoped_home
 from ..rpc import CallContext
+
+
+_AGENT_UPDATE_CHANNELS = ("stable", "canary", "main")
+
+
+def _is_agent_config_managed() -> bool:
+    try:
+        from hermes_cli.config import is_managed
+        return bool(is_managed())
+    except (ImportError, AttributeError):
+        return os.environ.get("HERMES_MANAGED", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _is_update_channel_config_locked(root: Path, update_channel) -> bool:
+    if _is_agent_config_managed():
+        return True
+    try:
+        from hermes_cli import managed_scope
+        install_id = getattr(update_channel, "install_id", None)
+        if not callable(install_id):
+            return False
+        key = f"update.installs.{install_id(root)}"
+        pins = managed_scope.managed_config_keys()
+        return any(f"{key}.".startswith(f"{pin}.") or f"{pin}.".startswith(f"{key}.") for pin in pins)
+    except (ImportError, AttributeError):
+        return False
+
+
+def _agent_channel_selectability(root: Path, update_channel) -> tuple[bool, str | None]:
+    """Mirror Hermes Agent's ``_backend_channel_selectable`` for unsealed git source checkouts."""
+    if not (root / ".git").exists():
+        return False, "not_git"
+    try:
+        from hermes_cli.config import detect_install_method
+        if detect_install_method(root) != "git":
+            return False, "install_method"
+    except (ImportError, AttributeError):
+        pass
+    try:
+        from hermes_cli.update_contract import evaluate_update_admission, is_commit_build
+        if is_commit_build(root):
+            return False, "commit_build"
+        refusal = evaluate_update_admission(root)
+        if refusal is not None:
+            return False, str(getattr(refusal, "code", None) or "refused")
+    except (ImportError, AttributeError):
+        pass
+    if update_channel is not None:
+        read_stamp = getattr(update_channel, "_read_stamp", None)
+        package_channel = getattr(update_channel, "_package_channel", None)
+        if callable(read_stamp):
+            stamp = read_stamp(root)
+            if isinstance(stamp, dict):
+                if (callable(package_channel) and package_channel(stamp)) or stamp.get("updateMechanism") == "external":
+                    return False, "packaged_or_external"
+    if _is_update_channel_config_locked(root, update_channel):
+        return False, "managed_config" if not _is_agent_config_managed() else "managed"
+    return True, None
+
+
+def _load_update_channel_module():
+    try:
+        module = importlib.import_module("hermes_cli.update_channel")
+    except ImportError:
+        return None, None
+    setter = getattr(module, "set_install_channel", None)
+    return (module, setter) if callable(setter) else (None, None)
+
+
+def _read_current_install_channel(root: Path, home: Path, update_channel) -> str | None:
+    try:
+        channel_record = getattr(update_channel, "channel_record", None)
+        read_cfg = getattr(update_channel, "read_channel_config", None)
+        if callable(channel_record) and callable(read_cfg):
+            raw = channel_record(read_cfg(home), root).get("channel")
+            if isinstance(raw, str) and raw in _AGENT_UPDATE_CHANNELS:
+                return raw
+    except Exception:  # noqa: BLE001 - unreadable config must not break status
+        return None
+    return None
+
+
+def _agent_update_channel(runtime, params: dict) -> dict:
+    action = params.get("action")
+    if action not in ("status", "set"):
+        raise InvalidParams("action must be 'status' or 'set'")
+    channel = params.get("channel")
+    if action == "set":
+        if not isinstance(channel, str) or channel not in _AGENT_UPDATE_CHANNELS:
+            raise InvalidParams("channel must be 'stable', 'canary', or 'main'")
+    root = runtime.agent_dir
+    if root is None:
+        return {
+            "ok": action == "status",
+            "supported": False,
+            "selectable": False,
+            **({"synced": False} if action == "set" else {}),
+            "reason": "no_agent_dir",
+        }
+    if not runtime.loaded:
+        return {
+            "ok": action == "status",
+            "supported": False,
+            "selectable": False,
+            **({"synced": False} if action == "set" else {}),
+            "reason": "agent_unavailable",
+        }
+    if action == "set":
+        runtime.ensure_current()
+    update_channel, set_install_channel = _load_update_channel_module()
+    if update_channel is None or set_install_channel is None:
+        has_git = (root / ".git").exists()
+        managed = _is_agent_config_managed()
+        selectable = has_git and not managed
+        reason = "managed" if managed else ("not_git" if not has_git else None)
+        if action == "status":
+            return {"ok": True, "supported": False, "selectable": selectable, **({"reason": reason} if reason else {})}
+        if not selectable:
+            return {"ok": False, "supported": False, "selectable": False, "synced": False, "reason": reason or "not_selectable"}
+        return {"ok": True, "supported": False, "selectable": True, "synced": False, "reason": "unsupported"}
+
+    with scoped_home(runtime.hermes_home, recover_processes=False):
+        selectable, reason = _agent_channel_selectability(root, update_channel)
+        if action == "status":
+            current = _read_current_install_channel(root, runtime.hermes_home, update_channel)
+            return {
+                "ok": True,
+                "supported": True,
+                "selectable": selectable,
+                **({"channel": current} if current is not None else {}),
+                **({"reason": reason} if reason else {}),
+            }
+        if not selectable:
+            return {"ok": False, "supported": True, "selectable": False, "synced": False, "reason": reason or "not_selectable"}
+        try:
+            from hermes_cli.update_lock import UpdateLock
+        except ImportError:
+            return {"ok": False, "supported": True, "selectable": True, "synced": False, "reason": "update_lock_unavailable"}
+        lock = UpdateLock(install_root=root)
+        if not lock.acquire():
+            return {"ok": False, "supported": True, "selectable": True, "synced": False, "reason": "update_in_progress"}
+        try:
+            set_install_channel(channel, root)
+        except ValueError as exc:
+            return {"ok": False, "supported": True, "selectable": selectable, "synced": False, "reason": str(exc)}
+        finally:
+            lock.release()
+        return {"ok": True, "supported": True, "selectable": True, "channel": channel, "synced": True}
 
 
 def register(registry) -> None:
     runtime = registry.runtime
+
+    @registry.method("runtime.agent_update_channel", requires_agent=False)
+    def agent_update_channel(ctx: CallContext, params: dict) -> dict:
+        return _agent_update_channel(runtime, params)
 
     @registry.method("runtime.agent_mutation", requires_agent=False)
     def agent_mutation(ctx: CallContext, params: dict) -> dict:

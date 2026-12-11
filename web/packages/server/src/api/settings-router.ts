@@ -3,8 +3,8 @@ import { feedbackDiagnostics, feedbackOptions, submitFeedback } from '../feedbac
 import { dashboardScope } from '../tools/dashboard-plugins.js'
 import { implement } from '@orpc/server'
 import { RuntimeCredentialError, writeRuntimeCredential } from '../providers/runtime-env.js'
-import { QuotaChipWindowSchema, settingsContract, XSearchProviderSchema } from '@maudecode/talaria-web-contracts'
-import { cachedUpdateCheck, updatePending, WEB_UPDATE_CHANNELS } from '../tools/updates.js'
+import { QuotaChipWindowSchema, normalizeAgentChannel, parseAgentChannelInput, settingsContract, XSearchProviderSchema } from '@maudecode/talaria-web-contracts'
+import { AGENT_UPDATE_CHANNELS, cachedUpdateCheck, updatePending, WEB_UPDATE_CHANNELS } from '../tools/updates.js'
 import { gatewayRecordedAt, type GatewayProcess } from '../tools/health.js'
 import { home, HttpError, httpError, type ApiContext } from './router.js'
 import { requestSessionIdGuard } from './session-visibility.js'
@@ -141,11 +141,15 @@ export async function settingsPayload(ctx: RequestContext): Promise<Dict> {
 async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   const deps = ctx.deps
   const profile = activeProfileName(ctx)
-  const [sourceCounts, claudeCount] = await Promise.all([
+  const sidecar = deps.sidecar()
+  const [sourceCounts, claudeCount, agentChannelSelectable] = await Promise.all([
     deps.sessions.sidebarSourceCounts(profile).catch(() => ({ builtins: {}, custom: [] })),
     canManageServer(ctx).then(async (owner) => owner
       ? (await deps.sessions.deps.claudeCode?.rows(await deps.workspaces.lastWorkspace(profile)).then((rows) => rows.length, () => 0)) ?? 0
       : 0, () => 0),
+    !deps.isolatedProfileMode() && sidecar
+      ? sidecar.call('runtime.agent_update_channel', { action: 'status' }).then((r) => r.ok && r.selectable, () => false)
+      : Promise.resolve(false),
   ])
   const sidebarSources = buildSidebarSources(into, {
     builtins: { ...sourceCounts.builtins, claude_code: claudeCount },
@@ -162,6 +166,9 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   into.agent_version = deps.agentVersion()
   into.update_channel = str(into.update_channel) || 'stable'
   into.update_channels = [...WEB_UPDATE_CHANNELS]
+  into.agent_update_channel = normalizeAgentChannel(into.agent_update_channel)
+  into.agent_update_channels = [...AGENT_UPDATE_CHANNELS]
+  into.agent_channel_selectable = agentChannelSelectable
   into.update_channel_version = deps.version
   Reflect.deleteProperty(into, KANBAN_PINS_BY_PROFILE_KEY)
   into.kanban_pinned_boards = await deps.settings.kanbanPins(activeProfileName(ctx))
@@ -393,6 +400,40 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
     await saveGroupDiscussionLimits(ctx, discussionPatch, pins)
   }
   const maxTokens = maxTokensProvided ? await setMaxTokens(deps.agentConfig, cfgHome, maxTokensValue) : null
+  // TAL-3125: sync Agent channel changes to root config.yaml under UpdateLock before persisting settings.json.
+  if ('agent_update_channel' in body) {
+    const requestedChannel = parseAgentChannelInput(body.agent_update_channel)
+    if (requestedChannel !== null) {
+      body.agent_update_channel = requestedChannel
+      const currentChannel = normalizeAgentChannel((await deps.settings.load()).agent_update_channel)
+      const sidecar = deps.sidecar()
+      if (!sidecar || deps.isolatedProfileMode()) {
+        if (requestedChannel !== currentChannel) throw new HttpError(409, 'Agent update channel cannot be changed for this installation.', { condition: 'agent_channel_not_selectable' })
+        Reflect.deleteProperty(body, 'agent_update_channel')
+      } else {
+        let res: SidecarResult<'runtime.agent_update_channel'>
+        try {
+          res = await sidecar.call('runtime.agent_update_channel', { action: 'set', channel: requestedChannel })
+        } catch (error) {
+          throw refusedWrite(error)
+        }
+        if (!res.ok) {
+          if (!res.selectable && requestedChannel === currentChannel) {
+            Reflect.deleteProperty(body, 'agent_update_channel')
+          } else if (res.reason === 'managed' || res.reason === 'managed_config') {
+            throw new HttpError(403, 'Agent update channel is managed and cannot be changed.', { condition: 'config_key_managed' })
+          } else if (res.reason === 'update_in_progress') {
+            throw new HttpError(409, 'Cannot change the Agent update channel while an update is running.', { condition: 'update_in_progress' })
+          } else {
+            throw new HttpError(409, res.reason?.includes(' ') ? res.reason : 'Agent update channel cannot be changed for this installation.', { condition: 'agent_channel_not_selectable' })
+          }
+        } else if (res.synced) {
+          deps.agentConfig.invalidate(deps.profileHome(ROOT_PROFILE))
+          deps.agentConfig.invalidate(cfgHome)
+        }
+      }
+    }
+  }
   if (!requestedPasswordless && requestedClear) await deps.clearPasskeys()
   const ack = body._auth_disabled_acknowledged
   Reflect.deleteProperty(body, '_auth_disabled_acknowledged')

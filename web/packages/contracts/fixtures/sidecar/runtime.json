@@ -180,5 +180,17 @@
         "detail": ""
       }
     }
+  ],
+  "runtime.agent_update_channel": [
+    {
+      "params": {
+        "action": "status"
+      },
+      "result": {
+        "ok": true,
+        "supported": true,
+        "selectable": true
+      }
+    }
   ]
 }

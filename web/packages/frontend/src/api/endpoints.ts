@@ -1,4 +1,4 @@
-import type { DelegationWrite, FeedbackSubmitSchema, LoginDestinationSchema } from '@maudecode/talaria-web-contracts'
+import type { AgentUpdateChannel, DelegationWrite, FeedbackSubmitSchema, LoginDestinationSchema } from '@maudecode/talaria-web-contracts'
 /**
  * Endpoint functions, one per route the application uses, all typed by the
  * contract package through the oRPC client (`orpc.ts`). Byte streams
@@ -393,8 +393,8 @@ export const fetchUpdatesCheck = () => orpc().updates.check(undefined, { signal:
 /** "Summarize with AI" for one target: the server summarizes its own last check (release notes on Stable) and writes the sections. */
 export const fetchUpdatesSummary = (target: 'webui' | 'agent') => orpc().updates.summary({ target }, { signal: timeout(60_000) })
 /** Manual "Check now": only POST `{force:true}` runs a real update check; an explicit `channel` wins over the persisted setting. */
-export const checkUpdatesNow = (channel?: string, agentChannel?: 'stable' | 'experimental') => orpc().updates.checkNow({ force: true, ...(channel ? { channel } : {}), ...(agentChannel ? { agent_channel: agentChannel } : {}) }, { signal: timeout(120_000) })
-export const applyUpdates = (action: 'apply' | 'force' | 'clear_lock', channel?: string, target: 'webui' | 'agent' = 'webui', options: { agent_channel?: 'stable' | 'experimental'; confirmed_agent_revision?: string; agent_refresh_token?: string; version?: string; interrupt_token?: string; confirmed_web_version?: string } = {}) => {
+export const checkUpdatesNow = (channel?: string, agentChannel?: AgentUpdateChannel) => orpc().updates.checkNow({ force: true, ...(channel ? { channel } : {}), ...(agentChannel ? { agent_channel: agentChannel } : {}) }, { signal: timeout(120_000) })
+export const applyUpdates = (action: 'apply' | 'force' | 'clear_lock', channel?: string, target: 'webui' | 'agent' = 'webui', options: { agent_channel?: AgentUpdateChannel; confirmed_agent_revision?: string; agent_refresh_token?: string; version?: string; interrupt_token?: string; confirmed_web_version?: string } = {}) => {
   const u = orpc().updates
   // The tab id lets this tab's Updating dialog follow the operation the server starts.
   const body = { target, ...(channel ? { channel } : {}), ...options, tab_id: tabId }
