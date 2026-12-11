@@ -73,8 +73,8 @@ export function jobForApi(job: Dict, running = false): Dict {
   if (qualified) [payload.model, payload.provider] = qualified
   if (!('profile' in payload)) payload.profile = null
   // TAL-2981: clients read only `next_run_at` / `last_run_at`; an older agent's `next_run` / `last_run` fills them.
-  payload.next_run_at = nextRunValue(job)
-  payload.last_run_at = job.last_run_at ?? (typeof job.last_run === 'number' || typeof job.last_run === 'string' ? job.last_run : null)
+  payload.next_run_at = runValue(job, 'next_run')
+  payload.last_run_at = runValue(job, 'last_run')
   payload.toast_notifications = payload.toast_notifications !== false
   payload.notify_on_success = payload.notify_on_success !== false
   payload.notify_on_failure = payload.notify_on_failure !== false
@@ -146,7 +146,7 @@ function lastFailure(value: unknown): CronJob['last_failure'] {
 /** TAL-601: the canonical list order every client renders: running first, then soonest next run (none last), then name. */
 function compareListedJobs(a: Dict, b: Dict): number {
   if (a.running !== b.running) return a.running ? -1 : 1
-  const [an, bn] = [completedAtSeconds(nextRunValue(a)), completedAtSeconds(nextRunValue(b))]
+  const [an, bn] = [completedAtSeconds(runValue(a, 'next_run')), completedAtSeconds(runValue(b, 'next_run'))]
   if (an !== bn) return an === null ? 1 : bn === null ? -1 : an - bn
   return (str(a.name) || str(a.schedule_display)).localeCompare(str(b.name) || str(b.schedule_display), 'en', { sensitivity: 'accent' })
 }
@@ -215,15 +215,16 @@ function isRecurring(job: Dict): boolean {
   return typeof schedule === 'string' && hasUnlimitedRepeat(job)
 }
 
-/** `next_run_at`, else an older agent's `next_run`. */
-function nextRunValue(job: Dict): unknown {
-  return job.next_run_at ?? (typeof job.next_run === 'number' || typeof job.next_run === 'string' ? job.next_run : null)
+/** Older agents store run times without the `_at` suffix. */
+function runValue(job: Dict, field: 'next_run' | 'last_run'): unknown {
+  const legacy = job[field]
+  return job[`${field}_at`] ?? (typeof legacy === 'number' || typeof legacy === 'string' ? legacy : null)
 }
 
 /** Older agents report `paused` / `status` / `next_run` instead of `state` / `last_status` / `next_run_at`; all stay supported. */
 function cronDerivedState(job: Dict): CronDerivedState {
   const errored = job.state === 'error' || completionOutcome(job.last_status) === 'failed' || job.status === 'error'
-  const nextRun = nextRunValue(job)
+  const nextRun = runValue(job, 'next_run')
   if (isRecurring(job) && hasUnlimitedRepeat(job) && job.enabled === false && job.state === 'completed' && !nextRun) return 'needs_attention'
   // A paused job keeps the last run's error and has no next run; that is not a schedule failure.
   if (job.state === 'paused' || job.paused) return 'paused'
@@ -622,7 +623,7 @@ export class CronService {
     const completions: CronRecentCompletion[] = []
     for (const { job } of rows) {
       const jobId = str(job.id).trim()
-      const completedAt = completedAtSeconds(job.last_run_at)
+      const completedAt = completedAtSeconds(runValue(job, 'last_run'))
       if (!jobId || completedAt === null || completedAt <= since) continue
       const status = 'last_status' in job ? (job.last_status === null ? null : str(job.last_status)) : 'unknown'
       completions.push({

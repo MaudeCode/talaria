@@ -222,6 +222,11 @@ routes to read room choices or resolved names, create or edit a room-delivering
 task, resume it, or run it manually. This includes mixed/list targets, failure
 delivery and room origins. Ordinary non-room tasks retain their existing access.
 
+`GET /api/crons` and `GET /api/crons/recent` use the job's `last_run_at`.
+When it is missing or null, both accept an older Agent's numeric or ISO
+`last_run`. The recent feed returns valid completion times strictly after
+`since` in Unix seconds, newest first.
+
 Task completion notices use terminal execution IDs from the job's physical
 Agent store. `GET /api/crons` projects the same visible notices as the owner's
 inbox, with an unread marker and the latest retained execution. Clients that
