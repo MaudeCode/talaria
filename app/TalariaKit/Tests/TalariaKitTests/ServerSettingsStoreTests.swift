@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class ServerSettingsStoreTests: XCTestCase {
-    private let initial = #"{"agent_approvals":true,"update_channel":"stable","max_tokens":8192,"bot_name":"Hermes"}"#
+    private let initial = #"{"agent_approvals":true,"x_search_provider":"auto","update_channel":"stable","max_tokens":8192,"bot_name":"Hermes"}"#
 
     private func store(acceptsToolsets: Bool = false, _ handler: @escaping (DeferredMockURLProtocol) -> Void) -> ServerSettingsStore {
         ServerSettingsStore(client: deferredClient { request in
@@ -231,7 +231,7 @@ final class ServerSettingsStoreTests: XCTestCase {
     }
 
     private enum Choice: CaseIterable {
-        case approval, channel, maximum, noLimit, botName, continueChats, toolLookups, callDetails, currentCall, thinkingSound, titleTiming
+        case approval, xSearchProvider, channel, maximum, noLimit, botName, continueChats, toolLookups, callDetails, currentCall, thinkingSound, titleTiming
         var key: String {
             switch self {
             case .botName: "bot_name"
@@ -241,6 +241,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .currentCall: "live_activity_current_tool"
             case .thinkingSound: "talk_thinking_sound"
             case .approval: "agent_approvals"
+            case .xSearchProvider: "x_search_provider"
             case .channel: "update_channel"
             case .maximum, .noLimit: "max_tokens"
             case .titleTiming: "auto_title_timing"
@@ -251,6 +252,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .botName: .string("Assistant")
             case .continueChats, .toolLookups: .bool(true)
             case .approval, .callDetails, .currentCall, .thinkingSound: .bool(false)
+            case .xSearchProvider: .string("xai-oauth")
             case .channel: .string("nightly")
             case .titleTiming: .string("on_send")
             case .maximum: .number(4096)
@@ -267,6 +269,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .currentCall: .bool(store.settings?.liveActivityCurrentTool ?? true)
             case .thinkingSound: .bool(store.settings?.talkThinkingSound ?? true)
             case .approval: .bool(store.settings?.agentApprovals ?? false)
+            case .xSearchProvider: .string(store.settings?.xSearchProvider?.rawValue ?? "")
             case .channel: .string(store.settings?.updateChannel ?? "")
             case .titleTiming: .string(store.settings?.autoTitleTiming?.rawValue ?? "")
             case .maximum, .noLimit: store.settings?.maxTokens.map { .number(Double($0)) } ?? .null
@@ -282,6 +285,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .currentCall: store.setLiveActivityCurrentTool(false)
             case .thinkingSound: store.setTalkThinkingSound(false)
             case .approval: store.setAgentApprovals(false)
+            case .xSearchProvider: store.setXSearchProvider(.xaiOAuth)
             case .channel: store.setUpdateChannel("nightly")
             case .titleTiming: store.setAutoTitleTiming(.onSend)
             case .maximum: store.setMaxTokensText("4096")!
@@ -393,10 +397,16 @@ final class ServerSettingsStoreTests: XCTestCase {
     }
 
     func testSettingsDecodeAllMissingNullAndFutureFieldsTolerantly() throws {
-        let full = #"{"agent_approvals":false,"compression_prepare_ahead":true,"max_tokens":null,"auto_title_timing":"after_reply","auto_title_refresh_every":"20","check_for_updates":true,"auto_apply_updates":false,"summarize_updates_automatically":true,"update_channel":"nightly","update_channels":["experimental","stable","nightly"],"agent_update_channel":"experimental","ignore_agent_updates":false,"continue_interrupted_chats":true,"future":{}}"#
+        let full = #"{"agent_approvals":false,"compression_prepare_ahead":true,"x_search_provider":"xai-oauth","max_tokens":null,"auto_title_timing":"after_reply","auto_title_refresh_every":"20","check_for_updates":true,"auto_apply_updates":false,"summarize_updates_automatically":true,"update_channel":"nightly","update_channels":["experimental","stable","nightly"],"agent_update_channel":"experimental","ignore_agent_updates":false,"continue_interrupted_chats":true,"future":{}}"#
         let settings = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(full.utf8))
         XCTAssertEqual(settings.agentApprovals, false)
         XCTAssertEqual(settings.compressionPrepareAhead, true)
+        XCTAssertEqual(settings.xSearchProvider, .xaiOAuth)
+        // TAL-3129: every known provider decodes, a value a newer server adds reads as the fallback, and a wrong JSON type fails.
+        XCTAssertEqual(try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"x_search_provider":"auto"}"#.utf8)).xSearchProvider, .auto)
+        XCTAssertEqual(try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"x_search_provider":"xai"}"#.utf8)).xSearchProvider, .xai)
+        XCTAssertEqual(try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"x_search_provider":"future-oauth"}"#.utf8)).xSearchProvider, .other)
+        XCTAssertThrowsError(try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"x_search_provider":1}"#.utf8)))
         XCTAssertEqual(settings.autoTitleTiming, .afterReply)
         // TAL-3130: a timing a newer server adds reads as the fallback, and a wrong JSON type fails the validated response.
         let future = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"auto_title_timing":"on_idle"}"#.utf8))
@@ -420,6 +430,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             let absent = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(json.utf8))
             XCTAssertNil(absent.agentApprovals)
             XCTAssertNil(absent.compressionPrepareAhead)
+            XCTAssertNil(absent.xSearchProvider)
             XCTAssertNil(absent.updateChannels)
             XCTAssertNil(absent.maxTokens)
             XCTAssertEqual(absent.hasMaxTokens, json != "{}")

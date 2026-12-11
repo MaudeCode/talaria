@@ -70,9 +70,11 @@ public final class ServerSettingsStore {
     public var showsTools: Bool {
         if let showsTools = overview?.showsTools { return showsTools }
         guard confirmedSettings != nil || toolsetCatalog != nil else { return true }
-        return settings?.agentApprovals != nil || toolsetCatalog?.toolsets.contains {
-            $0.group == "available" || $0.group == "not_available"
-        } == true
+        return settings?.agentApprovals != nil
+            || settings?.xSearchProvider.map { $0 != .other } == true
+            || toolsetCatalog?.toolsets.contains {
+                $0.group == "available" || $0.group == "not_available"
+            } == true
     }
 
     public func isToolsetEnabled(_ item: ToolsetChoice) -> Bool {
@@ -229,6 +231,11 @@ public final class ServerSettingsStore {
     @discardableResult
     public func setCompressionPrepareAhead(_ value: Bool) -> Task<Void, Never> {
         save("compression_prepare_ahead", \.compressionPrepareAhead, value)
+    }
+    /// TAL-3129: chooses which credential source X search prefers for the active profile. Owner only.
+    @discardableResult
+    public func setXSearchProvider(_ value: XSearchProvider) -> Task<Void, Never> {
+        save("x_search_provider", \.xSearchProvider, value)
     }
     @discardableResult
     public func setAutoTitleTiming(_ value: AutoTitleTiming) -> Task<Void, Never> {

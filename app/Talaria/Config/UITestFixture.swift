@@ -1516,7 +1516,7 @@ final class UITestFixtureURLProtocol: URLProtocol {
                             "pace_tolerance_percent": .number(5), "pace_warning_burn_rate_percent": .number(120),
                             "pace_critical_burn_rate_percent": .number(150), "pace_minimum_elapsed_hours": .number(4)
                         ]),
-                        "agent_approvals": .bool(true), "max_tokens": .number(8192), "compression_prepare_ahead": .bool(true),
+                        "agent_approvals": .bool(true), "x_search_provider": .string("auto"), "max_tokens": .number(8192), "compression_prepare_ahead": .bool(true),
                         "auto_title_timing": .string("both"), "auto_title_refresh_every": .string("10"), "check_for_updates": .bool(true), "auto_apply_updates": .bool(false), "continue_interrupted_chats": .bool(false),
                         "show_tool_lookups": .bool(false), "formatted_tool_results": .bool(true), "inline_tool_media": .bool(true),
                         "tool_row_outcomes": .bool(true), "merge_repeated_tool_calls": .bool(true), "live_tool_progress": .bool(true),

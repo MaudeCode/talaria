@@ -60,6 +60,23 @@ struct ServerSettingsSections: View {
         if let store, let settings = store.settings {
             switch page {
             case .tools:
+                // TAL-3129: server-owned credential source for x_search; hidden when null, absent, or unknown.
+                if let value = settings.xSearchProvider, value != .other {
+                    SettingsSection(
+                        title: SettingsIndex.toolsXSearchProvider.section,
+                        help: String(localized: "Choose whether X search prefers your xAI API key or xAI OAuth login. Auto uses the API key when both are configured.")
+                    ) {
+                        SettingsPickerRow(
+                            title: SettingsIndex.toolsXSearchProvider.title, systemImage: "key",
+                            selection: binding(\.xSearchProvider, value, store.setXSearchProvider),
+                            accessibilityIdentifier: SettingsIndex.toolsXSearchProvider.id
+                        ) {
+                            Text("Auto").tag(XSearchProvider.auto)
+                            Text("xAI API key").tag(XSearchProvider.xai)
+                            Text("xAI OAuth").tag(XSearchProvider.xaiOAuth)
+                        }
+                    }
+                }
                 if let value = settings.agentApprovals {
                     SettingsSection(title: String(localized: "Approvals")) {
                         toggle(SettingsIndex.toolsAgentApprovals.titleResource, "checkmark.shield", \.agentApprovals, value,
@@ -239,6 +256,7 @@ struct ServerSettingsSections: View {
             return settings?.toolCallSettings[setting] == nil ? entry : nil
         }
         switch (page, entry) {
+        case (.tools, .toolsXSearchProvider): available = settings?.xSearchProvider.map { $0 != .other } ?? false
         case (.tools, .toolsAgentApprovals): available = settings?.agentApprovals != nil
         case (.limits, .modelsMaxTokens): available = settings?.hasMaxTokens == true
         case (.limits, .modelsPrepareCompressionAhead): available = settings?.compressionPrepareAhead != nil
