@@ -59,9 +59,20 @@ struct ConnectionOperationContent: View {
 
     private var title: String {
         switch operation.outcome {
-        case .connected: String(localized: "Connected")
-        case .notConnected: String(localized: "Not Connected")
-        case nil: String(localized: "Connect Apps")
+        case .connected:
+            if let cardAction = operation.cardAction {
+                doneTitle(for: cardAction)
+            } else {
+                String(localized: "Connected")
+            }
+        case .notConnected:
+            String(localized: "Not Connected")
+        case nil:
+            if let cardAction = operation.cardAction {
+                openTitle(for: cardAction)
+            } else {
+                String(localized: "Connect Apps")
+            }
         }
     }
 
@@ -71,7 +82,7 @@ struct ConnectionOperationContent: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(target.title)
                     .font(.callout.weight(.semibold))
-                Text(stateText(target.state))
+                Text(stateText(for: target))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -83,7 +94,7 @@ struct ConnectionOperationContent: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let launch = target.launch {
+            if let launch = target.launch, !hidesLaunch(for: target) {
                 launchLines(launch)
             }
             ForEach(target.envFields) { field in
@@ -101,6 +112,9 @@ struct ConnectionOperationContent: View {
     private func launchLines(_ launch: ConnectorOperationView.Launch) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(launch.kind == "remote" ? String(localized: "Connects to: \(launch.target)") : String(localized: "Runs: \(launch.target)"))
+            if let previousTarget = launch.previousTarget, !previousTarget.isEmpty {
+                Text(String(localized: "Previously: \(previousTarget)"))
+            }
             if let cwd = launch.cwd, !cwd.isEmpty {
                 Text("Working dir: \(cwd)")
             }
@@ -119,13 +133,20 @@ struct ConnectionOperationContent: View {
         let isMissingValue = target.envFields.contains { field in
             field.required && (values[target.name]?[field.name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+        let approve = approveButtonPresentation(for: target)
         HStack(spacing: 8) {
             if let url = target.connectUrl {
                 PendingInputButton(title: String(localized: "Authorize"), accessibilityLabel: String(localized: "Authorize \(target.title)")) { openURL(url) }
                     .accessibilityAddTraits(.isLink)
             }
             if target.actions.contains(.approve) {
-                PendingInputButton(title: String(localized: "Approve"), accessibilityLabel: String(localized: "Approve \(target.title)"), isBusy: isRunning, isDisabled: isRunning || isMissingValue) {
+                PendingInputButton(
+                    title: approve.title,
+                    accessibilityLabel: approve.accessibilityLabel,
+                    role: approve.role,
+                    isBusy: isRunning,
+                    isDisabled: isRunning || isMissingValue
+                ) {
                     send(.approve, target: target)
                 }
             }
@@ -157,6 +178,70 @@ struct ConnectionOperationContent: View {
             get: { values[target]?[field] ?? "" },
             set: { values[target, default: [:]][field] = $0 }
         )
+    }
+
+    private func hidesLaunch(for target: ConnectorOperationView.Target) -> Bool {
+        target.displayAction == .remove || target.action == .remove || target.removed == true
+    }
+
+    private func openTitle(for action: ConnectorOperationView.DisplayAction) -> String {
+        switch action {
+        case .install: String(localized: "Add MCP servers")
+        case .update: String(localized: "Update MCP servers")
+        case .enable: String(localized: "Enable MCP servers")
+        case .disable: String(localized: "Disable MCP servers")
+        case .remove: String(localized: "Remove MCP servers")
+        case .authorize: String(localized: "Authorize MCP servers")
+        }
+    }
+
+    private func doneTitle(for action: ConnectorOperationView.DisplayAction) -> String {
+        switch action {
+        case .install: String(localized: "Installed")
+        case .update: String(localized: "Updated")
+        case .enable: String(localized: "Enabled")
+        case .disable: String(localized: "Disabled")
+        case .remove: String(localized: "Removed")
+        case .authorize: String(localized: "Authorized")
+        }
+    }
+
+    private func approveButtonPresentation(for target: ConnectorOperationView.Target) -> (title: String, accessibilityLabel: String, role: ButtonRole?) {
+        switch target.displayAction {
+        case .install:
+            (String(localized: "Install"), String(localized: "Install \(target.title)"), nil)
+        case .update:
+            (String(localized: "Update"), String(localized: "Update \(target.title)"), nil)
+        case .enable:
+            (String(localized: "Enable"), String(localized: "Enable \(target.title)"), nil)
+        case .disable:
+            (String(localized: "Disable"), String(localized: "Disable \(target.title)"), nil)
+        case .remove:
+            (String(localized: "Remove"), String(localized: "Remove \(target.title)"), .destructive)
+        case .authorize:
+            (String(localized: "Authorize"), String(localized: "Authorize \(target.title)"), nil)
+        case nil:
+            (String(localized: "Approve"), String(localized: "Approve \(target.title)"), nil)
+        }
+    }
+
+    private func stateText(for target: ConnectorOperationView.Target) -> String {
+        let base = target.doneState.map(doneStateText) ?? stateText(target.state)
+        if let toolCount = target.toolCount, toolCount > 0 {
+            return "\(base) · \(String(localized: "\(toolCount) tools"))"
+        }
+        return base
+    }
+
+    private func doneStateText(_ doneState: ConnectorOperationView.DoneState) -> String {
+        switch doneState {
+        case .installed: String(localized: "Installed")
+        case .updated: String(localized: "Updated")
+        case .enabled: String(localized: "Enabled")
+        case .disabled: String(localized: "Disabled")
+        case .removed: String(localized: "Removed")
+        case .authorized: String(localized: "Authorized")
+        }
     }
 
     private func stateText(_ state: String) -> String {

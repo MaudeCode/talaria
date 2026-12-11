@@ -14,6 +14,21 @@ public struct ConnectorOperationView: Decodable, Equatable, Sendable, Identifiab
         case notConnected = "not_connected"
     }
 
+    /// TAL-3116/TAL-3117: raw MCP action reported by the server; absent on hosted connectors and older servers.
+    public enum MCPAction: String, Sendable {
+        case install, enable, disable, remove, authorize
+    }
+
+    /// TAL-3116/TAL-3117: server-owned display action for an MCP card or row (`install` with `update: true` becomes `update`).
+    public enum DisplayAction: String, Sendable {
+        case install, update, enable, disable, remove, authorize
+    }
+
+    /// TAL-3116/TAL-3117: server-owned settled outcome label for a connected MCP row.
+    public enum DoneState: String, Sendable {
+        case installed, updated, enabled, disabled, removed, authorized
+    }
+
     /// The canonical owner a native operation belongs to; absent on a direct operation.
     public struct Owner: Decodable, Equatable, Sendable {
         public let sessionId: String
@@ -21,14 +36,16 @@ public struct ConnectorOperationView: Decodable, Equatable, Sendable, Identifiab
     }
 
     /// What an MCP target will run or contact (TAL-1907), shown as the server words it; absent on an older server.
+    /// `previousTarget` carries the prior scrubbed command or URL when an MCP update changes it (TAL-3116/TAL-3117).
     public struct Launch: Decodable, Equatable, Sendable {
         public let kind: String
         public let target: String
         public let env: [String]
         public let cwd: String?
+        public let previousTarget: String?
 
         enum CodingKeys: String, CodingKey {
-            case kind, target, env, cwd
+            case kind, target, env, cwd, previousTarget
         }
 
         public init(from decoder: Decoder) throws {
@@ -37,6 +54,7 @@ public struct ConnectorOperationView: Decodable, Equatable, Sendable, Identifiab
             target = try container.decode(String.self, forKey: .target)
             env = (try? container.decodeIfPresent([String].self, forKey: .env)) ?? []
             cwd = container.decodeLossyStringIfPresent(forKey: .cwd)
+            previousTarget = try container.decodeIfPresent(String.self, forKey: .previousTarget)
         }
     }
 
@@ -73,11 +91,19 @@ public struct ConnectorOperationView: Decodable, Equatable, Sendable, Identifiab
         public let launch: Launch?
         public let actions: [Action]
         public let envFields: [EnvField]
+        public let action: MCPAction?
+        public let update: Bool?
+        public let disabled: Bool?
+        public let removed: Bool?
+        public let toolCount: Int?
+        public let displayAction: DisplayAction?
+        public let doneState: DoneState?
 
         public var id: String { name }
 
         enum CodingKeys: String, CodingKey {
             case name, title, kind, state, detail, connectUrl, launch, actions, envFields
+            case action, update, disabled, removed, toolCount, displayAction, doneState
         }
 
         public init(from decoder: Decoder) throws {
@@ -93,19 +119,41 @@ public struct ConnectorOperationView: Decodable, Equatable, Sendable, Identifiab
             actions = ((try? container.decodeIfPresent([JSONValue].self, forKey: .actions)) ?? [])
                 .compactMap { if case .string(let name) = $0 { Action(rawValue: name) } else { nil } }
             envFields = container.decodeLossyArrayIfPresent(EnvField.self, forKey: .envFields) ?? []
+            action = try container.decodeIfPresent(String.self, forKey: .action).flatMap(MCPAction.init(rawValue:))
+            update = try container.decodeIfPresent(Bool.self, forKey: .update)
+            disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
+            removed = try container.decodeIfPresent(Bool.self, forKey: .removed)
+            toolCount = try container.decodeIfPresent(Int.self, forKey: .toolCount)
+            displayAction = try container.decodeIfPresent(String.self, forKey: .displayAction).flatMap(DisplayAction.init(rawValue:))
+            doneState = try container.decodeIfPresent(String.self, forKey: .doneState).flatMap(DoneState.init(rawValue:))
         }
 
         /// The row as the user's own skip shows it before the server confirms.
         func skipped() -> Target {
-            Target(name: name, title: title, kind: kind, state: "skipped", detail: detail, connectUrl: nil, launch: nil, actions: [], envFields: [])
+            Target(
+                name: name, title: title, kind: kind, state: "skipped", detail: detail,
+                connectUrl: nil, launch: nil, actions: [], envFields: [],
+                action: action, update: update, disabled: disabled, removed: removed,
+                toolCount: nil, displayAction: displayAction, doneState: nil
+            )
         }
 
         /// The row while an unknown answer waits on a read: nothing to send until the server says what landed.
         func withoutMoves() -> Target {
-            Target(name: name, title: title, kind: kind, state: state, detail: detail, connectUrl: connectUrl, launch: launch, actions: [], envFields: envFields)
+            Target(
+                name: name, title: title, kind: kind, state: state, detail: detail,
+                connectUrl: connectUrl, launch: launch, actions: [], envFields: envFields,
+                action: action, update: update, disabled: disabled, removed: removed,
+                toolCount: toolCount, displayAction: displayAction, doneState: doneState
+            )
         }
 
-        private init(name: String, title: String, kind: String, state: String, detail: String, connectUrl: URL?, launch: Launch?, actions: [Action], envFields: [EnvField]) {
+        private init(
+            name: String, title: String, kind: String, state: String, detail: String,
+            connectUrl: URL?, launch: Launch?, actions: [Action], envFields: [EnvField],
+            action: MCPAction?, update: Bool?, disabled: Bool?, removed: Bool?,
+            toolCount: Int?, displayAction: DisplayAction?, doneState: DoneState?
+        ) {
             self.name = name
             self.title = title
             self.kind = kind
@@ -115,6 +163,13 @@ public struct ConnectorOperationView: Decodable, Equatable, Sendable, Identifiab
             self.launch = launch
             self.actions = actions
             self.envFields = envFields
+            self.action = action
+            self.update = update
+            self.disabled = disabled
+            self.removed = removed
+            self.toolCount = toolCount
+            self.displayAction = displayAction
+            self.doneState = doneState
         }
     }
 
@@ -125,12 +180,13 @@ public struct ConnectorOperationView: Decodable, Equatable, Sendable, Identifiab
     public let toolCallId: String?
     public let owner: Owner?
     public let canWake: Bool
+    public let cardAction: DisplayAction?
     public let targets: [Target]
 
     public var id: String { opId }
 
     enum CodingKeys: String, CodingKey {
-        case opId, settled, outcome, canContinue, toolCallId, owner, canWake, targets
+        case opId, settled, outcome, canContinue, toolCallId, owner, canWake, cardAction, targets
     }
 
     public init(from decoder: Decoder) throws {
@@ -142,15 +198,24 @@ public struct ConnectorOperationView: Decodable, Equatable, Sendable, Identifiab
         toolCallId = container.decodeLossyStringIfPresent(forKey: .toolCallId)
         owner = try? container.decodeIfPresent(Owner.self, forKey: .owner)
         canWake = container.decodeLossyBoolIfPresent(forKey: .canWake) ?? false
+        cardAction = try container.decodeIfPresent(String.self, forKey: .cardAction).flatMap(DisplayAction.init(rawValue:))
         targets = container.decodeLossyArrayIfPresent(Target.self, forKey: .targets) ?? []
     }
 
     /// This view with `targets` replaced, and Continue offered only when `canContinue` says so.
     func with(targets: [Target], canContinue: Bool) -> ConnectorOperationView {
-        ConnectorOperationView(opId: opId, settled: settled, outcome: outcome, canContinue: canContinue, toolCallId: toolCallId, owner: owner, canWake: canWake, targets: targets)
+        ConnectorOperationView(
+            opId: opId, settled: settled, outcome: outcome, canContinue: canContinue,
+            toolCallId: toolCallId, owner: owner, canWake: canWake, cardAction: cardAction,
+            targets: targets
+        )
     }
 
-    private init(opId: String, settled: Bool, outcome: Outcome?, canContinue: Bool, toolCallId: String?, owner: Owner?, canWake: Bool, targets: [Target]) {
+    private init(
+        opId: String, settled: Bool, outcome: Outcome?, canContinue: Bool,
+        toolCallId: String?, owner: Owner?, canWake: Bool, cardAction: DisplayAction?,
+        targets: [Target]
+    ) {
         self.opId = opId
         self.settled = settled
         self.outcome = outcome
@@ -158,6 +223,7 @@ public struct ConnectorOperationView: Decodable, Equatable, Sendable, Identifiab
         self.toolCallId = toolCallId
         self.owner = owner
         self.canWake = canWake
+        self.cardAction = cardAction
         self.targets = targets
     }
 }
