@@ -7,7 +7,7 @@ import XCTest
 enum TalkModeHostedDoubles {
     /// Its size choice lives in throwaway defaults.
     static func controller(
-        makeStreamPlayer: @escaping @MainActor () -> any TalkStreamingAudioPlaying = { SilentStreamPlayer() },
+        makeStreamPlayer: @escaping @MainActor (TalkAudioFormat) -> any TalkStreamingAudioPlaying = { _ in SilentStreamPlayer() },
         makeDataPlayer: @escaping @MainActor (Data) throws -> any ListenAudioPlaying = { _ in SilentStreamPlayer() }
     ) -> TalkModeController {
         TalkModeController(

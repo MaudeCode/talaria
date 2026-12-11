@@ -21,7 +21,7 @@ interface HeldSynthesis { text: string; signal: AbortSignal | undefined; answer:
  * TAL-2907: one `tts.dialogue_stream` call, as the sidecar relays ElevenLabs: the texts pushed to it, how many were pushed
  * at each flush (TAL-3139), whether `end` came, its cancellation, `audio` to emit a chunk, and `fail` to end it with an error.
  */
-interface FakeDialogue { pushed: string[]; flushed: number[]; ended: boolean; signal: AbortSignal | undefined; audio: (text: string) => void; fail: (error: Error) => void; finish: () => void }
+interface FakeDialogue { outputFormat: unknown; pushed: string[]; flushed: number[]; ended: boolean; signal: AbortSignal | undefined; audio: (text: string) => void; fail: (error: Error) => void; finish: () => void }
 const V4_TURBO = { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_v4_turbo', voice_id: 'voice-a' } }
 const FLASH = { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_flash_v2_5', voice_id: 'voice-a' } }
 
@@ -46,11 +46,11 @@ async function boot(options: { autoAnswer?: boolean; tts?: Json; dialogue?: 'ech
   }))
   // The sidecar's dialogue stream: `echo` answers each pushed sentence with its audio at once, `hold` waits for the test.
   const dialogues: FakeDialogue[] = []
-  sidecar.respond('tts.dialogue_stream', (_params, emit, opts) => new Promise<{ audio_chunks: number }>((resolve, reject) => {
+  sidecar.respond('tts.dialogue_stream', (params, emit, opts) => new Promise<{ audio_chunks: number }>((resolve, reject) => {
     if (options.dialogue === 'refuse') { reject(new SidecarError('private provider detail', { condition: 'tts_dialogue_unavailable' })); return }
     let chunks = 0
     const dialogue: FakeDialogue = {
-      pushed: [], flushed: [], ended: false, signal: opts.signal,
+      outputFormat: params.output_format, pushed: [], flushed: [], ended: false, signal: opts.signal,
       audio: (text) => { chunks += 1; emit({ event: 'audio', data: { audio_b64: Buffer.from(`{${text}}`).toString('base64') } }) },
       fail: reject,
       finish: () => { resolve({ audio_chunks: chunks }) },
@@ -431,8 +431,42 @@ it('streams an ElevenLabs v4 Turbo reply over one dialogue stream, each sentence
   expect(dialogues[0]!.pushed).toEqual(['First sentence.', 'Still writing the second.', ...long.split(/(?<=\.) /), 'Before the tool', 'After the tool.'])
   expect(await body.rest()).toBe('{First sentence.}')
   expect(dialogues).toHaveLength(1)
+  expect(dialogues[0]!.outputFormat).toBe('mp3_44100_128')
+  expect((await response).headers.get('content-type')).toBe('audio/mpeg')
   expect(sidecar.calls.filter((call) => call.method === 'tts.synthesize')).toEqual([])
   await run.close()
+})
+
+it('format=pcm streams a websocket voice as raw 24 kHz mono PCM (TAL-3141)', async () => {
+  const { s, sid, dialogues } = await boot({ tts: FLASH, dialogue: 'echo' })
+  const run = await liveRun(s, sid)
+  await run.emit('token', { text: 'Raw samples. ' })
+  await run.emit('done', { session: {} })
+  const res = await s.get(`/api/sessions/${sid}/speech?turn=live&format=pcm`)
+  expect([res.headers.get('content-type'), res.headers.get('x-audio-sample-rate'), res.headers.get('x-audio-channels')]).toEqual(['audio/pcm', '24000', '1'])
+  expect(await audioReader(res).rest()).toBe('{Raw samples.}')
+  expect(dialogues.map((dialogue) => dialogue.outputFormat)).toEqual(['pcm_24000'])
+  await run.close()
+})
+
+it.each([
+  ['a voice that speaks per segment', { provider: 'edge' }, 'echo'],
+  ['a websocket refused before it opens', V4_TURBO, 'refuse'],
+] as const)('format=pcm answers MP3 from %s (TAL-3141)', async (_case, tts, dialogue) => {
+  const { s, sid } = await boot({ autoAnswer: true, tts, dialogue })
+  const run = await liveRun(s, sid)
+  await run.emit('token', { text: 'Still MP3. ' })
+  await run.emit('done', { session: {} })
+  const res = await s.get(`/api/sessions/${sid}/speech?turn=live&format=pcm`)
+  expect([res.headers.get('content-type'), res.headers.get('x-audio-sample-rate')]).toEqual(['audio/mpeg', null])
+  expect(await audioReader(res).rest()).toBe('<Still MP3.>')
+  await run.close()
+})
+
+it('refuses a format other than mp3 or pcm (TAL-3141)', async () => {
+  const { s, sid } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
+  const res = await s.get(`/api/sessions/${sid}/speech?format=wav`)
+  expect([res.status, await res.json()]).toEqual([400, { error: 'format must be mp3 or pcm' }])
 })
 
 // Edge, the default here, is every other test's path.
@@ -601,9 +635,10 @@ async function voiceTurn(s: TestServer, sidecar: FakeSidecar, sid: string) {
 it('opens a voice turn\'s socket at its admission, and the turn\'s speech request speaks over it (TAL-3139)', async () => {
   const { s, sid, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
   const turn = await voiceTurn(s, sidecar, sid)
-  // Open before the client asks for the reply's audio.
+  // Open before the client asks for the reply's audio, in the PCM Talk mode asks for (TAL-3141).
   await vi.waitFor(() => { expect(dialogues).toHaveLength(1) })
-  const response = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}`)
+  expect(dialogues[0]!.outputFormat).toBe('pcm_24000')
+  const response = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}&format=pcm`)
   turn.reply('Warm already. ')
   const body = audioReader(await response)
   expect(await body.until('{Warm already.}')).toBe('{Warm already.}')
@@ -614,15 +649,29 @@ it('opens a voice turn\'s socket at its admission, and the turn\'s speech reques
   expect(sidecar.calls.filter((call) => call.method === 'text.spoken')).toEqual([])
 })
 
+it('an MP3 speech request closes the voice turn\'s PCM socket and opens its own (TAL-3141)', async () => {
+  const { s, sid, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
+  const turn = await voiceTurn(s, sidecar, sid)
+  await vi.waitFor(() => { expect(dialogues).toHaveLength(1) })
+  const response = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}`)
+  await vi.waitFor(() => { expect(dialogues).toHaveLength(2) })
+  expect([dialogues[0]!.signal?.aborted, dialogues[1]!.outputFormat]).toEqual([true, 'mp3_44100_128'])
+  turn.reply('Own socket. ')
+  turn.finish()
+  const res = await response
+  expect(res.headers.get('content-type')).toBe('audio/mpeg')
+  expect(await audioReader(res).rest()).toBe('{Own socket.}')
+})
+
 it('a newer speech request for the session still supersedes one that adopted the turn\'s socket (TAL-3139)', async () => {
   const { s, sid, sidecar, dialogues } = await boot({ tts: V4_TURBO, dialogue: 'echo' })
   const turn = await voiceTurn(s, sidecar, sid)
   await vi.waitFor(() => { expect(dialogues).toHaveLength(1) })
-  const first = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}`)
+  const first = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}&format=pcm`)
   turn.reply('Adopted. ')
   const older = audioReader(await first)
   await older.until('{Adopted.}')
-  const newer = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}`)
+  const newer = s.get(`/api/sessions/${sid}/speech?turn=${turn.streamId}&format=pcm`)
   // The newer request ends the older stream before it opens its own socket.
   await vi.waitFor(() => { expect(dialogues).toHaveLength(2) })
   expect(dialogues[0]!.signal?.aborted).toBe(true)

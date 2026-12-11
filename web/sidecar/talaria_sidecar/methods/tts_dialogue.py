@@ -5,7 +5,7 @@ ElevenLabs websocket, so the sidecar opens one with the profile's Agent config, 
 context, and the Agent's ``websockets`` client. The key never leaves this process. ``tts.dialogue_stream`` owns the
 socket and relays its audio as ``audio`` frames; ``tts.dialogue_push`` feeds it the reply, as the Agent's read-aloud
 script. A v3 or v4 model speaks over Text to Dialogue, sentence by sentence; Flash and Turbo v2.5 over Text to Speech,
-word by word, ElevenLabs choosing when to speak.
+word by word, ElevenLabs choosing when to speak. TAL-3141: ``output_format`` picks MP3 or raw 24 kHz PCM.
 """
 from __future__ import annotations
 
@@ -26,6 +26,8 @@ DIALOGUE_PATH = '/v1/text-to-dialogue/stream-input'
 WORDS_PATH = '/v1/text-to-speech/{voice}/stream-input'
 DEFAULT_WSS = 'wss://api.elevenlabs.io'
 OUTPUT_FORMAT = 'mp3_44100_128'
+# TAL-3141: 16-bit signed little-endian mono PCM at 24 kHz, which Talk mode plays without decoding.
+OUTPUT_FORMATS = (OUTPUT_FORMAT, 'pcm_24000')
 # Text to Dialogue takes only models whose id starts with eleven_v3 or eleven_v4.
 DIALOGUE_MODEL = re.compile(r'eleven_v[34](?:_|$)')
 # TAL-3139: Text to Speech streams these word by word, ElevenLabs speaking once this many characters wait.
@@ -98,7 +100,7 @@ def _default_voice() -> str:
     return ''
 
 
-def target() -> tuple[str, str, str, bool]:
+def target(output_format: str = OUTPUT_FORMAT) -> tuple[str, str, str, bool]:
     """The profile's socket URL, voice, key and whether it takes words; refused unless it speaks ElevenLabs v3/v4 or
     Flash/Turbo v2.5 with a key."""
     from tools import tts_tool
@@ -125,7 +127,7 @@ def target() -> tuple[str, str, str, bool]:
     if not host.startswith(('wss://', 'ws://')):
         raise RpcError('tts.elevenlabs.wss_url must be a ws:// or wss:// URL', condition='tts_dialogue_unavailable')
     path = WORDS_PATH.format(voice=quote(voice, safe='')) if words else DIALOGUE_PATH
-    return f'{host}{path}?{urlencode({"model_id": model, "output_format": OUTPUT_FORMAT})}', voice, key, words
+    return f'{host}{path}?{urlencode({"model_id": model, "output_format": output_format})}', voice, key, words
 
 
 def spoken_text(text: str) -> str:
@@ -254,9 +256,12 @@ def push(stream_id: str, text: str, flush: bool, end: bool) -> dict:
 def register(registry) -> None:
     @registry.method('tts.dialogue_stream')
     def dialogue_stream_(ctx: CallContext, params: dict) -> dict:
+        output_format = params.get('output_format', OUTPUT_FORMAT)
+        if output_format not in OUTPUT_FORMATS:
+            raise InvalidParams(f'output_format must be one of {", ".join(OUTPUT_FORMATS)}')
         # Resolve under the profile's home, then hold the socket outside it, as ``stt.stream`` does.
         with scoped_home(profile_home_param(params)):
-            url, voice, key, words = target()
+            url, voice, key, words = target(output_format)
         try:
             socket = connect(url, key)
         except Exception as error:  # noqa: BLE001 - refused, unreachable or a bad URL: the server falls back unless refused for good

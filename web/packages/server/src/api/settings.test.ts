@@ -3798,16 +3798,32 @@ describe('speech settings', () => {
     const other = await bootTestServer({ sidecar })
     try {
       const configs = fakeConfigStore(sidecar)
-      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true })
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true, speech_format: 'mp3' })
       writeFileSync(join(other.state, 'config.yaml'), '# seed\n')
       configs.set(other.state, { voice: { silence_duration: 3.0, barge_in: false, barge_in_grace_seconds: 0.2, barge_in_threshold_multiplier: 4.5, thinking_sound: 'off' } })
       other.deps.agentConfig.invalidate()
-      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: false, barge_in_grace_ms: 200, barge_in_threshold_multiplier: 4.5, thinking_sound: true })
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: false, barge_in_grace_ms: 200, barge_in_threshold_multiplier: 4.5, thinking_sound: true, speech_format: 'mp3' })
       configs.set(other.state, { voice: { silence_duration: 0.4 } })
       writeFileSync(join(other.state, 'config.yaml'), '# edited\n')
       other.deps.agentConfig.invalidate()
-      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true })
+      expect((await json(await other.get('/api/settings'))).talk).toEqual({ end_of_speech_ms: 1200, barge_in: true, barge_in_grace_ms: 500, barge_in_threshold_multiplier: 3, thinking_sound: true, speech_format: 'mp3' })
       expect(readFileSync(join(other.state, 'config.yaml'), 'utf8')).toBe('# edited\n')
+    } finally { await other.close() }
+  })
+})
+
+describe('Talk mode speech format (TAL-3141)', () => {
+  it.each([
+    ['an ElevenLabs websocket voice', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_flash_v2_5' } }, 'pcm'],
+    ['a voice synthesized per segment', { provider: 'elevenlabs', elevenlabs: { model_id: 'eleven_multilingual_v2' } }, 'mp3'],
+  ])('asks for PCM only from %s', async (_voice, tts, format) => {
+    const sidecar = new FakeSidecar()
+    const other = await bootTestServer({ sidecar })
+    try {
+      fakeConfigStore(sidecar).set(other.state, { tts })
+      writeFileSync(join(other.state, 'config.yaml'), '# seed\n')
+      other.deps.agentConfig.invalidate()
+      expect((await json(await other.get('/api/settings'))).talk).toMatchObject({ speech_format: format })
     } finally { await other.close() }
   })
 })

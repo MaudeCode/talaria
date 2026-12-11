@@ -364,11 +364,12 @@ export const TTS_METHODS = {
    * TAL-2907: one ElevenLabs websocket for a spoken reply, refused (`tts_dialogue_unavailable`) unless the profile speaks
    * ElevenLabs with a key and a v3 or v4 model (Text to Dialogue) or, TAL-3139, Flash or Turbo v2.5 (Text to Speech, which
    * takes the reply word by word). Emits `ready` with the `stream_id` that `tts.dialogue_push` feeds, then
-   * each MP3 chunk as `audio` while ElevenLabs produces it, and returns once ElevenLabs finishes after `end`. The sidecar
-   * keeps the socket alive while no text arrives; cancelling the call closes it.
+   * each audio chunk as `audio` while ElevenLabs produces it, and returns once ElevenLabs finishes after `end`. The sidecar
+   * keeps the socket alive while no text arrives; cancelling the call closes it. TAL-3141: `output_format` `pcm_24000`
+   * streams 16-bit signed little-endian mono PCM at 24 kHz instead of the default `mp3_44100_128`.
    */
   'tts.dialogue_stream': {
-    params: ProfileHomeParams,
+    params: ProfileHomeParams.extend({ output_format: z.enum(['mp3_44100_128', 'pcm_24000']).optional() }),
     result: z.object({ audio_chunks: z.number().int() }),
     stream: z.discriminatedUnion('event', [
       z.object({ event: z.literal('ready'), data: z.object({ stream_id: z.string() }) }),

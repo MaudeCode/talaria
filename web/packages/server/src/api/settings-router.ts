@@ -26,6 +26,7 @@ import { isDict, str } from '../util.js'
 import { checkExternalLink, linkPreferences } from '../links.js'
 import { titleGenerationEnabled } from '../sessions/turn.js'
 import { forgetPluginFlow, isPluginFlow, rememberPluginFlow } from '../tools/plugin-oauth.js'
+import { speechSocket } from '../tools/speech-voice.js'
 import { fallbackCheckView } from '../providers/fallback-check.js'
 import { truthy } from '../config.js'
 
@@ -170,7 +171,8 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   into.provider_quota_thresholds = (await deps.settings.quotaThresholds(activeProfileName(ctx)))
   into.compression_prepare_ahead = await compressionPrepareAhead(deps.agentConfig, home(ctx))
   into.redact_phone_numbers = await phoneRedaction(deps.agentConfig, home(ctx))
-  into.talk = talkTiming(await deps.agentConfig.read(home(ctx)).catch(() => ({})), into.talk_thinking_sound !== false)
+  const talkConfig = await deps.agentConfig.read(home(ctx)).catch(() => ({}))
+  into.talk = { ...talkTiming(talkConfig, into.talk_thinking_sound !== false), speech_format: speechSocket(talkConfig) ? 'pcm' : 'mp3' }
   // TAL-2160: title refresh rewrites only generated titles, so it runs only while the profile generates them.
   into.auto_title_refresh_available = await deps.agentConfig.read(home(ctx)).then(titleGenerationEnabled, () => false)
   // TAL-2160: the insights sync writes through the sidecar, so it does nothing without one.

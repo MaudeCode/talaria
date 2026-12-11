@@ -13,6 +13,9 @@
  *
  * TAL-3085: a final answer the provider never streamed arrives as `done`'s `speech_text` and is spoken then. A synthesis
  * failure before any audio answers with its condition; one after it aborts the response and tells Talk mode why.
+ *
+ * TAL-3141: `format=pcm` asks a websocket voice for raw 24 kHz PCM (`audio/pcm`), which clients play without decoding
+ * MP3 frames; per-segment synthesis still answers MP3, and the client plays whichever `Content-Type` names.
  */
 import type { RequestContext } from '../http/context.js'
 import { activeProfileName } from '../auth/gate.js'
@@ -23,7 +26,7 @@ import type { SidecarLike } from '../sidecar/client.js'
 import { speechSocket, speechSupportsAudioTags } from '../tools/speech-voice.js'
 import { str } from '../util.js'
 import { clientStreamKey } from './sse-routes.js'
-import { PERMANENT_TTS_FAILURES, type SpeechFailed } from '@maudecode/talaria-web-contracts'
+import { PERMANENT_TTS_FAILURES, type SpeechFailed, type SpeechFormat } from '@maudecode/talaria-web-contracts'
 import { spokenText, synthesizeAudio, ttsEngine, ttsFailure, ttsFailureCondition } from './tools-raw.js'
 
 /** Later segments group whole sentences up to this many characters, so synthesis requests stay few. */
@@ -33,6 +36,12 @@ const SPEECH_RUN_CAP = 500
 /** Segments synthesizing (or synthesized and waiting for an earlier part) at once. */
 export const SPEECH_IN_FLIGHT = 2
 const LIVE_POLL_MS = 1000
+/** TAL-3141: the rate of the raw PCM a websocket voice streams. */
+const PCM_SAMPLE_RATE = 24_000
+/** The ElevenLabs output each stream format asks the sidecar for. */
+const OUTPUT_FORMATS = { mp3: 'mp3_44100_128', pcm: `pcm_${PCM_SAMPLE_RATE}` } as const satisfies Record<SpeechFormat, string>
+/** `audio/pcm`'s headers: 16-bit signed little-endian mono samples at `PCM_SAMPLE_RATE`. */
+const PCM_HEADERS = { 'Content-Type': 'audio/pcm', 'X-Audio-Sample-Rate': String(PCM_SAMPLE_RATE), 'X-Audio-Channels': '1' }
 /** A sentence end: terminal punctuation (with closing quotes, brackets or emphasis) before whitespace, or a line break. */
 const SENTENCE_END = /[.!?…。！？]+["'”’)\]*_]*(?=\s)|\n+/g
 /** A clause end: a comma, semicolon, colon or dash before whitespace. */
@@ -237,16 +246,16 @@ class SpeechQueue implements SpeechSink {
  * TAL-2907: one sidecar `tts.dialogue_stream` call. `ready` resolves with its stream id, or rejects when the call settles
  * first; audio chunks go to the listener, held until there is one. Aborting `controller` cancels the call.
  */
-interface DialogueCall { stream: Promise<unknown>; ready: Promise<string>; controller: AbortController; listen(listener: (audio: Buffer) => void): void }
+interface DialogueCall { format: SpeechFormat; stream: Promise<unknown>; ready: Promise<string>; controller: AbortController; listen(listener: (audio: Buffer) => void): void }
 
-function openDialogue(sidecar: SidecarLike, home: string): DialogueCall {
+function openDialogue(sidecar: SidecarLike, home: string, format: SpeechFormat): DialogueCall {
   const controller = new AbortController()
   let opened!: (streamId: string) => void
   let refused!: (error: unknown) => void
   const ready = new Promise<string>((resolve, reject) => { opened = resolve; refused = reject })
   const held: Buffer[] = []
   let listener: ((audio: Buffer) => void) | null = null
-  const stream = sidecar.call('tts.dialogue_stream', { profile_home: home }, {
+  const stream = sidecar.call('tts.dialogue_stream', { profile_home: home, output_format: OUTPUT_FORMATS[format] }, {
     signal: controller.signal,
     // The turn bounds it: its end pushes `end`, and a Stop, disconnect or replacement aborts it.
     timeoutMs: 0,
@@ -263,7 +272,7 @@ function openDialogue(sidecar: SidecarLike, home: string): DialogueCall {
   // A stream that settles before `ready` was refused or failed to open. Nobody may be waiting on it yet.
   stream.then(() => { refused(new Error('the dialogue stream ended before it opened')) }, refused)
   ready.catch(() => undefined)
-  return { stream, ready, controller, listen: (next) => { listener = next; for (const audio of held.splice(0)) next(audio) } }
+  return { format, stream, ready, controller, listen: (next) => { listener = next; for (const audio of held.splice(0)) next(audio) } }
 }
 
 /**
@@ -296,7 +305,7 @@ class DialogueSpeech implements SpeechSink {
     let writing = Promise.resolve()
     this.call.listen((audio) => {
       this.started = true
-      writing = writing.then(() => signal.aborted ? undefined : write({ format: 'mp3', audio }))
+      writing = writing.then(() => signal.aborted ? undefined : write({ format: this.call.format, audio }))
     })
     // A stream that settles stops the pushes.
     void stream.catch(() => undefined).finally(() => { this.closed = true; this.notify() })
@@ -344,6 +353,8 @@ class DialogueSpeech implements SpeechSink {
 export const SPEECH_STREAMS_PER_PRINCIPAL = 2
 /** TAL-3139: how long a socket opened at a voice turn's admission waits for that turn's speech request. */
 export const WARM_SPEECH_TTL_MS = 15_000
+/** TAL-3141: the format a voice turn's socket opens in: the one Talk mode on the App and Web asks for. */
+const WARM_SPEECH_FORMAT: SpeechFormat = 'pcm'
 
 /** TAL-3139: a voice turn's socket, opening or open, until its speech request adopts it or it is dropped. */
 interface WarmSpeech { streamId: string; home: string; call: Promise<DialogueCall | null>; adopt(): Promise<DialogueCall | null>; drop(): void }
@@ -409,7 +420,7 @@ export function prewarmSessionSpeech(ctx: RequestContext, sessionId: string, str
   }
   const call = ctx.deps.agentConfig.read(home).then((config) => {
     if (dropped || !speechSocket(config)) { drop(); return null }
-    opened = openDialogue(sidecar, home)
+    opened = openDialogue(sidecar, home, WARM_SPEECH_FORMAT)
     // A socket that fails before its request arrives frees its slot; the request opens its own.
     void opened.stream.catch(() => undefined).finally(drop)
     return opened
@@ -430,6 +441,8 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   try { await ctx.deps.sessionStore.get(sessionId, { metadataOnly: true }) } catch { (await ctx.json({ error: 'Session not found' }, { status: 404 })); return }
   const turn = (ctx.query.get('turn') ?? '').trim()
   if (turn) { try { validateId(turn, 'turn') } catch { (await ctx.json({ error: 'invalid turn' }, { status: 400 })); return } }
+  const format = ctx.query.get('format') ?? 'mp3'
+  if (format !== 'mp3' && format !== 'pcm') { (await ctx.json({ error: 'format must be mp3 or pcm' }, { status: 400 })); return }
   const { registry, journal } = ctx.deps
   const profile = ctx.deps.activeProfile()
   const active = registry.activeRunStreamForSession(sessionId)
@@ -444,9 +457,10 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   const { speech, tidy, hold } = principalSpeech(ctx)
   const { streams } = speech
   const socket = speechSocket(target.config, target.engine)
-  // TAL-3139: this turn's socket, opened at its admission; any other the session holds is superseded.
+  // TAL-3139: this turn's socket, opened at its admission; any other the session holds is superseded, as is one opened
+  // in another format (TAL-3141).
   const warm = speech.warm.get(sessionId)
-  let adopted = warm && socket && warm.streamId === streamId && warm.home === target.home ? warm.adopt() : null
+  let adopted = warm && socket && warm.streamId === streamId && warm.home === target.home && format === WARM_SPEECH_FORMAT ? warm.adopt() : null
   if (!adopted) warm?.drop()
   for (const [sid, other] of speech.warm) {
     if (otherSlots(speech, sessionId) < SPEECH_STREAMS_PER_PRINCIPAL) break
@@ -467,6 +481,8 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
   res.on('close', onClose)
 
   let found = Boolean(channel)
+  /** The format the response's headers named, once its first part is written. */
+  let streamFormat: string | null = null
   /** One pass over the turn into a sink, `dialogue` or per segment; resolves with how its playback settled. */
   const play = async (dialogue: boolean): Promise<{ played: PromiseSettledResult<void>; started: boolean }> => {
     // A failed attempt ends only itself; the request's own abort (Stop, disconnect, replacement) ends every attempt.
@@ -477,7 +493,7 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
     const warmCall = dialogue ? await adopted : null
     adopted = null
     const sink: SpeechSink & { started?: boolean } = dialogue
-      ? new DialogueSpeech(sidecar, warmCall ?? openDialogue(sidecar, target.home), speechSupportsAudioTags(target.config, target.engine), attempt)
+      ? new DialogueSpeech(sidecar, warmCall ?? openDialogue(sidecar, target.home, format), speechSupportsAudioTags(target.config, target.engine), attempt)
       : new SpeechQueue(async (text) => {
         const spoken = await spokenText(ctx, text, { engine: target.engine, signal: attempt.signal, config: target.config })
         attempt.signal.throwIfAborted()
@@ -556,14 +572,16 @@ export async function handleSessionSpeech(ctx: RequestContext, sessionId: string
     }
     const write = async (part: Part): Promise<void> => {
       if (!res.headersSent) {
-        if (part.format !== 'mp3') {
+        // Only a websocket asked for PCM writes it; per-segment synthesis answers MP3 or a format that cannot stream.
+        if (part.format !== 'mp3' && part.format !== 'pcm') {
           controller.abort()
           await ctx.json({ error: 'This speech provider cannot stream; synthesize the finished reply instead', code: 'speech_stream_unsupported' }, { status: 409 })
           return
         }
-        res.writeHead(200, { ...ctx.securityHeaders(), 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
+        res.writeHead(200, { ...ctx.securityHeaders(), ...(part.format === 'pcm' ? PCM_HEADERS : { 'Content-Type': 'audio/mpeg' }), 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
         ctx.markFinished(200)
-      } else if (part.format !== 'mp3') throw new Error(`a ${part.format} part cannot join an MP3 stream`)
+        streamFormat = part.format
+      } else if (part.format !== streamFormat) throw new Error(`a ${part.format} part cannot join a ${streamFormat} stream`)
       const ready = res.write(part.audio)
       ctx.deps.talkCheckins.reset(sessionId, profile)
       if (ready || attempt.signal.aborted) return

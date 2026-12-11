@@ -10,6 +10,28 @@ final class TalkStreamPlayerTests: XCTestCase {
     /// What the mixer reports while a CarPlay or Bluetooth route is changing over.
     private static let noRoute = AVAudioFormat(standardFormatWithSampleRate: 0, channels: 1)!
 
+    /// TAL-3141: PCM is queued as it arrives, a sample split between two parts included.
+    func testAPCMReplyQueuesEverySampleASplitOneIncluded() {
+        let player = TalkStreamPlayer(format: .pcm(sampleRate: 24_000, channels: 1), outputFormat: { _ in Self.noRoute })
+        player.append(Data([0x00, 0x40, 0xFF]))
+        XCTAssertEqual(player.duration, 1 / 24_000)
+        player.append(Data([0x7F, 0x00, 0x80]))
+        XCTAssertEqual(player.duration, 3 / 24_000)
+        XCTAssertTrue(player.hasBufferedAudio)
+        player.stop()
+    }
+
+    /// TAL-3141: a half sample left at the end of a PCM reply does not hold its completion.
+    func testAPCMReplyEndingInsideASampleFinishes() {
+        let player = TalkStreamPlayer(format: .pcm(sampleRate: 24_000, channels: 1))
+        var finished = 0
+        player.onFinish = { finished += 1 }
+        player.append(Data([0x01]))
+        player.finishInput()
+        XCTAssertEqual(finished, 1)
+        XCTAssertEqual(player.duration, 0)
+    }
+
     /// Playback progress is read before the first packet attaches the node to its engine (TAL-2919).
     func testAPlayerWithNoAudioYetIsAtTheStart() {
         XCTAssertEqual(TalkStreamPlayer().currentTime, 0)

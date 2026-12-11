@@ -13,7 +13,7 @@ import types
 import pytest
 
 from conftest import fake_module
-from talaria_sidecar.errors import Cancelled, RpcError
+from talaria_sidecar.errors import Cancelled, InvalidParams, RpcError
 from talaria_sidecar.methods import build_methods
 
 SECRET = 'synthetic-eleven-key'
@@ -107,13 +107,13 @@ def dialogue(monkeypatch, tmp_path):
     methods = build_methods(types.SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
     threads = []
 
-    def start():
+    def start(**params):
         """Run ``tts.dialogue_stream`` on a thread; returns its context, socket and outcome once it is ready."""
         ctx, outcome = Ctx(), {}
 
         def call():
             try:
-                outcome['result'] = methods['tts.dialogue_stream'](ctx, {'profile_home': str(tmp_path)})
+                outcome['result'] = methods['tts.dialogue_stream'](ctx, {'profile_home': str(tmp_path), **params})
             except BaseException as error:  # noqa: BLE001 - the test asserts on it
                 outcome['error'] = error
 
@@ -206,6 +206,23 @@ def test_flash_and_turbo_v2_5_speak_word_by_word_over_text_to_speech(dialogue, m
     ]
     assert stream.ctx.frames[1:] == [('audio', {'audio_b64': 'QQ=='}), ('audio', {'audio_b64': 'Qg=='})]
     assert socket.closed.is_set()
+
+
+@pytest.mark.parametrize('model, path', [('eleven_v4_turbo', 'text-to-dialogue'), ('eleven_flash_v2_5', 'text-to-speech/voice-a')])
+def test_a_pcm_stream_asks_elevenlabs_for_24_khz_pcm(dialogue, model, path):
+    """TAL-3141: Talk mode plays raw PCM without decoding MP3 frames."""
+    dialogue['config']['elevenlabs']['model_id'] = model
+    dialogue['start'](output_format='pcm_24000')
+    assert dialogue['connects'][0][0] == f'wss://api.elevenlabs.io/v1/{path}/stream-input?model_id={model}&output_format=pcm_24000'
+
+
+def test_an_unknown_output_format_is_refused_before_any_socket(dialogue, monkeypatch):
+    from talaria_sidecar.methods import tts_dialogue
+
+    # An open socket would wait for ElevenLabs forever: opening one fails the test at once.
+    monkeypatch.setattr(tts_dialogue, 'connect', lambda url, key: pytest.fail(f'opened {url}'))
+    with pytest.raises(InvalidParams):
+        dialogue['methods']['tts.dialogue_stream'](Ctx(), {'profile_home': 'unused', 'output_format': 'ulaw_8000'})
 
 
 def test_a_cancel_closes_the_socket_and_releases_the_stream(dialogue):

@@ -1,12 +1,14 @@
 /**
  * TAL-2855: the browser side of Talk mode: the microphone and its level, recognition, the reply's `<audio>` element and
- * its level, the thinking tone, the browser voice and the screen wake lock. `TalkSession` (talk.ts) drives it.
+ * its level, the thinking tone, the browser voice and the screen wake lock. `TalkSession` (talk.ts) drives it. TAL-3141:
+ * a reply the server streams as PCM plays through an audio worklet instead of the `<audio>` element.
  */
 import { resolveApiUrl } from '../../api/client'
 import { synthesizeSpeech, warmTranscribe } from '../../api/endpoints'
 import { browserUtterance, speechRate, spokenText } from './tts'
 import { classifyDictationError, createRecognition, type DictationErrorKind } from './dictation'
 import { dictateLive, liveDictationErrorKind, openMicrophone, openPcmTap, type PcmCapture, type PcmTap } from './liveDictation'
+import { playPcmSpeech } from './speechPcm'
 import { VOICED, type BargeInMic, type SpeechPlaybackEvent, type TalkDeps } from './talk'
 
 export interface TalkMediaOptions {
@@ -16,6 +18,8 @@ export interface TalkMediaOptions {
   lang: string
   /** `talk.end_of_speech_ms`: the silence that ends a turn when the dictation stream is lost and no words arrive. */
   endOfSpeechMs: number
+  /** TAL-3141: `talk.speech_format` is `pcm`: the reply is asked for as raw PCM, which a worklet plays as it arrives. */
+  pcm: boolean
   /** The spoken notice for a waiting approval or clarification, in the interface language. */
   notice: string
   /** The microphone track ended or the browser suspended audio. */
@@ -68,6 +72,8 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
   let microphone: MediaStream | null = null
   let micSource: MediaStreamAudioSourceNode | null = null
   let metering: 'mic' | 'reply' | 'checkin' | null = null
+  /** TAL-3141: the PCM reply's player while it plays, metered as the reply. */
+  let pcmNode: AudioNode | null = null
   let released = false
 
   const meter = (next: typeof metering) => {
@@ -75,9 +81,10 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     micSource?.disconnect()
     try { elementSource?.disconnect(analyser) } catch { /* not connected */ }
     try { checkinSource?.disconnect(analyser) } catch { /* not connected */ }
+    try { pcmNode?.disconnect(analyser) } catch { /* not connected */ }
     metering = next
     if (next === 'mic' && micSource) micSource.connect(analyser)
-    if (next === 'reply') elementSource?.connect(analyser)
+    if (next === 'reply') { elementSource?.connect(analyser); pcmNode?.connect(analyser) }
     if (next === 'checkin') checkinSource?.connect(analyser)
   }
   const lost = () => { if (!released) options.onLost() }
@@ -290,6 +297,25 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     media.src = src
     void media.play().catch((error: unknown) => { if (playing.get(media) === stop) { clear(); reject(error instanceof Error ? error : new Error(String(error))) } })
   })
+  /** TAL-3141: the reply's PCM stream, in the reply element's `playing` slot so a newer reply or `stopAudio` stops it. */
+  const playPcm = (url: URL, activity?: (event: SpeechPlaybackEvent) => void): Promise<boolean> => {
+    if (released || !audio) return Promise.reject(new Error('Talk mode ended'))
+    playing.get(element)?.()
+    wake()
+    const controller = new AbortController()
+    const stop = () => { controller.abort() }
+    playing.set(element, stop)
+    // A stopped reply's cleanup may land after a newer one's player is metered: it clears only its own.
+    let mine: AudioNode | null = null
+    const route = (node: AudioNode | null) => {
+      if (node) { mine = pcmNode = node; return }
+      if (pcmNode !== mine) return
+      if (metering === 'reply') meter(null)
+      pcmNode = null
+    }
+    return playPcmSpeech(audio, url, controller.signal, (event) => { activity?.(event); if (event === 'playing') meter('reply') }, route)
+      .finally(() => { if (playing.get(element) === stop) playing.delete(element) })
+  }
   let noticeClip: HTMLAudioElement | null = null
   /** Counts `stopAudio` calls: speech prepared before one is dropped, not played. */
   let stops = 0
@@ -366,9 +392,15 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
 
   return {
     listen,
-    playStream: (sessionId, turnId, onActivity) => {
+    playStream: async (sessionId, turnId, onActivity) => {
       const url = resolveApiUrl(`api/sessions/${encodeURIComponent(sessionId)}/speech`)
       if (turnId) url.searchParams.set('turn', turnId)
+      if (options.pcm && audio?.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+        const pcm = new URL(url)
+        pcm.searchParams.set('format', 'pcm')
+        // An MP3 answer (the websocket failed before its audio, or the voice changed) is asked for again by `<audio>`.
+        if (await playPcm(pcm, onActivity)) return
+      }
       return play(element, url.href, onActivity)
     },
     playTts: async (text, ready, checkin) => {

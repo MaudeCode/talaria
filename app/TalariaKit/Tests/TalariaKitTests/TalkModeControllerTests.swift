@@ -35,8 +35,9 @@ final class TalkModeControllerTests: XCTestCase {
             audioSession: session,
             thinkingTone: tone,
             holdScreen: { [unowned self] in screenHolds.append($0) },
-            makeStreamPlayer: { [unowned self] in
+            makeStreamPlayer: { [unowned self] format in
                 let player = FakeTalkStreamPlayer()
+                player.format = format
                 streamPlayers.append(player)
                 return player
             },
@@ -89,8 +90,8 @@ final class TalkModeControllerTests: XCTestCase {
     }
 
     /// A turn whose reply streams: the first part has arrived and plays.
-    func speakStreamedReply() async throws -> FakeTalkStreamPlayer {
-        speech.useLiveStream()
+    func speakStreamedReply(format: TalkAudioFormat = .mp3) async throws -> FakeTalkStreamPlayer {
+        speech.useLiveStream(format: format)
         conversation.talkReplyText = "Hello"
         try await startListening()
         try await say("hi")
@@ -98,6 +99,13 @@ final class TalkModeControllerTests: XCTestCase {
         speech.yield("part-1")
         try await waitUntil { self.controller.state == .speaking }
         return streamPlayers[0]
+    }
+
+    /// TAL-3141: the reply plays in the format the server answered with.
+    func testAStreamedReplyPlaysInTheFormatTheServerAnswered() async throws {
+        let player = try await speakStreamedReply(format: .pcm(sampleRate: 24_000, channels: 1))
+        XCTAssertEqual(player.format, .pcm(sampleRate: 24_000, channels: 1))
+        XCTAssertEqual(player.parts, ["part-1"])
     }
 
     // MARK: - Listening and sending

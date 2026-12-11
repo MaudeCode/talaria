@@ -740,7 +740,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     const t = settings?.talk
     if (!t) return
     const talkTiming = { endOfSpeechMs: t.end_of_speech_ms, thinkingSound: t.thinking_sound, bargeIn: t.barge_in ? { graceMs: t.barge_in_grace_ms, multiplier: t.barge_in_threshold_multiplier } : null }
-    const media = createTalkMedia({ live: liveOffered, warm: !!transcribe?.warm_supported, lang: document.documentElement.lang || 'en-US', endOfSpeechMs: talkTiming.endOfSpeechMs, notice: m.talk_needs_you(), onLost: () => getTalkSession()?.mute(), onError: dictationError })
+    const media = createTalkMedia({ live: liveOffered, warm: !!transcribe?.warm_supported, lang: document.documentElement.lang || 'en-US', endOfSpeechMs: talkTiming.endOfSpeechMs, pcm: t.speech_format === 'pcm', notice: m.talk_needs_you(), onLost: () => getTalkSession()?.mute(), onError: dictationError })
     talkSender.send = sendSpoken
     startTalk({ ...media, voiceNotice: talkVoiceNotice, send: sendThroughOwner, stopTurn: (id, streamId) => { void cancelTurn(id, streamId) }, now: () => performance.now(), timer: (run, ms) => { const id = setTimeout(run, ms); return () => clearTimeout(id) } },
       talkTiming, sessionId)
