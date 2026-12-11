@@ -94,7 +94,7 @@ struct ConnectionOperationContent: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let launch = target.launch, !hidesLaunch(for: target) {
+            if let launch = target.launch {
                 launchLines(launch)
             }
             ForEach(target.envFields) { field in
@@ -178,10 +178,6 @@ struct ConnectionOperationContent: View {
             get: { values[target]?[field] ?? "" },
             set: { values[target, default: [:]][field] = $0 }
         )
-    }
-
-    private func hidesLaunch(for target: ConnectorOperationView.Target) -> Bool {
-        target.displayAction == .remove || target.action == .remove || target.removed == true
     }
 
     private func openTitle(for action: ConnectorOperationView.DisplayAction) -> String {

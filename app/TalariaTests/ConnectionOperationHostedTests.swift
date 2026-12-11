@@ -201,7 +201,7 @@ final class ConnectionOperationHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "connection-mcp-disable")
     }
 
-    /// TAL-3117: an MCP remove renders its action copy and hides launch lines even if a payload includes one.
+    /// TAL-3117: an MCP remove renders its action copy and shows no launch lines for the server's null-launch removal payload.
     func testMCPRemoveShowsActionTitleButtonDoneStateAndHidesLaunch() throws {
         let window = try hostMCPOperation("remove")
         for label in [
@@ -216,15 +216,6 @@ final class ConnectionOperationHostedTests: XCTestCase {
         XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "Runs:").isEmpty)
         XCTAssertTrue(HostedAccessibility.elements(in: window, labelContaining: "Connects to:").isEmpty)
         attachHostedScreenshot(window, name: "connection-mcp-remove")
-        window.isHidden = true
-
-        let withLaunchPayload = try hostMCPOperation("remove", { view in
-            var targets = (view["targets"] as? [[String: Any]]) ?? []
-            targets[0]["launch"] = ["kind": "stdio", "target": "npx -y @mcp/fs /old", "env": [], "cwd": NSNull()]
-            view["targets"] = targets
-        })
-        XCTAssertTrue(HostedAccessibility.elements(in: withLaunchPayload, labelContaining: "Runs:").isEmpty, "Remove hides launch lines even when launch is present")
-        XCTAssertNotNil(HostedAccessibility.element(in: withLaunchPayload, label: "Remove Fs"))
     }
 
     /// TAL-3117: install copy, singular tool count, and settled MCP outcome headings follow server fields; legacy payloads keep Connect Apps.
