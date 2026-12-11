@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -452,6 +452,67 @@ describe('per-source window isolation and truncation flags (TAL-3120)', () => {
     } finally {
       isolatedDb.close()
       await isolated.close()
+    }
+  })
+
+  it('reconciles legacy show_*_sessions edits written by older servers against saved sidebar_source_display', async () => {
+    const fresh = await bootTestServer()
+    const freshDb = createStateDb(join(fresh.state, 'state.db'))
+    try {
+      insertSession(freshDb, { id: 'cli-chan', source: 'cli', started_at: 100, title: 'CLI chat' })
+      insertSession(freshDb, { id: 'cron-chan', source: 'cron', started_at: 110, title: 'Cron chat' })
+      fresh.deps.cliSessions.invalidate()
+
+      // Save non-default modes with this version, then simulate an older server toggling legacy booleans directly in settings.json.
+      await post(fresh, '/api/settings', { sidebar_source_display: { cli: 'grouped', cron: 'inline' } })
+      await post(fresh, '/api/settings', { sidebar_source_display: { cron: 'hidden' } })
+      const raw = await fresh.deps.settings.readRaw()
+      writeFileSync(join(fresh.state, 'settings.json'), JSON.stringify({
+        ...raw,
+        show_cli_sessions: false,
+        show_cron_sessions: true,
+      }, null, 2))
+
+      const settings = await json(await fresh.get('/api/settings'))
+      expect(settings.show_cli_sessions).toBe(false)
+      expect((settings.sidebar_source_display as Record<string, string>).cli).toBe('hidden')
+      expect((settings.sidebar_source_display as Record<string, string>).cron).toBe('inline')
+
+      const listed = await json(await fresh.get('/api/sessions'))
+      const ids = (listed.sessions as Json[]).map((row) => str(row.session_id))
+      expect(ids).not.toContain('cli-chan')
+      expect(ids).toContain('cron-chan')
+    } finally {
+      freshDb.close()
+      await fresh.close()
+    }
+  })
+
+  it('collapses legacy compression and cli_close continuation chains before counting source sessions', async () => {
+    const fresh = await bootTestServer()
+    const dbPath = join(fresh.state, 'state.db')
+    const freshDb = createStateDb(dbPath)
+    try {
+      // Unreceipted compression chain for a custom source: 2 segments -> 1 listed chat -> count 1.
+      insertSession(freshDb, { id: 'cow-root', source: 'cowtail', started_at: 100, title: 'Cowtail root' })
+      freshDb.prepare("UPDATE sessions SET ended_at = 110, end_reason = 'compression' WHERE id = 'cow-root'").run()
+      insertSession(freshDb, { id: 'cow-tip', source: 'cowtail', started_at: 110.5, title: 'Cowtail tip', parent_session_id: 'cow-root' })
+      // Unreceipted cli_close chain for a built-in source: 2 segments -> count 1.
+      insertSession(freshDb, { id: 'cli-root', source: 'cli', started_at: 200, title: 'CLI root' })
+      freshDb.prepare("UPDATE sessions SET ended_at = 210, end_reason = 'cli_close' WHERE id = 'cli-root'").run()
+      insertSession(freshDb, { id: 'cli-tip', source: 'cli', started_at: 210.5, title: 'CLI tip', parent_session_id: 'cli-root' })
+      fresh.deps.cliSessions.invalidate()
+
+      expect(discoverCustomSources(dbPath)).toEqual([{ raw: 'cowtail', id: 'source:cowtail', label: 'Cowtail', session_count: 1 }])
+      const settings = await json(await fresh.get('/api/settings'))
+      const sources = settings.sidebar_sources as Json[]
+      expect(sources.find((entry) => entry.id === 'cli')?.session_count).toBe(1)
+      expect(sources.find((entry) => entry.id === 'source:cowtail')?.session_count).toBe(1)
+      const listed = await json(await fresh.get('/api/sessions'))
+      expect((listed.sessions as Json[]).filter((row) => row.source_display_id === 'source:cowtail')).toHaveLength(1)
+    } finally {
+      freshDb.close()
+      await fresh.close()
     }
   })
 })

@@ -1282,10 +1282,80 @@ function resolveStateDbRowOwner(
 }
 
 /**
+ * TAL-3120: return non-tip session ids in legacy `compression` / `cli_close` continuation chains, matching
+ * `projectAgentSessionRows()` so source counts reflect collapsed sidebar conversations rather than raw segments.
+ */
+function supersededContinuationIds(db: DatabaseSync, sessionCols: Set<string>, messageCols: Set<string>): string[] {
+  if (!['id', 'parent_session_id', 'end_reason'].every((c) => sessionCols.has(c))) return []
+  const col = (name: string): string => (sessionCols.has(name) ? `s.${name}` : `NULL AS ${name}`)
+  const hasMessagesSql = messageCols.has('session_id')
+    ? 'EXISTS(SELECT 1 FROM messages m WHERE m.session_id = s.id)'
+    : (sessionCols.has('message_count') ? 'COALESCE(s.message_count, 0) > 0' : '1')
+  const lastActivitySql = ['session_id', 'timestamp'].every((c) => messageCols.has(c))
+    ? lastMessageTimestamp(tableIndexes(db, 'messages').has('idx_messages_session'))
+    : 'NULL'
+  const activitySql = freshestActivity(sessionCols.has('last_activity_at') ? 's.last_activity_at' : 'NULL', lastActivitySql)
+  const chainRows = db.prepare(`
+    SELECT s.id, ${col('source')}, ${col('session_source')}, ${col('model_config')}, ${col('started_at')},
+           s.parent_session_id, s.end_reason, ${col('ended_at')},
+           ${activitySql} AS last_activity, ${hasMessagesSql} AS has_messages
+    FROM sessions s
+    WHERE s.end_reason IN ('compression', 'cli_close')
+       OR s.parent_session_id IN (SELECT id FROM sessions WHERE end_reason IN ('compression', 'cli_close'))
+  `).all() as Dict[]
+  if (!chainRows.length) return []
+  const byId = new Map<string, Dict>(chainRows.map((row) => [str(row.id), row]))
+  const childrenByParent = new Map<string, Dict[]>()
+  const continuationChildIds = new Set<string>()
+  for (const row of chainRows) {
+    const parentId = str(row.parent_session_id)
+    if (!parentId) continue
+    const parent = byId.get(parentId)
+    if (!isContinuationSession(parent, row)) continue
+    continuationChildIds.add(str(row.id))
+    const list = childrenByParent.get(parentId) ?? []
+    list.push(row)
+    childrenByParent.set(parentId, list)
+  }
+  const superseded: string[] = []
+  for (const root of chainRows) {
+    const rootId = str(root.id)
+    if (continuationChildIds.has(rootId) || !childrenByParent.has(rootId)) continue
+    let best: Dict | null = Number(root.has_messages) > 0 ? root : null
+    let bestDepth = 1
+    let bestScore = best ? score(best.last_activity, best.started_at) : 0
+    const members: string[] = []
+    const seen = new Set<string>()
+    const stack: [Dict, number][] = [[root, 1]]
+    while (stack.length) {
+      const [current, depth] = stack.pop()!
+      const id = str(current.id)
+      if (seen.has(id)) continue
+      seen.add(id)
+      members.push(id)
+      const currentScore = score(current.last_activity, current.started_at)
+      if (Number(current.has_messages) > 0 && (!best || currentScore > bestScore || (currentScore === bestScore && depth > bestDepth))) {
+        best = current
+        bestDepth = depth
+        bestScore = currentScore
+      }
+      if (['compression', 'cli_close'].includes(str(current.end_reason))) {
+        for (const child of childrenByParent.get(id) ?? []) stack.push([child, depth + 1])
+      }
+    }
+    const chosenId = best ? str(best.id) : null
+    for (const id of members) {
+      if (id !== chosenId) superseded.push(id)
+    }
+  }
+  return superseded
+}
+
+/**
  * TAL-3120: count visible `state.db` sessions by built-in outside source and discover every non-built-in `sessions.source`
  * with >= 1 visible session, honoring `state_meta` policy overrides, `created_source = 'kanban'`, local lineage
- * supersession, deleted tombstones, and (under `TALARIA_WEB_PERSON_ISOLATION`) `personMaySee` ownership.
- * Unfiltered reads are cached on `ReadonlyStateDb` per SQLite `data_version`.
+ * supersession, legacy compression/`cli_close` continuation collapse, deleted tombstones, and (under
+ * `TALARIA_WEB_PERSON_ISOLATION`) `personMaySee` ownership. Unfiltered reads are cached per SQLite `data_version`.
  */
 export function stateDbSidebarSourceCounts(
   dbPath: string,
@@ -1307,8 +1377,9 @@ export function stateDbSidebarSourceCounts(
     const messageCols = tableColumns(db, 'messages')
     const hasPolicies = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'state_meta'").get())
     const local = localLineages(db)
-    const superseded = [...local].filter(([id, lineage]) => id !== lineage.ids.at(-1)).map(([id]) => id)
-    const excludedIds = [...new Set([...superseded, ...deletedIds])]
+    const supersededLocal = [...local].filter(([id, lineage]) => id !== lineage.ids.at(-1)).map(([id]) => id)
+    const supersededLegacy = supersededContinuationIds(db, sessionCols, messageCols)
+    const excludedIds = [...new Set([...supersededLocal, ...supersededLegacy, ...deletedIds])]
     const policySource = (id: string): string => `(SELECT CASE WHEN json_valid(value) THEN NULLIF(TRIM(json_extract(value, '$.policy.source')), '') END FROM state_meta WHERE key = '${LOCAL_POLICY_PREFIX}' || ${id})`
     const rawSourceSql = hasPolicies
       ? `COALESCE(${policySource('s.id')}, ${sessionCols.has('chat_id') ? policySource('s.chat_id') : 'NULL'}, s.source)`

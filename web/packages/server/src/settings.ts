@@ -104,13 +104,23 @@ export function priorShownModeForBuiltin(settings: Settings, id: BuiltinSidebarS
   return normalizePriorShownModes(settings[SIDEBAR_SOURCE_PRIOR_MODE_KEY])[id] ?? BUILTIN_SIDEBAR_SOURCE_BY_ID[id].defaultShownMode
 }
 
-/** TAL-3120: resolved per-source display map with missing built-ins derived from legacy `show_*_sessions` booleans. */
+/**
+ * TAL-3120: resolved per-source display map with built-ins reconciled against legacy `show_*_sessions` booleans
+ * (handles missing keys and channel-switch edits made by older servers that only write `show_*_sessions`).
+ */
 export function resolveSidebarSourceDisplay(settings: Settings): Record<string, SidebarSourceDisplayMode> {
   const stored = normalizeSidebarSourceDisplay(settings.sidebar_source_display)
   const resolved: Record<string, SidebarSourceDisplayMode> = { ...stored }
   for (const spec of BUILTIN_SIDEBAR_SOURCES) {
-    if (!(spec.id in resolved)) {
-      resolved[spec.id] = Boolean(settings[spec.legacySetting]) ? spec.defaultShownMode : 'hidden'
+    const storedMode = resolved[spec.id]
+    if (typeof settings[spec.legacySetting] === 'boolean') {
+      if (!settings[spec.legacySetting]) {
+        resolved[spec.id] = 'hidden'
+      } else if (storedMode !== 'grouped' && storedMode !== 'inline') {
+        resolved[spec.id] = priorShownModeForBuiltin(settings, spec.id)
+      }
+    } else if (!storedMode) {
+      resolved[spec.id] = Boolean(settings[spec.legacySetting]) ? priorShownModeForBuiltin(settings, spec.id) : 'hidden'
     }
   }
   return resolved
@@ -733,11 +743,14 @@ export class SettingsStore {
         current.dashboard_plugins = merged
       }
       // TAL-3120: two-way sync between `sidebar_source_display` and legacy `show_*_sessions` booleans.
+      const storedSourceDisplay = normalizeSidebarSourceDisplay(current.sidebar_source_display)
       const nextSourceDisplay = resolveSidebarSourceDisplay(current)
       const priorShownModes = normalizePriorShownModes(raw[SIDEBAR_SOURCE_PRIOR_MODE_KEY])
       for (const spec of BUILTIN_SIDEBAR_SOURCES) {
         const existingMode = nextSourceDisplay[spec.id]
+        const storedMode = storedSourceDisplay[spec.id]
         if (existingMode === 'grouped' || existingMode === 'inline') priorShownModes[spec.id] = existingMode
+        else if (storedMode === 'grouped' || storedMode === 'inline') priorShownModes[spec.id] = storedMode
       }
       const explicitSourceDisplayKeys = new Set<string>()
       const sourceDisplayPatch = settings.sidebar_source_display
