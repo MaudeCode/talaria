@@ -94,8 +94,8 @@ describe('legacy chat endpoints', () => {
     const holding = new Promise<void>((resolve) => { held = resolve })
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
-    const setLastWorkspace = s.deps.workspaces.setLastWorkspace.bind(s.deps.workspaces)
-    vi.spyOn(s.deps.workspaces, 'setLastWorkspace').mockImplementationOnce(async (...args) => { held(); await gate; return setLastWorkspace(...args) })
+    const save = s.deps.sessionStore.save.bind(s.deps.sessionStore)
+    vi.spyOn(s.deps.sessionStore, 'save').mockImplementationOnce(async (...args) => { await save(...args); held(); await gate })
     // Release only once the stream request is waiting on that admission.
     const admitted = s.deps.turns.admitted.bind(s.deps.turns)
     vi.spyOn(s.deps.turns, 'admitted').mockImplementation((streamId) => { release(); return admitted(streamId) })

@@ -2,7 +2,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import { pipeline } from 'node:stream/promises'
 import { createGzip } from 'node:zlib'
 import { LIVE_SNAPSHOT_MAX_BYTES, LIVE_SNAPSHOT_MAX_ROWS, RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS, SESSION_REPLAY_MAX_BYTES, SESSION_REPLAY_MAX_ROWS, archivedSummary, journalEvent, parseRunJournalEventId, pruneRetention, staleInterruptedEvent, summaryFromEvents, summaryFromTail, validateId, type JournalEvent, type PruneOptions, type PruneResult, type RunSummary } from '../journal.js'
-import type { JournalBackend, JournalEventMeta, JournalInput, JournalWriter, SessionJournalReplay } from './backend.js'
+import type { JournalBackend, JournalEventMeta, JournalInput, JournalWriter, SessionJournalReplay, StagedJournalEvent } from './backend.js'
 import { readTurnJournalEvents } from './json-journal.js'
 import { JournalArchiveError, JournalReadLimit, gunzipChunks, splitLines, type ReadBudget } from './json-journal-archive.js'
 import { row, run, type SqlDialect, type Steps } from './sql.js'
@@ -473,7 +473,10 @@ export class SqlJournalWriter implements JournalWriter {
   constructor(private readonly journal: SqlJournal, readonly sessionId: string, readonly runId: string, private readonly durability: 'eager' | 'terminal-only', private seq: number, private readonly now: () => number = () => Date.now() / 1000) {}
   async append(row: JournalInput, opts: { terminal: boolean }): Promise<JournalEvent> { return await this.write(row.event, row.payload, { ...(row.redacted === undefined ? {} : { redacted: row.redacted }), ...(row.created_at === undefined ? {} : { createdAt: row.created_at }) }, opts.terminal) }
   async appendSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): Promise<JournalEvent> { return await this.write(eventName, payload, meta) }
-  private async write(eventName: string, payload: unknown, meta: JournalEventMeta, terminal?: boolean): Promise<JournalEvent> {
+  /** A staged row's id is already out (TAL-3140): a failed commit keeps the row held for the next one, never reusing its seq. */
+  stageSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): StagedJournalEvent { return this.stage(eventName, payload, meta, undefined, false) }
+  private async write(eventName: string, payload: unknown, meta: JournalEventMeta, terminal?: boolean): Promise<JournalEvent> { return await this.stage(eventName, payload, meta, terminal, true).written }
+  private stage(eventName: string, payload: unknown, meta: JournalEventMeta, terminal: boolean | undefined, reuseOnFailure: boolean): StagedJournalEvent {
     if (this.closed) throw new Error('run journal writer is closed')
     const name = eventName.trim()
     if (!name) throw new Error('event_name is required')
@@ -481,14 +484,14 @@ export class SqlJournalWriter implements JournalWriter {
     this.buffer.push(event)
     this.seq += 1
     if (this.durability === 'eager' || event.terminal) {
-      try { await this.flush() } catch (error) {
+      return { event, written: this.flush().then(() => event, (error: unknown) => {
         // The failed row was never written: drop it and reuse its seq, unless a later row already follows it.
-        if (this.buffer.at(-1) === event && this.seq === event.seq) { this.buffer.pop(); this.seq -= 1 }
+        if (reuseOnFailure && this.buffer.at(-1) === event && this.seq === event.seq) { this.buffer.pop(); this.seq -= 1 }
         throw error
-      }
+      }) }
     }
-    else this.timer ??= setTimeout(() => { this.timer = null; this.flush().catch(() => { /* the next append or read retries */ }) }, TERMINAL_ONLY_FLUSH_MS).unref()
-    return event
+    this.timer ??= setTimeout(() => { this.timer = null; this.flush().catch(() => { /* the next append or read retries */ }) }, TERMINAL_ONLY_FLUSH_MS).unref()
+    return { event, written: Promise.resolve(event) }
   }
   /** Commits held rows after any commit already under way; on failure they stay held for the next attempt. */
   flush(): Promise<void> {

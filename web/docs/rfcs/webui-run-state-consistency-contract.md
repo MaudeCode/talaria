@@ -51,6 +51,10 @@ The server owns every layer except the client's live timeline:
   channels, stream owners, and active runs.
 - `StorageBackend.journals` owns durable run events. Its JSON adapter in
   `packages/server/src/sessions/storage/json-journal.ts` writes one JSONL journal per stream under `sessions/_run_journal/<sid>/<stream_id>.jsonl`.
+  A turn's live channel sends frames in journal order. A `token` frame goes
+  out as soon as its row takes its id, before the write settles; every other
+  frame, terminal ones included, waits for its own row and every earlier token
+  row (TAL-3140).
 - `packages/server/src/sessions/anchor.ts` builds the `activity_scene_v1` each
   completed turn carries, so Web and iOS render one projection of live,
   settled, replayed, and recovered activity.

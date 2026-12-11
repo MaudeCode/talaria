@@ -9,7 +9,7 @@ import { RELAY_CLOSE_EVENTS } from '@maudecode/talaria-web-contracts'
 
 
 import { LIVE_SNAPSHOT_MAX_BYTES, LIVE_SNAPSHOT_MAX_ROWS, RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS, RUN_SUMMARY_TAIL_BYTES, SESSION_REPLAY_MAX_BYTES, SESSION_REPLAY_MAX_ROWS, staleInterruptedEvent, retentionPolicy, RUN_JOURNAL_DIR_NAME, validateId, parseRunJournalEventId, journalEvent, selectAuthoritativeTerminalEvent, summaryFromEvents, summaryFromTail, archivedSummary, type JournalEvent, type RunSummary, type PruneOptions, type PruneResult } from '../journal.js'
-import type { JournalBackend, JournalEventMeta, JournalInput, SessionJournalReplay } from './backend.js'
+import type { JournalBackend, JournalEventMeta, JournalInput, SessionJournalReplay, StagedJournalEvent } from './backend.js'
 import { ARCHIVE_DIR, ARCHIVE_SUFFIX, JournalArchiveError, JournalReadLimit, NOFOLLOW, StagedFile, fsyncDir, logicalBytes, runLines, stageArchive } from './json-journal-archive.js'
 const SAFE_ID_RE = /^[A-Za-z0-9_.-]+$/
 const PRUNED_SUMMARY_SUFFIX = '.summary.json'
@@ -797,8 +797,14 @@ export class JsonJournalWriter {
 
   async appendSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): Promise<JournalEvent> { return this.appendSseEventNow(eventName, payload, meta) }
 
-  /** Writes stay synchronous so frames land in order; a durable frame settles only after its fsync, so callers publish it durable. */
+  stageSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): StagedJournalEvent { return this.stage(eventName, payload, meta) }
+
   private async appendSseEventNow(eventName: string, payload: unknown, meta: JournalEventMeta = {}, terminal?: boolean, createdAt?: number): Promise<JournalEvent> {
+    return await this.stage(eventName, payload, meta, terminal, createdAt).written
+  }
+
+  /** Writes stay synchronous so frames land in order; a durable frame settles only after its fsync, so callers publish it durable. */
+  private stage(eventName: string, payload: unknown, meta: JournalEventMeta = {}, terminal?: boolean, createdAt?: number): StagedJournalEvent {
     if (this.closed) throw new Error('run journal writer is closed')
     const name = eventName.trim()
     if (!name) throw new Error('event_name is required')
@@ -817,8 +823,7 @@ export class JsonJournalWriter {
     // Every frame waits for earlier fsyncs, so appends settle (and callers publish) in append order.
     const settled = this.syncs
     if (RELAY_CLOSE_EVENTS.has(name)) this.closeHandle()
-    await settled
-    return event
+    return { event, written: settled.then(() => event) }
   }
 
   /** Detach the fd now so the next append reopens; close it once queued fsyncs finish. */
