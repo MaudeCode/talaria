@@ -352,8 +352,9 @@ export class CompletionDrain {
     // Live events retain the existing admission deferral on home errors.
     const ledgerHome = str(evt.reconciliation_profile_home || evt.ledger_profile_home)
     if (ledgerHome && (!home || canonicalHome(ledgerHome) !== canonicalHome(home))) return false
-    // TAL-3132: an exit the Agent consumed or a duplicate still ends the work's Talk check-ins.
-    this.followTalk(sid, owner.profile ?? 'default', processId, evt)
+    // TAL-3132: an exit the Agent consumed or a duplicate still ends the work's Talk check-ins. A profile whose home no longer
+    // resolves has none: Talk keys its work by that home.
+    if (home) this.followTalk(sid, owner.profile ?? 'default', processId, evt)
     if (evt.reconciliation_profile_home && completionAccepted(owner, completionKey(home, evt))) return true
     if (evt.consumed === true) return true
     // TAL-933 (Agent `should_surface_notification`): a subagent's own process notices stay out of the parent chat unless

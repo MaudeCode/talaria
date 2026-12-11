@@ -666,7 +666,10 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       background.refresh(sessionId, profile)
       completions.wake()
       // TAL-3132: work a spoken turn started keeps checking in after that turn ends, under the Agent's own record ids.
-      if (spokenIds?.length) void background.trackSpoken(sessionId, profile, spokenIds).then((work) => { for (const { task_id, title } of work) talkCheckins.start(sessionId, profile ?? 'default', task_id, title) })
+      if (spokenIds?.length) {
+        void background.trackSpoken(sessionId, profile, spokenIds).then((work) => { for (const { task_id, title } of work) talkCheckins.start(sessionId, profile ?? 'default', task_id, title) })
+          .catch((error: unknown) => { log(`[webui] WARNING: spoken background work for ${sessionId} not tracked: ${(error as Error).message}`) })
+      }
     },
     profileDeleting: (profile) => profiles.isDeleting(profile),
     updateInProgress: () => deps.updates.blocksNewWork(),
