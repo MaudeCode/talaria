@@ -12,6 +12,7 @@ SettingsResponse
   providerQuotaThresholds: nil
   agentApprovals: nil
   compressionPrepareAhead: nil
+  xSearchProvider: nil
   autoTitleTiming: nil
   autoTitleRefreshEvery: nil
   autoApplyUpdates: nil

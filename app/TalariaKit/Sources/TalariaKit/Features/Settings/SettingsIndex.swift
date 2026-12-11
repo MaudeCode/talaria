@@ -84,6 +84,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
     case systemSendFeedback = "settings-system-send-feedback"
     case systemFeedbackOnScreenshot = "settings-system-feedback-on-screenshot"
     case providersManageProviders = "settings-providers-providers"
+    case toolsXSearchProvider = "settings-tools-x-search-provider"
     case toolsAgentApprovals = "settings-tools-agent-approvals"
     case profilesList = "settings-profile-row-"
     case profilesNewProfile = "settings-profiles-new-profile"
@@ -328,6 +329,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
         case .systemSendFeedback: .init(category: .system, section: "Feedback", title: "Send feedback", scope: .server)
         case .systemFeedbackOnScreenshot: .init(category: .system, section: "Feedback", title: "Feedback on screenshot", scope: .device)
         case .providersManageProviders: .init(category: .providers, section: "Providers", title: "Providers", scope: .profile)
+        case .toolsXSearchProvider: .init(category: .tools, section: "X search", title: "Credential source", scope: .profile)
         case .toolsAgentApprovals: .init(category: .tools, section: "Approvals", title: "Agents can approve other chats' commands", scope: .profile)
         case .profilesList: .init(category: .profiles, section: "Profiles", title: "Profiles", scope: .server)
         case .profilesNewProfile: .init(category: .profiles, section: "Profiles", title: "New profile", scope: .server)

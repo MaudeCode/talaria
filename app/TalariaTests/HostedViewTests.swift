@@ -1022,7 +1022,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
             (.models, ["settings-chat-max-tokens", "settings-chat-compression-ahead"]),
             (.system, ["settings-chat-title-timing", "settings-chat-title-refresh", "settings-system-check-updates", "settings-system-auto-apply", "settings-system-continue-interrupted", "settings-system-summarize",
                         "settings-system-web-channel", "settings-system-agent-channel", "settings-system-ignore-agent"]),
-            (.tools, ["settings-tools-agent-approvals"])
+            (.tools, ["settings-tools-x-search-provider", "settings-tools-agent-approvals"])
         ]
         for (category, identifiers) in pages {
             let window = try await hostServerSettings(category, fixture: fixture)
@@ -1205,6 +1205,8 @@ final class SettingsPlacementHostedTests: XCTestCase {
             HostedAccessibility.identifier(of: $0) == "settings-tools-toolset-todo"
         }
         XCTAssertTrue(unavailable.accessibilityTraits.contains(.notEnabled))
+        XCTAssertNil(HostedAccessibility.element(in: window, identifier: SettingsIndex.toolsXSearchProvider.id),
+                     "Older servers that omit x_search_provider must hide the X search row")
     }
 
     func testToolsLetsAnUnavailableSavedToolsetBeTurnedOff() async throws {
