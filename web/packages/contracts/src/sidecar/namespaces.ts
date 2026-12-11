@@ -843,6 +843,11 @@ export const CHAT_METHODS = {
   'chat.prompt_cache': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), model: z.string().nullable(), model_provider: z.string().nullable(), base_url: z.string().optional() }), result: z.object(PromptCacheUsageFields) },
   /** TAL-255: second phase of `chat.compress`; `finalized: false` when the token is unknown or already expired. */
   'chat.compress_finalize': { params: z.object({ commit_token: z.string().min(1), committed: z.boolean() }), result: z.object({ finalized: z.boolean() }) },
+  /**
+   * TAL-3130: whether a plugin or consented shell hook in the profile handles `pre_llm_call`, which can withhold a prompt
+   * from every model (TAL-1885); the on-send title reads a sent message only when none does.
+   */
+  'chat.prompt_policy': { params: ProfileHomeParams, result: z.object({ pre_llm_call: z.boolean() }) },
   /** Archive only emits on_session_delete for the committed local transition; it never closes the Agent session. */
   'chat.session_open': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), reason: z.enum(['create', 'resume']) }), result: z.object({ ok: z.literal(true) }) },
   'chat.finalize_session': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), reason: z.enum(['clear', 'delete', 'archive']), lineage: z.array(z.string().min(1)).max(10_000).optional() }), result: z.object({ messages: z.array(z.string()) }) },

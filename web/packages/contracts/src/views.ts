@@ -1307,6 +1307,9 @@ export const KanbanPinnedBoardsSchema = z.array(z.string().regex(/^[a-z0-9][a-z0
 /** TAL-2513: which quota window the composer chip headlines. */
 export const QuotaChipWindowSchema = z.enum(['most_constrained', 'shortest', 'longest'])
 export type QuotaChipWindow = z.infer<typeof QuotaChipWindowSchema>
+/** TAL-3130: when a new chat is named: never, from the sent message, after the first reply, or from the message then refined after the reply. */
+export const AutoTitleTimingSchema = z.enum(['off', 'on_send', 'after_reply', 'both'])
+export type AutoTitleTiming = z.infer<typeof AutoTitleTimingSchema>
 /** TAL-2852: the Agent's voice conversation timing (`voice.*`, defaults from its `VOICE_DEFAULTS`) for both clients' Talk mode. */
 export const TalkTimingSchema = z.object({
   end_of_speech_ms: z.number().int().nonnegative().describe('Silence that ends a spoken turn, in milliseconds: fixed at 1200 by Talaria, independent of the Agent `voice` block.'),
@@ -1352,7 +1355,8 @@ export const SettingsSchema = z.looseObject({
   auth_disabled_acknowledged: z.boolean().optional(), webui_version: z.string().optional(), agent_version: z.string().optional(), update_channel: z.string().optional(), update_channels: z.array(WebUpdateChannelSchema).optional().describe('TAL-1569: the Web update channels this server offers, in display order.'), agent_update_channel: z.enum(['stable', 'experimental']).optional(), update_channel_version: NullableString.optional(),
   max_tokens: NullableNumber.optional(), max_tokens_effective: NullableNumber.optional(), max_tokens_fallback: NullableNumber.optional(),
   max_tokens_source: z.enum(['profile', 'agent', 'none']).optional().describe('TAL-2160, every settings read and save: where `max_tokens_effective` comes from: the profile\'s root `max_tokens`, the Agent\'s `agent.max_tokens`, or neither (no limit).'),
-  auto_title_refresh_available: z.boolean().optional().describe('TAL-2160, every settings read and save: title generation is on for the active profile, so `auto_title_refresh_every` can refresh generated titles.'),
+  auto_title_timing: AutoTitleTimingSchema.optional().describe('TAL-3130: when a new chat gets its generated title (default `both`): `on_send` names it from the sent message while the Agent replies, `after_reply` from the first exchange once the reply is done, `both` does the first and then refines it from the reply; `off` leaves the first-message title.'),
+  auto_title_refresh_available: z.boolean().optional().describe('TAL-2160, every settings read and save: title generation is on for the active profile, so `auto_title_timing` can name new chats and `auto_title_refresh_every` can refresh generated titles.'),
   sync_to_insights_available: z.boolean().optional().describe('TAL-2160, every settings read and save: a sidecar is running, so `sync_to_insights` can copy Web chats into the Agent\'s database. Changing `sync_to_insights` needs an owner session.'),
   pinned_sessions_limit_max: z.number().int().positive().optional().describe('TAL-2160, every settings read and save: the largest `pinned_sessions_limit` the server accepts; the smallest is 1.'),
   tts_engine: z.string().optional(), tts_voice: z.string().optional(),

@@ -69,7 +69,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
       [key('show_busy_placeholder_hint'), m.settings_label_busy_placeholder_hint], [key('transparent_stream_event_timestamps'), m.settings_label_transparent_stream_event_timestamps],
       [key('fade_text_effect'), m.settings_label_fade_text_effect], [key('show_tps'), m.settings_label_token_speed],
       [key('virtualize_transcript'), m.settings_label_virtualize_transcript], [key('session_endless_scroll'), m.settings_label_session_endless_scroll],
-      ['settingsAutoTitleRefresh', m.settings_label_auto_title_refresh],
+      ['settingsAutoTitleTiming', m.settings_label_auto_title_timing], ['settingsAutoTitleRefresh', m.settings_label_auto_title_refresh],
     ]),
   ]),
   // TAL-2145, TAL-2343: the sidebar's items are toggles on the drawing of the sidebar, in its order; its other rows follow in their own group.

@@ -85,6 +85,19 @@ struct ServerSettingsSections: View {
                     }
                 }
             case .titles:
+                // TAL-3130: when a new chat gets its generated title; the server decides each pass.
+                if let value = settings.autoTitleTiming, value != .other {
+                    SettingsPickerRow(
+                        title: SettingsIndex.systemNameNewChats.title, systemImage: "character.cursor.ibeam",
+                        selection: binding(\.autoTitleTiming, value, store.setAutoTitleTiming),
+                        accessibilityIdentifier: SettingsIndex.systemNameNewChats.id
+                    ) {
+                        Text("Off").tag(AutoTitleTiming.off)
+                        Text("When sent").tag(AutoTitleTiming.onSend)
+                        Text("After first reply").tag(AutoTitleTiming.afterReply)
+                        Text("When sent, then refine").tag(AutoTitleTiming.both)
+                    }
+                }
                 if let value = settings.autoTitleRefreshEvery {
                     SettingsPickerRow(
                         title: SettingsIndex.systemRefreshTitlesEvery.title, systemImage: "textformat",
@@ -229,6 +242,7 @@ struct ServerSettingsSections: View {
         case (.tools, .toolsAgentApprovals): available = settings?.agentApprovals != nil
         case (.limits, .modelsMaxTokens): available = settings?.hasMaxTokens == true
         case (.limits, .modelsPrepareCompressionAhead): available = settings?.compressionPrepareAhead != nil
+        case (.titles, .systemNameNewChats): available = settings?.autoTitleTiming.map { $0 != .other } ?? false
         case (.titles, .systemRefreshTitlesEvery): available = settings?.autoTitleRefreshEvery != nil
         case (.liveActivity, .liveActivitiesAndWidgetsCurrentCall): available = settings?.liveActivityCurrentTool != nil
         case (.titles, .systemActivityCallDetails): available = settings?.activityCallDetails != nil

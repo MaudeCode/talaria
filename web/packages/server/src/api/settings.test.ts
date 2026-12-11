@@ -1252,6 +1252,10 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     await post(s, '/api/settings', { quota_chip_window: 'most_constrained' })
   })
 
+  it('names new chats when sent, then refines them after the reply, by default (TAL-3130)', async () => {
+    expect((await json(await s.get('/api/settings'))).auto_title_timing).toBe('both')
+  })
+
   it('an available Agent snapshot, as the sidecar serialises it, loads as available (TAL-508)', async () => {
     // Asserted equal to `usage.account`'s output for a property-backed `available` in sidecar/tests/test_usage_account.py.
     const snapshot = AccountUsageSnapshotSchema.parse(JSON.parse(readFileSync(join(import.meta.dirname, '../../../../sidecar/tests/fixtures/usage_account_available.json'), 'utf8')))

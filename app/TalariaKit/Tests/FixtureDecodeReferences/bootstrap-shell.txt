@@ -65,6 +65,7 @@ SettingsResponse
   providerQuotaThresholds: nil
   agentApprovals: nil
   compressionPrepareAhead: nil
+  autoTitleTiming: nil
   autoTitleRefreshEvery: nil
   autoApplyUpdates: nil
   summarizeUpdatesAutomatically: nil

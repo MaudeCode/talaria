@@ -2897,6 +2897,15 @@ def register(registry) -> None:
             return {"redirected": False, "withdrawn": False, "reason": "not_running"}
         return steer_now(run.agent, pending, index)
 
+    @registry.method("chat.prompt_policy")
+    def prompt_policy_(ctx: CallContext, params: dict) -> dict:
+        """TAL-3130: whether a plugin or consented shell hook in the profile handles ``pre_llm_call``. One can withhold a
+        prompt from every model (TAL-1885), so the server titles a sent message before the turn only when none does."""
+        with agent_scope(profile_home_param(params)):
+            from hermes_cli import plugins
+
+            return {"pre_llm_call": bool(plugins.has_hook("pre_llm_call"))}
+
     @registry.method("chat.session_open", requires_agent=False)
     def session_open_(ctx: CallContext, params: dict) -> dict:
         session_id = str(params.get("session_id") or "").strip()

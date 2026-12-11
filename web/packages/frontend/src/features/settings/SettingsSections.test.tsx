@@ -138,7 +138,7 @@ const GROUPS: Record<string, [string, string][]> = {
   'chat/advanced': [
     ['Name the busy action in the composer', 'transcript-advanced'], ['Event timestamps', 'transcript-advanced'], ['Fade in streamed text', 'transcript-advanced'],
     ['Show tokens per second', 'transcript-advanced'], ['Render only visible messages (experimental)', 'transcript-advanced'], ['Load earlier messages while scrolling', 'transcript-advanced'],
-    ['Refresh chat titles', 'transcript-advanced'],
+    ['Name new chats', 'transcript-advanced'], ['Refresh chat titles', 'transcript-advanced'],
   ],
   navigation: [
     ['Density', 'sidebar'], ['Pinned chats shown', 'sidebar'], ['New-chat button per project', 'sidebar'],
@@ -170,7 +170,7 @@ it('keeps Chat to the composer drawing and at most 14 rows, with links that coun
   expect(page.querySelector('[data-group="composer"] [data-composer-preview]')).not.toBeNull()
   expect(page.querySelectorAll('[data-group] label').length + page.querySelectorAll('[data-group="more"] a').length).toBeLessThanOrEqual(14)
   expect(within(page).getByRole('link', { name: /Workspace panel/ })).toHaveTextContent('5 settings')
-  expect(within(page).getByRole('link', { name: /Advanced/ })).toHaveTextContent('7 settings')
+  expect(within(page).getByRole('link', { name: /Advanced/ })).toHaveTextContent('8 settings')
   expect(within(page).getByRole('link', { name: /Tool calls/ })).toHaveTextContent('9 settings')
   for (const name of ['Send with', 'While the agent is working', 'Activity display']) expect(within(page).getByRole('radiogroup', { name })).toBeInTheDocument()
   expect(within(page).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Enter', 'Ctrl Enter', 'Steer', 'Queue', 'Interrupt', 'Compact', 'Every step', 'Final answer only'])

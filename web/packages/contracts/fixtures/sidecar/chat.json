@@ -16,6 +16,12 @@
       "result": { "ok": true }
     }
   ],
+  "chat.prompt_policy": [
+    {
+      "params": { "profile_home": "<home>" },
+      "result": { "pre_llm_call": false }
+    }
+  ],
   "chat.finalize_session": [
     {
       "params": {

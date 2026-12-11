@@ -19,10 +19,10 @@ import type { SessionStore } from './store.js'
 import type { TalkCheckins } from './talk-checkins.js'
 import type { SessionGateReads, SessionService, TitleProvenance } from './service.js'
 import type { StateDbRead, StateDbSettlementRead } from './state-db.js'
-import { HttpFailure, markSessionTitleGenerated, refuseClosedClient, UNSAVED_REPLY } from './service.js'
+import { HttpFailure, markSessionTitleGenerated, refuseClosedClient, TENTATIVE_TITLE_KEY, UNSAVED_REPLY } from './service.js'
 import type { SessionEventBus } from './events.js'
 import { CONTENT_EVENTS, StreamRegistry, SessionChannels, type StreamChannel } from './streams.js'
-import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationSnapshotSchema, type ProviderPhase, type RateLimitWait, type RunStatus, type ApprovalAnswerer, type ApprovalInstructionOutcome, type ClarifyAnswers, type VaultPrompt, type PendingSteer, type SessionGoal, type SessionNotice, type SidecarResult, type SteerWithdrawn, type SteerWithdrawRequest, type SteerSendNowResponse } from '@maudecode/talaria-web-contracts'
+import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationSnapshotSchema, type ProviderPhase, type RateLimitWait, type RunStatus, type ApprovalAnswerer, type ApprovalInstructionOutcome, type ClarifyAnswers, type VaultPrompt, type PendingSteer, type SessionGoal, type SessionNotice, type SidecarResult, type SteerWithdrawn, type SteerWithdrawRequest, type SteerSendNowResponse, type AutoTitleTiming } from '@maudecode/talaria-web-contracts'
 import { connectorLogoUnread, startedProcessId, toolProgress } from './tool-display.js'
 import { catalogNames, connectorOperation, rememberCatalogNames } from '../tools/connectors.js'
 import { approvalExplanationMessages, approvalExplanationText } from './approval-explanation.js'
@@ -46,7 +46,7 @@ import { persistentStateChanges, persistentStateSnapshot } from './state-saved.j
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
 import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
-import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
+import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
 import { CHECKPOINT_STORE_BUSY_MESSAGE } from '../workspace/rollback.js'
 import type { WorkspaceRegistry } from '../workspace/workspaces.js'
@@ -152,6 +152,8 @@ export interface TurnRunnerDeps {
   language?: () => string
   /** `auto_title_refresh_every`: a generated title follows the latest exchange every N exchanges; 0 turns it off. */
   titleRefreshEvery?: () => number
+  /** TAL-3130: `auto_title_timing`, when a new chat gets its generated title; `both` when absent. */
+  autoTitleTiming?: () => AutoTitleTiming
   env?: Record<string, string | undefined>
   hermesHome?: string
   homeDisplay?: () => string
@@ -1020,6 +1022,15 @@ export class TurnRunner {
     }
     const notificationScope = { owner: str(s.extra.notification_owner) || 'local-owner', profile: s.profile ?? 'default' }
     const msgText = opts.msg
+    // TAL-3130: the on-send title runs beside the turn from here, never ahead of it; the post-reply title work and
+    // `stream_end` wait for it. Its frames stop once the turn ends any other way than `done`.
+    const titleTiming = deps.autoTitleTiming?.() ?? 'both'
+    const onSendTitle = titleTiming === 'on_send' || titleTiming === 'both'
+      ? this.onSendTitle(s, streamId, opts, titleTiming === 'on_send', put, () => !streamEnded && (outcome === null || outcome === 'done')).catch((error: unknown) => {
+        deps.log(`[webui] on-send title failed for ${sessionId}: ${(error as Error).message}`)
+        return null
+      })
+      : Promise.resolve(null)
     const history = async (): Promise<{ previousMessages: Message[]; previousContext: Message[]; apiHistory: Message[] }> => {
       // TAL-493: one state.db read builds the history and marks where this turn's own rows begin.
       const reading = deps.service().beginStateDbTurn(s)
@@ -1685,8 +1696,11 @@ export class TurnRunner {
         await this.startSteerFollowUp(sessionId, leftovers)
         await deps.syncUsage?.(s, usedModel || null)
       } catch (error) { logAfterOutcome(error) }
+      // TAL-3130: the on-send title settles first, so the post-reply pass refines what it wrote and never races it.
+      const sentTitle = await onSendTitle
+      const firstTitle = titleTiming === 'after_reply' || titleTiming === 'both' || (titleTiming === 'on_send' && sentTitle === null)
       // Title work and the goal judge run side by side; `stream_end` follows both, so their frames reach the stream.
-      for (const work of await Promise.allSettled([this.backgroundTitle(s, put), this.continueGoal(s, streamId, put)])) if (work.status === 'rejected') logAfterOutcome(work.reason)
+      for (const work of await Promise.allSettled([this.backgroundTitle(s, put, firstTitle), this.continueGoal(s, streamId, put)])) if (work.status === 'rejected') logAfterOutcome(work.reason)
       // TAL-2626: the usage sync above carries only a manual name. The Agent lets an automatic title fill only an
       // untitled state.db row, so this lowest-rank sync after the title work lands an automatic title no turn synced
       // (Sync to Insights turned on later, title generation off) and is refused wherever a title already landed.
@@ -1704,7 +1718,10 @@ export class TurnRunner {
       // TAL-2313: a failure after this worker published its outcome is a diagnostic; a published `done` still closes.
       if (outcome !== null) {
         logAfterOutcome(error)
-        if (outcome === 'done') await put('stream_end', { session_id: sessionId })
+        if (outcome === 'done') {
+          await onSendTitle
+          await put('stream_end', { session_id: sessionId })
+        }
         return
       }
       timing?.fail(error)
@@ -2147,11 +2164,11 @@ export class TurnRunner {
   // ── title ────────────────────────────────────────────────────────────────
 
   /** Python `_generate_llm_session_title_via_aux`: aux-route statuses (`llm_aux`, `llm_aux_retry`, `llm_*_aux`). */
-  private async llmTitle(s: Session, userText: string, assistantText: string): Promise<{ title: string; status: string; rawPreview: string }> {
+  private async llmTitle(s: Session, userText: string, assistantText: string, warm = true): Promise<{ title: string; status: string; rawPreview: string }> {
     const sidecar = this.deps.sidecar()
     if (!sidecar) return { title: '', status: 'llm_error_aux', rawPreview: '' }
     const service = this.deps.service()
-    await service.deps.warmSessionModelRepair?.(s.profile)
+    if (warm) await service.deps.warmSessionModelRepair?.(s.profile)
     const [model, provider] = service.turnModel(s)
     const [qa, prompts] = titlePrompts(userText, assistantText)
     const source = [...s.messages, ...s.context_messages, ...await service.stateDbRows(s)]
@@ -2257,30 +2274,86 @@ export class TurnRunner {
    */
   async titleClaimed(s: Session): Promise<void> {
     if (!looksLikeDefaultCliTitle({ title: s.title, source_tag: s.source_tag, raw_source: s.raw_source, session_source: s.session_source, source_label: s.source_label })) return
-    await this.backgroundTitle(s, () => Promise.resolve()).catch((error: unknown) => { this.deps.log(`[webui] imported session title failed for ${s.session_id}: ${(error as Error).message}`) })
+    await this.backgroundTitle(s, () => Promise.resolve(), (this.deps.autoTitleTiming?.() ?? 'both') !== 'off').catch((error: unknown) => { this.deps.log(`[webui] imported session title failed for ${s.session_id}: ${(error as Error).message}`) })
   }
 
-  /** Python `_run_background_title_update` (spawned only when `_background_title_generation_inputs` is eligible). */
-  private async backgroundTitle(s: Session, emit: (event: string, data: Record<string, unknown>) => Promise<void>): Promise<void> {
-    // TAL-1881: a title can quote the prompt, so its frames mask it like session responses do.
+  /**
+   * A title job's frames. TAL-1881: a title can quote the prompt, so they mask it like session responses do; Python
+   * `_put_title_status`: empty reason/title/raw_preview keys are omitted.
+   */
+  private titleFrames(sessionId: string, emit: (event: string, data: Record<string, unknown>) => Promise<void>): { put: (event: string, data: Record<string, unknown>) => Promise<void>; status: (status: string, reason?: string, title?: string, rawPreview?: string) => Promise<void> } {
     const put = (event: string, data: Record<string, unknown>): Promise<void> => {
       const masked = { ...data }
       for (const key of ['title', 'raw_preview']) if (typeof data[key] === 'string') masked[key] = redactString(data[key], this.deps.redactEnabled())
       return emit(event, masked)
     }
+    const status = async (status: string, reason = '', title = '', rawPreview = ''): Promise<void> => {
+      await put('title_status', { session_id: sessionId, status, ...(reason ? { reason } : {}), ...(title ? { title } : {}), ...(rawPreview ? { raw_preview: rawPreview } : {}) })
+    }
+    return { put, status }
+  }
+
+  /**
+   * TAL-3130: names a new chat from the message just sent while the Agent replies (`auto_title_timing` `on_send` or
+   * `both`). It reads only a first message no `pre_llm_call` hook can withhold (TAL-1885): with one loaded, or when the
+   * sidecar cannot say, the post-reply pass titles the chat instead. A rename meanwhile wins. `final` (`on_send`) marks
+   * the title generated, so no post-reply pass follows; otherwise the title is saved as tentative and the post-reply
+   * pass refines it, on this turn or, when this one fails, the next. Resolves to the title it wrote, else null. Frames
+   * go out only while `open()` holds; the saved title and sidebar event do regardless.
+   */
+  private async onSendTitle(s: Session, streamId: string, opts: StartTurnOptions, final: boolean, emit: (event: string, data: Record<string, unknown>) => Promise<void>, open: () => boolean): Promise<string | null> {
     const sessionId = s.session_id
+    const placeholder = str(s.title).trim()
+    const unnamed = (title: string, session: Session): boolean => ['Untitled', 'New Chat', ''].includes(title) || title === titleFrom([{ role: 'user', content: opts.msg }], '') || title === titleFrom(session.messages, '')
+    // The turn's own checkpointed row aside, nothing was said before: this message opens the chat.
+    const earlier = s.messages.filter((m) => m._turn_id !== streamId)
+    if (opts.ephemeral || s.manual_title || s.llm_title_generated || countExchanges(earlier) > 0 || !unnamed(placeholder, s)) return null
+    const [userText] = await titleExchange(this.deps.blobs, sessionId, sentMessageSnippets({ role: 'user', content: opts.msg, attachments: opts.attachments ?? [] }))
+    const sidecar = this.deps.sidecar()
+    if (!userText || !sidecar) return null
+    const cfg = await this.deps.profileConfig?.(s.profile ?? null)
+    if (!cfg || !titleGenerationEnabled(cfg)) return null
+    const policy = await sidecar.call('chat.prompt_policy', { profile_home: this.deps.profileHome(s.profile) }).catch(() => null)
+    if (policy?.pre_llm_call !== false) return null
+    // Runs beside the Agent's first call, so it leaves provider discovery to admission's background warm.
+    const { title: next, status: llmStatus, rawPreview } = await this.llmTitle(s, userText, '', false)
+    if (!next) return null
+    let current: Session
+    try { current = await this.deps.store.get(sessionId) } catch { return null }
+    const effective = str(current.title).trim()
+    if (current.manual_title || current.llm_title_generated || !unnamed(effective, current) || (await this.deps.service().isReadOnly(current))) return null
+    current.title = next
+    if (final) markSessionTitleGenerated(current)
+    else current.extra[TENTATIVE_TITLE_KEY] = next
+    await this.deps.store.save(current, { touchUpdatedAt: false })
+    // A tentative title is `derived` in state.db, so the refined one still replaces it there (TAL-2588, TAL-2631).
+    await this.deps.syncTitle?.(current, final ? 'llm' : 'derived')
+    this.deps.events.publish('title', { profile: current.profile, sessionId })
+    if (open()) {
+      const { put, status } = this.titleFrames(sessionId, emit)
+      await status(llmStatus, llmStatus, next, rawPreview)
+      if (open()) await put('title', { session_id: sessionId, title: next })
+    }
+    return next
+  }
+
+  /**
+   * Python `_run_background_title_update` (spawned only when `_background_title_generation_inputs` is eligible).
+   * TAL-3130: without `firstTitle` only the adaptive refresh runs; a tentative on-send title is refined like a placeholder.
+   */
+  private async backgroundTitle(s: Session, emit: (event: string, data: Record<string, unknown>) => Promise<void>, firstTitle: boolean): Promise<void> {
+    const sessionId = s.session_id
+    const { put, status } = this.titleFrames(sessionId, emit)
     const placeholder = str(s.title).trim()
     const invalidExisting = looksInvalidGeneratedTitle(s.title)
     // A claimed CLI session still carrying its default `<Source> Session` title is retitled like a new chat (TAL-256).
     const defaultTitle = (session: Session): boolean => looksLikeDefaultCliTitle({ title: session.title, source_tag: session.source_tag, raw_source: session.raw_source, session_source: session.session_source, source_label: session.source_label })
-    const eligible = ['Untitled', 'New Chat', ''].includes(placeholder) || placeholder === titleFrom(s.messages, '') || invalidExisting || defaultTitle(s)
+    const sentTitle = str(s.extra[TENTATIVE_TITLE_KEY])
+    const tentative = (title: string): boolean => Boolean(sentTitle) && title === sentTitle
+    const eligible = ['Untitled', 'New Chat', ''].includes(placeholder) || placeholder === titleFrom(s.messages, '') || tentative(placeholder) || invalidExisting || defaultTitle(s)
     const [userText, assistantText] = await titleExchange(this.deps.blobs, sessionId, firstExchangeSnippets(s.messages))
-    // Python `_put_title_status`: empty reason/title/raw_preview keys are omitted.
-    const status = async (status: string, reason = '', title = '', rawPreview = ''): Promise<void> => {
-      await put('title_status', { session_id: sessionId, status, ...(reason ? { reason } : {}), ...(title ? { title } : {}), ...(rawPreview ? { raw_preview: rawPreview } : {}) })
-    }
     // Python ran the adaptive refresh only when the first-title job was not eligible.
-    if (!eligible || (s.llm_title_generated && !invalidExisting) || !userText || !assistantText) { await this.refreshTitle(s, put, status); return }
+    if (!firstTitle || !eligible || (s.llm_title_generated && !invalidExisting) || !userText || !assistantText) { await this.refreshTitle(s, put, status); return }
     if (s.manual_title) { (await status('skipped', 'manual_title', placeholder)); return }
     // A missing config.yaml reads as `{}` (enabled); an unreadable one cannot confirm the user has not opted out.
     const cfg = await this.deps.profileConfig?.(s.profile ?? null)
@@ -2291,6 +2364,8 @@ export class TurnRunner {
     if (llmStatus === 'read_only') { (await status('skipped', 'read_only', placeholder)); return }
     let next = generated.title
     let source = llmStatus
+    // TAL-3130: a failed refinement keeps the on-send model title, which becomes final, over a local summary.
+    if (!next && tentative(placeholder)) { next = sentTitle; source = 'on_send' }
     if (!next) {
       const fallback = fallbackTitleFromExchange(userText, assistantText)
       if (fallback && !isGenericFallbackTitle(fallback)) { next = fallback; source = 'fallback' }
@@ -2306,9 +2381,10 @@ export class TurnRunner {
     let effective = str(current.title).trim()
     let wrote = false
     if (next) {
-      const stillAuto = effective === placeholder || ['Untitled', 'New Chat', ''].includes(effective) || effective === titleFrom(current.messages, '') || looksInvalidGeneratedTitle(current.title) || defaultTitle(current)
+      const stillAuto = effective === placeholder || ['Untitled', 'New Chat', ''].includes(effective) || effective === titleFrom(current.messages, '') || tentative(effective) || looksInvalidGeneratedTitle(current.title) || defaultTitle(current)
       if (current.manual_title || !stillAuto) { (await status('skipped', 'manual_title', effective)); return }
-      if (next !== effective) {
+      // A refinement that matches the on-send title still makes it final.
+      if (next !== effective || tentative(effective)) {
         current.title = next
         markSessionTitleGenerated(current)
         await this.deps.store.save(current, { touchUpdatedAt: false })

@@ -184,7 +184,7 @@ final class ServerSettingsStoreTests: XCTestCase {
     }
 
     private enum Choice: CaseIterable {
-        case approval, channel, maximum, noLimit, botName, continueChats, toolLookups, callDetails, currentCall, thinkingSound
+        case approval, channel, maximum, noLimit, botName, continueChats, toolLookups, callDetails, currentCall, thinkingSound, titleTiming
         var key: String {
             switch self {
             case .botName: "bot_name"
@@ -196,6 +196,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .approval: "agent_approvals"
             case .channel: "update_channel"
             case .maximum, .noLimit: "max_tokens"
+            case .titleTiming: "auto_title_timing"
             }
         }
         var chosen: JSONValue {
@@ -204,6 +205,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .continueChats, .toolLookups: .bool(true)
             case .approval, .callDetails, .currentCall, .thinkingSound: .bool(false)
             case .channel: .string("nightly")
+            case .titleTiming: .string("on_send")
             case .maximum: .number(4096)
             case .noLimit: .null
             }
@@ -219,6 +221,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .thinkingSound: .bool(store.settings?.talkThinkingSound ?? true)
             case .approval: .bool(store.settings?.agentApprovals ?? false)
             case .channel: .string(store.settings?.updateChannel ?? "")
+            case .titleTiming: .string(store.settings?.autoTitleTiming?.rawValue ?? "")
             case .maximum, .noLimit: store.settings?.maxTokens.map { .number(Double($0)) } ?? .null
             }
         }
@@ -233,6 +236,7 @@ final class ServerSettingsStoreTests: XCTestCase {
             case .thinkingSound: store.setTalkThinkingSound(false)
             case .approval: store.setAgentApprovals(false)
             case .channel: store.setUpdateChannel("nightly")
+            case .titleTiming: store.setAutoTitleTiming(.onSend)
             case .maximum: store.setMaxTokensText("4096")!
             case .noLimit: store.setMaxTokensText("")!
             }
@@ -342,10 +346,15 @@ final class ServerSettingsStoreTests: XCTestCase {
     }
 
     func testSettingsDecodeAllMissingNullAndFutureFieldsTolerantly() throws {
-        let full = #"{"agent_approvals":false,"compression_prepare_ahead":true,"max_tokens":null,"auto_title_refresh_every":"20","check_for_updates":true,"auto_apply_updates":false,"summarize_updates_automatically":true,"update_channel":"nightly","update_channels":["experimental","stable","nightly"],"agent_update_channel":"experimental","ignore_agent_updates":false,"continue_interrupted_chats":true,"future":{}}"#
+        let full = #"{"agent_approvals":false,"compression_prepare_ahead":true,"max_tokens":null,"auto_title_timing":"after_reply","auto_title_refresh_every":"20","check_for_updates":true,"auto_apply_updates":false,"summarize_updates_automatically":true,"update_channel":"nightly","update_channels":["experimental","stable","nightly"],"agent_update_channel":"experimental","ignore_agent_updates":false,"continue_interrupted_chats":true,"future":{}}"#
         let settings = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(full.utf8))
         XCTAssertEqual(settings.agentApprovals, false)
         XCTAssertEqual(settings.compressionPrepareAhead, true)
+        XCTAssertEqual(settings.autoTitleTiming, .afterReply)
+        // TAL-3130: a timing a newer server adds reads as the fallback, and a wrong JSON type fails the validated response.
+        let future = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"auto_title_timing":"on_idle"}"#.utf8))
+        XCTAssertEqual(future.autoTitleTiming, .other)
+        XCTAssertThrowsError(try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(#"{"auto_title_timing":1}"#.utf8)))
         XCTAssertEqual(settings.autoTitleRefreshEvery, "20")
         XCTAssertEqual(settings.checkForUpdates, true)
         XCTAssertEqual(settings.autoApplyUpdates, false)

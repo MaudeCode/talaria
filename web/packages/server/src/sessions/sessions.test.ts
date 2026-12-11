@@ -4821,16 +4821,20 @@ describe('runtime seams from review round 10', () => {
 
   it('a generated title syncs to state.db as a model title, and a local summary as derived (TAL-2588)', async () => {
     sidecar.respond('chat.start', (params) => ({ status: 'completed', messages: [...(params.conversation_history as Json[]), { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Run chown on the volume.' }], final_response: 'Run chown on the volume.', error: null, failed: false, partial: false, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '', usage: { prompt_tokens: 1, completion_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: {}, model: 'm', provider: 'p', compressed: false, agent_session_id: 'x', token_sent: true, pending_steer: '', live_tool_calls: [] }))
-    const titled = async (aux: () => { model: string; text: string; usage: null }): Promise<Json | undefined> => {
+    const titled = async (aux: () => { model: string; text: string; usage: null }): Promise<Json[]> => {
       sidecar.respond('aux.complete', aux)
       const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
       await runTurn(s, sid, 'fix the docker volume permissions', { query: '&replay=1' })
-      return synced.find((params) => params.session_id === sid)
+      return synced.filter((params) => params.session_id === sid)
     }
     await s.deps.settings.save({ sync_to_insights: true })
     try {
-      expect(await titled(() => { throw new Error('no aux model') })).toMatchObject({ title: 'fix docker volume permissions', manual: false, title_source: 'derived' })
-      expect(await titled(() => ({ model: 'aux', text: 'Docker volume permissions', usage: null }))).toMatchObject({ title: 'Docker volume permissions', manual: false, title_source: 'llm' })
+      expect((await titled(() => { throw new Error('no aux model') }))[0]).toMatchObject({ title: 'fix docker volume permissions', manual: false, title_source: 'derived' })
+      // TAL-3130: the title named at send is tentative, so it syncs as derived and the refined model title replaces it.
+      expect((await titled(() => ({ model: 'aux', text: 'Docker volume permissions', usage: null }))).slice(0, 2)).toMatchObject([
+        { title: 'Docker volume permissions', manual: false, title_source: 'derived' },
+        { title: 'Docker volume permissions', manual: false, title_source: 'llm' },
+      ])
     } finally {
       await s.deps.settings.save({ sync_to_insights: false })
     }
@@ -4895,9 +4899,9 @@ describe('runtime seams from review round 10', () => {
       expect(usageSynced).toHaveLength(1)
       expect(usageSynced[0]).toMatchObject({ session_id: sid, message_count: 2 })
       expect(usageSynced[0]).not.toHaveProperty('title')
-      // The generated title lands first; the trailing lowest-rank fill cannot replace it.
+      // The tentative title named at send (TAL-3130), then the generated title over it; the trailing lowest-rank fill cannot replace it.
       const generated = { title: 'Docker volume permissions', manual: false }
-      expect(titleSyncs(sid)).toEqual([{ ...generated, title_source: 'llm' }, { ...generated, title_source: 'derived' }])
+      expect(titleSyncs(sid)).toEqual([{ ...generated, title_source: 'derived' }, { ...generated, title_source: 'llm' }, { ...generated, title_source: 'derived' }])
       await turn(titledEarlier, 'and the log directory?')
       expect(usageSynced.at(-1)).not.toHaveProperty('title')
       expect(titleSyncs(titledEarlier)).toEqual([{ ...generated, title_source: 'derived' }])
@@ -4907,7 +4911,7 @@ describe('runtime seams from review round 10', () => {
       await turn(sid, 'and the volume owner?')
       turns.deps.titleRefreshEvery = refreshEvery
       const refreshed = { title: 'Docker volumes', manual: false }
-      expect(titleSyncs(sid).slice(2)).toEqual([{ ...refreshed, title_source: 'llm', replace_automatic: true }, { ...refreshed, title_source: 'derived' }])
+      expect(titleSyncs(sid).slice(3)).toEqual([{ ...refreshed, title_source: 'llm', replace_automatic: true }, { ...refreshed, title_source: 'derived' }])
       await post(s, '/api/session/rename', { session_id: sid, title: 'Volume fix' })
       await turn(sid, 'and the log directory?')
       expect(usageSynced.at(-1)).toMatchObject({ session_id: sid, title: 'Volume fix' })

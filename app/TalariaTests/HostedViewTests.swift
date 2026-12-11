@@ -1020,7 +1020,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
         let fixture = try FixtureApp(for: self)
         let pages: [(SettingsCategory, [String])] = [
             (.models, ["settings-chat-max-tokens", "settings-chat-compression-ahead"]),
-            (.system, ["settings-chat-title-refresh", "settings-system-check-updates", "settings-system-auto-apply", "settings-system-continue-interrupted", "settings-system-summarize",
+            (.system, ["settings-chat-title-timing", "settings-chat-title-refresh", "settings-system-check-updates", "settings-system-auto-apply", "settings-system-continue-interrupted", "settings-system-summarize",
                         "settings-system-web-channel", "settings-system-agent-channel", "settings-system-ignore-agent"]),
             (.tools, ["settings-tools-agent-approvals"])
         ]
@@ -1054,7 +1054,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
         await settleSettingsFixture(in: window)
         let order = [SettingsIndex.systemCheckForUpdates, .systemApplyWebUpdatesAutomatically, .systemWebChannel, .systemAgentChannel,
                      .systemIgnoreAgentUpdates, .systemSummarizeUpdates, .systemContinueInterruptedChats,
-                     .systemRefreshTitlesEvery, .systemScreen].map(\.id)
+                     .systemNameNewChats, .systemRefreshTitlesEvery, .systemScreen].map(\.id)
         var tops: [String: CGFloat] = [:]
         let shown = await awaitCondition {
             for element in HostedAccessibility.elements(in: window) {

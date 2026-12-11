@@ -18,6 +18,8 @@ describe('a prompt a pre_llm_call hook withheld', () => {
   let respond: (params: SidecarParams<'chat.start'>) => SidecarResultInput<'chat.start'>
   const sidecar = new FakeSidecar()
   sidecar.respond('chat.start', (params) => respond(params))
+  // The profile carries the vetoing hook, so the sidecar reports it and no title is asked for before the Agent's decision (TAL-3130).
+  sidecar.respond('chat.prompt_policy', () => ({ pre_llm_call: true }))
   beforeAll(async () => { s = await bootTestServer({ sidecar }) })
   afterAll(() => s.close())
 

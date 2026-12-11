@@ -33,6 +33,8 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
 
     public internal(set) var agentApprovals: Bool?
     public internal(set) var compressionPrepareAhead: Bool?
+    /// TAL-3130: when a new chat gets its generated title; nil from an older server.
+    public internal(set) var autoTitleTiming: AutoTitleTiming?
     public internal(set) var autoTitleRefreshEvery: String?
     public internal(set) var autoApplyUpdates: Bool?
     public internal(set) var summarizeUpdatesAutomatically: Bool?
@@ -55,7 +57,7 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
     public internal(set) var talkThinkingSound: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case agentApprovals, compressionPrepareAhead, autoTitleRefreshEvery, autoApplyUpdates
+        case agentApprovals, compressionPrepareAhead, autoTitleTiming, autoTitleRefreshEvery, autoApplyUpdates
         case summarizeUpdatesAutomatically, updateChannel, agentUpdateChannel, ignoreAgentUpdates, updateChannels, continueInterruptedChats
         case activityCallDetails, liveActivityCurrentTool
         case botName
@@ -75,6 +77,7 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         agentApprovals = try? container.decodeIfPresent(Bool.self, forKey: .agentApprovals)
         compressionPrepareAhead = try? container.decodeIfPresent(Bool.self, forKey: .compressionPrepareAhead)
+        autoTitleTiming = try container.decodeIfPresent(AutoTitleTiming.self, forKey: .autoTitleTiming)
         autoTitleRefreshEvery = container.decodeLossyStringIfPresent(forKey: .autoTitleRefreshEvery)
         autoApplyUpdates = container.decodeLossyBoolIfPresent(forKey: .autoApplyUpdates)
         summarizeUpdatesAutomatically = container.decodeLossyBoolIfPresent(forKey: .summarizeUpdatesAutomatically)
@@ -103,6 +106,12 @@ public struct SettingsResponse: Decodable, Equatable, Sendable {
         talk = try? container.decodeIfPresent(TalkTiming.self, forKey: .talk)
         talkThinkingSound = container.decodeLossyBoolIfPresent(forKey: .talkThinkingSound)
     }
+}
+
+/// TAL-3130: `SettingsSchema.auto_title_timing`. A value a newer server adds reads as `other`, which no picker offers.
+public enum AutoTitleTiming: String, Encodable, Hashable, Sendable, DecodingFallback {
+    case off, onSend = "on_send", afterReply = "after_reply", both, other
+    public static var fallback: Self { .other }
 }
 
 private struct SettingKey: CodingKey {

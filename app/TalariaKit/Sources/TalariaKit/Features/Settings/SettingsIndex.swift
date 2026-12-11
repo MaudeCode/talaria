@@ -77,6 +77,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
     case modelsFallbackModels = "settings-fallback-model"
     case modelsMaxTokens = "settings-chat-max-tokens"
     case modelsPrepareCompressionAhead = "settings-chat-compression-ahead"
+    case systemNameNewChats = "settings-chat-title-timing"
     case systemRefreshTitlesEvery = "settings-chat-title-refresh"
     case systemActivityCallDetails = "settings-system-activity-call-details"
     case systemScreen = "settings-system-screen"
@@ -320,6 +321,7 @@ public enum SettingsIndex: String, CaseIterable, Identifiable, Sendable {
         case .modelsFallbackModels: .init(category: .models, section: "Fallback models", title: "Fallback models", scope: .profile)
         case .modelsMaxTokens: .init(category: .models, section: "Limits", title: "Max tokens", scope: .profile)
         case .modelsPrepareCompressionAhead: .init(category: .models, section: "Limits", title: "Prepare compression ahead", scope: .profile)
+        case .systemNameNewChats: .init(category: .system, section: "Server behavior", title: "Name new chats", scope: .server)
         case .systemRefreshTitlesEvery: .init(category: .system, section: "Server behavior", title: "Refresh titles every", scope: .server)
         case .systemActivityCallDetails: .init(category: .system, section: "Server behavior", title: "Tool call details in Live Activities and alerts", scope: .server)
         case .systemScreen: .init(category: .system, section: "Server behavior", title: "Agent screen in chats", scope: .device)

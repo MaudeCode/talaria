@@ -717,6 +717,8 @@ and `POST /api/skills/lock` answers 409 without writing.
 Talaria generates session titles on the server and syncs them through `state_db.sync_title`.
 A rename or explicit regenerate lands with `user` provenance, a model title with `llm`, and a
 local fallback summary with `derived`, so a later model title still replaces the summary.
+A title from the sent message that the post-reply pass will refine (`auto_title_timing: both`)
+also lands as `derived`, so the refined `llm` title replaces it.
 The Agent refuses an automatic title over one of equal rank, so an adaptive refresh
 (`auto_title_refresh_every`) sends `replace_automatic`: the sidecar replaces an untitled,
 `derived` or `llm` title and keeps it at `llm`, and leaves a `user` title alone.
