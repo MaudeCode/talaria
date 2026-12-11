@@ -1513,6 +1513,7 @@ async def probe_secure(home):
 
 
 def probe_recovery(home, peer, env):
+    from contextlib import closing
     import sqlite3
     ids = {}
     async def first(desc, proc):
@@ -1527,7 +1528,7 @@ def probe_recovery(home, peer, env):
                 "session_id": ids["safe"], "submission_id": "queued", "text": "RECOVER_QUEUED"}}))
             deadline = time.monotonic() + 20
             while True:
-                with sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True) as db:
+                with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
                     row = db.execute("SELECT status FROM session_admissions WHERE request_id='queued'").fetchone()
                 if row and row[0] == "queued":
                     break
@@ -1536,53 +1537,56 @@ def probe_recovery(home, peer, env):
             proc.kill()
             await asyncio.to_thread(proc.wait, 10)
 
-    async def recovered():
-        sidecar = SidecarProcess(home)
+    async def recovered(sidecar):
         def call(name, action="snapshot", **params):
             return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": ids[name], "action": action, **params})
-        try:
-            deadline = time.monotonic() + 40
-            while True:
-                safe = await asyncio.to_thread(call, "safe")
-                if safe["state"] == "attached" and not safe["snapshot"]["pending"]:
-                    break
-                assert time.monotonic() < deadline, safe
-                await asyncio.sleep(POLL_SECONDS)
-            assert "RECOVERY_ACK_RECOVER_QUEUED" in json.dumps(safe["snapshot"]["messages"]), safe
-            unknown = await asyncio.to_thread(call, "unknown")
-            assert unknown["state"] == "attached", unknown
-            pending = unknown["snapshot"]["pending"]
-            assert [p["status"] for p in pending] == ["unknown", "queued"], pending
-            lost = pending[0]
-            refused = await asyncio.to_thread(call, "unknown", "discard", admission_id=lost["admission_id"],
-                                              execution_generation=lost["execution_generation"] + 1)
-            assert refused["state"] == "refused", refused
-            assert (await asyncio.to_thread(call, "unknown"))["snapshot"]["pending"][0]["status"] == "unknown"
-            resolved = await asyncio.to_thread(call, "unknown", "discard", admission_id=lost["admission_id"],
-                                               execution_generation=lost["execution_generation"])
-            assert resolved["state"] == "attached", resolved
-            while True:
-                final = await asyncio.to_thread(call, "unknown")
-                if not final["snapshot"]["pending"]:
-                    break
-                assert time.monotonic() < deadline, final
-                await asyncio.sleep(POLL_SECONDS)
-            assert "RECOVERY_ACK_AFTER_UNKNOWN" in json.dumps(final["snapshot"]["messages"]), final
-        finally:
-            sidecar.close()
+        deadline = time.monotonic() + 40
+        while True:
+            safe = await asyncio.to_thread(call, "safe")
+            if safe["state"] == "attached" and not safe["snapshot"]["pending"]:
+                break
+            assert time.monotonic() < deadline, safe
+            await asyncio.sleep(POLL_SECONDS)
+        assert "RECOVERY_ACK_RECOVER_QUEUED" in json.dumps(safe["snapshot"]["messages"]), safe
+        unknown = await asyncio.to_thread(call, "unknown")
+        assert unknown["state"] == "attached", unknown
+        pending = unknown["snapshot"]["pending"]
+        assert [p["status"] for p in pending] == ["unknown", "queued"], pending
+        lost = pending[0]
+        refused = await asyncio.to_thread(call, "unknown", "discard", admission_id=lost["admission_id"],
+                                          execution_generation=lost["execution_generation"] + 1)
+        assert refused["state"] == "refused", refused
+        assert (await asyncio.to_thread(call, "unknown"))["snapshot"]["pending"][0]["status"] == "unknown"
+        resolved = await asyncio.to_thread(call, "unknown", "discard", admission_id=lost["admission_id"],
+                                           execution_generation=lost["execution_generation"])
+        assert resolved["state"] == "attached", resolved
+        while True:
+            final = await asyncio.to_thread(call, "unknown")
+            if not final["snapshot"]["pending"]:
+                break
+            assert time.monotonic() < deadline, final
+            await asyncio.sleep(POLL_SECONDS)
+        assert "RECOVERY_ACK_AFTER_UNKNOWN" in json.dumps(final["snapshot"]["messages"]), final
 
     with daemon(agent, home, env, barrier=True) as (proc, desc):
         asyncio.run(first(desc, proc))
-    with daemon(agent, home, env, barrier=False):
-        asyncio.run(recovered())
-    with daemon(agent, home, env, barrier=False):
-        sidecar = SidecarProcess(home)
-        try:
-            for sid in ids.values():
-                snapshot = sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "snapshot"})
-                assert snapshot["state"] == "attached" and snapshot["snapshot"]["pending"] == [], snapshot
-        finally:
-            sidecar.close()
+    peer.release.set()
+    sidecar = SidecarProcess(home)
+    try:
+        with daemon(agent, home, env, barrier=False):
+            asyncio.run(recovered(sidecar))
+    finally:
+        sidecar.close()
+    # Verify durable terminal admission rows directly in state.db rather than booting a third daemon and second sidecar
+    # solely to re-check empty pending queues (TAL-3147).
+    with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
+        admissions = {request_id: (status, outcome)
+                      for request_id, status, outcome in db.execute("SELECT request_id, status, outcome FROM session_admissions")}
+    assert admissions == {
+        "started": ("terminal", "interrupted"),
+        "follower": ("terminal", "completed"),
+        "queued": ("terminal", "completed"),
+    }, admissions
     texts = [next((m.get("content") for m in reversed(body.get("messages", [])) if m["role"] == "user"), "") for body in peer.requests]
     for text in ("BLOCK_STARTED", "RECOVER_QUEUED", "AFTER_UNKNOWN"):
         assert texts.count(text) == 1, texts
