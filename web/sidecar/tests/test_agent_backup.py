@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import io
 import os
+import shutil
 import sqlite3
 import stat
 import threading
@@ -282,3 +283,39 @@ def test_native_restore_refuses_before_live_files_change(hermes_home, tmp_path, 
             lock.close()
     assert config.read_bytes() == outside.read_bytes() == original
     assert not recovery.exists()
+
+
+# agent-shim: pre-retired-profile-restore
+@requires_agent
+@pytest.mark.parametrize("record", ["retired-profile", "live-profile-record"])
+def test_native_restore_honours_profile_delete_records(hermes_home, record) -> None:
+    """A profile deleted or renamed here comes back from the archive past the Agent's retired-home guard, and an archived
+    delete record never retires a profile live here or reserves ``profiles/.deleted`` as a profile home."""
+    _synthetic_root(hermes_home)
+    records = hermes_home / "profiles" / ".deleted"
+    state = hermes_home / "webui"
+    folder = state / ".cache" / "agent-restores" / "one"
+    folder.mkdir(parents=True, mode=0o700)
+    incoming = folder / "incoming.zip"
+    with zipfile.ZipFile(incoming, "w") as archive:
+        archive.writestr("config.yaml", "model: {}\n")
+        if record == "retired-profile":
+            archive.writestr("profiles/work/config.yaml", "model:\n  default: work/restored\n")
+        else:
+            archive.writestr("profiles/.deleted/work", "deleted\n")
+            archive.writestr("profiles/.deleted/gone", "deleted\n")
+    if record == "retired-profile":
+        shutil.rmtree(hermes_home / "profiles" / "work")
+        records.mkdir()
+        (records / "work").write_bytes(b"deleted\n")
+    proc = SidecarProcess(hermes_home)
+    try:
+        reply, _ = proc.call("backup.restore", {"scope": "agent_home", "profile_home": str(hermes_home), "input": str(incoming),
+                                              "output": str(folder / "recovery.zip"), "state_dir": str(state)}, timeout=120)
+    finally:
+        proc.close()
+    assert reply.get("result", {}).get("status") == "restored", reply
+    if record == "retired-profile":
+        assert (hermes_home / "profiles" / "work" / "config.yaml").read_text() == "model:\n  default: work/restored\n"
+    else:
+        assert sorted(os.listdir(records)) == ["gone"]

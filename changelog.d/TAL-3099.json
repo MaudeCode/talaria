@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Restoring an Agent backup works on Hermes Agent v1.0.1, brings back profiles deleted or renamed since the backup, and no longer retires a live profile from an archived delete record.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
