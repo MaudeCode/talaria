@@ -12,8 +12,9 @@ import { CONTEXT_USAGE_FIELDS, Session, contextUsage, sharePath, stripSidebarHea
 import type { SessionStore } from './store.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { AGENT_STORAGE_OK, CANONICAL_READ_ONLY_REASON, OWNERSHIP_UNAVAILABLE_REASON, isCliSessionRow, isCliSessionRowVisible, LIST_CLI_ROW_RULES, normalizeAgentSessionSource, type StateDbSessionSource } from './state-db.js'
-import { MESSAGING_SOURCES, sourceKind, type SourceKind } from './source-kind.js'
-import { OUTSIDE_SOURCE_SETTING_KEYS, type AgentStorage, type SidebarGroup, type SidebarGroupKind } from '@maudecode/talaria-web-contracts'
+import { customSourceId, isBuiltinSidebarSourceId, MESSAGING_SOURCES, sourceKind, type SourceKind } from './source-kind.js'
+import { BUILTIN_SIDEBAR_SOURCE_BY_ID, BUILTIN_SIDEBAR_SOURCES } from '../settings.js'
+import { CUSTOM_SIDEBAR_SOURCE_ID_RE, type AgentStorage, type CustomSidebarSourceId, type OutsideSourceSettingKey, type SidebarGroup, type SidebarGroupKind, type SidebarSourceDisplayMode, type SidebarSourceId } from '@maudecode/talaria-web-contracts'
 import { labelForModel } from '../providers/catalog.js'
 
 export type Row = Record<string, unknown>
@@ -309,7 +310,7 @@ export const SIDEBAR_SESSION_RESPONSE_FIELDS = new Set([
   'worktree_path', 'worktree_branch', 'parent_session_id', 'parent_title', 'parent_source', 'relationship_type', 'pre_compression_snapshot', '_lineage_root_id',
   '_lineage_tip_id', '_compression_segment_count', '_lineage_collapsed_count', '_parent_lineage_root_id', '_parent_lineage_tip_id', '_cross_surface_child_session',
   'match_type', 'match_preview', 'read_only', 'read_only_reason', 'can_branch', 'can_pin', 'can_archive', 'can_delete', 'can_rename', 'can_move', 'can_duplicate', 'can_share', 'gateway_routing', 'share_url',
-  'execution_mode', 'sidebar_parent_session_id', 'sidebar_children', 'sidebar_source', 'visibility_setting',
+  'execution_mode', 'sidebar_parent_session_id', 'sidebar_children', 'sidebar_source', 'visibility_setting', 'source_display_id',
 ])
 
 /**
@@ -365,6 +366,8 @@ export interface ListParams {
   showCronSessions: boolean
   showWebhookSessions: boolean
   showKanbanSessions: boolean
+  /** TAL-3120: per-source display modes (`hidden`, `grouped`, `inline`) keyed by canonical outside-source id. */
+  sourceDisplay?: Readonly<Record<string, SidebarSourceDisplayMode>>
   sidebarSource: 'webui' | 'cli' | null
   /** TAL-2478: the rows of one project, or `none` for rows without one; a nested row files in its parent's project. */
   projectId?: string | null
@@ -532,42 +535,84 @@ export function sidebarHosts(rows: Row[], profilesMatch: ListParams['profilesMat
   return hosts
 }
 
-type OutsideSourceSetting = (typeof OUTSIDE_SOURCE_SETTING_KEYS)[number]
-
-/** TAL-2159: the setting whose switch lists `kind`, each switch exactly its own kinds. A Talaria chat has none; a subagent with no known parent files under Terminal and desktop apps. */
-function outsideSourceSetting(kind: SourceKind): OutsideSourceSetting | null {
+/**
+ * TAL-3120: single chokepoint mapping any row (or a subagent's resolved ancestor) to `null` (Talaria WebUI chat) or its
+ * canonical outside-source id (`'cli' | 'claude_code' | 'messaging' | 'cron' | 'webhook' | 'kanban' | 'source:<raw>'`).
+ */
+export function outsideSourceKey(row: Row): SidebarSourceId | null {
+  const kind = sourceKind(row)
   switch (kind) {
     case 'webui': return null
-    case 'claude_code': return 'show_claude_code_sessions'
-    case 'messaging': return 'show_messaging_sessions'
-    case 'cron': return 'show_cron_sessions'
-    case 'webhook': return 'show_webhook_sessions'
-    case 'kanban': return 'show_kanban_sessions'
-    case 'cli': case 'api': case 'other': case 'subagent': return 'show_cli_sessions'
+    case 'claude_code': return 'claude_code'
+    case 'messaging': return 'messaging'
+    case 'cron': return 'cron'
+    case 'webhook': return 'webhook'
+    case 'kanban': return 'kanban'
+    case 'cli':
+    case 'api':
+    case 'subagent': return 'cli'
+    case 'other': {
+      const raw = [row.raw_source, row.source_tag, row.source, row.session_source]
+        .map((v) => str(v).trim().toLowerCase())
+        .find((v) => Boolean(v) && v !== 'other')
+      return customSourceId(raw) ?? 'cli'
+    }
   }
 }
 
-const switchOn = (setting: OutsideSourceSetting, p: ListParams): boolean => ({
-  show_cli_sessions: p.showCliSessions, show_claude_code_sessions: p.showClaudeCodeSessions, show_messaging_sessions: p.showMessagingSessions,
-  show_cron_sessions: p.showCronSessions, show_webhook_sessions: p.showWebhookSessions, show_kanban_sessions: p.showKanbanSessions,
-})[setting]
+type BuiltinListSwitchParams = Pick<ListParams, 'showCliSessions' | 'showClaudeCodeSessions' | 'showMessagingSessions' | 'showCronSessions' | 'showWebhookSessions' | 'showKanbanSessions' | 'sourceDisplay'>
+
+function builtinSwitchOn(id: keyof typeof BUILTIN_SIDEBAR_SOURCE_BY_ID, p: BuiltinListSwitchParams): boolean {
+  switch (id) {
+    case 'cli': return p.showCliSessions
+    case 'claude_code': return p.showClaudeCodeSessions
+    case 'messaging': return p.showMessagingSessions
+    case 'cron': return p.showCronSessions
+    case 'webhook': return p.showWebhookSessions
+    case 'kanban': return p.showKanbanSessions
+  }
+}
+
+/** TAL-3120: effective display mode for `sourceId` under `params` (custom sources default to `'grouped'`). */
+export function effectiveListSourceMode(sourceId: SidebarSourceId, params: BuiltinListSwitchParams): SidebarSourceDisplayMode {
+  if (params.sourceDisplay && sourceId in params.sourceDisplay) return params.sourceDisplay[sourceId]!
+  if (isBuiltinSidebarSourceId(sourceId)) {
+    return builtinSwitchOn(sourceId, params) ? BUILTIN_SIDEBAR_SOURCE_BY_ID[sourceId].defaultShownMode : 'hidden'
+  }
+  return 'grouped'
+}
+
+/** TAL-3120: the sidebar group id a `'grouped'` outside source files under (`cron` -> `'scheduled'`, `webhook` -> `'webhook'`). */
+export function sidebarGroupForSource(sourceId: SidebarSourceId): SidebarGroupKind {
+  return isBuiltinSidebarSourceId(sourceId) ? BUILTIN_SIDEBAR_SOURCE_BY_ID[sourceId].groupKind : sourceId
+}
+
+/** TAL-3120: canonical English group caption for a `'grouped'` outside source. */
+export function sidebarGroupTitleForSource(sourceId: SidebarSourceId): string {
+  if (isBuiltinSidebarSourceId(sourceId)) return BUILTIN_SIDEBAR_SOURCE_BY_ID[sourceId].groupTitle
+  return normalizeAgentSessionSource(sourceId.slice('source:'.length)).source_label
+}
+
+function legacyVisibilitySetting(sourceId: SidebarSourceId | null): OutsideSourceSettingKey | null {
+  return sourceId && isBuiltinSidebarSourceId(sourceId) ? BUILTIN_SIDEBAR_SOURCE_BY_ID[sourceId].legacySetting : null
+}
 
 /**
  * TAL-1863: stamps every row's `sidebar_source`, the one verdict the counts, the request filter and the client's tabs
  * read. `rows` is the whole set before the archive filter and cap, so a subagent files with an archived or capped parent;
  * a parent outside it answers through the chain end's `parent_source`, and with neither the subagent keeps its own tab.
- * TAL-2159: the same chain end decides whether the row is listed at all: its source's switch, so a subagent follows its
- * parent. A chat Web created through the owner is listed whatever its source (TAL-1040). `visibility_setting` names that
- * switch, so a client hides the row at once while the user turns it off.
+ * TAL-2159, TAL-3120: the same chain end resolves `source_display_id` via `outsideSourceKey`, drops `'hidden'` rows,
+ * and stamps `source_display_id` alongside legacy `visibility_setting` (kept for the 6 built-ins). A chat Web created
+ * through the owner is listed whatever its source (TAL-1040).
  */
 function withSidebarSources(rows: Row[], params: ListParams): Row[] {
   const ends = sidebarChainEnds(rows, params.profilesMatch)
   return rows.flatMap((row) => {
     const end = ends.get(row) ?? row
     const decider = isSubagentListRow(end) && end.parent_source ? normalizeAgentSessionSource(end.parent_source) : end
-    const setting = isWebDiagnosticRow(row, params.webDiagnosticIds) ? null : outsideSourceSetting(sourceKind(decider))
-    if (setting && !switchOn(setting, params)) return []
-    return [{ ...row, sidebar_source: isCliSessionForSettings(decider) ? 'cli' : 'webui', visibility_setting: setting }]
+    const sourceId = isWebDiagnosticRow(row, params.webDiagnosticIds) ? null : outsideSourceKey(decider)
+    if (sourceId && effectiveListSourceMode(sourceId, params) === 'hidden') return []
+    return [{ ...row, sidebar_source: isCliSessionForSettings(decider) ? 'cli' : 'webui', visibility_setting: legacyVisibilitySetting(sourceId), source_display_id: sourceId }]
   })
 }
 
@@ -747,13 +792,14 @@ function keepLatestMessagingSessionPerSource(rows: Row[], opts: { showPrevious: 
 
 export const CLI_VISIBLE_SESSION_CAP = 20
 
-/** Python `_cap_recent_cli_sessions`, per kind (TAL-2159): the newest `cap` terminal and desktop rows, and as many Claude Code rows. */
-export function capRecentCliSessions(rows: Row[], cap = CLI_VISIBLE_SESSION_CAP): Row[] {
+/** Python `_cap_recent_cli_sessions`, per kind (TAL-2159): the newest `cap` inline terminal/desktop rows, and as many inline Claude Code rows. Grouped sources keep their own bounded window (TAL-3120). */
+export function capRecentCliSessions(rows: Row[], cap = CLI_VISIBLE_SESSION_CAP, sourceDisplay?: Readonly<Record<string, SidebarSourceDisplayMode>>): Row[] {
   if (cap <= 0) return rows
   const seen = new Map<SourceKind, number>()
   return rows.filter((r) => {
     const kind = sourceKind(r)
     if (kind !== 'cli' && kind !== 'claude_code') return true
+    if (sourceDisplay?.[kind] === 'grouped') return true
     const n = (seen.get(kind) ?? 0) + 1
     seen.set(kind, n)
     return n <= cap
@@ -813,6 +859,10 @@ export interface ListPayload {
   active_profile: string
   other_profile_count: number
   settings: Record<string, boolean>
+  /** TAL-3120: resolved per-source display map used by `sessionListResponse` to assign `sidebar_group`. */
+  source_display?: Readonly<Record<string, SidebarSourceDisplayMode>>
+  /** TAL-3120: per-source truncation flags (`'cron'`, `'webhook'`, `'cli'`, `'source:<raw>'`, etc.) for collapsible groups. */
+  truncated_sources?: ReadonlySet<string>
 }
 
 /** Python `_build_session_list_cache_payload`; of its orphaned-sidecar prunes only the imported one (#3238) applies. */
@@ -877,8 +927,8 @@ export async function buildSessionListPayload(store: SessionStore, params: ListP
   const dedupeOpts = { showPrevious: params.showPreviousMessagingSessions, identity, isPreCompressionSnapshotId }
   let archivedScoped = keepLatestMessagingSessionPerSource([...scoped], dedupeOpts)
   let visibleScoped = keepLatestMessagingSessionPerSource(scoped.filter((r) => !r.archived), dedupeOpts)
-  archivedScoped = capRecentCliSessions(archivedScoped)
-  visibleScoped = capRecentCliSessions(visibleScoped)
+  archivedScoped = capRecentCliSessions(archivedScoped, CLI_VISIBLE_SESSION_CAP, params.sourceDisplay)
+  visibleScoped = capRecentCliSessions(visibleScoped, CLI_VISIBLE_SESSION_CAP, params.sourceDisplay)
   if (params.visibleOnly) {
     // A Web-created diagnostic chat exists from creation, like a worktree chat, even before its first turn ran.
     const visible = (r: Row): boolean => sessionHasServerVisibleMessages(r) || isWebDiagnosticRow(r, params.webDiagnosticIds)
@@ -910,6 +960,10 @@ export async function buildSessionListPayload(store: SessionStore, params: ListP
   const listed = result.map((r): Row => { const host = hosts.get(str(r.session_id)); return host ? { ...r, sidebar_parent_session_id: host.session_id, project_id: host.project_id ?? null } : { ...r, sidebar_parent_session_id: null } })
   // TAL-2478: a nested row carries its host's project, so the project filter keeps or drops them together.
   const project = params.projectId?.trim() || null
+  const resolvedSourceDisplay: Record<string, SidebarSourceDisplayMode> = { ...params.sourceDisplay }
+  for (const spec of BUILTIN_SIDEBAR_SOURCES) {
+    if (!(spec.id in resolvedSourceDisplay)) resolvedSourceDisplay[spec.id] = effectiveListSourceMode(spec.id, params)
+  }
   return {
     sessions: project === 'none' ? listed.filter((r) => !r.project_id) : project ? listed.filter((r) => str(r.project_id) === project) : listed,
     has_unprojected: listed.some((r) => !r.project_id),
@@ -931,6 +985,8 @@ export async function buildSessionListPayload(store: SessionStore, params: ListP
     all_profiles: params.allProfiles,
     active_profile: params.activeProfile,
     other_profile_count: otherProfileCount,
+    source_display: resolvedSourceDisplay,
+    truncated_sources: truncated,
     settings: {
       show_cli_sessions: params.showCliSessions,
       show_messaging_sessions: params.showMessagingSessions,
@@ -988,14 +1044,24 @@ export function overlayRuntimeRows(rows: Row[], overlay: RuntimeOverlay): Row[] 
   return out.sort(compareSessionRows)
 }
 
-const SIDEBAR_GROUP_TITLES: Record<SidebarGroupKind, string> = { pinned: 'Pinned', recent: 'Recents', scheduled: 'Scheduled sessions', webhook: 'Webhook sessions' }
-
 /**
  * TAL-1534: the sidebar group the canonical order (pinned first) files a row under; an archived row is in none.
- * TAL-1639: a cron or webhook row, pinned or archived, is in its own group, as `scheduled_session_count` counts it.
+ * TAL-1639, TAL-3120: a row whose outside source is `'grouped'` (pinned or archived) files under its collapsible group;
+ * `'inline'` outside sources and WebUI rows file under `'pinned'` / `'recent'`.
  */
-function sidebarGroup(row: Row): SidebarGroupKind | null {
-  return automatedSidebarGroup(sourceKind(row)) ?? (row.archived ? null : row.pinned ? 'pinned' : 'recent')
+function sidebarGroup(row: Row, sourceDisplay?: Readonly<Record<string, SidebarSourceDisplayMode>>): SidebarGroupKind | null {
+  const sourceId = 'source_display_id' in row
+    ? (row.source_display_id as SidebarSourceId | null)
+    : outsideSourceKey(row)
+  if (sourceId !== null) {
+    const mode = sourceDisplay && sourceId in sourceDisplay
+      ? sourceDisplay[sourceId]!
+      : isBuiltinSidebarSourceId(sourceId)
+        ? BUILTIN_SIDEBAR_SOURCE_BY_ID[sourceId].defaultShownMode
+        : 'grouped'
+    if (mode === 'grouped') return sidebarGroupForSource(sourceId)
+  }
+  return row.archived ? null : row.pinned ? 'pinned' : 'recent'
 }
 
 /** TAL-1639: the group a cron or webhook row files under, pinned or archived; null for every other source. */
@@ -1003,9 +1069,53 @@ function automatedSidebarGroup(kind: SourceKind): 'scheduled' | 'webhook' | null
   return kind === 'cron' ? 'scheduled' : kind === 'webhook' ? 'webhook' : null
 }
 
+/**
+ * TAL-1534, TAL-3120: build the ordered `sidebar_groups` array from listed rows (`GET /api/sessions` and sidebar-filtered
+ * `GET /api/sessions/search`). `'pinned'` and `'recent'` come first, then grouped built-ins in canonical order, then
+ * grouped custom sources sorted alphabetically by title.
+ */
+export function buildSidebarGroups(sessions: readonly Row[], truncatedSources?: ReadonlySet<string>): SidebarGroup[] {
+  const groups: SidebarGroup[] = []
+  if (sessions.some((r) => r.sidebar_group === 'pinned')) groups.push({ kind: 'pinned', title: 'Pinned' })
+  if (sessions.some((r) => r.sidebar_group === 'recent')) groups.push({ kind: 'recent', title: 'Recents' })
+  for (const spec of BUILTIN_SIDEBAR_SOURCES) {
+    const count = sessions.filter((r) => r.sidebar_group === spec.groupKind).length
+    if (count > 0) {
+      groups.push({
+        kind: spec.groupKind,
+        title: spec.groupTitle,
+        collapsible: true,
+        count,
+        truncated: Boolean(truncatedSources?.has(spec.id)),
+        source_id: spec.id,
+      })
+    }
+  }
+  const customCounts = new Map<CustomSidebarSourceId, number>()
+  for (const row of sessions) {
+    const kind = row.sidebar_group
+    if (typeof kind === 'string' && CUSTOM_SIDEBAR_SOURCE_ID_RE.test(kind)) {
+      const id = kind as CustomSidebarSourceId
+      customCounts.set(id, (customCounts.get(id) ?? 0) + 1)
+    }
+  }
+  const customGroups: SidebarGroup[] = [...customCounts.entries()]
+    .map(([id, count]): SidebarGroup => ({
+      kind: id,
+      title: sidebarGroupTitleForSource(id),
+      collapsible: true,
+      count,
+      truncated: Boolean(truncatedSources?.has(id)),
+      source_id: id,
+    }))
+    .sort((a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }) || a.kind.localeCompare(b.kind))
+  groups.push(...customGroups)
+  return groups
+}
+
 type SidebarRowLabels = (row: Row) => { workspace_name: string | null; project_name?: string | null }
 
-function sidebarSessionResponseItem(row: Row, redactEnabled: boolean, attention: Row | null, activeStreamIds: ReadonlySet<string>, labels: SidebarRowLabels): Row {
+function sidebarSessionResponseItem(row: Row, redactEnabled: boolean, attention: Row | null, activeStreamIds: ReadonlySet<string>, labels: SidebarRowLabels, sourceDisplay?: Readonly<Record<string, SidebarSourceDisplayMode>>): Row {
   const item: Row = {}
   for (const [k, v] of Object.entries(row)) if (SIDEBAR_SESSION_RESPONSE_FIELDS.has(k)) item[k] = v
   Object.assign(item, labels(row))
@@ -1014,7 +1124,7 @@ function sidebarSessionResponseItem(row: Row, redactEnabled: boolean, attention:
   // Python reconciles stale stream state before serialising (#2157): a dead stream id is not exposed as active.
   withSessionWireFlags(item, activeStreamIds)
   item.attention = attention
-  item.sidebar_group = sidebarGroup(row)
+  item.sidebar_group = sidebarGroup(row, sourceDisplay)
   return item
 }
 
@@ -1066,10 +1176,10 @@ export function serverTz(date = new Date()): string {
 export function sessionListResponse(payload: ListPayload, overlay: RuntimeOverlay, redactEnabled: boolean, now: number, labels: SidebarRowLabels, detailedRows = false): { body: ListResponse; etag: string } {
   const runtimeRows = withSidebarChildren(overlayRuntimeRows(payload.sessions, overlay))
   const sessions = runtimeRows.map((r) => {
-    const item = sidebarSessionResponseItem(r, redactEnabled, overlay.attention(str(r.session_id)), overlay.activeStreamIds, labels)
+    const item = sidebarSessionResponseItem(r, redactEnabled, overlay.attention(str(r.session_id)), overlay.activeStreamIds, labels, payload.source_display)
     return detailedRows ? { ...item, meta: sidebarRowMeta(r, payload.all_profiles) } : item
   })
-  const references = payload.sidebar_reference_sessions.map((r) => ({ ...sidebarSessionResponseItem(r, redactEnabled, overlay.attention(str(r.session_id)), overlay.activeStreamIds, labels), _sidebar_reference_only: true }))
+  const references = payload.sidebar_reference_sessions.map((r) => ({ ...sidebarSessionResponseItem(r, redactEnabled, overlay.attention(str(r.session_id)), overlay.activeStreamIds, labels, payload.source_display), _sidebar_reference_only: true }))
   const tz = serverTz()
   const body: ListResponse = {
     server_time: now,
@@ -1090,7 +1200,7 @@ export function sessionListResponse(payload: ListPayload, overlay: RuntimeOverla
     scheduled_sessions_truncated: payload.scheduled_sessions_truncated,
     webhook_session_count: payload.webhook_session_count,
     webhook_sessions_truncated: payload.webhook_sessions_truncated,
-    sidebar_groups: (Object.keys(SIDEBAR_GROUP_TITLES) as SidebarGroupKind[]).filter((kind) => sessions.some((r) => r.sidebar_group === kind)).map((kind) => ({ kind, title: SIDEBAR_GROUP_TITLES[kind] })),
+    sidebar_groups: buildSidebarGroups(sessions, payload.truncated_sources),
     agent_storage: payload.agent_storage,
     has_unprojected: payload.has_unprojected,
   }

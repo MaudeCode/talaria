@@ -1,0 +1,73 @@
+{
+  "sidebar_sources": [
+    {
+      "id": "cli",
+      "label": "Terminal and desktop apps",
+      "builtin": true,
+      "mode": "inline",
+      "session_count": 1,
+      "legacy_setting": "show_cli_sessions"
+    },
+    {
+      "id": "claude_code",
+      "label": "Claude Code",
+      "builtin": true,
+      "mode": "inline",
+      "session_count": 0,
+      "legacy_setting": "show_claude_code_sessions"
+    },
+    {
+      "id": "messaging",
+      "label": "Messaging apps",
+      "builtin": true,
+      "mode": "inline",
+      "session_count": 0,
+      "legacy_setting": "show_messaging_sessions"
+    },
+    {
+      "id": "cron",
+      "label": "Scheduled tasks",
+      "builtin": true,
+      "mode": "hidden",
+      "session_count": 0,
+      "legacy_setting": "show_cron_sessions"
+    },
+    {
+      "id": "webhook",
+      "label": "Webhooks",
+      "builtin": true,
+      "mode": "hidden",
+      "session_count": 0,
+      "legacy_setting": "show_webhook_sessions"
+    },
+    {
+      "id": "kanban",
+      "label": "Kanban",
+      "builtin": true,
+      "mode": "hidden",
+      "session_count": 0,
+      "legacy_setting": "show_kanban_sessions"
+    },
+    {
+      "id": "source:cowtail",
+      "label": "Cowtail",
+      "builtin": false,
+      "mode": "grouped",
+      "session_count": 2
+    }
+  ],
+  "sidebar_groups": [
+    {
+      "kind": "recent",
+      "title": "Recents"
+    },
+    {
+      "kind": "source:cowtail",
+      "title": "Cowtail",
+      "collapsible": true,
+      "count": 2,
+      "truncated": false,
+      "source_id": "source:cowtail"
+    }
+  ]
+}

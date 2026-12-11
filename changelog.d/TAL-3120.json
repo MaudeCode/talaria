@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Discover custom Agent chat sources and serve per-source hidden, grouped, or inline sidebar display settings.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

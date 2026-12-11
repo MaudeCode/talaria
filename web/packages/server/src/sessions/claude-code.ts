@@ -24,7 +24,7 @@ type Row = Record<string, unknown>
 interface Parsed { messages: Message[]; summaryTitle: string | null; firstTs: number | null; lastTs: number | null }
 interface Transcript { path: string; stamp: string; mtime: number }
 /** One walk's answer. `dirs` holds the signature of the root and of each project directory, taken before reading it. */
-interface Scan { files: Transcript[]; bySid: Map<string, Transcript>; dirs: Map<string, string | null> }
+interface Scan { files: Transcript[]; bySid: Map<string, Transcript>; dirs: Map<string, string | null>; truncated: boolean }
 
 /** The projects directory: the env override (`~` expanded), else `<home>/.claude/projects`. */
 export function claudeCodeProjectsDir(env: Record<string, string | undefined>, home: string): string {
@@ -222,11 +222,13 @@ export class ClaudeCodeSessionSource {
   private async walk(dir: string): Promise<Scan> {
     const dirs: Scan['dirs'] = new Map()
     // The cap keeps the newest transcripts, so a new conversation is never crowded out by older ones.
-    const files = (await discover(dir, dirs)).sort((a, b) => b.mtime - a.mtime).slice(0, MAX_FILES)
+    const discovered = (await discover(dir, dirs)).sort((a, b) => b.mtime - a.mtime)
+    const truncated = discovered.length > MAX_FILES
+    const files = discovered.slice(0, MAX_FILES)
     // Drop cache entries for transcripts that left the scan, so the cache stays bounded by it.
     const live = new Set(files.map((f) => f.path))
     for (const path of this.cache.keys()) if (!live.has(path)) this.cache.delete(path)
-    return { files, bySid: new Map(files.map((f) => [sessionId(f.path), f])), dirs }
+    return { files, bySid: new Map(files.map((f) => [sessionId(f.path), f])), dirs, truncated }
   }
 
   private parsed(file: Transcript): Promise<Parsed> {
@@ -253,14 +255,20 @@ export class ClaudeCodeSessionSource {
     return fresh && Object.assign(known, fresh)
   }
 
-  /** The sidebar rows, newest first: read-only external-agent sessions that belong to no Hermes profile. */
-  async rows(workspace: string): Promise<Row[]> {
+  /** The sidebar rows plus whether more transcripts existed past `MAX_FILES`. */
+  async read(workspace: string): Promise<{ rows: Row[]; truncated: boolean }> {
+    const scan = await this.scan()
     const rows: Row[] = []
-    for (const file of (await this.scan()).files) {
+    for (const file of scan.files) {
       const built = row(file, await this.parsed(file), workspace)
       if (built) rows.push(built)
     }
-    return rows.sort((a, b) => Number(b.last_message_at ?? 0) - Number(a.last_message_at ?? 0))
+    return { rows: rows.sort((a, b) => Number(b.last_message_at ?? 0) - Number(a.last_message_at ?? 0)), truncated: scan.truncated }
+  }
+
+  /** The sidebar rows, newest first: read-only external-agent sessions that belong to no Hermes profile. */
+  async rows(workspace: string): Promise<Row[]> {
+    return (await this.read(workspace)).rows
   }
 
   /** One id's sidebar row, or null when no scanned file has this id. */

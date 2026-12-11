@@ -577,3 +577,19 @@ it('pins the native handoff views and closes its request (TAL-2641)', async () =
   for (const invalid of [{ session_id: 's', action: 'request' }, { session_id: 's', action: 'request', platform: 'Tele gram' }, { session_id: 's', action: 'read', platform: 'telegram' }])
     expect(SessionHandoffRequestSchema.safeParse(invalid).success).toBe(false)
 })
+
+it('pins sidebar source settings and collapsible groups (TAL-3120)', async () => {
+  const { SettingsSchema, SidebarGroupSchema, SidebarSourceDisplayModeSchema, SidebarSourceSettingSchema, SessionRowSchema } = await import('./index.js')
+  const fixture = shared('fixtures/sidebar-sources.json') as { sidebar_sources: unknown[]; sidebar_groups: unknown[] }
+  expect(fixture.sidebar_sources.map((entry) => SidebarSourceSettingSchema.parse(entry))).toEqual(fixture.sidebar_sources)
+  expect(fixture.sidebar_groups.map((entry) => SidebarGroupSchema.parse(entry))).toEqual(fixture.sidebar_groups)
+  expect(SettingsSchema.parse({ sidebar_sources: fixture.sidebar_sources, sidebar_source_display: { cli: 'inline', 'source:cowtail': 'grouped' } }).sidebar_sources).toEqual(fixture.sidebar_sources)
+  expect(SidebarSourceDisplayModeSchema.safeParse('grouped').success).toBe(true)
+  expect(SidebarSourceDisplayModeSchema.safeParse('invalid').success).toBe(false)
+  expect(SidebarGroupSchema.safeParse({ kind: 'source:Bad Upper', title: 'Bad' }).success).toBe(false)
+  expect(SessionRowSchema.safeParse({
+    session_id: 'cowtail-1', title: 'Cowtail', is_streaming: false, source_kind: 'other', is_messaging_session: false, sort_ts: 1,
+    read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: false, can_share: true,
+    sidebar_group: 'source:cowtail', source_display_id: 'source:cowtail', visibility_setting: null,
+  }).success).toBe(true)
+})

@@ -34,7 +34,7 @@ import { loginHash, WebPushRequestError, type WebPushRequester } from '../sessio
 import { activitySummary } from '../sessions/notify/activity.js'
 import { requestBaseUrl } from './auth-raw.js'
 import { EscapeGrantExpired, type EscapeFence, type EscapeRequest } from '../workspace/escape.js'
-import type { Settings } from '../settings.js'
+import { BUILTIN_SIDEBAR_SOURCES, priorShownModeForBuiltin, resolveSidebarSourceDisplay, type Settings } from '../settings.js'
 import { projectBindings, type Project } from '../projects.js'
 import type { ProfileReach } from '../sessions/list.js'
 import { truthy } from '../config.js'
@@ -146,19 +146,30 @@ async function sidebarListParams(ctx: RequestContext, input: SessionsListQuery):
 export function sidebarListSelection(settings: Settings, input: SessionsListQuery, reach: ProfileReach): Parameters<RequestContext['deps']['sessions']['list']>[0] {
   const sidebarSourceRaw = (input.sidebar_source ?? '').trim().toLowerCase()
   const archivedOnly = truthy(input.archived_only)
+  const sourceDisplay = resolveSidebarSourceDisplay(settings)
+  for (const spec of BUILTIN_SIDEBAR_SOURCES) {
+    const rawQuery = input[spec.legacySetting]
+    if (rawQuery === undefined) continue
+    const currentMode = sourceDisplay[spec.id] ?? (Boolean(settings[spec.legacySetting]) ? spec.defaultShownMode : 'hidden')
+    const on = queryBool(rawQuery, currentMode !== 'hidden')
+    sourceDisplay[spec.id] = on
+      ? (currentMode !== 'hidden' ? currentMode : priorShownModeForBuiltin(settings, spec.id))
+      : 'hidden'
+  }
   return {
     allProfiles: reach === 'all',
     countOtherProfiles: reach === 'counted',
     includeArchived: archivedOnly || truthy(input.include_archived),
     archivedOnly,
     visibleOnly: true,
-    showCliSessions: queryBool(input.show_cli_sessions, Boolean(settings.show_cli_sessions)),
-    showClaudeCodeSessions: queryBool(input.show_claude_code_sessions, Boolean(settings.show_claude_code_sessions)),
-    showMessagingSessions: queryBool(input.show_messaging_sessions, Boolean(settings.show_messaging_sessions)),
+    showCliSessions: sourceDisplay.cli !== 'hidden',
+    showClaudeCodeSessions: sourceDisplay.claude_code !== 'hidden',
+    showMessagingSessions: sourceDisplay.messaging !== 'hidden',
     showPreviousMessagingSessions: Boolean(settings.show_previous_messaging_sessions),
-    showCronSessions: queryBool(input.show_cron_sessions, Boolean(settings.show_cron_sessions)),
-    showWebhookSessions: queryBool(input.show_webhook_sessions, Boolean(settings.show_webhook_sessions)),
-    showKanbanSessions: queryBool(input.show_kanban_sessions, Boolean(settings.show_kanban_sessions)),
+    showCronSessions: sourceDisplay.cron !== 'hidden',
+    showWebhookSessions: sourceDisplay.webhook !== 'hidden',
+    showKanbanSessions: sourceDisplay.kanban !== 'hidden',
+    sourceDisplay,
     sidebarSource: sidebarSourceRaw === 'webui' || sidebarSourceRaw === 'cli' ? sidebarSourceRaw : null,
     projectId: input.project_id?.trim() || null,
     archivedLimit: queryPositiveInt(input.archived_limit, null, 2000),
