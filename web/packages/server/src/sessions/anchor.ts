@@ -15,7 +15,7 @@ import type { Session } from './session.js'
 import { toolMessageForLimitedPayload } from './window.js'
 import { decidedEditDiff, toolArgs, toolEditDiff, toolGrouping, toolName } from './tool-display.js'
 import { ToolProgressSchema, type ToolProgress, type ToolEditDiff } from '@maudecode/talaria-web-contracts'
-import { turnFileChanges } from './file-changes.js'
+import { toolSucceeded, turnFileChanges } from './file-changes.js'
 import { turnSummary } from './turn-summary.js'
 import { displaySetting } from './display-settings.js'
 
@@ -493,7 +493,7 @@ export function buildTurnScene(turn: [Record<string, unknown>, number][], opts: 
   return {
     version: 'activity_scene_v1', activity_rows: rows, final_answer: finalAnswer, terminal_state: terminalState,
     expanded_by_default: worklogExpandedByDefault(terminalState, rows.length, { mustShow: rows.some((row) => Boolean(row.tool?.result_view?.outbound_draft ?? row.tool?.result_view?.proposal ?? row.tool?.result_view?.block ?? row.tool?.result_view?.terminal ?? (displaySetting('inline_tool_media') && row.tool?.result_view?.media?.length)) || Boolean(row.tool?.result_view?.rows && toolGrouping(row.tool.name).card)) }), turn_duration: anchorSceneMessageTurnDuration(last),
-    file_changes: turnFileChanges(rows), turn_summary: displaySetting('turn_summary') ? turnSummary(rows) : [],
+    file_changes: turnFileChanges(rows.filter(toolSucceeded)), turn_summary: displaySetting('turn_summary') ? turnSummary(rows) : [],
     ...(typeof last._final_phase_duration === 'number' ? { final_phase_duration: last._final_phase_duration } : {}),
   }
 }

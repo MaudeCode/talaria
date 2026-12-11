@@ -403,6 +403,9 @@ Expected behavior:
   replacing the final answer.
 - If a turn creates or edits workspace artifacts, the settled reply should not
   hide the fact that those artifacts exist or make them impossible to find.
+- The turn's `file_changes` list and its `files_changed` footer count include
+  only files from completed calls that returned a result without an error.
+  Failed and unanswered calls remain visible in the activity rows.
 - Reconnect, replay, session switching, cancel, interruption, and no-final
   terminal paths should preserve enough tool/artifact metadata to rebuild the
   same artifact handoff.
