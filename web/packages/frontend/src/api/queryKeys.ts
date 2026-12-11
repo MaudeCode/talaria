@@ -26,6 +26,11 @@ export const keys = {
   /** TAL-1647: a chat's own effort; the model fields refetch it when the chat's model changes. */
   reasoning: (sessionId: string | null | undefined, model: string | null | undefined, provider: string | null | undefined) => ['reasoning', sessionId ?? null, model ?? null, provider ?? null] as const,
   providers: ['providers'] as const,
+  /** TAL-3127: profile-scoped environment keys and secret settings, keyed per active profile and search query. */
+  envKeys: {
+    all: ['env-keys'] as const,
+    list: (profile: string | undefined, q = '') => ['env-keys', profile ?? '', q] as const,
+  },
   /** TAL-2854: the profile's speaking voice, and one ElevenLabs voice search per source and filters. */
   speechVoice: ['speech', 'voice'] as const,
   speechVoices: (query: object) => ['speech', 'voices', query] as const,

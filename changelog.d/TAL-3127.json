@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Manage profile environment keys and secret settings (including HERMES_PROXY_TOKEN and custom keys) in Web Settings.",
+      "highlight": true,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
