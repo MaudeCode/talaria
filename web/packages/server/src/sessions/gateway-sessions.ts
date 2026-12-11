@@ -38,7 +38,7 @@ import { CANONICAL_READ_ONLY_REASON, WEB_DIAGNOSTIC_REQUEST_PREFIX } from './sta
 import { toolProgress } from './tool-display.js'
 import { outsideWorkspace, pathCompletionItems, pathCompletionWord } from './path-completion.js'
 import { deriveTodoState, normalizeTodoSnapshot, type PlanProgress } from './todo.js'
-import { catalogNames, offeredMove, ownerConnection, settledConnection, type ConnectorMove } from '../tools/connectors.js'
+import { catalogNames, moveRequiresOwner, offeredMove, ownerConnection, settledConnection, type ConnectorMove } from '../tools/connectors.js'
 import type { OwnerCompletionRun } from './notify/alerts.js'
 import { AudioTagStream } from './audio-tags.js'
 
@@ -1423,11 +1423,12 @@ export class GatewaySessions {
    * One move on the owner's operation, rechecked against what it offers at dispatch. A lost acknowledgment is reconciled
    * by reading the same operation, never by resending: the move may have landed, and it may have carried credentials.
    */
-  async connectionMove(sid: string, epoch: number, opId: string, requested: ConnectorMove): Promise<ConnectorOperationView> {
+  async connectionMove(sid: string, epoch: number, opId: string, requested: ConnectorMove, serverOwner = false): Promise<ConnectorOperationView> {
     const target = await this.connectionTarget(sid)
     const view = await this.connectionRead(target, epoch, opId)
     const move = offeredMove(view, requested)
     if (!move) throw connectionRefused(null)
+    if (moveRequiresOwner(view, move) && !serverOwner) throw new HttpFailure(403, 'Only the server owner can approve or retry local connection changes.', { code: 'not_owner' })
     const fence = { op_id: opId, authority_epoch: epoch }
     const row = view.targets.find((candidate) => candidate.name === move.target)
     const result = await this.call(target, move.action === 'wake' ? { action: 'connection_wake', ...fence }

@@ -241,6 +241,25 @@ def _operation(home: Path, op_id: str):
     return operation
 
 
+def _requires_hosted(operation) -> bool:
+    """Fail closed: only a non-empty operation whose every target is non-hosted (``kind != 'connector'``) runs without hosted connectors."""
+    targets = getattr(operation, "targets", None)
+    if not isinstance(targets, (list, tuple)) or not targets:
+        return True
+    return any(
+        not isinstance(getattr(target, "kind", None), str) or not target.kind or target.kind == "connector"
+        for target in targets
+    )
+
+
+def _gated_operation(home: Path, op_id: str):
+    """Resolve the operation before checking hosted availability so non-hosted MCP operations still work when connectors are disabled."""
+    operation = _operation(home, op_id)
+    if _requires_hosted(operation) and not available():
+        raise RpcError("Connectors are not available.", condition="connectors_unavailable")
+    return operation
+
+
 def _launch_view(launch: object) -> dict | None:
     """What an MCP row will run or contact, as the Agent worded it for consent: its scrubbed line with key-shaped arguments
     masked too (the Agent shows a positional key), and env names, never values. None when the Agent sends no line or this one
@@ -366,7 +385,7 @@ def respond(home: Path, op_id: str, action: str, target: str | None, env: dict) 
     from tools.connectors.operation import IllegalTransition
     from tools.connectors.run import apply_answer, reissue
 
-    operation = _operation(home, op_id)
+    operation = _gated_operation(home, op_id)
     if operation.settled:
         raise RpcError("The connection operation has settled.", condition="operation_settled")
     row = operation.target(target) if target else None
@@ -492,17 +511,11 @@ def register(registry_) -> None:
             return connect(home, slug, account_id=params.get("nous_account_id"))
         return page(params, begin, creates_guest="nous_account_id" not in params)
 
-    def gated() -> None:
-        # Reads and moves on an operation pass the availability gate too, without creating an identity.
-        if not available():
-            raise RpcError("Connectors are not available.", condition="connectors_unavailable")
-
     @registry_.method("connectors.operation")
     def operation_(ctx: CallContext, params: dict) -> dict:
         home = profile_home_param(params)
         with scoped_home(home):
-            gated()
-            return operation_view(_operation(home, str(params.get("op_id") or "")))
+            return operation_view(_gated_operation(home, str(params.get("op_id") or "")))
 
     @registry_.method("connectors.respond")
     def respond_(ctx: CallContext, params: dict) -> dict:
@@ -515,5 +528,4 @@ def register(registry_) -> None:
         if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
             raise InvalidParams("env must map names to strings")
         with scoped_home(home):
-            gated()
             return respond(home, str(params.get("op_id") or ""), action, target if isinstance(target, str) else None, env)

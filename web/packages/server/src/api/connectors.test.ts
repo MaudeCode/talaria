@@ -337,3 +337,61 @@ describe('TAL-1507: native scheduled connector sign-in offers', () => {
     expect(claimCalls()).toBe(asked)
   })
 })
+
+describe('TAL-3102: owner authority for non-hosted connection moves', () => {
+  it('refuses MCP approve and retry from non-owners while allowing skip, continue, hosted retry, and owner moves', async () => {
+    const sidecar = new FakeSidecar()
+    const issuer = 'https://identity.invalid'
+    const t = await bootTestServer({
+      sidecar,
+      env: {
+        TALARIA_WEB_TRUSTED_AUTH_HEADER: 'X-Remote-User', TALARIA_WEB_GROUP_PROFILE_MAP: '{}',
+        TALARIA_WEB_OIDC_ISSUER: issuer, TALARIA_WEB_OIDC_CLIENT_ID: 'synthetic-client',
+        TALARIA_WEB_OIDC_OWNER_CLAIM: 'groups', TALARIA_WEB_OIDC_OWNER_VALUES: 'admins',
+      },
+      deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) },
+    })
+    try {
+      const cookie = (value: string) => `${t.deps.auth.cookieName()}=${value}`
+      const bound = { cookie: cookie(t.deps.auth.createSession({ authType: 'trusted', username: 'scoped-user', boundProfile: 'default' })), 'X-Remote-User': 'scoped-user' }
+      const person = { cookie: cookie(t.deps.auth.createSession({ authType: 'oidc', username: 'alice', oidcBinding: { issuer, subject: 'alice' } })) }
+      const owner = { cookie: cookie(t.deps.auth.createSession({ authType: 'password' })) }
+
+      let snapshot: Snapshot = {
+        op_id: 'op-mcp', settled: false, owner: 'session', tool_call_id: 'call-1',
+        targets: [
+          { name: 'linear', kind: 'mcp', state: 'pending', detail: '', connect_url: null, required_env: [{ name: 'LINEAR_API_KEY', prompt: 'API key', required: true, secret: true }], launch: fixtureLine },
+          { name: 'gmail', kind: 'connector', state: 'failed', detail: 'expired', connect_url: null, required_env: [] },
+        ],
+      }
+      sidecar.respond('connectors.catalog', () => { throw new SidecarError('Connectors are not available.', { condition: 'connectors_unavailable' }) })
+      sidecar.respond('connectors.operation', () => snapshot)
+      sidecar.respond('connectors.respond', (params) => ({ ...snapshot, settled: params.action === 'continue' }))
+
+      const respondCalls = () => sidecar.calls.filter((call) => call.method === 'connectors.respond').length
+      for (const headers of [bound, person]) {
+        const before = respondCalls()
+        const approve = await post(t, '/api/connectors/operations/op-mcp', { action: 'approve', target: 'linear', env: { LINEAR_API_KEY: 'k' } }, headers)
+        expect([approve.status, await json(approve)]).toEqual([403, { error: 'Only the server owner can approve or retry local connection changes.', code: 'not_owner' }])
+
+        snapshot = { ...snapshot, targets: snapshot.targets.map((row) => row.name === 'linear' ? { ...row, state: 'failed' } : row) }
+        const retryMcp = await post(t, '/api/connectors/operations/op-mcp', { action: 'retry', target: 'linear', env: { LINEAR_API_KEY: 'k' } }, headers)
+        expect([retryMcp.status, await json(retryMcp)]).toEqual([403, { error: 'Only the server owner can approve or retry local connection changes.', code: 'not_owner' }])
+        expect(respondCalls()).toBe(before)
+
+        // Non-mutating moves (skip, continue) and hosted connector retry stay open to the caller.
+        expect((await post(t, '/api/connectors/operations/op-mcp', { action: 'skip', target: 'linear' }, headers)).status).toBe(200)
+        expect((await post(t, '/api/connectors/operations/op-mcp', { action: 'retry', target: 'gmail' }, headers)).status).toBe(200)
+        expect((await post(t, '/api/connectors/operations/op-mcp', { action: 'continue' }, headers)).status).toBe(200)
+        snapshot = { ...snapshot, targets: snapshot.targets.map((row) => row.name === 'linear' ? { ...row, state: 'pending' } : row) }
+      }
+
+      // Server owner succeeds on both MCP approve and MCP retry.
+      expect((await post(t, '/api/connectors/operations/op-mcp', { action: 'approve', target: 'linear', env: { LINEAR_API_KEY: 'k' } }, owner)).status).toBe(200)
+      snapshot = { ...snapshot, targets: snapshot.targets.map((row) => row.name === 'linear' ? { ...row, state: 'failed' } : row) }
+      expect((await post(t, '/api/connectors/operations/op-mcp', { action: 'retry', target: 'linear', env: { LINEAR_API_KEY: 'k' } }, owner)).status).toBe(200)
+    } finally {
+      await t.close()
+    }
+  })
+})

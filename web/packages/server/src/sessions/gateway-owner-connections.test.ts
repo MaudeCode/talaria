@@ -273,4 +273,21 @@ describe('canonical owner connection operations (TAL-1317)', () => {
     sidecar.respond('gateway.session', () => attached(snapshot()))
     expect((await detail()).owner_attachment?.connection ?? null).toBeNull()
   })
+
+  it('requires server-owner authority before forwarding MCP approve or retry to a canonical owner (TAL-3102)', async () => {
+    const raw = { ...pending, targets: pending.targets.map((row) => row.name === 'linear' ? { ...row, state: 'pending' as const } : row) }
+    const watch = await observeOwner(running({ pending_connection: raw }))
+    ownerAnswers((params) => {
+      if (params.action === 'connection_status') return bare({ connection: raw })
+      return params.action === 'connection_respond' ? bare({ connection_settled: false }) : undefined
+    })
+    await expect(s.deps.sessions.owner!.connectionMove(sid, 1, pending.op_id, { action: 'approve', target: 'linear', env: { LINEAR_API_KEY: 'k' } }, false))
+      .rejects.toMatchObject({ status: 403, extra: { code: 'not_owner' } })
+    expect(connectionCalls().filter((params) => params.action === 'connection_respond')).toEqual([])
+    const approved = await s.deps.sessions.owner!.connectionMove(sid, 1, pending.op_id, { action: 'approve', target: 'linear', env: { LINEAR_API_KEY: 'k' } }, true)
+    expect(approved.op_id).toBe(pending.op_id)
+    expect(connectionCalls().filter((params) => params.action === 'connection_respond')).toHaveLength(1)
+    watch.finish()
+    await watch.read
+  })
 })

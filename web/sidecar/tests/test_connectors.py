@@ -216,6 +216,7 @@ def test_connectors_turned_off_close_every_page_action(hermes_home, portal):
             proc.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})
             assert result(proc, "connectors.available", hermes_home) == {"available": False}
             assert condition(call(proc, "connectors.catalog", hermes_home)) == "connectors_unavailable"
+            assert condition(call(proc, "connectors.operation", hermes_home, op_id="unknown-op")) == "operation_not_found"
         finally:
             proc.close()
 

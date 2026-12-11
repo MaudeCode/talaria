@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Direct-chat MCP server connection cards now work on profiles with hosted connectors disabled.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
