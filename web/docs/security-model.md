@@ -172,7 +172,16 @@ handler runs when `isOperatorOnly(method, path)` is true:
   `/api/groups/`, `/api/screen/`, `/api/agent-backup/`).
 - Every method but GET and HEAD on `OPERATOR_ONLY_WRITES`
   (`/api/mcp/servers`, `/api/mcp/servers/{name}`, `/api/providers`,
-  `/api/speech/voice`, `/api/speech/voice/key`).
+  `/api/env-keys`, `/api/speech/voice`, `/api/speech/voice/key`).
+- `POST /api/env-keys/delete` is in `OPERATOR_ONLY_PATHS`. `GET /api/env-keys`
+  is scoped to the caller's active profile (read-only capability flags for
+  non-owners; cross-profile selection is refused to non-owners, profile-bound
+  logins and isolated profile mode), returns masked display previews only, and
+  excludes channel-managed, operator-owned (`TALARIA_WEB_*`, `HERMES_WEBUI_*`, `WEBUI_*`,
+  read-only POSIX vars) and Agent writer-denylisted keys; writes refuse those
+  boundaries, managed installs, administrator-managed keys, process-env-only
+  removals and display-mask sentinels before touching `.env`
+  (`providers/env-keys.ts`).
 
 The path is the normalized request path (`http/context.ts`
 `normalizeRequestPath`). `auth/gate.test.ts`

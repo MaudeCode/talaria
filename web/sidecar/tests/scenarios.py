@@ -137,6 +137,7 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("config.declares_key", {"key": "compression.prepare_ahead"}),
     ("config.declares_key", {"key": "hosted_rooms.discussion.max_rounds"}),
     ("config.declares_key", {"key": "security.redact_phone_numbers"}),
+    ("config.env_catalog", {"profile_home": "{home}"}),
     ("config.env_write", {"profile_home": "{home}", "updates": {"TALARIA_FIXTURE_KEY": "sk-fixture-1234", "TALARIA_ABSENT_KEY": None}}),
     ("models.reasoning_efforts", {"profile_home": "{home}", "model": "claude-sonnet-4-6", "provider": "anthropic"}),
     # TAL-901: a top-level block entry, case-folded, after the Agent's built-ins.

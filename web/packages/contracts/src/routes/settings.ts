@@ -1,4 +1,5 @@
 import { DelegationWriteSchema } from '../delegation.js'
+import { EnvKeyDeleteInputSchema, EnvKeyDeleteResultSchema, EnvKeyMutationResultSchema, EnvKeySetInputSchema, EnvKeysListInputSchema, EnvKeysListSchema } from '../env-keys.js'
 import { FallbackCheckSchema } from '../fallback-check.js'
 import { AGENT_IMPORT_EXPORT_MAX_CHARS, AgentImportSourceSchema, AgentImportResultSchema } from '../agent-imports.js'
 import { oc } from '@orpc/contract'
@@ -137,6 +138,11 @@ export const settingsContract = {
     resetCredits: oc.route({ method: 'GET', path: '/api/provider/quotas/reset-credits', tags, summary: 'TAL-2681: the banked usage-limit resets of one quota source whose row has `reset_credits`. A read; it never redeems.' }).input(z.object({ source: z.string().min(1) })).output(ResetCreditsSchema),
     redeemResetCredit: oc.route({ method: 'POST', path: '/api/provider/quotas/reset-credits/redeem', tags, summary: "TAL-2681: spend exactly `credit_id` of the source's account, then reread its usage and grants. Reuse `request_id` to retry an attempt whose outcome was lost; a new attempt takes a new one. Unknown source: 404." }).input(z.object({ source: z.string().min(1), credit_id: z.string().min(1).max(256), request_id: z.string().min(8).max(128) })).output(ResetCreditRedemptionSchema),
     costHistory: oc.route({ method: 'GET', path: '/api/provider/cost-history', tags }).input(z.object({ provider: z.string().optional(), days: z.string().optional() })).output(ProviderCostHistorySchema),
+  },
+  envKeys: {
+    list: oc.route({ method: 'GET', path: '/api/env-keys', tags, summary: 'TAL-2660: profile-scoped environment keys in ordered sections with masked display values and edit/removal eligibility; excludes channel-managed, operator-owned and writer-denylisted keys, and never returns plaintext secrets.' }).input(EnvKeysListInputSchema).output(EnvKeysListSchema),
+    set: oc.route({ method: 'POST', path: '/api/env-keys', tags, summary: 'TAL-2660, owner only: set or replace a permitted environment key in the target profile .env through the shared locked writer and Agent credential lifecycle; rejects invalid names, display-mask sentinels, managed installs and restricted keys.' }).input(EnvKeySetInputSchema).output(EnvKeyMutationResultSchema),
+    delete: oc.route({ method: 'POST', path: '/api/env-keys/delete', tags, summary: 'TAL-2660, owner only: remove a permitted environment key from the target profile .env and Agent credential stores; idempotent when already absent.' }).input(EnvKeyDeleteInputSchema).output(EnvKeyDeleteResultSchema),
   },
   reasoning: {
     get: oc.route({ method: 'GET', path: '/api/reasoning', tags, summary: "TAL-1647: with session_id, that chat's own effort coerced for its turn model and provider; another profile's chat is 404. A chat Web keeps no record of (a native chat), or no session_id, reads the profile default for model/provider/base_url." }).input(z.object({ auxiliary_task: z.string().trim().min(1).optional().describe('Read-only task capability preview for model/provider; incompatible with session_id. Omit model/provider to inspect the current route; an empty model with provider auto previews inheritance.'), session_id: z.string().trim().min(1).optional(), model: z.string().optional(), provider: z.string().optional(), base_url: z.string().optional() })).output(ReasoningStatusSchema),

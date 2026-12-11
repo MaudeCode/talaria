@@ -140141,6 +140141,775 @@
         }
       }
     },
+    "/api/env-keys": {
+      "get": {
+        "operationId": "envKeys.list",
+        "summary": "TAL-2660: profile-scoped environment keys in ordered sections with masked display values and edit/removal eligibility; excludes channel-managed, operator-owned and writer-denylisted keys, and never returns plaintext secrets.",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Target profile name; defaults to the active profile. Restricted callers cannot select another profile."
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Optional case-insensitive filter matching key name, label, description, or provider label."
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "profile": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Resolved profile name that owns this listing."
+                    },
+                    "can_manage": {
+                      "type": "boolean",
+                      "description": "Whether the authenticated caller has authority to mutate keys on this profile."
+                    },
+                    "can_add_custom": {
+                      "type": "boolean",
+                      "description": "Whether custom environment keys may be added on this profile."
+                    },
+                    "managed_install": {
+                      "type": "boolean",
+                      "description": "True when the Agent installation is package-managed and refuses .env writes."
+                    },
+                    "refusal": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Profile-wide write refusal reason (e.g. non-owner session or package-managed install), else null."
+                    },
+                    "sections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "enum": [
+                              "provider",
+                              "tool",
+                              "skill",
+                              "setting",
+                              "custom"
+                            ],
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "keys": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "description": "Environment variable name, e.g. OPENROUTER_API_KEY."
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "description": "Server-formatted display label for the key."
+                                },
+                                "description": {
+                                  "type": "string",
+                                  "description": "Human-readable explanation of what this key configures; empty when unknown."
+                                },
+                                "section": {
+                                  "enum": [
+                                    "provider",
+                                    "tool",
+                                    "skill",
+                                    "setting",
+                                    "custom"
+                                  ],
+                                  "type": "string",
+                                  "description": "Canonical section id owning this entry."
+                                },
+                                "url": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Optional documentation or provider console URL."
+                                },
+                                "is_secret": {
+                                  "type": "boolean",
+                                  "description": "Whether the value is treated as a secret credential (custom keys default to true)."
+                                },
+                                "advanced": {
+                                  "type": "boolean",
+                                  "description": "Whether the Agent marks this entry as advanced."
+                                },
+                                "custom": {
+                                  "type": "boolean",
+                                  "description": "True for user-defined keys not declared in the Agent catalog."
+                                },
+                                "provider": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Canonical provider slug when associated with a provider, else null."
+                                },
+                                "provider_label": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Provider display name when associated with a provider, else null."
+                                },
+                                "tools": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "Agent tool names that use this key, if any."
+                                },
+                                "is_set": {
+                                  "type": "boolean",
+                                  "description": "Whether this profile currently resolves a non-empty value for the key."
+                                },
+                                "source": {
+                                  "enum": [
+                                    "none",
+                                    "dotenv",
+                                    "process_env",
+                                    "managed"
+                                  ],
+                                  "type": "string",
+                                  "description": "Where the active value comes from: none, dotenv, process_env, or managed."
+                                },
+                                "masked_value": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Display-only masked value when is_set is true, else null. Never plaintext."
+                                },
+                                "can_edit": {
+                                  "type": "boolean",
+                                  "description": "Whether the authenticated caller can set or replace this key on this profile."
+                                },
+                                "can_remove": {
+                                  "type": "boolean",
+                                  "description": "Whether the authenticated caller can remove this key from this profile .env."
+                                },
+                                "edit_refusal": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Why editing is disabled when can_edit is false, else null."
+                                },
+                                "remove_refusal": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Why removal is disabled when can_remove is false and a refusal applies, else null."
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "label",
+                                "description",
+                                "section",
+                                "url",
+                                "is_secret",
+                                "advanced",
+                                "custom",
+                                "provider",
+                                "provider_label",
+                                "tools",
+                                "is_set",
+                                "source",
+                                "masked_value",
+                                "can_edit",
+                                "can_remove",
+                                "edit_refusal",
+                                "remove_refusal"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "keys"
+                        ]
+                      },
+                      "description": "Ordered non-empty sections containing permitted environment keys."
+                    },
+                    "set_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Count of keys with is_set === true across the returned sections."
+                    },
+                    "total_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Total count of keys across the returned sections."
+                    }
+                  },
+                  "required": [
+                    "profile",
+                    "can_manage",
+                    "can_add_custom",
+                    "managed_install",
+                    "refusal",
+                    "sections",
+                    "set_count",
+                    "total_count"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "envKeys.set",
+        "summary": "TAL-2660, owner only: set or replace a permitted environment key in the target profile .env through the shared locked writer and Agent credential lifecycle; rejects invalid names, display-mask sentinels, managed installs and restricted keys.",
+        "tags": [
+          "settings"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "Environment variable name to set or replace."
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16384,
+                    "description": "Secret or setting value to persist in the target profile .env. Display-mask sentinels are refused."
+                  },
+                  "profile": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Target profile name; defaults to the active profile."
+                  }
+                },
+                "required": [
+                  "key",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "profile": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "key": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "action": {
+                      "enum": [
+                        "added",
+                        "updated"
+                      ],
+                      "type": "string"
+                    },
+                    "item": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Environment variable name, e.g. OPENROUTER_API_KEY."
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Server-formatted display label for the key."
+                        },
+                        "description": {
+                          "type": "string",
+                          "description": "Human-readable explanation of what this key configures; empty when unknown."
+                        },
+                        "section": {
+                          "enum": [
+                            "provider",
+                            "tool",
+                            "skill",
+                            "setting",
+                            "custom"
+                          ],
+                          "type": "string",
+                          "description": "Canonical section id owning this entry."
+                        },
+                        "url": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Optional documentation or provider console URL."
+                        },
+                        "is_secret": {
+                          "type": "boolean",
+                          "description": "Whether the value is treated as a secret credential (custom keys default to true)."
+                        },
+                        "advanced": {
+                          "type": "boolean",
+                          "description": "Whether the Agent marks this entry as advanced."
+                        },
+                        "custom": {
+                          "type": "boolean",
+                          "description": "True for user-defined keys not declared in the Agent catalog."
+                        },
+                        "provider": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Canonical provider slug when associated with a provider, else null."
+                        },
+                        "provider_label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Provider display name when associated with a provider, else null."
+                        },
+                        "tools": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Agent tool names that use this key, if any."
+                        },
+                        "is_set": {
+                          "type": "boolean",
+                          "description": "Whether this profile currently resolves a non-empty value for the key."
+                        },
+                        "source": {
+                          "enum": [
+                            "none",
+                            "dotenv",
+                            "process_env",
+                            "managed"
+                          ],
+                          "type": "string",
+                          "description": "Where the active value comes from: none, dotenv, process_env, or managed."
+                        },
+                        "masked_value": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Display-only masked value when is_set is true, else null. Never plaintext."
+                        },
+                        "can_edit": {
+                          "type": "boolean",
+                          "description": "Whether the authenticated caller can set or replace this key on this profile."
+                        },
+                        "can_remove": {
+                          "type": "boolean",
+                          "description": "Whether the authenticated caller can remove this key from this profile .env."
+                        },
+                        "edit_refusal": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why editing is disabled when can_edit is false, else null."
+                        },
+                        "remove_refusal": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why removal is disabled when can_remove is false and a refusal applies, else null."
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "label",
+                        "description",
+                        "section",
+                        "url",
+                        "is_secret",
+                        "advanced",
+                        "custom",
+                        "provider",
+                        "provider_label",
+                        "tools",
+                        "is_set",
+                        "source",
+                        "masked_value",
+                        "can_edit",
+                        "can_remove",
+                        "edit_refusal",
+                        "remove_refusal"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "profile",
+                    "key",
+                    "action",
+                    "item"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/env-keys/delete": {
+      "post": {
+        "operationId": "envKeys.delete",
+        "summary": "TAL-2660, owner only: remove a permitted environment key from the target profile .env and Agent credential stores; idempotent when already absent.",
+        "tags": [
+          "settings"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "Environment variable name to remove from the target profile .env."
+                  },
+                  "profile": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Target profile name; defaults to the active profile."
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "profile": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "key": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "action": {
+                      "enum": [
+                        "removed",
+                        "unchanged"
+                      ],
+                      "type": "string"
+                    },
+                    "removed": {
+                      "type": "boolean"
+                    },
+                    "item": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "Environment variable name, e.g. OPENROUTER_API_KEY."
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "Server-formatted display label for the key."
+                            },
+                            "description": {
+                              "type": "string",
+                              "description": "Human-readable explanation of what this key configures; empty when unknown."
+                            },
+                            "section": {
+                              "enum": [
+                                "provider",
+                                "tool",
+                                "skill",
+                                "setting",
+                                "custom"
+                              ],
+                              "type": "string",
+                              "description": "Canonical section id owning this entry."
+                            },
+                            "url": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Optional documentation or provider console URL."
+                            },
+                            "is_secret": {
+                              "type": "boolean",
+                              "description": "Whether the value is treated as a secret credential (custom keys default to true)."
+                            },
+                            "advanced": {
+                              "type": "boolean",
+                              "description": "Whether the Agent marks this entry as advanced."
+                            },
+                            "custom": {
+                              "type": "boolean",
+                              "description": "True for user-defined keys not declared in the Agent catalog."
+                            },
+                            "provider": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Canonical provider slug when associated with a provider, else null."
+                            },
+                            "provider_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Provider display name when associated with a provider, else null."
+                            },
+                            "tools": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Agent tool names that use this key, if any."
+                            },
+                            "is_set": {
+                              "type": "boolean",
+                              "description": "Whether this profile currently resolves a non-empty value for the key."
+                            },
+                            "source": {
+                              "enum": [
+                                "none",
+                                "dotenv",
+                                "process_env",
+                                "managed"
+                              ],
+                              "type": "string",
+                              "description": "Where the active value comes from: none, dotenv, process_env, or managed."
+                            },
+                            "masked_value": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Display-only masked value when is_set is true, else null. Never plaintext."
+                            },
+                            "can_edit": {
+                              "type": "boolean",
+                              "description": "Whether the authenticated caller can set or replace this key on this profile."
+                            },
+                            "can_remove": {
+                              "type": "boolean",
+                              "description": "Whether the authenticated caller can remove this key from this profile .env."
+                            },
+                            "edit_refusal": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why editing is disabled when can_edit is false, else null."
+                            },
+                            "remove_refusal": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why removal is disabled when can_remove is false and a refusal applies, else null."
+                            }
+                          },
+                          "required": [
+                            "key",
+                            "label",
+                            "description",
+                            "section",
+                            "url",
+                            "is_secret",
+                            "advanced",
+                            "custom",
+                            "provider",
+                            "provider_label",
+                            "tools",
+                            "is_set",
+                            "source",
+                            "masked_value",
+                            "can_edit",
+                            "can_remove",
+                            "edit_refusal",
+                            "remove_refusal"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Updated catalog entry for known keys, or null when a removed custom key leaves the list."
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "profile",
+                    "key",
+                    "action",
+                    "removed",
+                    "item"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/reasoning": {
       "get": {
         "operationId": "reasoning.get",

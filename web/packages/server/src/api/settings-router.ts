@@ -19,6 +19,7 @@ import type { ModelFavorite, SidecarParams, SidecarResult } from '@maudecode/tal
 import { agentApprovals, configBoolean, managedAgentApprovals, managedPhoneRedaction, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PREPARE_AHEAD_KEY, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
 import { validateProfileName } from '../profiles/profiles.js'
 import { EnvWriteError } from '../providers/env-file.js'
+import { deleteEnvKey, listEnvKeys, setEnvKey } from '../providers/env-keys.js'
 import { composerQuota, displayName, labelForModel, providerEnvVar, providerListing, searchedCatalog, stampAuxiliarySelections, type QuotaSourceRow } from '../providers/catalog.js'
 import { OAUTH_PROVIDERS, SUPPORTED_PROVIDER_SETUPS } from '../providers/tables.js'
 import { buildSidebarSources, displayBotName, KANBAN_PINS_BY_PROFILE_KEY, PINNED_SESSIONS_LIMIT_RANGE, MODEL_FAVORITES_BY_PROFILE_KEY, HIDDEN_MODELS_BY_PROFILE_KEY, QUOTA_THRESHOLDS_BY_PROFILE_KEY, SIDEBAR_SOURCE_PRIOR_MODE_KEY, TTS_VOICE_NAMES_KEY, SETTINGS_SPEECH_KEYS, pyBool, resolveSidebarSourceDisplay, sidebarQuotaProjection, composerControlCount, navigationCounts } from '../settings.js'
@@ -742,6 +743,11 @@ export const settingsRouter = os.router({
       return ctx.deps.catalog.costHistory(home(ctx), str(input.provider).trim() || null, days) as never
     }),
   },
+  envKeys: {
+    list: os.envKeys.list.handler(({ input, context: { ctx } }) => listEnvKeys(ctx, input)),
+    set: os.envKeys.set.handler(({ input, context: { ctx } }) => setEnvKey(ctx, input)),
+    delete: os.envKeys.delete.handler(({ input, context: { ctx } }) => deleteEnvKey(ctx, input)),
+  },
   reasoning: {
     get: os.reasoning.get.handler(async ({ input, context: { ctx } }) => {
       if (input.auxiliary_task !== undefined) {
@@ -906,6 +912,7 @@ async function setProviderKey(ctx: RequestContext, pid: string, apiKey: string |
   const envVar = providerEnvVar(pid)
   if (!envVar) throw new HttpError(400, `Cannot configure API key for '${displayName(pid)}'. This provider does not have a known env var mapping.`)
   await writeApiKey(ctx, envVar, apiKey)
+  ctx.deps.agentConfig.invalidate(home(ctx))
   ctx.deps.catalog.invalidate()
   return { ok: true, provider: pid, display_name: displayName(pid), action: apiKey ? 'updated' : 'removed' }
 }

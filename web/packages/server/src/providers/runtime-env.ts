@@ -10,7 +10,7 @@ import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homeDotenvKeys, homeEnvKeyAllowed, parseDotenv, setHomeDotenvKeys } from '../cli/dotenv.js'
 import { migrateLegacyWebEnv } from '../config.js'
-import { writeProfileEnv } from './env-file.js'
+import { writeProfileEnv, type WriteProfileEnvResult } from './env-file.js'
 import type { SidecarLike } from '../sidecar/client.js'
 import { str } from '../util.js'
 import { readFileUpToAsync } from '../workspace/fs.js'
@@ -33,11 +33,18 @@ export function credentialShadowed(env: Record<string, string | undefined>, root
   return rootProfile && !homeDotenvKeys(env).has(envVar) && env[envVar] !== undefined
 }
 
-export async function prepareRuntimeCredentialEdit(deps: RuntimeEnvDeps, rootProfile: boolean, envVar: string, apiKey: string | null): Promise<RuntimeCredentialEdit> {
+export async function prepareRuntimeCredentialEdit(
+  deps: RuntimeEnvDeps,
+  rootProfile: boolean,
+  envVar: string,
+  apiKey: string | null,
+  previousDotenvValue?: string,
+): Promise<RuntimeCredentialEdit> {
   if (!rootProfile) return NO_EDIT
   const { env } = deps
   if (credentialShadowed(env, rootProfile, envVar)) return NO_EDIT
-  const previous = env[envVar]
+  const processAllowed = homeEnvKeyAllowed(envVar)
+  const previous = processAllowed ? env[envVar] : previousDotenvValue
   const sidecar = deps.sidecar()
   if (sidecar) {
     try {
@@ -48,6 +55,7 @@ export async function prepareRuntimeCredentialEdit(deps: RuntimeEnvDeps, rootPro
   }
   return {
     commit: () => {
+      if (!processAllowed) return
       // Merge into the ownership set as it is now: an overlapping edit of another key may have committed meanwhile.
       const current = homeDotenvKeys(env)
       if (apiKey) { env[envVar] = apiKey; current.add(envVar) } else { Reflect.deleteProperty(env, envVar); current.delete(envVar) }
@@ -71,22 +79,27 @@ export async function prepareRuntimeCredentialEdit(deps: RuntimeEnvDeps, rootPro
 // ponytail: global chain; per-credential locks only if credential edits ever contend for throughput.
 let credentialEdits: Promise<unknown> = Promise.resolve()
 
-function serializeCredentialEdit(edit: () => Promise<void>): Promise<void> {
+function serializeCredentialEdit<T>(edit: () => Promise<T>): Promise<T> {
   const run = credentialEdits.then(edit)
   credentialEdits = run.catch(() => undefined)
   return run
+}
+
+export async function readDotenvFile(home: string): Promise<Record<string, string>> {
+  const root = await resolvePathLikePythonAsync(home)
+  const info = await lstat(join(root, '.env')).catch((error: unknown) => {
+    if (!(error instanceof Error) || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return null
+  })
+  if (!info || !info.isFile()) return {}
+  return parseDotenv((await readFileUpToAsync(root, '.env', 1024 ** 2)).toString('utf8'))
 }
 
 /** Apply a replaced root .env to both runtimes using the same ownership and serialization as individual edits. */
 export function reconcileRuntimeCredentials(deps: RuntimeEnvDeps, home: string): Promise<void> {
   return serializeCredentialEdit(async () => {
     const { env } = deps
-    const root = await resolvePathLikePythonAsync(home)
-    const info = await lstat(join(root, '.env')).catch((error: unknown) => {
-      if (!(error instanceof Error) || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      return null
-    })
-    const values = info ? parseDotenv((await readFileUpToAsync(root, '.env', 1024 ** 2)).toString('utf8')) : {}
+    const values = await readDotenvFile(home)
     migrateLegacyWebEnv(values)
     const owned = homeDotenvKeys(env)
     const set: Record<string, string> = {}
@@ -114,16 +127,30 @@ export function reconcileRuntimeCredentials(deps: RuntimeEnvDeps, home: string):
  * Write one credential to `<profileHome>/.env`; a root-profile edit keeps the sidecar and process in step. `precondition`
  * runs inside the serialized edit, before anything changes, and may throw to refuse it.
  */
-export function writeRuntimeCredential(deps: RuntimeEnvDeps, rootProfile: boolean, profileHome: string, envVar: string, apiKey: string | null, precondition?: () => void): Promise<void> {
+export function writeRuntimeCredential(
+  deps: RuntimeEnvDeps,
+  rootProfile: boolean,
+  profileHome: string,
+  envVar: string,
+  apiKey: string | null,
+  precondition?: () => void,
+  opts: { lifecycle?: boolean } = {},
+): Promise<WriteProfileEnvResult> {
   return serializeCredentialEdit(async () => {
     precondition?.()
-    const edit = await prepareRuntimeCredentialEdit(deps, rootProfile, envVar, apiKey)
+    let previousDotenvValue: string | undefined
+    if (rootProfile && !homeEnvKeyAllowed(envVar) && !credentialShadowed(deps.env, rootProfile, envVar)) {
+      const values = await readDotenvFile(profileHome)
+      previousDotenvValue = Object.hasOwn(values, envVar) ? values[envVar] : undefined
+    }
+    const edit = await prepareRuntimeCredentialEdit(deps, rootProfile, envVar, apiKey, previousDotenvValue)
     try {
-      await writeProfileEnv(deps.sidecar(), profileHome, { [envVar]: apiKey })
+      const result = await writeProfileEnv(deps.sidecar(), profileHome, { [envVar]: apiKey }, { lifecycle: opts.lifecycle ?? true })
+      edit.commit()
+      return result
     } catch (error) {
       await edit.rollback()
       throw error
     }
-    edit.commit()
   })
 }

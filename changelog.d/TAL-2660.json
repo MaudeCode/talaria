@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Add profile-scoped environment key list, write, and delete API with Agent credential lifecycle reconciliation.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
