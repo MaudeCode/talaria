@@ -11,13 +11,13 @@ import { SIDEBAR_ROW } from '../../shell/nav'
 import { SidebarFold, SidebarRowContent } from '../../shell/SidebarRowContent'
 import { useActiveProfileName } from '../../shell/ProfileMenu'
 import { SectionHeader } from '../../ui/List'
-import { MessageSquare, AudioLines, Bell, SunMedium, PanelLeft, Cpu, KeyRound, Wrench, Puzzle, Lock, Server, Info, UserRound, FolderOpen, FileText, type LucideIcon } from 'lucide-react'
+import { MessageSquare, AudioLines, Bell, SunMedium, PanelLeft, Cpu, KeyRound, KeySquare, Wrench, Puzzle, Lock, Server, Info, UserRound, FolderOpen, FileText, type LucideIcon } from 'lucide-react'
 import { PAGE_TITLE, searchSettings, sidebarSourceEntries, type SettingsIndexEntry } from './settingsIndex'
 import { useSettingsQuery } from '../../app/settings'
 
 const SECTION_ICON: Record<Section, LucideIcon> = {
   appearance: SunMedium, chat: MessageSquare, navigation: PanelLeft, notifications: Bell, speech: AudioLines,
-  models: Cpu, providers: KeyRound, tools: Wrench,
+  models: Cpu, providers: KeyRound, keys: KeySquare, tools: Wrench,
   profiles: UserRound, workspaces: FolderOpen, extensions: Puzzle, access: Lock, system: Server, logs: FileText, about: Info,
 }
 
@@ -29,6 +29,7 @@ export const SECTION_LABEL: Record<Section, () => string> = {
   speech: () => m.settings_section_speech_title(),
   models: () => m.settings_section_models_title(),
   providers: () => m.settings_section_providers_title(),
+  keys: () => m.settings_section_keys_title(),
   tools: () => m.settings_section_tools_title(),
   profiles: () => m.tab_profiles(),
   workspaces: () => m.tab_workspaces(),
@@ -44,6 +45,7 @@ const SECTION_CAPTION: Partial<Record<Section, () => string>> = {
   appearance: () => m.settings_rail_appearance(),
   notifications: () => m.settings_rail_notifications(),
   navigation: () => m.settings_rail_navigation(),
+  keys: () => m.settings_rail_keys(),
 }
 
 const GROUP_LABEL: Record<SettingsSectionGroup, () => string> = {

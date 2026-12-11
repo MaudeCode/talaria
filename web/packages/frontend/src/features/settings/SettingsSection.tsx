@@ -14,6 +14,7 @@ const ChatSubPage = lazy(() => import('./ChatSection').then((module) => ({ defau
 const SidebarSection = lazy(() => import('./SidebarSection').then((module) => ({ default: module.SidebarSection })))
 const ModelsSection = lazy(() => import('./ModelsSection').then((module) => ({ default: module.ModelsSection })))
 const ProvidersPage = lazy(() => import('./ProvidersSection').then((module) => ({ default: module.ProvidersPage })))
+const EnvKeysSection = lazy(() => import('./EnvKeysSection').then((module) => ({ default: module.EnvKeysSection })))
 const ProviderDetail = lazy(() => import('./ProviderDetail').then((module) => ({ default: module.ProviderDetail })))
 const QuotaAlertsPage = lazy(() => import('./QuotaAlerts').then((module) => ({ default: module.QuotaAlertsPage })))
 const NotificationsSection = lazy(() => import('./NotificationsSection').then((module) => ({ default: module.NotificationsSection })))
@@ -43,6 +44,7 @@ const SECTIONS: Partial<Record<Section, (props: SectionProps) => ReactNode>> = {
   speech: () => <SpeechSection />,
   models: () => <ModelsSection />,
   providers: ({ providerId, page }) => page === 'quota-alerts' ? <QuotaAlertsPage /> : providerId === undefined ? <ProvidersPage /> : <ProviderDetail id={providerId} />,
+  keys: () => <EnvKeysSection />,
   tools: (props) => <ToolsSection {...props} />,
   profiles: ({ name }) => <div data-section="profiles"><ProfilesPage name={name} /></div>,
   workspaces: () => <div data-section="workspaces"><WorkspacesPage /></div>,

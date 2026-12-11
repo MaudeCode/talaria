@@ -194899,6 +194899,7 @@
           "speech",
           "models",
           "providers",
+          "keys",
           "tools",
           "profiles",
           "workspaces",

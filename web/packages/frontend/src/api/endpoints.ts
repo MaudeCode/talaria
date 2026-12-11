@@ -80,6 +80,11 @@ export const fetchFallbackCheck = () => orpc().models.fallback()
 export const setAuxiliaryModel = (task: string, write: { model?: string | undefined; provider?: string | null | undefined; reasoning_effort?: string | null | undefined }) =>
   orpc().models.set({ scope: 'auxiliary', task, ...(write.model !== undefined ? { model: write.model } : {}), ...(write.provider ? { provider: write.provider } : {}), ...(write.reasoning_effort !== undefined ? { reasoning_effort: write.reasoning_effort } : {}) })
 export const fetchProviders = (q = '') => orpc().providers.list(q ? { q } : {})
+/** TAL-2660, TAL-3127: profile-scoped environment keys and secret settings; never returns plaintext. */
+export const fetchEnvKeys = (params: { profile?: string; q?: string } = {}, signal?: AbortSignal) =>
+  orpc().envKeys.list({ ...(params.profile ? { profile: params.profile } : {}), ...(params.q ? { q: params.q } : {}) }, signal ? { signal } : {})
+export const setEnvKey = (body: { key: string; value: string; profile?: string }) => orpc().envKeys.set(body)
+export const deleteEnvKey = (body: { key: string; profile?: string }) => orpc().envKeys.delete(body)
 /** Ollama / LM Studio: saves the base URL (and optional key) and makes `model` the default. */
 export const saveSelfHostedProvider = (body: { provider: string; base_url: string; model: string; api_key?: string }) => orpc().providers.selfHosted(body)
 /** Evicts one provider's live model cache; answers the rebuilt `/api/models` catalog. */

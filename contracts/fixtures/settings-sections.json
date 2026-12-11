@@ -1,5 +1,5 @@
 {
-  "sections": ["appearance", "chat", "navigation", "notifications", "speech", "models", "providers", "tools", "profiles", "workspaces", "extensions", "access", "system", "logs", "about"],
+  "sections": ["appearance", "chat", "navigation", "notifications", "speech", "models", "providers", "keys", "tools", "profiles", "workspaces", "extensions", "access", "system", "logs", "about"],
   "groups": {
     "appearance": "interface",
     "chat": "interface",
@@ -8,6 +8,7 @@
     "speech": "interface",
     "models": "profile",
     "providers": "profile",
+    "keys": "profile",
     "tools": "profile",
     "profiles": "server",
     "workspaces": "server",
