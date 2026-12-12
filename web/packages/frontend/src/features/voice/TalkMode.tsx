@@ -146,12 +146,12 @@ function TalkRing({ state, size, visible }: { state: TalkState; size: number; vi
 }
 
 /** The strip's five bars, following the same level. */
-function TalkMeter({ state }: { state: TalkState }) {
+function TalkMeter({ state, visible }: { state: TalkState; visible: boolean }) {
   const bars = useRef<HTMLDivElement>(null)
   const [still] = useState(prefersReducedMotion)
   useEffect(() => {
     const el = bars.current
-    if (!el || state === 'thinking' || state === 'muted') return
+    if (!visible || !el || state === 'thinking' || state === 'muted') return
     const items = Array.from(el.children) as HTMLElement[]
     const pose = (ms: number, level: number) => items.forEach((bar, i) => {
       const wave = .5 + .5 * Math.sin(ms / 1000 * (5 + i) + i * 1.7)
@@ -163,7 +163,7 @@ function TalkMeter({ state }: { state: TalkState }) {
     const tick = (ms: number) => { pose(ms, getTalkSession()?.level() ?? 0); frame = requestAnimationFrame(tick) }
     frame = requestAnimationFrame(tick)
     return () => { cancelAnimationFrame(frame); for (const bar of items) bar.style.transform = '' }
-  }, [state, still])
+  }, [state, still, visible])
   if (state === 'thinking') return <div className="talk-dots" aria-hidden="true"><i /><i /><i /></div>
   return <div ref={bars} className="talk-meter" aria-hidden="true"><i /><i /><i /><i /><i /></div>
 }
@@ -183,15 +183,16 @@ function MuteButton({ talk, className, size }: { talk: TalkSnapshot; className: 
 /** The strip: Full screen, the meter, the words, Mute and End, inside the composer row. */
 export function TalkStrip({ talk }: { talk: TalkSnapshot }) {
   const state = talkState(talk)
+  const visible = talk.size === 'strip'
   const heard = state === 'listening' ? talk.heard : ''
   return (
     // Focus stays where it is on a press, so the phone composer does not expand under the pointer (see TalkButton). Full
     // screen covers it: only the dialog's controls are reachable then.
-    <div className="talk-strip" data-state={state} inert={talk.size === 'full'} onMouseDown={(e) => { e.preventDefault() }}>
+    <div className="talk-strip" data-state={state} inert={!visible} onMouseDown={(e) => { e.preventDefault() }}>
       <button type="button" className="talk-xbtn has-tooltip has-tooltip--top" data-tooltip={m.talk_full_screen()} aria-label={m.talk_full_screen()} onClick={() => setTalkSize('full')}>
         <svg {...svg} width={19} height={19} strokeWidth={2.2}><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" /></svg>
       </button>
-      <TalkMeter state={state} />
+      <TalkMeter state={state} visible={visible} />
       <StateValue state={state} />
       <div className={cn('talk-line', heard && 'has')}>{heard ? <span className="talk-heard">{heard}</span> : <span className="talk-word" aria-hidden="true">{WORD[state]()}</span>}</div>
       <MuteButton talk={talk} className="talk-cbtn" size={20} />
