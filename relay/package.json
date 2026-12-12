@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@convex-dev/workpool": "0.4.10",
-    "convex": "1.45.0"
+    "convex": "1.48.0"
   },
   "devDependencies": {
     "@types/node": "22.20.1",
