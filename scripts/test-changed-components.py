@@ -189,6 +189,7 @@ class RoutingTests(unittest.TestCase):
             (["web/sidecar/agent_support.json"], {"web_server", "web_sidecar", "contracts", "web_agent_image"}),
             (["web/sidecar/agent_shims.json"], {"web_sidecar"}),
             (["releases/publish.py"], {"tooling"}),
+            ([".github/workflows/review-gate.yml"], {"tooling"}),
             ([".github/workflows/release-set.yml"], {"tooling"}),
             ([".github/workflows/nightly.yml", "releases/README.md", "changelog.d/TAL-1615.json"], {"tooling"}),
             ([".github/workflows/unknown.yml"], ALL),

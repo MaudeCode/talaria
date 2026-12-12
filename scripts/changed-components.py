@@ -78,6 +78,7 @@ WORKFLOWS = {
     "web-experimental.yml": {"tooling"},
     "production-cutover.yml": {"tooling"},
     "release-freeze.yml": {"tooling"},
+    "review-gate.yml": {"tooling"},
     "ios-release-build.yml": {"tooling"},
     "inspect-testflight.yml": {"tooling"},
     "recover-cutover.yml": {"tooling"},
