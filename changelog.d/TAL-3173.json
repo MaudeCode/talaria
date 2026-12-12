@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Full-screen Talk mode uses less processing power by pausing the audio meter behind it.",
+      "components": ["web"],
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}
