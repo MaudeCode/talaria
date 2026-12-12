@@ -5930,23 +5930,31 @@ SessionDetail
         finalAnswerDisplayText: "Here is the run:\n\n- ![chart.png](./api/media?path=%2Ftalaria-contract%2Fout%2Fchart.png&session_id=contract-media-session)\n- **Before ![Chart](./api/media?path=%2Ftalaria-contract%2Fout%2Fchart.png&session_id=contract-media-session) after**\n- Narration: [narration.mp3](./api/media?path=%2Ftalaria-contract%2Fout%2Fnarration.mp3&session_id=contract-media-session)\n\n```text\nMEDIA:/talaria-contract/out/secret.png\n```"
         finalAnswerMedia: Array<JSONValue> (2)
           [0]: JSONValue.object
-            Dictionary<String, JSONValue> (4)
+            Dictionary<String, JSONValue> (6)
               "kind": JSONValue.string
                 "image"
               "mime": JSONValue.string
                 "image/png"
               "name": JSONValue.string
                 "chart.png"
+              "preview": JSONValue.string
+                "image"
+              "preview_too_large": JSONValue.bool
+                false
               "url": JSONValue.string
                 "./api/media?path=%2Ftalaria-contract%2Fout%2Fchart.png&session_id=contract-media-session"
           [1]: JSONValue.object
-            Dictionary<String, JSONValue> (4)
+            Dictionary<String, JSONValue> (6)
               "kind": JSONValue.string
                 "audio"
               "mime": JSONValue.string
                 "audio/mpeg"
               "name": JSONValue.string
                 "narration.mp3"
+              "preview": JSONValue.string
+                "audio"
+              "preview_too_large": JSONValue.bool
+                false
               "url": JSONValue.string
                 "./api/media?path=%2Ftalaria-contract%2Fout%2Fnarration.mp3&session_id=contract-media-session"
         finalAnswerDiagramPreviews: nil
@@ -12724,23 +12732,31 @@ SessionDetail
                 "media": JSONValue.array
                   Array<JSONValue> (2)
                     [0]: JSONValue.object
-                      Dictionary<String, JSONValue> (4)
+                      Dictionary<String, JSONValue> (6)
                         "kind": JSONValue.string
                           "image"
                         "mime": JSONValue.string
                           "image/png"
                         "name": JSONValue.string
                           "cat.png"
+                        "preview": JSONValue.string
+                          "image"
+                        "preview_too_large": JSONValue.bool
+                          false
                         "url": JSONValue.string
                           "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fgenerated%2Fimages%2Fcat.png&session_id=media-session"
                     [1]: JSONValue.object
-                      Dictionary<String, JSONValue> (4)
+                      Dictionary<String, JSONValue> (6)
                         "kind": JSONValue.string
                           "image"
                         "mime": JSONValue.string
                           "image/png"
                         "name": JSONValue.string
                           "cat-2.png"
+                        "preview": JSONValue.string
+                          "image"
+                        "preview_too_large": JSONValue.bool
+                          false
                         "url": JSONValue.string
                           "./api/remote-image?id=3445fe4e07acfe4b73f54106bd5f9507"
                 "text": JSONValue.string
@@ -12835,13 +12851,17 @@ SessionDetail
                 "media": JSONValue.array
                   Array<JSONValue> (1)
                     [0]: JSONValue.object
-                      Dictionary<String, JSONValue> (4)
+                      Dictionary<String, JSONValue> (6)
                         "kind": JSONValue.string
                           "audio"
                         "mime": JSONValue.string
                           "audio/mpeg"
                         "name": JSONValue.string
                           "tts_1.mp3"
+                        "preview": JSONValue.string
+                          "audio"
+                        "preview_too_large": JSONValue.bool
+                          false
                         "url": JSONValue.string
                           "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Faudio%2Ftts_1.mp3&session_id=media-session"
                 "text": JSONValue.string
@@ -12952,13 +12972,17 @@ SessionDetail
                 "media": JSONValue.array
                   Array<JSONValue> (1)
                     [0]: JSONValue.object
-                      Dictionary<String, JSONValue> (4)
+                      Dictionary<String, JSONValue> (6)
                         "kind": JSONValue.string
                           "video"
                         "mime": JSONValue.string
                           "video/mp4"
                         "name": JSONValue.string
                           "wave.mp4"
+                        "preview": JSONValue.string
+                          "video"
+                        "preview_too_large": JSONValue.bool
+                          false
                         "url": JSONValue.string
                           "https://cdn.example/wave.mp4"
                 "text": JSONValue.string
@@ -13502,23 +13526,31 @@ SessionDetail
                   "media": JSONValue.array
                     Array<JSONValue> (2)
                       [0]: JSONValue.object
-                        Dictionary<String, JSONValue> (4)
+                        Dictionary<String, JSONValue> (6)
                           "kind": JSONValue.string
                             "image"
                           "mime": JSONValue.string
                             "image/png"
                           "name": JSONValue.string
                             "cat.png"
+                          "preview": JSONValue.string
+                            "image"
+                          "preview_too_large": JSONValue.bool
+                            false
                           "url": JSONValue.string
                             "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fgenerated%2Fimages%2Fcat.png&session_id=media-session"
                       [1]: JSONValue.object
-                        Dictionary<String, JSONValue> (4)
+                        Dictionary<String, JSONValue> (6)
                           "kind": JSONValue.string
                             "image"
                           "mime": JSONValue.string
                             "image/png"
                           "name": JSONValue.string
                             "cat-2.png"
+                          "preview": JSONValue.string
+                            "image"
+                          "preview_too_large": JSONValue.bool
+                            false
                           "url": JSONValue.string
                             "./api/remote-image?id=3445fe4e07acfe4b73f54106bd5f9507"
                   "text": JSONValue.string
@@ -13641,13 +13673,17 @@ SessionDetail
                   "media": JSONValue.array
                     Array<JSONValue> (1)
                       [0]: JSONValue.object
-                        Dictionary<String, JSONValue> (4)
+                        Dictionary<String, JSONValue> (6)
                           "kind": JSONValue.string
                             "audio"
                           "mime": JSONValue.string
                             "audio/mpeg"
                           "name": JSONValue.string
                             "tts_1.mp3"
+                          "preview": JSONValue.string
+                            "audio"
+                          "preview_too_large": JSONValue.bool
+                            false
                           "url": JSONValue.string
                             "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Faudio%2Ftts_1.mp3&session_id=media-session"
                   "text": JSONValue.string
@@ -13786,13 +13822,17 @@ SessionDetail
                   "media": JSONValue.array
                     Array<JSONValue> (1)
                       [0]: JSONValue.object
-                        Dictionary<String, JSONValue> (4)
+                        Dictionary<String, JSONValue> (6)
                           "kind": JSONValue.string
                             "video"
                           "mime": JSONValue.string
                             "video/mp4"
                           "name": JSONValue.string
                             "wave.mp4"
+                          "preview": JSONValue.string
+                            "video"
+                          "preview_too_large": JSONValue.bool
+                            false
                           "url": JSONValue.string
                             "https://cdn.example/wave.mp4"
                   "text": JSONValue.string
@@ -16958,13 +16998,17 @@ SessionDetail
                 "media": JSONValue.array
                   Array<JSONValue> (1)
                     [0]: JSONValue.object
-                      Dictionary<String, JSONValue> (4)
+                      Dictionary<String, JSONValue> (6)
                         "kind": JSONValue.string
                           "image"
                         "mime": JSONValue.string
                           "image/png"
                         "name": JSONValue.string
                           "pricing.png"
+                        "preview": JSONValue.string
+                          "image"
+                        "preview_too_large": JSONValue.bool
+                          false
                         "url": JSONValue.string
                           "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fbrowser-use%2Fworkspace%2Fdefault%2Fpricing.png&session_id=browser-session"
                 "stdout": JSONValue.string
@@ -17235,13 +17279,17 @@ SessionDetail
                 "media": JSONValue.array
                   Array<JSONValue> (1)
                     [0]: JSONValue.object
-                      Dictionary<String, JSONValue> (4)
+                      Dictionary<String, JSONValue> (6)
                         "kind": JSONValue.string
                           "image"
                         "mime": JSONValue.string
                           "image/png"
                         "name": JSONValue.string
                           "cap_1.png"
+                        "preview": JSONValue.string
+                          "image"
+                        "preview_too_large": JSONValue.bool
+                          false
                         "url": JSONValue.string
                           "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fcomputer_use%2Fcap_1.png&session_id=browser-session"
                 "rows": JSONValue.object
@@ -17713,13 +17761,17 @@ SessionDetail
                   "media": JSONValue.array
                     Array<JSONValue> (1)
                       [0]: JSONValue.object
-                        Dictionary<String, JSONValue> (4)
+                        Dictionary<String, JSONValue> (6)
                           "kind": JSONValue.string
                             "image"
                           "mime": JSONValue.string
                             "image/png"
                           "name": JSONValue.string
                             "pricing.png"
+                          "preview": JSONValue.string
+                            "image"
+                          "preview_too_large": JSONValue.bool
+                            false
                           "url": JSONValue.string
                             "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fbrowser-use%2Fworkspace%2Fdefault%2Fpricing.png&session_id=browser-session"
                   "stdout": JSONValue.string
@@ -18156,13 +18208,17 @@ SessionDetail
                   "media": JSONValue.array
                     Array<JSONValue> (1)
                       [0]: JSONValue.object
-                        Dictionary<String, JSONValue> (4)
+                        Dictionary<String, JSONValue> (6)
                           "kind": JSONValue.string
                             "image"
                           "mime": JSONValue.string
                             "image/png"
                           "name": JSONValue.string
                             "cap_1.png"
+                          "preview": JSONValue.string
+                            "image"
+                          "preview_too_large": JSONValue.bool
+                            false
                           "url": JSONValue.string
                             "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fcomputer_use%2Fcap_1.png&session_id=browser-session"
                   "rows": JSONValue.object

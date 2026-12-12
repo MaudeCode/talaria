@@ -1680,8 +1680,8 @@ describe('chat turns through the sidecar', () => {
     const url = (path: string): string => `./api/media?${new URLSearchParams({ path, session_id: sid }).toString()}`
     const display = `**Here ![shot.png](${url(join(ws, 'shot.png'))}) done**\n\n- [song](${url(join(ws, 'song.mp3'))})\n\n> ![outside](/etc/outside.png) MEDIA:${denied}\n\n\`open MEDIA:${join(ws, 'shot.png')}\``
     const media = [
-      { url: url(join(ws, 'shot.png')), name: 'shot.png', mime: 'image/png', kind: 'image' },
-      { url: url(join(ws, 'song.mp3')), name: 'song.mp3', mime: 'audio/mpeg', kind: 'audio' },
+      { url: url(join(ws, 'shot.png')), name: 'shot.png', mime: 'image/png', kind: 'image', preview: 'image', preview_too_large: false },
+      { url: url(join(ws, 'song.mp3')), name: 'song.mp3', mime: 'audio/mpeg', kind: 'audio', preview: 'audio', preview_too_large: false },
     ]
     const doneMessages = ((frames.find((f) => f.event === 'done')?.data as Json).session as Json).messages as Json[]
     const full = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
@@ -1697,6 +1697,32 @@ describe('chat turns through the sidecar', () => {
     const served = await s.get(`/${url(join(ws, 'shot.png')).slice(2)}`)
     expect(served.status).toBe(200)
     expect(served.headers.get('content-type')).toBe('image/png')
+  })
+
+  it.each([
+    ['live', 'plan.docx', 26_214_401, 'document', true],
+    ['retained', 'slides.key', 26_214_400, 'document', false],
+    ['replayed', 'budget.xlsx', 26_214_401, 'document', true],
+    ['final answer', 'report.pdf', 26_214_401, 'pdf', true],
+  ] as const)('ships native preview metadata on the %s transcript (TAL-2680)', async (path, name, size, preview, tooLarge) => {
+    const sid = await newSession(s)
+    const target = join(realpathSync(s.workspace), name)
+    writeFileSync(target, '')
+    truncateSync(target, size)
+    sidecar.respond('chat.start', (params) => completed([
+      { role: 'user', content: str(params.user_message) },
+      { role: 'assistant', content: `MEDIA:${target}` },
+    ]))
+    const { frames, streamId } = await runTurn(s, sid, 'send the file')
+    const stream = path === 'replayed'
+      ? await s.sse(`/api/chat/stream?stream_id=${streamId}&after_seq=0`, (f) => f.event === 'stream_end')
+      : frames
+    const response = path === 'retained'
+      ? await json(await s.get(`/api/session?session_id=${sid}`))
+      : stream.find((f) => f.event === 'done')?.data as Json
+    const reply = ((response.session as Json).messages as Json[]).find((m) => m.role === 'assistant')
+    const media = path === 'final answer' ? (reply?._anchor_activity_scene as Json).final_answer_media : reply?._media
+    expect(media).toMatchObject([{ name, preview, preview_too_large: tooLarge }])
   })
 
   it('ships diagram preview capabilities on settled replies without rewriting their fences', async () => {

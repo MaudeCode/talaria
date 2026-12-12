@@ -4229,13 +4229,17 @@
               "url": "./api/media?path=%2Ftalaria-contract%2Fout%2Fchart.png&session_id=contract-media-session",
               "name": "chart.png",
               "mime": "image/png",
-              "kind": "image"
+              "kind": "image",
+              "preview": "image",
+              "preview_too_large": false
             },
             {
               "url": "./api/media?path=%2Ftalaria-contract%2Fout%2Fnarration.mp3&session_id=contract-media-session",
               "name": "narration.mp3",
               "mime": "audio/mpeg",
-              "kind": "audio"
+              "kind": "audio",
+              "preview": "audio",
+              "preview_too_large": false
             }
           ],
           "terminal_state": "completed",
@@ -4263,13 +4267,17 @@
             "url": "./api/media?path=%2Ftalaria-contract%2Fout%2Fchart.png&session_id=contract-media-session",
             "name": "chart.png",
             "mime": "image/png",
-            "kind": "image"
+            "kind": "image",
+            "preview": "image",
+            "preview_too_large": false
           },
           {
             "url": "./api/media?path=%2Ftalaria-contract%2Fout%2Fnarration.mp3&session_id=contract-media-session",
             "name": "narration.mp3",
             "mime": "audio/mpeg",
-            "kind": "audio"
+            "kind": "audio",
+            "preview": "audio",
+            "preview_too_large": false
           }
         ],
         "_display": "row"
@@ -8490,13 +8498,17 @@
             "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fgenerated%2Fimages%2Fcat.png&session_id=media-session",
             "name": "cat.png",
             "mime": "image/png",
-            "kind": "image"
+            "kind": "image",
+            "preview": "image",
+            "preview_too_large": false
           },
           {
             "url": "./api/remote-image?id=3445fe4e07acfe4b73f54106bd5f9507",
             "name": "cat-2.png",
             "mime": "image/png",
-            "kind": "image"
+            "kind": "image",
+            "preview": "image",
+            "preview_too_large": false
           }
         ],
         "fields": [
@@ -8549,7 +8561,9 @@
             "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Faudio%2Ftts_1.mp3&session_id=media-session",
             "name": "tts_1.mp3",
             "mime": "audio/mpeg",
-            "kind": "audio"
+            "kind": "audio",
+            "preview": "audio",
+            "preview_too_large": false
           }
         ],
         "fields": [
@@ -8592,7 +8606,9 @@
             "url": "https://cdn.example/wave.mp4",
             "name": "wave.mp4",
             "mime": "video/mp4",
-            "kind": "video"
+            "kind": "video",
+            "preview": "video",
+            "preview_too_large": false
           }
         ],
         "fields": [
@@ -8702,13 +8718,17 @@
                     "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fgenerated%2Fimages%2Fcat.png&session_id=media-session",
                     "name": "cat.png",
                     "mime": "image/png",
-                    "kind": "image"
+                    "kind": "image",
+                    "preview": "image",
+                    "preview_too_large": false
                   },
                   {
                     "url": "./api/remote-image?id=3445fe4e07acfe4b73f54106bd5f9507",
                     "name": "cat-2.png",
                     "mime": "image/png",
-                    "kind": "image"
+                    "kind": "image",
+                    "preview": "image",
+                    "preview_too_large": false
                   }
                 ],
                 "fields": [
@@ -8783,7 +8803,9 @@
                     "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Faudio%2Ftts_1.mp3&session_id=media-session",
                     "name": "tts_1.mp3",
                     "mime": "audio/mpeg",
-                    "kind": "audio"
+                    "kind": "audio",
+                    "preview": "audio",
+                    "preview_too_large": false
                   }
                 ],
                 "fields": [
@@ -8848,7 +8870,9 @@
                     "url": "https://cdn.example/wave.mp4",
                     "name": "wave.mp4",
                     "mime": "video/mp4",
-                    "kind": "video"
+                    "kind": "video",
+                    "preview": "video",
+                    "preview_too_large": false
                   }
                 ],
                 "fields": [
@@ -9089,13 +9113,17 @@
                         "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fgenerated%2Fimages%2Fcat.png&session_id=media-session",
                         "name": "cat.png",
                         "mime": "image/png",
-                        "kind": "image"
+                        "kind": "image",
+                        "preview": "image",
+                        "preview_too_large": false
                       },
                       {
                         "url": "./api/remote-image?id=3445fe4e07acfe4b73f54106bd5f9507",
                         "name": "cat-2.png",
                         "mime": "image/png",
-                        "kind": "image"
+                        "kind": "image",
+                        "preview": "image",
+                        "preview_too_large": false
                       }
                     ],
                     "fields": [
@@ -9180,7 +9208,9 @@
                         "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Faudio%2Ftts_1.mp3&session_id=media-session",
                         "name": "tts_1.mp3",
                         "mime": "audio/mpeg",
-                        "kind": "audio"
+                        "kind": "audio",
+                        "preview": "audio",
+                        "preview_too_large": false
                       }
                     ],
                     "fields": [
@@ -9255,7 +9285,9 @@
                         "url": "https://cdn.example/wave.mp4",
                         "name": "wave.mp4",
                         "mime": "video/mp4",
-                        "kind": "video"
+                        "kind": "video",
+                        "preview": "video",
+                        "preview_too_large": false
                       }
                     ],
                     "fields": [
@@ -11188,7 +11220,9 @@
             "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fbrowser-use%2Fworkspace%2Fdefault%2Fpricing.png&session_id=browser-session",
             "name": "pricing.png",
             "mime": "image/png",
-            "kind": "image"
+            "kind": "image",
+            "preview": "image",
+            "preview_too_large": false
           }
         ],
         "stdout": "Pricing: $10/month"
@@ -11247,7 +11281,9 @@
             "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fcomputer_use%2Fcap_1.png&session_id=browser-session",
             "name": "cap_1.png",
             "mime": "image/png",
-            "kind": "image"
+            "kind": "image",
+            "preview": "image",
+            "preview_too_large": false
           }
         ],
         "rows": {
@@ -11329,7 +11365,9 @@
                     "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fbrowser-use%2Fworkspace%2Fdefault%2Fpricing.png&session_id=browser-session",
                     "name": "pricing.png",
                     "mime": "image/png",
-                    "kind": "image"
+                    "kind": "image",
+                    "preview": "image",
+                    "preview_too_large": false
                   }
                 ],
                 "stdout": "Pricing: $10/month"
@@ -11513,7 +11551,9 @@
                     "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fcomputer_use%2Fcap_1.png&session_id=browser-session",
                     "name": "cap_1.png",
                     "mime": "image/png",
-                    "kind": "image"
+                    "kind": "image",
+                    "preview": "image",
+                    "preview_too_large": false
                   }
                 ],
                 "rows": {
@@ -11696,7 +11736,9 @@
                         "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fbrowser-use%2Fworkspace%2Fdefault%2Fpricing.png&session_id=browser-session",
                         "name": "pricing.png",
                         "mime": "image/png",
-                        "kind": "image"
+                        "kind": "image",
+                        "preview": "image",
+                        "preview_too_large": false
                       }
                     ],
                     "stdout": "Pricing: $10/month"
@@ -11933,7 +11975,9 @@
                         "url": "./api/media?path=%2Fsrv%2Fhermes%2Fcache%2Fcomputer_use%2Fcap_1.png&session_id=browser-session",
                         "name": "cap_1.png",
                         "mime": "image/png",
-                        "kind": "image"
+                        "kind": "image",
+                        "preview": "image",
+                        "preview_too_large": false
                       }
                     ],
                     "rows": {

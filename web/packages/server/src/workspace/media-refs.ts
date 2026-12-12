@@ -10,13 +10,14 @@ import { basename, extname, isAbsolute, resolve } from 'node:path'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import type { Nodes, Parents } from 'mdast'
 import { MESHY_TASK_ID_RE, type DisplayMedia } from '@maudecode/talaria-web-contracts'
+import { mediaPreviewFields } from './preview.js'
 import { INLINE_IMAGE_TYPES, mediaRefTarget, mediaResultRefs, mimeFor, screenshotRefs } from './media.js'
 
 export interface MediaRefResolver {
   /** The session workspace `./` and `../` image destinations resolve against; null leaves them as text. */
   workspace: string | null
   /** The app-relative media URL for a local path as written (`~/`, absolute or relative), or null when it is not served. */
-  localUrl: (path: string) => string | null
+  localMedia: (path: string) => { url: string; size: number | null } | null
   htmlPreviewUrl?: (path: string) => string | null
   /** TAL-3093: rewrites a local or workspace Markdown link destination to `./api/file?...`, or null when refused/unresolved. */
   fileLinkUrl?: (rawDestination: string) => string | null
@@ -111,7 +112,7 @@ export function projectMediaRefs(markdown: string, resolver: MediaRefResolver): 
   const imageRefIds = imageReferenceIdsOf(tree)
   const edits: Edit[] = []
   const models: Edit[] = markdown.includes(MESHY_DIRECTIVE)
-    ? directiveLines(markdown).map(({ start, end, directive }) => ({ start, end, text: '', media: { url: '', name: directive.title ?? 'Meshy model', mime: 'model/gltf-binary', kind: 'model', model: { ref: directive.ref } } }))
+    ? directiveLines(markdown).map(({ start, end, directive }) => ({ start, end, text: '', media: { url: '', name: directive.title ?? 'Meshy model', mime: 'model/gltf-binary', kind: 'model', preview: null, preview_too_large: false, model: { ref: directive.ref } } }))
     : []
   const visit = (node: Nodes, parent: Parents | null, inLink: boolean): void => {
     const start = node.position?.start.offset
@@ -488,8 +489,8 @@ function imageDestinationRef(url: string, workspace: string | null): string | nu
 }
 
 /** TAL-2325: a media tool result's local file as its `/api/media` URL; the session's id joins it where the result ships (`withResultFocusPaths`). */
-function toolMediaUrl(path: string): string | null {
-  try { return `./api/media?${new URLSearchParams({ path: mediaRefTarget(path) }).toString()}` } catch { return null }
+function toolMedia(path: string) {
+  try { return { url: `./api/media?${new URLSearchParams({ path: mediaRefTarget(path) }).toString()}`, size: null } } catch { return null }
 }
 
 /**
@@ -506,7 +507,7 @@ export function toolScreenshotMedia(result: unknown): DisplayMedia[] {
 }
 
 function refsMedia(refs: string[]): DisplayMedia[] {
-  const resolver: MediaRefResolver = { workspace: null, localUrl: toolMediaUrl }
+  const resolver: MediaRefResolver = { workspace: null, localMedia: toolMedia }
   return refs.flatMap((ref) => {
     if (!/^https?:\/\//i.test(ref) && !ref.startsWith('/') && !ref.startsWith('~/')) return []
     const media = mediaFor(ref, resolver)
@@ -523,15 +524,16 @@ function mediaFor(ref: string, resolver: MediaRefResolver): DisplayMedia | null 
     const name = safeDecode(basename(pathname)) || host
     const mime = mimeFor(pathname)
     // Nothing tells an extensionless remote reference's kind, so it is a file: a link, never a guessed image.
-    return { url: markdownDestination(ref), name, mime, kind: extname(pathname) ? kindFor(mime) : 'file' }
+    return { url: markdownDestination(ref), name, mime, ...mediaPreviewFields(mime), kind: extname(pathname) ? kindFor(mime) : 'file' }
   }
   if (ref.includes('://')) return null
-  const url = resolver.localUrl(ref)
-  if (!url) return null
+  const local = resolver.localMedia(ref)
+  if (!local) return null
   const mime = mimeFor(ref)
   const name = basename(ref) || ref
   const preview = mime === 'text/html' ? resolver.htmlPreviewUrl?.(ref) : null
-  return preview ? { url, name, mime, kind: 'html', preview_url: preview } : { url, name, mime, kind: kindFor(mime) }
+  const item = { url: local.url, name, mime, ...mediaPreviewFields(mime, local.size) }
+  return preview ? { ...item, kind: 'html', preview_url: preview } : { ...item, kind: kindFor(mime) }
 }
 
 export function kindFor(mime: string): DisplayMedia['kind'] {

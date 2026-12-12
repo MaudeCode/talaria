@@ -229,9 +229,9 @@ describe('web_search, x_search and web_extract results (TAL-2324)', () => {
 
 describe('media and analysis results (TAL-2325)', () => {
   const media = [
-    { url: './api/media?path=%2Fsrv%2Fcat.png&session_id=s1', name: 'cat.png', mime: 'image/png', kind: 'image' as const },
-    { url: './api/media?path=%2Fsrv%2Fhello.mp3&session_id=s1', name: 'hello.mp3', mime: 'audio/mpeg', kind: 'audio' as const },
-    { url: 'https://cdn.example/wave.mp4', name: 'wave.mp4', mime: 'video/mp4', kind: 'video' as const },
+    { url: './api/media?path=%2Fsrv%2Fcat.png&session_id=s1', name: 'cat.png', mime: 'image/png', kind: 'image' as const, preview: 'image' as const, preview_too_large: false },
+    { url: './api/media?path=%2Fsrv%2Fhello.mp3&session_id=s1', name: 'hello.mp3', mime: 'audio/mpeg', kind: 'audio' as const, preview: 'audio' as const, preview_too_large: false },
+    { url: 'https://cdn.example/wave.mp4', name: 'wave.mp4', mime: 'video/mp4', kind: 'video' as const, preview: 'video' as const, preview_too_large: false },
   ]
 
   it('shows a generated image inline and speech and video as players, without opening the call', () => {

@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { MeshyModelRefSchema } from './meshy.js'
 
+/** How a workspace file renders (TAL-566): media streams from `/api/file/raw`; text kinds carry `content`. `office` is a
+ * `.docx`, `.xlsx` or `.pptx` file's extracted text (TAL-262). */
+export const FilePreviewKindSchema = z.enum(['text', 'markdown', 'csv', 'html', 'image', 'pdf', 'audio', 'video', 'binary', 'office', 'document'])
+export type FilePreviewKind = z.infer<typeof FilePreviewKindSchema>
+
 /**
  * TAL-186: one local or remote media reference the server recognized in a message's Markdown (a `MEDIA:` token, a bare
  * `file://` URL or a local image destination), in content order. `url` is relative to the app root (`./api/media?path=…&session_id=…`)
@@ -13,5 +18,11 @@ import { MeshyModelRefSchema } from './meshy.js'
  *
  * Its own module so `show.ts` (TAL-1968) can use it without importing `views.ts`, which imports the show block ref.
  */
-export const DisplayMediaSchema = z.object({ url: z.string(), name: z.string(), mime: z.string(), kind: z.enum(['image', 'audio', 'video', 'pdf', 'file', 'model', 'html']), preview_url: z.string().optional(), model: MeshyModelRefSchema.optional() })
+export const DisplayMediaSchema = z.object({
+  url: z.string(), name: z.string(), mime: z.string(), kind: z.enum(['image', 'audio', 'video', 'pdf', 'file', 'model', 'html']),
+  // Stored tool results and older servers can predate native preview metadata.
+  preview: FilePreviewKindSchema.nullable().default(null),
+  preview_too_large: z.boolean().default(false),
+  preview_url: z.string().optional(), model: MeshyModelRefSchema.optional(),
+})
 export type DisplayMedia = z.infer<typeof DisplayMediaSchema>

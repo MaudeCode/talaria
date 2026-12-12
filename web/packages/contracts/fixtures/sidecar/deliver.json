@@ -16,7 +16,9 @@
           "url": "./api/file/raw?session_id=20261109_090000_caller&path=reports%2Fweek-45.pdf&inline=1",
           "name": "week-45.pdf",
           "mime": "application/pdf",
-          "kind": "pdf"
+          "kind": "pdf",
+          "preview": "pdf",
+          "preview_too_large": false
         }
       }
     },
@@ -35,7 +37,9 @@
           "url": "./api/file/raw?session_id=20261109_090000_caller&path=dist%2Fbuild.zip&download=1",
           "name": "build.zip",
           "mime": "application/octet-stream",
-          "kind": "file"
+          "kind": "file",
+          "preview": null,
+          "preview_too_large": false
         }
       }
     }

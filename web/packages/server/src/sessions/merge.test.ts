@@ -386,7 +386,7 @@ describe('link preview URL (TAL-2504)', () => {
 })
 
 describe('withDisplayMedia (TAL-186)', () => {
-  const project = (text: string) => (text.includes('MEDIA:') ? { text: text.replaceAll('MEDIA:/tmp/a.png', '![a.png](u)'), media: [{ url: 'u', name: 'a.png', mime: 'image/png', kind: 'image' as const }] } : null)
+  const project = (text: string) => (text.includes('MEDIA:') ? { text: text.replaceAll('MEDIA:/tmp/a.png', '![a.png](u)'), media: [{ url: 'u', name: 'a.png', mime: 'image/png', kind: 'image' as const, preview: 'image' as const, preview_too_large: false }] } : null)
 
   it('projects assistant content, the scene final answer and prose rows, and nothing else', () => {
     const scene = { version: 'activity_scene_v1', final_answer: 'Done MEDIA:/tmp/a.png', activity_rows: [{ row_id: 'p', role: 'prose', text: 'First MEDIA:/tmp/a.png' }, { row_id: 'q', role: 'prose', text: 'plain' }, { row_id: 't', role: 'tool', text: 'MEDIA:/tmp/a.png' }] }

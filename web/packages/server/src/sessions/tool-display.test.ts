@@ -532,13 +532,13 @@ describe('media and analysis sections (TAL-2325)', () => {
 
   it('shows a remote image, a local one and its additional images, in order and once each', () => {
     expect(view('image_generate', { success: true, image: 'https://cdn.example/out/cat.png', model: 'm', prompt: 'a cat', provider: 'fal' }).media).toEqual([
-      { url: 'https://cdn.example/out/cat.png', name: 'cat.png', mime: 'image/png', kind: 'image' },
+      { url: 'https://cdn.example/out/cat.png', name: 'cat.png', mime: 'image/png', kind: 'image', preview: 'image', preview_too_large: false },
     ])
     const shown = view('image_generate', { success: true, image: '/srv/hermes/cache/generated/images/a.png', additional_images: ['/srv/hermes/cache/generated/images/b.webp', { url: 'https://cdn.example/c.jpg' }, '/srv/hermes/cache/generated/images/a.png', 'data:image/png;base64,AAAA'] })
     expect(shown.media).toEqual([
-      { url: local('/srv/hermes/cache/generated/images/a.png'), name: 'a.png', mime: 'image/png', kind: 'image' },
-      { url: local('/srv/hermes/cache/generated/images/b.webp'), name: 'b.webp', mime: 'image/webp', kind: 'image' },
-      { url: 'https://cdn.example/c.jpg', name: 'c.jpg', mime: 'image/jpeg', kind: 'image' },
+      { url: local('/srv/hermes/cache/generated/images/a.png'), name: 'a.png', mime: 'image/png', kind: 'image', preview: 'image', preview_too_large: false },
+      { url: local('/srv/hermes/cache/generated/images/b.webp'), name: 'b.webp', mime: 'image/webp', kind: 'image', preview: 'image', preview_too_large: false },
+      { url: 'https://cdn.example/c.jpg', name: 'c.jpg', mime: 'image/jpeg', kind: 'image', preview: 'image', preview_too_large: false },
     ])
     // The call's details keep its rows (prompt, model), under the media shown above them.
     expect(shown.fields?.map((field) => field.key)).toEqual(['success', 'image', 'additional_images'])
@@ -546,10 +546,10 @@ describe('media and analysis sections (TAL-2325)', () => {
 
   it('shows speech files and a video, its local file before its public URL', () => {
     expect(view('text_to_speech', { success: true, file_path: '/srv/out/tts_1.mp3', file_paths: ['/srv/out/tts_1.mp3', '/srv/out/tts_2.ogg'], media_tag: 'MEDIA:/srv/out/tts_1.mp3', provider: 'edge', voice_compatible: false }).media).toEqual([
-      { url: local('/srv/out/tts_1.mp3'), name: 'tts_1.mp3', mime: 'audio/mpeg', kind: 'audio' },
-      { url: local('/srv/out/tts_2.ogg'), name: 'tts_2.ogg', mime: 'audio/ogg', kind: 'audio' },
+      { url: local('/srv/out/tts_1.mp3'), name: 'tts_1.mp3', mime: 'audio/mpeg', kind: 'audio', preview: 'audio', preview_too_large: false },
+      { url: local('/srv/out/tts_2.ogg'), name: 'tts_2.ogg', mime: 'audio/ogg', kind: 'audio', preview: 'audio', preview_too_large: false },
     ])
-    expect(view('video_generate', { success: true, video: 'https://cdn.example/v/clip.mp4', model: 'm', prompt: 'p', duration: 5, aspect_ratio: '16:9', provider: 'xai' }).media).toEqual([{ url: 'https://cdn.example/v/clip.mp4', name: 'clip.mp4', mime: 'video/mp4', kind: 'video' }])
+    expect(view('video_generate', { success: true, video: 'https://cdn.example/v/clip.mp4', model: 'm', prompt: 'p', duration: 5, aspect_ratio: '16:9', provider: 'xai' }).media).toEqual([{ url: 'https://cdn.example/v/clip.mp4', name: 'clip.mp4', mime: 'video/mp4', kind: 'video', preview: 'video', preview_too_large: false }])
     expect(view('xai_video_edit', { success: true, video: '/srv/out/edit.mp4', public_url: 'https://cdn.example/edit.mp4' }).media?.map((item) => item.url)).toEqual([local('/srv/out/edit.mp4')])
     expect(view('xai_video_extend', { success: true, video: '', public_url: 'https://cdn.example/ext.mp4' }).media?.map((item) => item.url)).toEqual(['https://cdn.example/ext.mp4'])
   })
@@ -576,7 +576,7 @@ describe('media and analysis sections (TAL-2325)', () => {
   })
 
   it('keeps media and analysis in a stored view, and joins the session id to a local media URL only', () => {
-    const media = [{ url: local('/srv/out/a.png'), name: 'a.png', mime: 'image/png', kind: 'image' as const }, { url: 'https://cdn.example/b.png', name: 'b.png', mime: 'image/png', kind: 'image' as const }]
+    const media = [{ url: local('/srv/out/a.png'), name: 'a.png', mime: 'image/png', kind: 'image' as const, preview: 'image' as const, preview_too_large: false }, { url: 'https://cdn.example/b.png', name: 'b.png', mime: 'image/png', kind: 'image' as const, preview: 'image' as const, preview_too_large: false }]
     expect(decidedResultView({ media, analysis: 'x'.repeat(5000) })).toEqual({ media, analysis: toolResultSnippet('x'.repeat(5000)) })
     const frame = publicToolFrame({ name: 'image_generate', args: {}, result_view: { media } }, true, null, 'sid-1')
     // TAL-2199: a remote image loads through the server's relay, which serves only what it vouched for.
@@ -586,7 +586,7 @@ describe('media and analysis sections (TAL-2325)', () => {
     // Without a session a local URL stays as built; restamping replaces, never repeats, the id.
     expect((publicToolFrame({ name: 'image_generate', result_view: { media } }, true).result_view as ToolResultView).media?.map((item) => item.url)).toEqual([local('/srv/out/a.png'), relayed?.[1]])
     // One the server would not fetch is a link.
-    expect((publicToolFrame({ name: 'image_generate', result_view: { media: [{ ...media[1]!, url: 'http://cdn.example/b.png' }] } }, true).result_view as ToolResultView).media).toEqual([{ url: 'http://cdn.example/b.png', name: 'b.png', mime: 'image/png', kind: 'file' }])
+    expect((publicToolFrame({ name: 'image_generate', result_view: { media: [{ ...media[1]!, url: 'http://cdn.example/b.png' }] } }, true).result_view as ToolResultView).media).toEqual([{ url: 'http://cdn.example/b.png', name: 'b.png', mime: 'image/png', kind: 'file', preview: 'image', preview_too_large: false }])
     expect((publicToolFrame({ name: 'image_generate', result_view: frame.result_view }, true, null, 'sid-1').result_view as ToolResultView).media?.[0]?.url.match(/session_id/g)).toHaveLength(1)
   })
 })
@@ -837,7 +837,7 @@ describe('browser and computer-use calls (TAL-2328)', () => {
   const view = (name: string, result: unknown, args?: Record<string, unknown>) => toolOutcome(typeof result === 'string' || Array.isArray(result) ? result : JSON.stringify(result), name, false, args).result_view
   const png = 'iVBORw0KGgoAAAANSUhEUgAA'.repeat(80)
   const shot = '/srv/hermes/cache/browser-use/shot.png'
-  const shotMedia = (path: string) => [{ url: `./api/media?${new URLSearchParams({ path }).toString()}`, name: path.split('/').pop(), mime: 'image/png', kind: 'image' }]
+  const shotMedia = (path: string) => [{ url: `./api/media?${new URLSearchParams({ path }).toString()}`, name: path.split('/').pop(), mime: 'image/png', kind: 'image', preview: 'image', preview_too_large: false }]
 
   it('gives the browser tools the browser kind and computer_use the computer kind, each with its verb', () => {
     expect(toolDisplay('browser_exec', { code: '# Open the pricing page\ngoto("https://example.com")' })).toMatchObject({ kind: 'browser', verb: 'run', target: 'Open the pricing page' })

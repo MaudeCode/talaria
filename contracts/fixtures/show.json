@@ -19,7 +19,9 @@
       "url": "./api/file/raw?session_id=20261109_090000_caller&path=reports%2Ffunnel.png&inline=1",
       "name": "funnel.png",
       "mime": "image/png",
-      "kind": "image"
+      "kind": "image",
+      "preview": "image",
+      "preview_too_large": false
     },
     "focus_path": null,
     "delivery": null

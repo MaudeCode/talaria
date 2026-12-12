@@ -1044,7 +1044,7 @@ describe('/api/media on remote terminal profiles (TAL-3114)', () => {
       const messages = (detail.session as Json).messages as Json[]
       const expectedUrl = `./api/media?${new URLSearchParams({ path: cacheImage, session_id: defaultSession.session_id }).toString()}`
       expect(messages[0]?._media).toEqual([
-        { url: expectedUrl, name: 'pic.png', mime: 'image/png', kind: 'image' },
+        { url: expectedUrl, name: 'pic.png', mime: 'image/png', kind: 'image', preview: 'image', preview_too_large: false },
       ])
       expect(messages[0]?._display_content).toContain(expectedUrl)
       expect(messages[0]?._display_content).toContain(`MEDIA:${wsImage}`)

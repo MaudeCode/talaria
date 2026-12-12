@@ -11006,6 +11006,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -11398,6 +11426,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -11990,6 +12046,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -12437,6 +12495,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -12898,6 +12984,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -13923,6 +14037,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -19735,6 +19877,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -20127,6 +20297,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -20719,6 +20917,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -21166,6 +21366,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -21627,6 +21855,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -22652,6 +22908,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -26541,6 +26825,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -26933,6 +27245,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -27525,6 +27865,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -27972,6 +28314,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -28433,6 +28803,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -29458,6 +29856,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -37875,6 +38301,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -38267,6 +38721,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -38859,6 +39341,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -39306,6 +39790,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -39767,6 +40279,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -40792,6 +41332,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -48132,6 +48700,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -48524,6 +49120,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -49116,6 +49740,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -49563,6 +50189,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -50024,6 +50678,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -51049,6 +51731,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -58943,6 +59653,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -59335,6 +60073,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -59927,6 +60693,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -60374,6 +61142,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -60835,6 +61631,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -61860,6 +62684,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -65693,6 +66545,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -66085,6 +66965,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -66677,6 +67585,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -67124,6 +68034,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -67585,6 +68523,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -68610,6 +69576,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -72505,6 +73499,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -72897,6 +73919,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -73489,6 +74539,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -73936,6 +74988,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -74397,6 +75477,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -75422,6 +76530,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -79315,6 +80451,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -79707,6 +80871,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -80299,6 +81491,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -80746,6 +81940,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -81207,6 +82429,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -82232,6 +83482,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -85280,6 +86558,34 @@
                                   ],
                                   "type": "string"
                                 },
+                                "preview": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "text",
+                                        "markdown",
+                                        "csv",
+                                        "html",
+                                        "image",
+                                        "pdf",
+                                        "audio",
+                                        "video",
+                                        "binary",
+                                        "office",
+                                        "document"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "default": null
+                                },
+                                "preview_too_large": {
+                                  "type": "boolean",
+                                  "default": false
+                                },
                                 "preview_url": {
                                   "type": "string"
                                 },
@@ -86081,6 +87387,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -87656,6 +88990,34 @@
                                   "html"
                                 ],
                                 "type": "string"
+                              },
+                              "preview": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "text",
+                                      "markdown",
+                                      "csv",
+                                      "html",
+                                      "image",
+                                      "pdf",
+                                      "audio",
+                                      "video",
+                                      "binary",
+                                      "office",
+                                      "document"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null
+                              },
+                              "preview_too_large": {
+                                "type": "boolean",
+                                "default": false
                               },
                               "preview_url": {
                                 "type": "string"
@@ -100964,6 +102326,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -101356,6 +102746,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -101948,6 +103366,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -102395,6 +103815,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -102856,6 +104304,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -103881,6 +105357,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -107889,6 +109393,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -108281,6 +109813,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -108873,6 +110433,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -109320,6 +110882,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -109781,6 +111371,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -110806,6 +112424,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -115510,6 +117156,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -115902,6 +117576,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -116494,6 +118196,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -116941,6 +118645,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -117402,6 +119134,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -118427,6 +120187,34 @@
                                                 "html"
                                               ],
                                               "type": "string"
+                                            },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
                                             },
                                             "preview_url": {
                                               "type": "string"
@@ -122942,6 +124730,34 @@
                                                         ],
                                                         "type": "string"
                                                       },
+                                                      "preview": {
+                                                        "anyOf": [
+                                                          {
+                                                            "enum": [
+                                                              "text",
+                                                              "markdown",
+                                                              "csv",
+                                                              "html",
+                                                              "image",
+                                                              "pdf",
+                                                              "audio",
+                                                              "video",
+                                                              "binary",
+                                                              "office",
+                                                              "document"
+                                                            ],
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "type": "null"
+                                                          }
+                                                        ],
+                                                        "default": null
+                                                      },
+                                                      "preview_too_large": {
+                                                        "type": "boolean",
+                                                        "default": false
+                                                      },
                                                       "preview_url": {
                                                         "type": "string"
                                                       },
@@ -123304,6 +125120,34 @@
                                                       "html"
                                                     ],
                                                     "type": "string"
+                                                  },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
                                                   },
                                                   "preview_url": {
                                                     "type": "string"
@@ -124009,6 +125853,34 @@
                                               ],
                                               "type": "string"
                                             },
+                                            "preview": {
+                                              "anyOf": [
+                                                {
+                                                  "enum": [
+                                                    "text",
+                                                    "markdown",
+                                                    "csv",
+                                                    "html",
+                                                    "image",
+                                                    "pdf",
+                                                    "audio",
+                                                    "video",
+                                                    "binary",
+                                                    "office",
+                                                    "document"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ],
+                                              "default": null
+                                            },
+                                            "preview_too_large": {
+                                              "type": "boolean",
+                                              "default": false
+                                            },
                                             "preview_url": {
                                               "type": "string"
                                             },
@@ -124469,6 +126341,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -125484,6 +127384,34 @@
                                                     "html"
                                                   ],
                                                   "type": "string"
+                                                },
+                                                "preview": {
+                                                  "anyOf": [
+                                                    {
+                                                      "enum": [
+                                                        "text",
+                                                        "markdown",
+                                                        "csv",
+                                                        "html",
+                                                        "image",
+                                                        "pdf",
+                                                        "audio",
+                                                        "video",
+                                                        "binary",
+                                                        "office",
+                                                        "document"
+                                                      ],
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ],
+                                                  "default": null
+                                                },
+                                                "preview_too_large": {
+                                                  "type": "boolean",
+                                                  "default": false
                                                 },
                                                 "preview_url": {
                                                   "type": "string"
@@ -187959,6 +189887,34 @@
                                                     ],
                                                     "type": "string"
                                                   },
+                                                  "preview": {
+                                                    "anyOf": [
+                                                      {
+                                                        "enum": [
+                                                          "text",
+                                                          "markdown",
+                                                          "csv",
+                                                          "html",
+                                                          "image",
+                                                          "pdf",
+                                                          "audio",
+                                                          "video",
+                                                          "binary",
+                                                          "office",
+                                                          "document"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ],
+                                                    "default": null
+                                                  },
+                                                  "preview_too_large": {
+                                                    "type": "boolean",
+                                                    "default": false
+                                                  },
                                                   "preview_url": {
                                                     "type": "string"
                                                   },
@@ -188351,6 +190307,34 @@
                                                   "html"
                                                 ],
                                                 "type": "string"
+                                              },
+                                              "preview": {
+                                                "anyOf": [
+                                                  {
+                                                    "enum": [
+                                                      "text",
+                                                      "markdown",
+                                                      "csv",
+                                                      "html",
+                                                      "image",
+                                                      "pdf",
+                                                      "audio",
+                                                      "video",
+                                                      "binary",
+                                                      "office",
+                                                      "document"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ],
+                                                "default": null
+                                              },
+                                              "preview_too_large": {
+                                                "type": "boolean",
+                                                "default": false
                                               },
                                               "preview_url": {
                                                 "type": "string"
@@ -188943,6 +190927,8 @@
                                                           "name": {},
                                                           "mime": {},
                                                           "kind": {},
+                                                          "preview": {},
+                                                          "preview_too_large": {},
                                                           "preview_url": {},
                                                           "model": {}
                                                         }
@@ -189390,6 +191376,34 @@
                                             "html"
                                           ],
                                           "type": "string"
+                                        },
+                                        "preview": {
+                                          "anyOf": [
+                                            {
+                                              "enum": [
+                                                "text",
+                                                "markdown",
+                                                "csv",
+                                                "html",
+                                                "image",
+                                                "pdf",
+                                                "audio",
+                                                "video",
+                                                "binary",
+                                                "office",
+                                                "document"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ],
+                                          "default": null
+                                        },
+                                        "preview_too_large": {
+                                          "type": "boolean",
+                                          "default": false
                                         },
                                         "preview_url": {
                                           "type": "string"
@@ -189851,6 +191865,34 @@
                                         "html"
                                       ],
                                       "type": "string"
+                                    },
+                                    "preview": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "text",
+                                            "markdown",
+                                            "csv",
+                                            "html",
+                                            "image",
+                                            "pdf",
+                                            "audio",
+                                            "video",
+                                            "binary",
+                                            "office",
+                                            "document"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "default": null
+                                    },
+                                    "preview_too_large": {
+                                      "type": "boolean",
+                                      "default": false
                                     },
                                     "preview_url": {
                                       "type": "string"
@@ -196186,6 +198228,34 @@
                                     "html"
                                   ],
                                   "type": "string"
+                                },
+                                "preview": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "text",
+                                        "markdown",
+                                        "csv",
+                                        "html",
+                                        "image",
+                                        "pdf",
+                                        "audio",
+                                        "video",
+                                        "binary",
+                                        "office",
+                                        "document"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "default": null
+                                },
+                                "preview_too_large": {
+                                  "type": "boolean",
+                                  "default": false
                                 },
                                 "preview_url": {
                                   "type": "string"

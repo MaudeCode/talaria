@@ -1,5 +1,5 @@
 {
-  "media": { "url": "", "name": "Orange robot", "mime": "model/gltf-binary", "kind": "model", "model": { "ref": "WyIwMTkyYTNiNC1jNWQ2LTdlOGYtOWEwYi0xYzJkM2U0ZjVhNmIiLCIvc3ludGhldGljL21vZGVsLmdsYiIsIk9yYW5nZSByb2JvdCJd" } },
+  "media": { "url": "", "name": "Orange robot", "mime": "model/gltf-binary", "kind": "model", "preview": null, "preview_too_large": false, "model": { "ref": "WyIwMTkyYTNiNC1jNWQ2LTdlOGYtOWEwYi0xYzJkM2U0ZjVhNmIiLCIvc3ludGhldGljL21vZGVsLmdsYiIsIk9yYW5nZSByb2JvdCJd" } },
   "card": {
     "availability": "ready", "message": null, "balance": 1180, "title": "Orange robot",
     "task": { "task_id": "0192a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b", "status": "succeeded", "progress": 100, "terminal": true, "stage": "refine", "error": null },

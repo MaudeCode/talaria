@@ -523,6 +523,12 @@ metadata without reading the package.
 size policy. Downloads still use the existing raw file route and its access
 checks.
 
+Transcript `DisplayMedia` items use the same native preview kinds and size limit.
+`preview` is `null` when no native preview applies, including models and unknown
+file types. The server uses the authorized local file size for `preview_too_large`.
+An unknown size, including a remote URL, gives `false`. The existing `kind`,
+HTML frame grants and download URLs retain their meanings.
+
 ## Files HTML preview
 
 `files.read` answers an HTML file with `preview_url`,

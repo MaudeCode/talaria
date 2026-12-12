@@ -825,7 +825,7 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
         try { target = mediaTarget(input.path) } catch { throw new HttpError(400, 'Invalid path') }
         const serverOwner = await requestCanManageServer(ctx)
         const access = await resolveMediaAccess(mediaAccessFor(ctx.deps.mediaAccess, serverOwner, activeProfileName(ctx), input.session_id))
-        const anchorRoot = mediaAccessResolver(session, access)(target, target, false)
+        const anchorRoot = mediaAccessResolver(session, access)(target, target, false)?.root
         if (!anchorRoot) throw new HttpError(403, 'Path not in allowed location')
         const rel = relative(anchorRoot, target)
         if (!rel || rel.startsWith('..')) throw new HttpError(403, 'Path not in allowed location')
