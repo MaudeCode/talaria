@@ -1,0 +1,1 @@
+{"skip": "CI only. Playwright installs cached Chromium system packages offline."}
