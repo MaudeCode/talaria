@@ -21,3 +21,8 @@ The internal workflow (tracker, branches, validation, and release notes) is in
 [AGENTS.md](AGENTS.md) and each component's `AGENTS.md`.
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Review Gate validation
+
+This temporary pull request checks the review status on the current commit.
+It will be closed without merging. No product or workflow changes are included.
