@@ -78,7 +78,6 @@ WORKFLOWS = {
     "web-experimental.yml": {"tooling"},
     "production-cutover.yml": {"tooling"},
     "release-freeze.yml": {"tooling"},
-    "review-gate.yml": {"tooling"},
     "ios-release-build.yml": {"tooling"},
     "inspect-testflight.yml": {"tooling"},
     "recover-cutover.yml": {"tooling"},
@@ -214,7 +213,7 @@ def path_suites(path):
         return {"app", "tooling"}  # Xcode selection for the App build and tests.
     if path.startswith((".github/actions/", ".githooks/", "releases/")) or path in (
             ".github/actionlint.yaml", ".github/dependabot.yml", ".github/CODEOWNERS",
-            ".agy/config.json", ".codex/environments/environment.toml", ".xcodebuildmcp/config.yaml", ".gitleaksignore"):
+            ".agy/config.json", ".codex/environments/environment.toml", ".xcodebuildmcp/config.yaml", ".gitleaksignore", ".coderabbit.yaml"):
         return {"tooling"}
     if component == "scripts":
         if local.startswith("phone-test-scenarios/"):
