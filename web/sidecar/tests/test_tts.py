@@ -144,6 +144,10 @@ BAD_KEY_V103 = 'TTS generation failed (elevenlabs): ElevenLabs TTS error (HTTP 4
     (QUOTA, 'tts_quota_exceeded', 'Speech provider quota exceeded'),
     (BAD_KEY, 'tts_auth_failed', 'Speech provider rejected the credentials'),
     (QUOTA_V103, 'tts_quota_exceeded', 'Speech provider quota exceeded'),
+    # Each quota phrase alone, so neither alternative of the pattern goes unproven.
+    (QUOTA_V103.split(' You have')[0], 'tts_quota_exceeded', 'Speech provider quota exceeded'),
+    (QUOTA_V103.replace('This request exceeds your quota of 10000. ', ''), 'tts_quota_exceeded',
+     'Speech provider quota exceeded'),
     (BAD_KEY_V103, 'tts_auth_failed', 'Speech provider rejected the credentials'),
     ('TTS generation failed (openai): Connection reset by peer', 'tts_failed', 'TTS generation failed (openai): Connection reset by peer'),
 ])
