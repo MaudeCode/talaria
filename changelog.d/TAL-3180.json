@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "While Talaria Web shows a chat the Agent gateway owns, window and plugin requests from Agent v1.0.3 now go straight to the Hermes Desktop instead of waiting for Talaria to answer.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}
