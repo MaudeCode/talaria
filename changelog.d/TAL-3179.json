@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A used-up ElevenLabs quota on Hermes Agent v1.0.3 now reads as a quota limit, not as rejected credentials.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}
