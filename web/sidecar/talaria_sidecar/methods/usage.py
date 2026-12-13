@@ -410,7 +410,11 @@ def account(provider: str, *, base_url: str | None, api_key: str | None, credent
     if plugin is not None and reads_antigravity_usage(plugin):
         return antigravity_usage.account()
     try:
-        if entry is not None:
+        if plugin is not None:
+            # TAL-3177: the verified plugin's own hook under the Agent's deadline, without `fetch_account_usage`'s picker
+            # cache write, which reads `available` off the snapshot and fails on a hosted plugin's plain record.
+            snapshot = agent_usage._call_plugin_usage_hook(plugin, base_url, api_key)
+        elif entry is not None:
             # A display read never repairs the account: a rejected key reads as unavailable, never as a credential refresh.
             from agent.account_usage_cache import _identity_id_for
 
@@ -418,8 +422,10 @@ def account(provider: str, *, base_url: str | None, api_key: str | None, credent
         else:
             snapshot = fetch_account_usage(provider, base_url=base_url, api_key=api_key)
     except Exception as exc:  # noqa: BLE001
-        log.debug("fetch_account_usage(%r) failed", provider, exc_info=True)
-        return {"provider": provider, "available": False, "unavailable_reason": f"{type(exc).__name__}: {exc}", "windows": [], "details": []}
+        log.debug("account usage read for %r failed", provider, exc_info=plugin is None)
+        # A plugin's exception text is free text that can carry its credential: only the Agent's own description leaves.
+        reason = agent_usage.describe_fetch_error(exc) if plugin is not None else f"{type(exc).__name__}: {exc}"
+        return {"provider": provider, "available": False, "unavailable_reason": reason, "windows": [], "details": []}
     if snapshot is None:
         return None
     row = plain(snapshot)
