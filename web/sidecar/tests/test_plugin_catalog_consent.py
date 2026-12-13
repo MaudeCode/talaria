@@ -319,4 +319,3 @@ def test_capability_consent_refuses_unsupported_and_hash_mismatch(catalog, monke
     # grant_capabilities without a preview consent_token is rejected as invalid params.
     with pytest.raises(InvalidParams):
         subject.install('probe', grant_capabilities=True)
-
