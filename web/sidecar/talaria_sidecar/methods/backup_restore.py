@@ -40,11 +40,6 @@ def _native():
     from hermes_constants import get_default_hermes_root
     from hermes_cli.backup_restore import _safe_restore_db
 
-    # Agent v1.0.0 and older have no archived-record helper and no restore context.
-    # agent-shim: pre-retired-profile-restore
-    record_name = getattr(hermes_constants, "archived_tombstone_name", None) or (
-        lambda parts: parts[2] if len(parts) == 3 and parts[:2] == ("profiles", ".deleted") else None)
-    restoring = getattr(hermes_constants, "restoring_profile_homes", contextlib.nullcontext)
     # Agent v1.0.1 alone classifies a member with the root, and v1.0.1 and older import members without an external plan.
     # agent-shim: pre-external-plan-restore
     rel = backup._import_member_rel
@@ -58,8 +53,8 @@ def _native():
         import_members = lambda *args: planless(*args, external=external_restore_roots(False).plan([], "_external/"))
     return SimpleNamespace(backup=backup, root=get_default_hermes_root, normalize=normalize_archive_parts, sqlite_restore=_safe_restore_db,
                            sqlite_check=backup.verify_sqlite_integrity, conflict=OwnershipConflict, maintenance=exclusive_maintenance,
-                           member_rel=member_rel, import_members=import_members, record_name=record_name,
-                           profile_is_live=hermes_constants.named_profile_is_live, restoring=restoring)
+                           member_rel=member_rel, import_members=import_members, record_name=hermes_constants.archived_tombstone_name,
+                           profile_is_live=hermes_constants.named_profile_is_live, restoring=hermes_constants.restoring_profile_homes)
 
 
 def supported() -> bool:

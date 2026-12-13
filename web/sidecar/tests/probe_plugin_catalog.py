@@ -19,7 +19,6 @@ def call(method, **params):
     return registry.methods[method](None, {'profile_home': str(home), **params})
 
 from hermes_cli import plugin_capabilities, plugin_catalog as catalog, plugins_cmd as pc, plugins_cmd_catalog as native
-from pm import workspace
 from talaria_sidecar.errors import RpcError
 
 def make_repo(dirname, manifest_yaml, deps):
@@ -96,18 +95,15 @@ with patch.object(catalog, 'load_catalog_live', return_value=list(entries.values
     installed_row = next(row for row in listed['plugins'] if row['key'] == 'catalog-probe')
     assert installed_row['enabled'] is False, installed_row
     assert call('plugins.catalog', query='catalog-probe', offset=0, limit=20)['entries'][0]['installed_key'] == 'catalog-probe'
-    # On Agent v1.0.1+ (which exposes staged_plugin_active), an unlisted kind: model-provider plugin
-    # would activate immediately on swap and must be refused during review before swap (with or without deps).
-    # agent-shim: staged-plugin-active
-    mp_blocked = None
-    if hasattr(workspace, 'staged_plugin_active'):
-        mp_blocked = call('plugins.install', name='mp-nodeps')
-        assert mp_blocked['status'] == 'blocked' and 'activate immediately' in mp_blocked['findings'], mp_blocked
-        assert not (home / 'plugins' / 'mp-nodeps').exists(), 'Default-on model-provider was installed without disabled config'
-        mp_deps_blocked = call('plugins.install', name='mp-withdeps')
-        assert mp_deps_blocked['status'] == 'blocked' and 'activate immediately' in mp_deps_blocked['findings'], mp_deps_blocked
-        assert 'Install declined' not in mp_deps_blocked['findings'], mp_deps_blocked
-        assert not (home / 'plugins' / 'mp-withdeps').exists()
+    # An unlisted kind: model-provider plugin would activate immediately on swap and must be refused
+    # during review before swap (with or without deps).
+    mp_blocked = call('plugins.install', name='mp-nodeps')
+    assert mp_blocked['status'] == 'blocked' and 'activate immediately' in mp_blocked['findings'], mp_blocked
+    assert not (home / 'plugins' / 'mp-nodeps').exists(), 'Default-on model-provider was installed without disabled config'
+    mp_deps_blocked = call('plugins.install', name='mp-withdeps')
+    assert mp_deps_blocked['status'] == 'blocked' and 'activate immediately' in mp_deps_blocked['findings'], mp_deps_blocked
+    assert 'Install declined' not in mp_deps_blocked['findings'], mp_deps_blocked
+    assert not (home / 'plugins' / 'mp-withdeps').exists()
     # Explicitly disabling both model-provider plugins in profile config allows reviewed disabled install
     # across all supported Agent releases, without installing declared Python dependencies.
     (home / 'config.yaml').write_text('plugins:\n  disabled:\n    - mp-nodeps\n    - mp-withdeps\n')
@@ -121,46 +117,28 @@ with patch.object(catalog, 'load_catalog_live', return_value=list(entries.values
         mp_listed = call('plugins.list', selected_providers={})
         mp_row = next(row for row in mp_listed['plugins'] if row['key'] == mp_name)
         assert mp_row['enabled'] is False, mp_row
-    # Capability disclosure and install-time consent (TAL-3124): v1.0.1+ exposes capability_disclosure and
-    # install_catalog_entry(..., capability_consent=...); older releases keep zero-grant disabled installs.
-    # agent-shim: plugin-capability-consent
+    # Capability disclosure and install-time consent (TAL-3124).
     cap_unsupported = call('plugins.install', name='cap-unsupported')
     assert cap_unsupported['status'] == 'blocked' and not (home / 'plugins' / 'cap-unsupported').exists(), cap_unsupported
-    cap_review = None
-    cap_installed = None
-    if hasattr(plugin_capabilities, 'capability_disclosure'):
-        cap_review = call('plugins.install', name='cap-approved')
-        assert cap_review['status'] == 'needs_consent', cap_review
-        caps = cap_review.get('capabilities')
-        assert isinstance(caps, dict) and caps['declared'] == ['tools.override'] and caps['supported'] == ['tools.override'] and caps['unsupported'] == [] and caps['can_grant'] is True, cap_review
-        assert isinstance(caps['hash'], str) and caps['hash'] and caps['descriptions'].get('tools.override'), cap_review
-        cap_installed = call('plugins.install', name='cap-approved', consent_token=cap_review['consent_token'], grant_capabilities=True)
-        assert cap_installed['status'] == 'installed' and cap_installed['enabled'] is False, cap_installed
-        assert cap_installed.get('granted_capabilities') == ['tools.override'], cap_installed
-        assert plugin_capabilities.granted_capabilities('cap-approved') == frozenset({'tools.override'})
-        # Unapproved install leaves capabilities ungranted.
-        unapproved_review = call('plugins.install', name='cap-unapproved')
-        assert unapproved_review['status'] == 'needs_consent', unapproved_review
-        unapproved_installed = call('plugins.install', name='cap-unapproved', consent_token=unapproved_review['consent_token'], grant_capabilities=False)
-        assert unapproved_installed['status'] == 'installed' and unapproved_installed['enabled'] is False, unapproved_installed
-        assert plugin_capabilities.granted_capabilities('cap-unapproved') == frozenset()
-    else:
-        legacy_review = call('plugins.install', name='cap-unapproved')
-        assert legacy_review['status'] == 'needs_consent' and 'capabilities' not in legacy_review, legacy_review
-        try:
-            call('plugins.install', name='cap-unapproved', consent_token=legacy_review['consent_token'], grant_capabilities=True)
-            raise AssertionError('Expected older Agent to refuse grant_capabilities=True')
-        except RpcError as exc:
-            assert exc.data.get('condition') == 'plugin_install_refused', exc.data
-        legacy_review2 = call('plugins.install', name='cap-unapproved')
-        legacy_installed = call('plugins.install', name='cap-unapproved', consent_token=legacy_review2['consent_token'])
-        assert legacy_installed['status'] == 'installed' and legacy_installed['enabled'] is False, legacy_installed
-        assert plugin_capabilities.granted_capabilities('cap-unapproved') == frozenset()
+    cap_review = call('plugins.install', name='cap-approved')
+    assert cap_review['status'] == 'needs_consent', cap_review
+    caps = cap_review.get('capabilities')
+    assert isinstance(caps, dict) and caps['declared'] == ['tools.override'] and caps['supported'] == ['tools.override'] and caps['unsupported'] == [] and caps['can_grant'] is True, cap_review
+    assert isinstance(caps['hash'], str) and caps['hash'] and caps['descriptions'].get('tools.override'), cap_review
+    cap_installed = call('plugins.install', name='cap-approved', consent_token=cap_review['consent_token'], grant_capabilities=True)
+    assert cap_installed['status'] == 'installed' and cap_installed['enabled'] is False, cap_installed
+    assert cap_installed.get('granted_capabilities') == ['tools.override'], cap_installed
+    assert plugin_capabilities.granted_capabilities('cap-approved') == frozenset({'tools.override'})
+    # Unapproved install leaves capabilities ungranted.
+    unapproved_review = call('plugins.install', name='cap-unapproved')
+    assert unapproved_review['status'] == 'needs_consent', unapproved_review
+    unapproved_installed = call('plugins.install', name='cap-unapproved', consent_token=unapproved_review['consent_token'], grant_capabilities=False)
+    assert unapproved_installed['status'] == 'installed' and unapproved_installed['enabled'] is False, unapproved_installed
+    assert plugin_capabilities.granted_capabilities('cap-unapproved') == frozenset()
     # Use the native dependency-consent boundary; never run the package resolver for this fixture.
     (repo / 'pyproject.toml').write_text('[project]\nname="dependency-probe"\nversion="1.0.0"\ndependencies=["synthetic-never-install==1"]\n')
     consented, _reason = pc._install_plugin_python_deps({'name': 'dependency-probe'}, repo, pc._console(), assume_yes=False)
     assert consented is False, 'Nonempty dependencies were approved without owner consent'
 print('TYPED_CATALOG=' + json.dumps({'catalog': rows, 'review': review, 'blocked': blocked, 'installed': result,
-                                     **({'mp_blocked': mp_blocked} if mp_blocked is not None else {}),
-                                     **({'cap_review': cap_review, 'cap_installed': cap_installed} if cap_review is not None else {}),
+                                     'mp_blocked': mp_blocked, 'cap_review': cap_review, 'cap_installed': cap_installed,
                                      'cap_unsupported': cap_unsupported}))
