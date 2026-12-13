@@ -214,6 +214,10 @@ import json
 import os
 from pathlib import Path
 
+# A bare interpreter skips the Agent's bootstrap, so install its moved-module finder as Agent processes do.
+from hermes_agent.compat import install
+
+install()
 from tools.file_tools import write_file_tool
 
 home = Path(os.environ["HERMES_HOME"])

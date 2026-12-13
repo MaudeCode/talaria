@@ -231,7 +231,8 @@ def test_restore_passes_an_empty_external_plan_and_is_unavailable_without_the_pl
     fake_module(monkeypatch, "hermes_cli.backup", _import_member_rel=lambda member, prefix: (member, False),
                 _import_members=import_members, verify_sqlite_integrity=None)
     fake_module(monkeypatch, "hermes_cli.archive_safe", normalize_archive_parts=None)
-    fake_module(monkeypatch, "hermes_constants", get_default_hermes_root=None, named_profile_is_live=None)
+    fake_module(monkeypatch, "hermes_constants", get_default_hermes_root=None, named_profile_is_live=None,
+                archived_tombstone_name=None, restoring_profile_homes=None)
     planner = fake_module(monkeypatch, "hermes_cli.backup_restore", _safe_restore_db=None, external_restore_roots=roots)
 
     assert backup.backup_restore._native().import_members("zip", ["config.yaml"], "", Path("stage"), 1)[0] == 1
