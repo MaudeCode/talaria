@@ -488,6 +488,10 @@ def test_a_plugin_usage_hook_is_declared_and_read_only_in_its_own_profile(tmp_pa
         (home / "synthetic-account").unlink()
         signed_out = read(home)
         assert (signed_out["available"], signed_out["unavailable_reason"]) == (False, "no synthetic subscription login found"), signed_out
+        # A hook that raises reads as unavailable under the Agent's own name for the failure, never the plugin's text.
+        (home / "synthetic-account").write_text("not-a-number")
+        broken = read(home)
+        assert (broken["available"], broken["unavailable_reason"]) == (False, "ValueError"), broken
     finally:
         sidecar.close()
 
