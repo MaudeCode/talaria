@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Settings show prepared compaction on when the Agent turns it on by default, as Hermes Agent v1.0.3 does, instead of off.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

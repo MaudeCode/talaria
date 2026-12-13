@@ -685,8 +685,8 @@ export const CONFIG_METHODS = {
   /** TAL-1833: `config` is the raw document; `resolved` is the Agent's `${VAR}` expansion under the profile's scope, null when the Agent cannot provide it. It can hold secrets, so it stays on the server. */
   'config.get': { params: ProfileHomeParams.extend({ config_path: z.string().min(1) }), result: z.object({ path: z.string(), exists: z.boolean(), config: Loose, resolved: Loose.nullable().optional(), managed: Loose.nullable().optional() }) },
   'config.set': { params: ProfileHomeParams.extend({ config_path: z.string().min(1), config: Loose }), result: z.object({ ok: z.literal(true), path: z.string() }) },
-  /** TAL-1825: whether the installed Agent's default config declares a dotted key, for settings only some supported Agents offer. */
-  'config.declares_key': { params: z.object({ key: z.string().min(1) }), result: z.object({ declared: z.boolean() }) },
+  /** TAL-1825: whether the installed Agent's default config declares a dotted key, for settings only some supported Agents offer; TAL-3178: `default` is its `DEFAULT_CONFIG` value, null when that holds none. */
+  'config.declares_key': { params: z.object({ key: z.string().min(1) }), result: z.object({ declared: z.boolean(), default: Json.default(null) }) },
   /** TAL-2660: Agent environment-key catalog facts, channel boundaries, managed locks and writer denylist; never returns secret values. */
   'config.env_catalog': { params: ProfileHomeParams, result: EnvCatalogResultSchema },
   /** TAL-797 / TAL-2660: `.env` edits through the Agent's locked writer; `null` removes a key, an empty value is skipped; line breaks, spaces, quotes, `#`, non-ASCII and display-mask sentinels are refused. `lifecycle: true` also reconciles config.yaml mirrors, credential_pool and provider model caches. */

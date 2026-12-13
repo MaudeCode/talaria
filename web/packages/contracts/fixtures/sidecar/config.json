@@ -20,7 +20,8 @@
         "key": "compression.prepare_ahead"
       },
       "result": {
-        "declared": true
+        "declared": true,
+        "default": false
       }
     },
     {
@@ -28,7 +29,8 @@
         "key": "hosted_rooms.discussion.max_rounds"
       },
       "result": {
-        "declared": true
+        "declared": true,
+        "default": 3
       }
     },
     {
@@ -36,7 +38,8 @@
         "key": "security.redact_phone_numbers"
       },
       "result": {
-        "declared": true
+        "declared": true,
+        "default": true
       }
     },
     {
@@ -44,7 +47,8 @@
         "key": "x_search.provider"
       },
       "result": {
-        "declared": true
+        "declared": true,
+        "default": null
       }
     }
   ],

@@ -14,6 +14,7 @@ import copy
 import dataclasses
 import importlib
 import io
+import json
 import logging
 import os
 import re
@@ -746,22 +747,37 @@ def _reads_phone_policy(key: str) -> bool:
     return True
 
 
-def declares_key(key: str) -> bool:
-    """TAL-1825: whether the installed Agent reads a dotted key: its ``DEFAULT_CONFIG`` holds it, or a code default does (TAL-1828)."""
+_UNDECLARED = object()
+
+
+def _agent_default(key: str):
+    """The dotted key's value in the installed Agent's ``DEFAULT_CONFIG``, or ``_UNDECLARED`` when it holds none."""
     from hermes_cli.config import DEFAULT_CONFIG
 
     node = DEFAULT_CONFIG
     for part in key.split("."):
         if not isinstance(node, dict) or part not in node:
-            return _reads_discussion_limit(key) or _reads_phone_policy(key)
+            return _UNDECLARED
         node = node[part]
-    return True
+    return node
+
+
+def declares_key(key: str) -> bool:
+    """TAL-1825: whether the installed Agent reads a dotted key: its ``DEFAULT_CONFIG`` holds it, or a code default does (TAL-1828)."""
+    return _agent_default(key) is not _UNDECLARED or _reads_discussion_limit(key) or _reads_phone_policy(key)
+
+
+def agent_default(key: str):
+    """TAL-3178: the key's JSON-safe ``DEFAULT_CONFIG`` value, ``None`` when undeclared there (v1.0.3 turned ``compression.prepare_ahead`` on)."""
+    value = _agent_default(key)
+    return None if value is _UNDECLARED else json.loads(json.dumps(value, default=str))
 
 
 def register(registry) -> None:
     @registry.method("config.declares_key")
     def declares_key_(ctx: CallContext, params: dict) -> dict:
-        return {"declared": declares_key(str(params.get("key") or ""))}
+        key = str(params.get("key") or "")
+        return {"declared": declares_key(key), "default": agent_default(key)}
 
     @registry.method("config.get", requires_agent=False)
     def get(ctx: CallContext, params: dict) -> dict:

@@ -204,11 +204,16 @@ export class AgentConfig {
 
   /** TAL-1825: whether the installed Agent's default config holds a dotted key; false when the sidecar cannot say. */
   async declaresKey(key: string): Promise<boolean> {
+    return (await this.declaredKey(key)).declared
+  }
+
+  /** TAL-3178: `declaresKey` with the key's value in the Agent's `DEFAULT_CONFIG` (null when it holds none); undeclared when the sidecar cannot say. */
+  async declaredKey(key: string): Promise<{ declared: boolean; default: unknown }> {
     try {
-      return (await this.deps.sidecar()?.call('config.declares_key', { key }))?.declared ?? false
-    } catch {
-      return false
-    }
+      const result = await this.deps.sidecar()?.call('config.declares_key', { key })
+      if (result) return result
+    } catch { /* undeclared below */ }
+    return { declared: false, default: null }
   }
 
   /** TAL-2655: the profile's fallback chain through the Agent's static check; never sends a request. */
@@ -708,12 +713,16 @@ export const isVoiceStopPhrase = (text: string, phrases: readonly string[]): boo
 
 export const PREPARE_AHEAD_KEY = 'compression.prepare_ahead'
 
-/** TAL-1825: the profile's prepared compaction choice, by the Agent's `is_truthy_value`; null when the Agent does not offer it or the config is unavailable. */
+/**
+ * TAL-1825: the profile's prepared compaction choice, by the Agent's `is_truthy_value`; null when the Agent does not
+ * offer it or the config is unavailable. TAL-3178: an unset key is the Agent's own default, which v1.0.3 turned on.
+ */
 export async function compressionPrepareAhead(store: AgentConfig, home: string): Promise<boolean | null> {
-  if (!(await store.declaresKey(PREPARE_AHEAD_KEY))) return null
+  const { declared, default: agentDefault } = await store.declaredKey(PREPARE_AHEAD_KEY)
+  if (!declared) return null
   try {
     const value = dict((await store.read(home)).compression).prepare_ahead
-    return configBoolean(value)
+    return configBoolean(value ?? agentDefault)
   } catch {
     return null
   }
