@@ -56,8 +56,10 @@ _edge_voice: contextvars.ContextVar[dict | None] = contextvars.ContextVar('talar
 _install_lock = threading.Lock()
 # TAL-3085: provider refusals no retry fixes, read from the provider's own error text, with the fixed message the server
 # logs instead of it (clients get the server's own wording). The quota comes first: ElevenLabs answers it with HTTP 401 too.
+# Agent v1.0.3 keeps only ElevenLabs' message (TAL-3179), so its quota wording counts beside the older status token.
 _REFUSALS = (
-    ('tts_quota_exceeded', re.compile(r'quota[_ ]exceeded|insufficient[_ ](?:credits|quota)', re.I),
+    ('tts_quota_exceeded', re.compile(r'quota[_ ]exceeded|insufficient[_ ](?:credits|quota)|exceeds your quota'
+                                      r'|credits remaining', re.I),
      'Speech provider quota exceeded'),
     ('tts_auth_failed', re.compile(r'invalid[_ ]api[_ ]key|authentication[_ ]required|unauthori[sz]ed|\bHTTP 40[13]\b'
                                    r'|status_code: 40[13]\b', re.I),

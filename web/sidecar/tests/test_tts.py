@@ -134,11 +134,21 @@ QUOTA = ("TTS generation failed (elevenlabs): status_code: 401, body: {'detail':
          "'This request exceeds your quota of 10000. You have 8 credits remaining, while 22 credits are required.'}}")
 BAD_KEY = ("TTS generation failed (elevenlabs): status_code: 401, body: {'detail': {'status': 'invalid_api_key', "
            "'message': 'Invalid API key'}}")
+# TAL-3179: Agent v1.0.3 keeps only the body's message, so the quota is read from its wording.
+QUOTA_V103 = ("TTS generation failed (elevenlabs): ElevenLabs TTS error (HTTP 401): This request exceeds your quota of 10000. "
+              "You have 8 credits remaining, while 22 credits are required.")
+BAD_KEY_V103 = 'TTS generation failed (elevenlabs): ElevenLabs TTS error (HTTP 401): Invalid API key'
 
 
 @pytest.mark.parametrize('detail, condition, message', [
     (QUOTA, 'tts_quota_exceeded', 'Speech provider quota exceeded'),
     (BAD_KEY, 'tts_auth_failed', 'Speech provider rejected the credentials'),
+    (QUOTA_V103, 'tts_quota_exceeded', 'Speech provider quota exceeded'),
+    # Each quota phrase alone, so neither alternative of the pattern goes unproven.
+    (QUOTA_V103.split(' You have')[0], 'tts_quota_exceeded', 'Speech provider quota exceeded'),
+    (QUOTA_V103.replace('This request exceeds your quota of 10000. ', ''), 'tts_quota_exceeded',
+     'Speech provider quota exceeded'),
+    (BAD_KEY_V103, 'tts_auth_failed', 'Speech provider rejected the credentials'),
     ('TTS generation failed (openai): Connection reset by peer', 'tts_failed', 'TTS generation failed (openai): Connection reset by peer'),
 ])
 def test_a_provider_refusal_no_retry_fixes_is_named_without_the_providers_message(tts_call, detail, condition, message):
