@@ -370,13 +370,18 @@ async def _connect(home: Path, endpoint, *, subject: str | None = None):
         websocket = client.websocket
         # GatewayClient queues server requests as events. Drain continuously, including
         # during an RPC, so unsupported sudo/secure inputs never wait for a Web renderer.
+        # Every other request but clarify is declined with -32601, as the CLI does: v1.0.3
+        # settles a broadcast, or asks the next viewer, only once this viewer declines (TAL-3180).
         events = asyncio.Queue(maxsize=4096)
 
         async def drain():
             while True:
                 frame = await client.events.get()
-                if isinstance(frame, dict) and frame.get("method") in {"sudo", "secret"} and "id" in frame:
-                    await websocket.send(json.dumps({"jsonrpc": "2.0", "id": frame["id"], "result": {"value": ""}}))
+                if (isinstance(frame, dict) and "id" in frame and isinstance(frame.get("method"), str)
+                        and frame["method"] != "clarify"):
+                    reply = ({"result": {"value": ""}} if frame["method"] in {"sudo", "secret"}
+                             else {"error": {"code": -32601, "message": "method not found"}})
+                    await websocket.send(json.dumps({"jsonrpc": "2.0", "id": frame["id"], **reply}))
                 else:
                     await events.put(frame)
 

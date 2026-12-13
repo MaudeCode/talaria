@@ -1827,15 +1827,21 @@ def owner_transports(tmp_path, monkeypatch):
         discover_gateway_endpoint=lambda home: used.append(("local-discovery", home)) or local,
         attachable=lambda found: found.endpoint is not None and found.state in {"ready", "draining"})
 
+    sent = []
+
+    async def send(text):
+        sent.append(json.loads(text))
+    client = SimpleNamespace(events=asyncio.Queue(), websocket=SimpleNamespace(send=send))
+
     @asynccontextmanager
     async def connect_gateway(endpoint, **kw):
         used.append(("local-attach", endpoint, kw))
-        yield SimpleNamespace(events=asyncio.Queue(), websocket=None)
+        yield client
     fake_module(monkeypatch, "hermes_cli.gateway_client", GatewayClientError=ConnectionError, connect_gateway=connect_gateway)
     fake_module(monkeypatch, "hermes_constants", get_hermes_home=lambda: tmp_path)
     monkeypatch.setattr(adapter, "scoped_home", lambda home: nullcontext())
 
-    state = SimpleNamespace(used=used, bridge=None, bridged=None, adapter=adapter, home=tmp_path.resolve())
+    state = SimpleNamespace(used=used, bridge=None, bridged=None, adapter=adapter, home=tmp_path.resolve(), client=client, sent=sent)
     def configured(home):
         if isinstance(state.bridge, Exception):
             raise state.bridge
@@ -1856,6 +1862,26 @@ def test_unconfigured_profile_keeps_the_local_owner_transport(owner_transports):
     assert t.adapter._discover(t.home).endpoint.profile_id == "local"
     assert t.adapter._restart_wait(t.home) is False
     assert t.used == [("local-discovery", t.home)] * 2
+
+
+def test_the_drain_declines_every_server_request_the_watcher_cannot_show(owner_transports):
+    """Agent v1.0.3 settles a broadcast request, and passes a plugin.request to the next viewer, only once this viewer
+    declines with -32601 as the CLI does; a dropped request holds the Desktop for the 120 s deadline (TAL-3180)."""
+    import asyncio
+    from types import SimpleNamespace
+    t = owner_transports
+    requests = [{"jsonrpc": "2.0", "id": f"r{n}", "method": method, "params": {"session_id": "native"}}
+                for n, method in enumerate(["plugin.request", "window.read", "sudo", "secret", "clarify"])]
+    event = {"jsonrpc": "2.0", "method": "event", "params": {"type": "message.delta", "session_id": "native"}}
+
+    async def drain():
+        async with t.adapter._connect(t.home, SimpleNamespace(profile_id="local")) as (_, events):
+            for frame in [*requests, event]:
+                t.client.events.put_nowait(frame)
+            return [await events.get(), await events.get()]
+    assert asyncio.run(drain()) == [requests[4], event]
+    declined, empty = {"error": {"code": -32601, "message": "method not found"}}, {"result": {"value": ""}}
+    assert t.sent == [{"jsonrpc": "2.0", "id": f"r{n}", **reply} for n, reply in enumerate([declined, declined, empty, empty])]
 
 
 def test_a_configured_bridge_is_the_only_transport_for_discovery_attach_and_restart_probe(owner_transports):
