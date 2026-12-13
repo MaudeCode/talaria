@@ -209,7 +209,7 @@ def repository_only(path):
             "Talaria/Config/UITestFixture",
         ))
         or TEST_DIRECTORY.match(path) is not None
-        or path in {".gitignore", ".gitattributes", ".gitleaksignore", "CLAUDE.md"}
+        or path in {".gitignore", ".gitattributes", ".gitleaksignore", ".coderabbit.yaml", "CLAUDE.md"}
         # Archive export options configure signing and upload, never the App bundle's contents.
         or re.fullmatch(r"Config/\w*ExportOptions\.plist", path) is not None
     )
