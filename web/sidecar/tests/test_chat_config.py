@@ -100,6 +100,17 @@ def test_declares_key_walks_the_agent_defaults(monkeypatch, key, declared):
     assert config_methods.declares_key(key) is declared
 
 
+@pytest.mark.parametrize(('prepare_ahead', 'key', 'expected'), [
+    (False, 'compression.prepare_ahead', False),  # v1.0.1, v1.0.2
+    (True, 'compression.prepare_ahead', True),  # v1.0.3
+    (True, 'compression.absent', None),
+])
+def test_agent_default_reads_the_agent_defaults(monkeypatch, prepare_ahead, key, expected):
+    """TAL-3178: an unset key runs with the Agent's own default, which v1.0.3 turned on for prepared compaction."""
+    fake_module(monkeypatch, 'hermes_cli.config', DEFAULT_CONFIG={'compression': {'threshold': 0.5, 'prepare_ahead': prepare_ahead}})
+    assert config_methods.agent_default(key) is expected
+
+
 @pytest.mark.parametrize(('defaults', 'declared'), [
     ({'x_search': {'provider': None, 'model': 'grok-4.5'}}, True),
     ({'x_search': {'model': 'grok-4.5'}}, False),

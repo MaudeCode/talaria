@@ -188,6 +188,12 @@ describe('proposals (TAL-1967)', () => {
     expect((await http('GET', '/api/settings')).body.show_token_usage).toBe(true)
   })
 
+  it('shows an unset prepare_ahead as the Agent default it runs with (TAL-3178)', async () => {
+    sidecar.respond('config.declares_key', () => ({ declared: true, default: true }))
+    const { id } = await propose('setting', { key: 'compression_prepare_ahead', value: false })
+    expect((await show(id)).diff).toMatchObject([{ text: '-compression_prepare_ahead: true' }, { text: '+compression_prepare_ahead: false' }])
+  })
+
   it('fails a setting the route refuses and leaves the settings unchanged', async () => {
     sidecar.respond('config.declares_key', () => ({ declared: false }))
     const before = (await http('GET', '/api/settings')).body

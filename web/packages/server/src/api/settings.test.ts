@@ -288,6 +288,23 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     }
   })
 
+  // v1.0.3 turned prepared compaction on by default; v1.0.1 and v1.0.2 leave it off.
+  it.each([
+    [true, undefined, true], [false, undefined, false], [true, false, false], [false, true, true],
+  ])('shows prepare_ahead with the Agent default %j when the profile sets %j (TAL-3178)', async (agentDefault, value, expected) => {
+    const before = structuredClone(configs.get(s.state))
+    configs.set(s.state, { ...before, compression: value === undefined ? { threshold: 0.5 } : { prepare_ahead: value } })
+    s.deps.agentConfig.invalidate(s.state)
+    sidecar.respond('config.declares_key', () => ({ declared: true, default: agentDefault }))
+    try {
+      expect((await json(await s.get('/api/settings'))).compression_prepare_ahead).toBe(expected)
+    } finally {
+      sidecar.respond('config.declares_key', undefined)
+      configs.set(s.state, before ?? {})
+      s.deps.agentConfig.invalidate(s.state)
+    }
+  })
+
   it.each([
     ['an Agent without the key', () => ({ declared: false })],
     ['an Agent that cannot say', () => { throw new SidecarError('sidecar not ready', { condition: 'sidecar_unavailable' }) }],
