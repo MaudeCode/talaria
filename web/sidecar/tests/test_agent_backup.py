@@ -314,7 +314,6 @@ def test_native_restore_refuses_before_live_files_change(hermes_home, tmp_path, 
     assert not recovery.exists()
 
 
-# agent-shim: pre-retired-profile-restore
 @requires_agent
 @pytest.mark.parametrize("record", ["retired-profile", "live-profile-record"])
 def test_native_restore_honours_profile_delete_records(hermes_home, record) -> None:

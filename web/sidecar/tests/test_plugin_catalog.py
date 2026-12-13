@@ -20,8 +20,5 @@ def test_native_catalog_install(tmp_path: Path):
     outputs = json.loads(payload)
     assert validate(outputs['catalog'], load_schema('plugins.catalog')) == []
     assert outputs['catalog']['supported'] is True
-    for key in ('review', 'blocked', 'installed', 'cap_unsupported'):
+    for key in ('review', 'blocked', 'installed', 'cap_unsupported', 'mp_blocked', 'cap_review', 'cap_installed'):
         assert validate(outputs[key], load_schema('plugins.install')) == []
-    for key in ('mp_blocked', 'cap_review', 'cap_installed'):
-        if key in outputs:
-            assert validate(outputs[key], load_schema('plugins.install')) == []

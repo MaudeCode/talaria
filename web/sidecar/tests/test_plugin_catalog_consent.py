@@ -63,10 +63,12 @@ def catalog(monkeypatch, tmp_path):
         fake_module(monkeypatch, name, **values)
     module('hermes_constants', get_hermes_home=lambda: state['home'])
     module('hermes_cli.plugins_manifest', requires_hermes_error=lambda m: 'Incompatible Hermes version' if m.get('requires_hermes') else None)
-    module('hermes_cli.plugin_capabilities', VALID_CAPABILITY_IDS={'tools.override'})
+    module('hermes_cli.plugin_capabilities', VALID_CAPABILITY_IDS={'tools.override'},
+           capability_disclosure=lambda m: {'declared': list(m.get('capabilities') or []), 'hash': '0' * 64},
+           record_consent=lambda *_: None)
     module('hermes_cli.plugins_auto_update', held_with_ref=lambda row: False)  # no install is held with --ref
     module('pm.plugin_declarations', read_python_declaration=lambda _: SimpleNamespace(install_requirements=state['deps']))
-    module('pm.workspace', enabled_plugin_dirs=lambda **_: {state['home'] / 'plugins' / 'probe'} if state['selected'] else set())
+    module('pm.workspace', staged_plugin_active=lambda staged, target: state['selected'] and target == state['home'] / 'plugins' / 'probe')
     module('hermes_cli.plugins_install_scan', format_scan_report=lambda s: s.report)
     return state, effects, Entry
 
@@ -126,9 +128,7 @@ def test_staged_plugin_active_refuses_default_on_model_provider_until_disabled(c
         assert staged.is_dir() and target == state['home'] / 'plugins' / 'probe'
         return 'kind: model-provider' in (staged / 'plugin.yaml').read_text() and target.name not in disabled
 
-    fake_module(monkeypatch, 'pm.workspace',
-                enabled_plugin_dirs=lambda **_: set(),
-                staged_plugin_active=staged_plugin_active)
+    fake_module(monkeypatch, 'pm.workspace', staged_plugin_active=staged_plugin_active)
 
     blocked = subject.install('probe')
     assert blocked['status'] == 'blocked'
@@ -151,41 +151,6 @@ def test_staged_plugin_active_refuses_default_on_model_provider_until_disabled(c
 
     disabled.add('probe')
     review = subject.install('probe')
-    installed = subject.install('probe', review['consent_token'])
-    assert installed['status'] == 'installed' and installed['enabled'] is False
-    assert effects == ['probe']
-
-
-# agent-shim: staged-plugin-active
-@pytest.mark.parametrize('variant', ['with_staged_param', 'installing_only'])
-def test_staged_activation_falls_back_to_enabled_plugin_dirs(catalog, monkeypatch, variant):
-    state, effects, _ = catalog
-    target_dir = state['home'] / 'plugins' / 'probe'
-    seen = []
-
-    if variant == 'with_staged_param':
-        def enabled_plugin_dirs(*, installing=None, staged=None):
-            seen.append((installing, staged))
-            return [target_dir] if state['selected'] else []
-    else:
-        def enabled_plugin_dirs(*, installing=None):
-            seen.append((installing, None))
-            return [target_dir] if state['selected'] else []
-
-    fake_module(monkeypatch, 'pm.workspace', enabled_plugin_dirs=enabled_plugin_dirs)
-
-    state['selected'] = True
-    blocked = subject.install('probe')
-    assert blocked['status'] == 'blocked'
-    assert 'activate immediately' in blocked['findings']
-    assert effects == []
-    assert len(seen) == 1 and seen[0][0] == target_dir
-    if variant == 'with_staged_param':
-        assert seen[0][1] is not None and seen[0][1].is_dir()
-
-    state['selected'] = False
-    review = subject.install('probe')
-    assert review['status'] == 'needs_consent'
     installed = subject.install('probe', review['consent_token'])
     assert installed['status'] == 'installed' and installed['enabled'] is False
     assert effects == ['probe']
@@ -355,33 +320,3 @@ def test_capability_consent_refuses_unsupported_and_hash_mismatch(catalog, monke
     with pytest.raises(InvalidParams):
         subject.install('probe', grant_capabilities=True)
 
-
-# agent-shim: plugin-capability-consent
-def test_older_agent_without_capability_disclosure_keeps_zero_grant_install(catalog):
-    state, effects, _ = catalog
-    state['manifest'] = {'name': 'probe', 'capabilities': ['tools.override']}
-    source, pc, native = subject._agent()
-    orig_install = native.install_catalog_entry
-
-    # Simulate Agent v0.23.6 / v1.0.0 signature: no capability_consent parameter.
-    def legacy_install(entry, *, force, ref, allow_removed, assume_deps_consent, before_swap):
-        return orig_install(entry, force=force, ref=ref, allow_removed=allow_removed,
-                            assume_deps_consent=assume_deps_consent, before_swap=before_swap)
-
-    native.install_catalog_entry = legacy_install
-
-    review = subject.install('probe')
-    assert review['status'] == 'needs_consent'
-    assert 'capabilities' not in review
-
-    # Requesting grant_capabilities on an older Agent without capability_consent fails closed.
-    with pytest.raises(RpcError) as exc_info:
-        subject.install('probe', review['consent_token'], grant_capabilities=True)
-    assert exc_info.value.data['condition'] == 'plugin_install_refused'
-    assert effects == []
-
-    # Normal zero-grant install still works on older Agents.
-    review2 = subject.install('probe')
-    installed = subject.install('probe', review2['consent_token'])
-    assert installed['status'] == 'installed' and installed['enabled'] is False
-    assert effects == ['probe']

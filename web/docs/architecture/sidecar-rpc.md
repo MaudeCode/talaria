@@ -575,14 +575,13 @@ the installed key and revision. `plugins.install` accepts a catalog name, an opt
 single-use confirmation token, and an optional `grant_capabilities` boolean (only with a
 confirmation token). It uses the native catalog installer staging hook to preview and
 bind the profile, full catalog entry, staged bytes, requirements, capability disclosure hash
-(on Agent v1.0.1+), and scan. Publication remains Agent-owned with force and dependency consent
-disabled, and no enable or sidecar-proxy permission is performed. On Agent v1.0.1+, previews return
+and scan. Publication remains Agent-owned with force and dependency consent
+disabled, and no enable or sidecar-proxy permission is performed. Previews return
 structured `capabilities` (`declared`, `supported`, `unsupported`, `hash`, `descriptions`, `can_grant`) from
 `hermes_cli.plugin_capabilities.capability_disclosure`, and confirming with `grant_capabilities: true`
 passes `capability_consent` to `install_catalog_entry` and records consent for the approved supported
 capabilities; omitting `grant_capabilities` or passing `false` keeps the zero-grant disabled install.
-Unsupported declared capabilities, changed or expired evidence, or `grant_capabilities: true` on
-older Agents (v0.23.6, v1.0.0) without `capability_disclosure`/`capability_consent` are refused.
+Unsupported declared capabilities and changed or expired evidence are refused.
 The HTTP write is owner-only and never retries an unknown outcome; clients refresh catalog and
 installed rows. Older Agents without the staging boundary report the catalog unsupported.
 

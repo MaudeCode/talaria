@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import hashlib
-import inspect
 import json
 import os
 from pathlib import Path
@@ -142,30 +141,6 @@ def _tree_digest(tree):
     return digest.hexdigest()
 
 
-def _staged_plugin_active(workspace, tree, target):
-    staged_active = getattr(workspace, 'staged_plugin_active', None)
-    if callable(staged_active):
-        return bool(staged_active(tree, target))
-    # agent-shim: staged-plugin-active
-    enabled_dirs = workspace.enabled_plugin_dirs
-    try:
-        params = inspect.signature(enabled_dirs).parameters
-    except (ValueError, TypeError):
-        params = {}
-    accepts_staged = 'staged' in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
-    dirs = enabled_dirs(installing=target, staged=tree) if accepts_staged else enabled_dirs(installing=target)
-    return target.resolve() in {Path(p).resolve() for p in dirs}
-
-
-def _accepts_capability_consent(native):
-    # agent-shim: plugin-capability-consent
-    try:
-        params = inspect.signature(native.install_catalog_entry).parameters
-    except (ValueError, TypeError):
-        return False
-    return 'capability_consent' in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
-
-
 def _capability_disclosure(manifest, raw_declared, cap_mod, pc):
     raw = cap_mod.capability_disclosure(manifest)
     if not isinstance(raw, dict):
@@ -240,12 +215,6 @@ def install(name, consent_token=None, grant_capabilities=False):
     from pm.plugin_declarations import read_python_declaration
     from hermes_cli import plugin_capabilities as cap_mod
     VALID_CAPABILITY_IDS = cap_mod.VALID_CAPABILITY_IDS
-    # agent-shim: plugin-capability-consent
-    supports_cap_consent = (
-        callable(getattr(cap_mod, 'capability_disclosure', None))
-        and callable(getattr(cap_mod, 'record_consent', None))
-        and _accepts_capability_consent(native)
-    )
     source_moved_cls = getattr(pc, 'PluginSourceMoved', None)
     source_moved_types = (source_moved_cls,) if isinstance(source_moved_cls, type) and issubclass(source_moved_cls, BaseException) else ()
 
@@ -260,8 +229,6 @@ def install(name, consent_token=None, grant_capabilities=False):
         raise RpcError(changed, condition='plugin_install_consent_changed')
     if consent_token and receipt is None:
         refuse_changed()
-    if grant_capabilities and not supports_cap_consent:
-        raise RpcError('This Agent does not support install-time host capability consent.', condition='plugin_install_refused')
     entry = next((e for e in source.load_catalog_live() if e.name == name), None)
     if entry is None:
         raise RpcError('This plugin is no longer in the catalog', condition='plugin_install_refused')
@@ -296,7 +263,7 @@ def install(name, consent_token=None, grant_capabilities=False):
         target = pc._sanitize_plugin_name(key, pc._plugins_dir())
         if target.exists() or target.is_symlink():
             raise pc.PluginOperationError('This plugin is already installed; use its existing controls.')
-        if _staged_plugin_active(workspace, tree, target):
+        if workspace.staged_plugin_active(tree, target):
             raise pc.PluginOperationError(
                 'This plugin would activate immediately in the profile (already selected or enabled by default). '
                 'Review or disable it in the profile before installing.'
@@ -313,21 +280,18 @@ def install(name, consent_token=None, grant_capabilities=False):
         raw_declared = list(dict.fromkeys(c.strip() for c in raw_caps))
         if any(c not in VALID_CAPABILITY_IDS for c in raw_declared):
             raise pc.PluginOperationError('The plugin declares capabilities this Agent cannot verify.')
-        if supports_cap_consent:
-            capabilities_info = _capability_disclosure(manifest, raw_declared, cap_mod, pc)
-        else:
-            # agent-shim: plugin-capability-consent
-            capabilities_info = None
+        capabilities_info = _capability_disclosure(manifest, raw_declared, cap_mod, pc)
         deps = list(read_python_declaration(tree).install_requirements)
         preview = {
             'tree': _tree_digest(tree),
             'key': key,
             'dependencies': deps,
             'capabilities': raw_declared,
-            **({'capability_hash': capabilities_info['hash'], 'supported_capabilities': capabilities_info['supported'],
-                'unsupported_capabilities': capabilities_info['unsupported']} if capabilities_info is not None else {}),
+            'capability_hash': capabilities_info['hash'],
+            'supported_capabilities': capabilities_info['supported'],
+            'unsupported_capabilities': capabilities_info['unsupported'],
         }
-        if capabilities_info is not None and capabilities_info['supported']:
+        if capabilities_info['supported']:
             capability_notice = 'Installs disabled. No dependency or sidecar permission is granted. Declared host capabilities are granted only if approved.'
             raw_cap_lines = []
         else:
@@ -343,8 +307,7 @@ def install(name, consent_token=None, grant_capabilities=False):
         if receipt['preview'] != preview:
             refuse_changed()
         if capability_consent is not None and (
-            capabilities_info is None
-            or capabilities_info['unsupported']
+            capabilities_info['unsupported']
             or capabilities_info['hash'] != capability_consent['hash']
             or capabilities_info['supported'] != capability_consent['approved']
         ):
@@ -358,9 +321,8 @@ def install(name, consent_token=None, grant_capabilities=False):
 
     try:
         # Same native core as dashboard_install_plugin(enable=False), with its staging hook binding review.
-        install_kwargs = {'capability_consent': capability_consent} if capability_consent is not None else {}
         target, installed_manifest, key = native.install_catalog_entry(entry, force=False, ref=entry.sha,
-            allow_removed=False, assume_deps_consent=False, before_swap=check_tree, **install_kwargs)
+            allow_removed=False, assume_deps_consent=False, before_swap=check_tree, capability_consent=capability_consent)
         if capability_consent is not None:
             _record_capability_consent(
                 target, installed_manifest, key, entry.sha, capability_consent,
@@ -391,7 +353,7 @@ def install(name, consent_token=None, grant_capabilities=False):
         'status': 'needs_consent',
         'findings': findings,
         'consent_token': token,
-        **({'capabilities': capabilities_info} if capabilities_info is not None else {}),
+        'capabilities': capabilities_info,
     }
 
 

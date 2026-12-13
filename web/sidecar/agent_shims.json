@@ -29,45 +29,11 @@
       ]
     },
     {
-      "id": "pre-retired-profile-restore",
-      "lastRequired": "1.0.0",
-      "summary": "Agent v1.0.0 and older have no archived_tombstone_name or restoring_profile_homes, so the restore worker matches profiles/.deleted records itself and runs without a restore context there.",
-      "tests": [
-        "web/sidecar/tests/test_agent_backup.py"
-      ]
-    },
-    {
       "id": "pre-external-plan-restore",
       "lastRequired": "1.0.1",
       "summary": "Agent v1.0.1 alone classifies a backup member with the Hermes root, and v1.0.1 and older import backup members without an external-memory plan, so the restore worker calls the three-argument classifier and omits external= there.",
       "tests": [
         "web/sidecar/tests/test_agent_backup.py"
-      ]
-    },
-    {
-      "id": "in-process-provider-fallback",
-      "lastRequired": "1.0.0",
-      "summary": "Agent v1.0.0 and older import a hosted model-provider profile that overrides create_client in-process under plugins.isolation: host, so that profile's name counts as its directory's registration there; v1.0.1+ refuses it.",
-      "tests": [
-        "web/sidecar/tests/test_plugin_providers.py"
-      ]
-    },
-    {
-      "id": "staged-plugin-active",
-      "lastRequired": "1.0.0",
-      "summary": "Agent v1.0.0 and older have no pm.workspace.staged_plugin_active, so catalog install falls back to enabled_plugin_dirs there.",
-      "tests": [
-        "web/sidecar/tests/probe_plugin_catalog.py",
-        "web/sidecar/tests/test_plugin_catalog_consent.py"
-      ]
-    },
-    {
-      "id": "plugin-capability-consent",
-      "lastRequired": "1.0.0",
-      "summary": "Agent v1.0.0 and older have no plugin_capabilities.capability_disclosure or install_catalog_entry(capability_consent=...), so catalog install omits structured capability disclosure and refuses install-time capability grants there.",
-      "tests": [
-        "web/sidecar/tests/probe_plugin_catalog.py",
-        "web/sidecar/tests/test_plugin_catalog_consent.py"
       ]
     }
   ]
