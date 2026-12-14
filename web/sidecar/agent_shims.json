@@ -27,14 +27,6 @@
       "tests": [
         "web/sidecar/tests/test_gateway_sessions.py"
       ]
-    },
-    {
-      "id": "pre-external-plan-restore",
-      "lastRequired": "1.0.1",
-      "summary": "Agent v1.0.1 alone classifies a backup member with the Hermes root, and v1.0.1 and older import backup members without an external-memory plan, so the restore worker calls the three-argument classifier and omits external= there.",
-      "tests": [
-        "web/sidecar/tests/test_agent_backup.py"
-      ]
     }
   ]
 }

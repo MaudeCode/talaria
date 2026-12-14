@@ -214,10 +214,9 @@ def test_restore_reports_unavailable_without_the_native_contract(root, monkeypat
     assert methods["backup.restore"](_Ctx(), {"profile_home": str(root), "scope": "agent_home"}) == {"status": "unavailable"}
 
 
-# agent-shim: pre-external-plan-restore
 def test_restore_passes_an_empty_external_plan_and_is_unavailable_without_the_planner(monkeypatch) -> None:
-    """Agent v1.0.2+ imports members only with an external-memory plan: the worker passes an empty one, built without
-    loading memory providers, and restore is unavailable on an Agent that requires the plan but has no planner."""
+    """The Agent imports members only with an external-memory plan: the worker passes an empty one, built without
+    loading memory providers, and restore is unavailable on an Agent without the planner."""
     planned, imported = [], []
 
     def import_members(zf, members, prefix, hermes_root, file_count, keep_host=None, *, unchecked_records=frozenset(), external):

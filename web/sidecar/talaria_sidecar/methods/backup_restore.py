@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
-import inspect
 import json
 import os
 import platform
@@ -38,22 +37,13 @@ def _native():
     from hermes_cli.archive_safe import normalize_archive_parts
     import hermes_constants
     from hermes_constants import get_default_hermes_root
-    from hermes_cli.backup_restore import _safe_restore_db
+    from hermes_cli.backup_restore import _safe_restore_db, external_restore_roots
 
-    # Agent v1.0.1 alone classifies a member with the root, and v1.0.1 and older import members without an external plan.
-    # agent-shim: pre-external-plan-restore
-    rel = backup._import_member_rel
-    member_rel = rel if "hermes_root" in inspect.signature(rel).parameters else lambda member, prefix, _root: rel(member, prefix)
-    import_members = backup._import_members
-    if "external" in inspect.signature(import_members).parameters:
-        from hermes_cli.backup_restore import external_restore_roots
-
-        # _members refuses every _external/ entry, so the plan is empty and loads no memory provider.
-        planless = import_members
-        import_members = lambda *args: planless(*args, external=external_restore_roots(False).plan([], "_external/"))
+    # _members refuses every _external/ entry, so the plan is empty and loads no memory provider.
+    import_members = lambda *args: backup._import_members(*args, external=external_restore_roots(False).plan([], "_external/"))
     return SimpleNamespace(backup=backup, root=get_default_hermes_root, normalize=normalize_archive_parts, sqlite_restore=_safe_restore_db,
                            sqlite_check=backup.verify_sqlite_integrity, conflict=OwnershipConflict, maintenance=exclusive_maintenance,
-                           member_rel=member_rel, import_members=import_members, record_name=hermes_constants.archived_tombstone_name,
+                           member_rel=backup._import_member_rel, import_members=import_members, record_name=hermes_constants.archived_tombstone_name,
                            profile_is_live=hermes_constants.named_profile_is_live, restoring=hermes_constants.restoring_profile_homes)
 
 
@@ -153,7 +143,7 @@ def _members(native, archive: zipfile.ZipFile, home: Path, state_parts: tuple[st
             raise InvalidArchive("archive contains external or special files")
         if info.is_dir():
             continue
-        relative, skip = native.member_rel(info.filename, prefix, home)
+        relative, skip = native.member_rel(info.filename, prefix)
         parts = tuple(native.normalize(relative))
         key = tuple(part.casefold() for part in parts)
         if key[0] == "_external":
