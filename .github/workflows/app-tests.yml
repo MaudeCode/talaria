@@ -336,7 +336,9 @@ jobs:
           # simctl returns before the deletion finishes, and the system mounted a fresh copy of the tvOS and watchOS 27.0
           # runtimes under a new identifier after the first deletion (runs 45059253953, 45060232951). So the list is
           # read again, 2 s apart and at most 90 times, until it holds no other platform's runtime, and each identifier
-          # is deleted once. The log records every change of the list. A refusal shows in the check below.
+          # is deleted once in each state it shows: an original whose fresh copy mounted mid-deletion stayed listed
+          # "Unusable" until deleted again (run 49223628422). The log records every change of the list. A refusal shows
+          # in the check below.
           deleted=" "
           listed=""
           for _ in $(seq "${TALARIA_RUNTIME_READS:-90}"); do
@@ -344,9 +346,9 @@ jobs:
             [[ "${remaining}" == "${listed}" ]] || echo "Non-iOS runtimes at ${SECONDS}s: ${remaining:-none}" | paste -sd ';' -
             listed=${remaining}
             [[ -n "${remaining}" ]] || break
-            while read -r runtime _; do
-              [[ "${deleted}" != *" ${runtime} "* ]] || continue
-              deleted+="${runtime} "
+            while read -r runtime _ state; do
+              [[ "${deleted}" != *" ${runtime}:${state} "* ]] || continue
+              deleted+="${runtime}:${state} "
               xcrun simctl runtime delete "${runtime}" < /dev/null || sudo -n xcrun simctl runtime delete "${runtime}" < /dev/null || true
             done <<< "${remaining}"
             sleep 2
