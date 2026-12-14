@@ -1,0 +1,1 @@
+{"skip": "CI tooling only; deletes a simulator runtime again when it turns Unusable before a hosted test shard boots."}
