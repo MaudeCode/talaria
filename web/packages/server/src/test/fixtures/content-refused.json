@@ -1,6 +1,6 @@
 {
-  "agentRevision": "1432f26bd6df5474ce36fb3c77acf4555de283c7",
-  "agentRelease": "v1.0.1",
+  "agentRevision": "3158e0779add50282a6fa69e16e4eb2a26a9a623",
+  "agentRelease": "v1.0.4",
   "notice": "This message was refused by the model's safety filter \u2014 try a different query.",
   "schema": [
     "CREATE TABLE messages (",
