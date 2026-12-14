@@ -1,0 +1,1 @@
+{"skip": "Test-only: the plugin auto-update compatibility probe reads the Agent's own auto_apply default, which v1.0.4 turns on; no app behavior changes."}

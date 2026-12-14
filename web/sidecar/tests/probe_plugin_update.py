@@ -176,15 +176,18 @@ with scoped_home(home):
         assert call('plugins.catalog', query='catalog-probe', offset=0, limit=20)['entries'][0]['can_update'] is False
 
     from hermes_cli import plugins_auto_update as auto
+    from hermes_cli.config import DEFAULT_CONFIG
 
-    assert call('plugins.auto_update') == {'supported': True, 'auto_apply': False, 'check_hours': 24}
-    assert call('plugins.auto_update_set', enabled=True)['auto_apply'] is True
-    assert call('plugins.auto_update')['auto_apply'] is True
-    assert call('plugins.auto_update', profile_home=str(other_home))['auto_apply'] is False, 'The switch crossed into another profile'
-    assert call('plugins.auto_update_set', enabled=False)['auto_apply'] is False
+    # TAL-3205: the Agent's own default, off before v1.0.4 and on from it; the explicit choice is its opposite.
+    default = DEFAULT_CONFIG['plugins']['auto_apply']
+    assert call('plugins.auto_update') == {'supported': True, 'auto_apply': default, 'check_hours': 24}
+    assert call('plugins.auto_update_set', enabled=not default)['auto_apply'] is not default
+    assert call('plugins.auto_update')['auto_apply'] is not default
+    assert call('plugins.auto_update', profile_home=str(other_home))['auto_apply'] is default, 'The switch crossed into another profile'
+    assert call('plugins.auto_update_set', enabled=default)['auto_apply'] is default
     with patch('hermes_cli.config.is_managed', return_value=True):
-        assert 'managed' in refused('plugins.auto_update_set', 'plugin_update_refused', enabled=True)
-    assert call('plugins.auto_update')['auto_apply'] is False
+        assert 'managed' in refused('plugins.auto_update_set', 'plugin_update_refused', enabled=not default)
+    assert call('plugins.auto_update')['auto_apply'] is default
 
     # A second updater holds the plugin's lock in another thread: the real file lock refuses and nothing moves.
     held, release = threading.Event(), threading.Event()
