@@ -43,7 +43,7 @@ def test_native_plan_metadata_is_bounded_to_the_selected_provider(monkeypatch):
 
 
 def test_recorded_window_plan_survives_model_ids_validation(monkeypatch, tmp_path):
-    row = json.loads((Path(__file__).parent / 'fixtures/nous-window-plan-v1.0.2.json').read_text())
+    row = json.loads((Path(__file__).parent / 'fixtures/nous-window-plan-v1.0.5.json').read_text())
     install_models(monkeypatch, lambda curated: row['models'] + ['outside-inventory'])
     install_plan_inventory(monkeypatch, [row])
     monkeypatch.setattr(providers, 'scoped_home', nullcontext)
@@ -65,7 +65,7 @@ def test_recorded_window_plan_survives_model_ids_validation(monkeypatch, tmp_pat
 
 
 def test_window_comparison_drops_invalid_multipliers_and_requires_a_named_basis(monkeypatch):
-    row = json.loads((Path(__file__).parent / 'fixtures/nous-window-plan-v1.0.2.json').read_text())
+    row = json.loads((Path(__file__).parent / 'fixtures/nous-window-plan-v1.0.5.json').read_text())
     row['models'] += ['fractional', 'zero', 'boolean', 'huge', 'infinite', 'string']
     row['usage_multipliers'].update({
         'fractional': 0.4, 'zero': 0, 'boolean': True, 'huge': 100001,
