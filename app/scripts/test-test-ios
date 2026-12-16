@@ -66,11 +66,13 @@ state=${TALARIA_TEST_STATE:?}
 if [[ "${TALARIA_SIMLOCK:-}" == 1 ]]; then
     serial=$(tail -1 "$state/leases" | cut -d' ' -f2)
     udid="00000000-0000-0000-0000-$(printf '%012d' 0 | tr 0 "$serial")"
-    set_seen=false
+    device_set=""
     for arg in "$@"; do
-        if [[ "$arg" == "-DVTSimulatorSetLocation=$state/device set $serial" ]]; then set_seen=true; fi
+        if [[ "$arg" == -DVTSimulatorSetLocation=* ]]; then device_set=$arg; fi
     done
-    "$set_seen" && [[ "$*" == *"-destination platform=iOS Simulator,id=$udid"* ]] || exit 96
+    expected_set="-DVTSimulatorSetLocation=$state/device set $serial"
+    if [[ "${FAKE_DEVICE_SET:-custom}" == default ]]; then expected_set=""; fi
+    [[ "$device_set" == "$expected_set" && "$*" == *"-destination platform=iOS Simulator,id=$udid"* ]] || exit 96
     echo "$1 $serial" >> "$state/leased-commands"
 fi
 if [[ "$1" == build-for-testing ]]; then
@@ -732,7 +734,7 @@ TALARIA_NATIVE_HISTORY_DRAG=second "$repo/scripts/test-ios" TalariaTests/NativeF
 # Use a private CLI fixture. A launch fault must retire the first device before acquiring the second.
 (
     source "$source_root/ci/test_assertions.sh"
-    export TALARIA_SIMLOCK=1
+    export TALARIA_SIMLOCK=1 FAKE_DEVICE_SET=custom
     export TALARIA_DEVICE_FIXTURE="$state/fallback-devices"
     cat > "$fake_bin/simlock" <<'PY'
 #!/usr/bin/env python3
@@ -752,8 +754,12 @@ if serial == "2":
     assert events.read_text().endswith("released 1\n")
 signal.signal(signal.SIGTERM, release)
 record("granted " + serial)
+mode = os.getenv("FAKE_DEVICE_SET", "custom")
+environment = {}
+if mode != "default":
+    environment["SIMLOCK_IOS_DEVICE_SET"] = os.environ["TALARIA_TEST_STATE"] + "/device set " + serial if mode == "custom" else mode
 print(json.dumps({"device": {"address": "00000000-0000-0000-0000-" + serial * 12},
-                  "environment": {"SIMLOCK_IOS_DEVICE_SET": os.environ["TALARIA_TEST_STATE"] + "/device set " + serial}}), flush=True)
+                  "environment": environment}), flush=True)
 signal.alarm(60)
 while True:
     signal.pause()
@@ -762,6 +768,18 @@ PY
     "$repo/scripts/test-ios" TalariaTests/SimlockLaunchFaultOnce > "$state/simlock.log" 2>&1
     expect_eq "$(<"$state/leases")" $'granted 1\nreleased 1\ngranted 2\nreleased 2'
     expect_eq "$(<"$state/leased-commands")" $'build-for-testing 1\ntest-without-building 1\ntest-without-building 2'
+
+    # Xcode sees a default-set grant by UDID alone. A supplied path must still be absolute.
+    rm "$state/leases" "$state/leased-commands"
+    FAKE_DEVICE_SET=default "$repo/scripts/test-ios" TalariaTests/DefaultSet > "$state/default-set.log" 2>&1
+    expect_eq "$(<"$state/leased-commands")" $'build-for-testing 1\ntest-without-building 1'
+    expect_eq "$(<"$state/leases")" $'granted 1\nreleased 1'
+    rm "$state/leases" "$state/leased-commands"
+    invalid=0
+    FAKE_DEVICE_SET=relative "$repo/scripts/test-ios" TalariaTests/InvalidSet > "$state/invalid-set.log" 2>&1 || invalid=$?
+    expect_eq "$invalid" 65
+    expect_eq "$(<"$state/leases")" $'granted 1\nreleased 1'
+    expect_eq "$(runs_for TalariaTests/InvalidSet)" 0
 
     # A refused lease must fail before building, even with a legacy device available.
     printf '%s\n' '#!/bin/sh' 'exit 10' > "$fake_bin/simlock"

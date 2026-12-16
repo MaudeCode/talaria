@@ -94,8 +94,12 @@ ios_pool_simlock() {
         return 75
     fi
     address=$(printf '%s' "$grant" | /usr/bin/jq -er '.device.address | select(type == "string" and test("^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$"))') || return 65
-    ios_device_set=$(printf '%s' "$grant" | /usr/bin/jq -er '.environment.SIMLOCK_IOS_DEVICE_SET | select(type == "string" and startswith("/"))') || return 65
-    [[ -n "$address" && -n "$ios_device_set" ]] && kill -0 "$simlock_pid" || return 65
+    # Simlock omits the override when it leases in Xcode's default device set.
+    ios_device_set=$(printf '%s' "$grant" | /usr/bin/jq -er '
+        .environment | if has("SIMLOCK_IOS_DEVICE_SET") then
+            .SIMLOCK_IOS_DEVICE_SET | select(type == "string" and startswith("/"))
+        else "" end') || return 65
+    [[ -n "$address" ]] && kill -0 "$simlock_pid" || return 65
     simulator_id=$address
 }
 
