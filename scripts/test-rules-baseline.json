@@ -436,6 +436,12 @@
       "file": "app/TalariaTests/SessionListHostedTests.swift",
       "count": 2,
       "reason": "scrollList looks one second per screen before scrolling the lazily built list on, and awaitInitialLoad gives each foreground return one second to reload inside its 35 s search; both are a helper's retry step, not the wait's ceiling."
+    },
+    {
+      "rule": "clock-sleep",
+      "file": "app/scripts/test-test-ios",
+      "count": 3,
+      "reason": "The fake xcodebuild simulates a hung test and a stream of slow test iterations so the watchdog can interrupt each process and collect its partial results."
     }
   ]
 }

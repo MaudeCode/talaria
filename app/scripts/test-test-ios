@@ -298,7 +298,10 @@ export TALARIA_TEST_STATE="$state"
 export TALARIA_DEVICE_FIXTURE="$state/pool-devices"
 export IOS_SIMULATOR_POOL_DIR="$state/pool"
 
-unset TALARIA_SIMLOCK IOS_SIMULATOR_ID TALARIA_SIMULATOR_ID IOS_SIMULATOR_DEVICE_TYPE IOS_SIMULATOR_RUNTIME
+# load-env fills unset variables from files. Keep the baseline on the synthetic pool
+# even if the parent points to an environment file that forces a live worker.
+unset TALARIA_ENV_FILE IOS_SIMULATOR_ID TALARIA_SIMULATOR_ID IOS_SIMULATOR_DEVICE_TYPE IOS_SIMULATOR_RUNTIME
+export TALARIA_SIMLOCK=0
 
 wait_until_active() {
     local pid=$1 target=${2:-1}
