@@ -977,9 +977,12 @@ def get_running_pid_identity_strict(path):
     for name in ['update_pause_record.py', 'update_cmd_pause_gate.py', 'update_cmd_commit.py', 'update_cmd_common.py', '_early_recovery.py']:
         (modules / name).write_bytes((AGENT_DIR / 'hermes_cli' / name).read_bytes())
     with (modules / '_launchers.py').open('a') as file:
-        tree = ast.parse((AGENT_DIR / 'hermes_cli/_launchers.py').read_text())
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == '_CLOSURE_REPAIR' for t in node.targets):
+        from talaria_sidecar.agent_mutation import _top_level_constants
+        source = (AGENT_DIR / 'hermes_cli/_launchers.py').read_text()
+        # Agent v1.0.5 splices _MODULE_EVICTION into _CLOSURE_REPAIR; copy every string it depends on, in source order.
+        needed = {'_CLOSURE_REPAIR', *_top_level_constants(source)['_CLOSURE_REPAIR'][1]}
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in needed for t in node.targets):
                 file.write(ast.unparse(node) + '\n')
     with (modules / '_early_recovery.py').open('a') as file:
         file.write("\n_native_marker = interrupted_pull_marker\ndef interrupted_pull_marker(root): return root/'.interrupted' if (root/'.interrupted').exists() else _native_marker(root)\n")
@@ -1835,6 +1838,34 @@ os.execv({real_git!r},[{real_git!r},*sys.argv[1:]])
         assert unrelated.read_text() == 'preserve this work\n'
         assert not (root / 'VERSION').exists()
         assert (home / 'active').exists() and (home / 'backend.pid').exists()
+
+
+@pytest.mark.parametrize('eviction_first', [True, False], ids=['spliced', 'bound-later'])
+def test_native_source_repair_evaluates_a_spliced_launch_repair_from_the_baseline(tmp_path, monkeypatch, eviction_first):
+    """Agent v1.0.5 builds _CLOSURE_REPAIR as literal + _MODULE_EVICTION + literal; only earlier string bindings splice in."""
+    from talaria_sidecar.agent_mutation import _native_source_repair
+    base = 'a' * 40
+    eviction = '_MODULE_EVICTION = """\'evicted\', """\n'
+    closure = '_CLOSURE_REPAIR = """\ndef _hermes_closure_repair():\n    raise LookupError((""" + _MODULE_EVICTION + """__MARKER__, __CLOSURE__, __ROOT__))\n"""\n'
+    files = {
+        'hermes_cli/_launchers.py': eviction + closure if eviction_first else closure + eviction,
+        'hermes_cli/_early_recovery.py': ''.join(f'{key} = {value!r}\n' for key, value in [
+            ('INTERRUPTED_PULL_MARKER', 'hermes-update-pull'), ('RECOVERY_CLOSURE_DIR', 'closure'), ('RECOVERY_CLOSURE_MANIFEST', 'MANIFEST'),
+            ('RECOVERY_CLOSURE_INIT', 'hermes_cli/__init__.py'), ('RECOVERY_CLOSURE', ('hermes_cli/_early_recovery.py',))]),
+    }
+    (tmp_path / '.git').mkdir()
+    (tmp_path / '.git/hermes-update-pull').write_text(f'pre={base}\ntarget={base}\npid=1\n')
+    def git(argv, **kwargs):
+        verb, arg = argv[-2:]
+        return subprocess.CompletedProcess(argv, 0, base if verb == 'rev-parse' else files[arg.removeprefix(base + ':')], '')
+    monkeypatch.setattr(subprocess, 'run', git)
+    if eviction_first:
+        with pytest.raises(LookupError) as repaired:
+            _native_source_repair(tmp_path)
+        assert repaired.value.args[0] == ('evicted', 'hermes-update-pull', ('hermes_cli/_early_recovery.py',), str(tmp_path))
+    else:
+        with pytest.raises(RuntimeError, match='no complete native launch-repair procedure'):
+            _native_source_repair(tmp_path)
 
 
 def test_loaded_runtime_acknowledgement_is_required_before_repair_intent_is_cleared(tmp_path):
