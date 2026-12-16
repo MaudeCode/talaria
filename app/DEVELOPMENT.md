@@ -128,14 +128,13 @@ Agent/MCP flow:
 
 - Call `session_show_defaults` before the first local build/run/test.
 - If defaults are missing, copy them from `../.xcodebuildmcp/config.yaml`.
-- Run `scripts/setup-ios-test-pool` to fill the shared six-device iOS pool.
-  It reuses the pool's runtime/model. `--refresh` replaces the whole pool only
-  when every device is unleased and shut down. See the
-  [shared pool guide](docs/ios-simulator-pool.md) for cross-project adoption.
+- With a running local Simlock worker and Xcode 27+, start the test directly.
+  Without Simlock, set `IOS_SIMULATOR_ID` or run `scripts/setup-ios-test-pool`
+  for the [numbered fallback pool](docs/ios-simulator-pool.md).
 - Use `scripts/test-ios [test-identifier ...]` for XCTest validation; with no
   identifier it runs `TalariaTests`. It serializes
   XCTest within one worktree; worktrees run concurrently, each on its own lease
-  from the cross-project pool, which erases each device on release. If the test host has not connected within
+  from the selected pool. Simlock deletes the leased device on release. If the test host has not connected within
   `TALARIA_RUNNER_CONNECT_TIMEOUT` seconds (default 30), the runner reboots the simulator and launches once more,
   then stops the run naming the simulator; test failures never retry.
   Connection is confirmed by Xcode's test-host readiness/capabilities or execution acknowledgement in the current
@@ -167,7 +166,9 @@ Agent/MCP flow:
   touch-up. The fling uses `swipe`; the driver's `scroll` deliberately brakes
   before release. All three external-driver cases explicitly skip
   in ordinary hosted runs; phone validation remains required.
-- Use `scripts/run-ios` for manual worktree testing. It leases one pool simulator,
+- With T3 and Simlock, use `scripts/run-ios --build-only` and follow the Device
+  panel workflow below. For a manual local session, `scripts/run-ios` leases a
+  numbered simulator or the explicit `IOS_SIMULATOR_ID` from Xcode's device set,
   builds the isolated `.xctest` app, launches the deterministic fixture, and opens
   Simulator. Keep the command running for the manual session, then press Control-C
   to shut down the simulator and release its lease.
@@ -280,6 +281,10 @@ If the configured simulator is not installed, choose a nearby available iPhone s
 A settled screenshot can miss a flash between two screens. In T3 Code, record the
 transition through the Device panel against the leased fixture build:
 
+For a Simlock session, follow the [Device panel workflow](../.agents/skills/talaria-ios-testing/SKILL.md#t3-code-device-panel)
+to install the fixture, use steps 3 and 4 below and return the Simlock lease.
+For a local Xcode device:
+
 1. Run `scripts/run-ios --prepare-only` in a persistent terminal. It leases a pool
    simulator, builds the isolated `.xctest` app, verifies its signature and bundle
    ID, installs it and prints `Simulator ID:` and `Fixture bundle ID:`. It holds
@@ -358,6 +363,7 @@ only. To apply Talaria's local files to setup, run
 
 Recognized variables:
 
+- `TALARIA_SIMLOCK` — automatic local worker detection by default, `1` to require Simlock or `0` for the local Xcode pool. Explicit device selectors take precedence.
 - `IOS_SIMULATOR_POOL_SIZE` — simulator count for `scripts/setup-ios-test-pool`.
 - `IOS_SIMULATOR_ID` — shared simulator selection, with `TALARIA_SIMULATOR_ID` as an alias for `scripts/test-ios`.
 - `TALARIA_RUNNER_CONNECT_TIMEOUT` — seconds `scripts/test-ios` waits for the test host to connect before rebooting the simulator for its one relaunch (default 30). A runner that fails to launch before any test ran gets the same relaunch, and a second fault stops the run with status 70 (`scripts/xctest-launch`, shared with the hosted CI tests).

@@ -4,13 +4,15 @@ set -euo pipefail
 
 # open: Simulator window and fixture launch; no-open: fixture launch only;
 # prepare-only: install and hold the lease so T3's Device command owns the launch.
+# build-only: a Simlock device opened in T3 already has its own lease.
 mode=open
 case "${1:-}" in
+    --build-only) mode=build-only; shift ;;
     --no-open) mode=no-open; shift ;;
     --prepare-only) mode=prepare-only; shift ;;
 esac
 if (( $# != 0 )); then
-    echo "Usage: scripts/run-ios [--no-open | --prepare-only]" >&2
+    echo "Usage: scripts/run-ios [--no-open | --prepare-only | --build-only]" >&2
     exit 64
 fi
 
@@ -27,7 +29,7 @@ cleanup() {
         kill -TERM "$xcodebuild_pid" 2>/dev/null || true
         wait "$xcodebuild_pid" 2>/dev/null || true
     fi
-    ios_pool_release
+    if [[ "$mode" != build-only ]]; then ios_pool_release; fi
     unlink "$lock_file" 2>/dev/null || true
 }
 
@@ -38,12 +40,15 @@ fi
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-ios_pool_acquire
-
-destination="platform=iOS Simulator,id=$simulator_id"
+if [[ "$mode" == build-only ]]; then
+    destination="generic/platform=iOS Simulator"
+else
+    ios_pool_acquire
+    destination="platform=iOS Simulator,id=$simulator_id"
+fi
 app_path="$runtime_dir/derived-data/Build/Products/Debug-iphonesimulator/Talaria.app"
 
-echo "Simulator: $destination"
+echo "Destination: $destination"
 cd "$repo_root"
 xcodebuild build -quiet \
     -project Talaria.xcodeproj \
@@ -65,6 +70,11 @@ if [[ "$bundle_identifier" != dev.kil.talaria.xctest ]]; then
 fi
 
 /usr/bin/codesign --verify --deep --strict "$app_path"
+if [[ "$mode" == build-only ]]; then
+    echo "Fixture app: $app_path"
+    echo "Fixture bundle ID: $bundle_identifier"
+    exit 0
+fi
 xcrun simctl bootstatus "$simulator_id" -b >/dev/null
 xcrun simctl install "$simulator_id" "$app_path"
 if [[ "$mode" == open ]]; then

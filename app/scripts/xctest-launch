@@ -165,8 +165,12 @@ xctest_launch() {
         xctest_recover_once "The simulator $simulator_id was not ready before any test ran" || return
     fi
     while true; do
-        simulator_name=$(xcrun simctl list devices available --json |
-            /usr/bin/jq -r --arg id "$simulator_id" 'first(.devices[][] | select(.udid == $id) | .name) // "simulator"')
+        if [[ -n "${ios_device_set:-}" ]]; then
+            simulator_name="Simlock"
+        else
+            simulator_name=$(xcrun simctl list devices available --json |
+                /usr/bin/jq -r --arg id "$simulator_id" 'first(.devices[][] | select(.udid == $id) | .name) // "simulator"')
+        fi
         : > "$result_stream"
         echo "Simulator: $simulator_name, $destination"
         echo "Result bundle: $result_bundle"
@@ -176,7 +180,7 @@ xctest_launch() {
         tee -a "$output_log" < "$fifo" &
         tee_pid=$!
         xcodebuild test-without-building "$@" \
-            -destination "$destination" \
+            -destination "$destination" ${ios_device_set:+"-DVTSimulatorSetLocation=$ios_device_set"} \
             -resultBundlePath "$result_bundle" \
             -resultStreamPath "$result_stream" > "$fifo" 2>&1 &
         xcodebuild_pid=$!

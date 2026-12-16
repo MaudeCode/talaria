@@ -63,6 +63,16 @@ cat > "$fake_bin/xcodebuild" <<'EOF'
 set -euo pipefail
 
 state=${TALARIA_TEST_STATE:?}
+if [[ "${TALARIA_SIMLOCK:-}" == 1 ]]; then
+    serial=$(tail -1 "$state/leases" | cut -d' ' -f2)
+    udid="00000000-0000-0000-0000-$(printf '%012d' 0 | tr 0 "$serial")"
+    set_seen=false
+    for arg in "$@"; do
+        if [[ "$arg" == "-DVTSimulatorSetLocation=$state/device set $serial" ]]; then set_seen=true; fi
+    done
+    "$set_seen" && [[ "$*" == *"-destination platform=iOS Simulator,id=$udid"* ]] || exit 96
+    echo "$1 $serial" >> "$state/leased-commands"
+fi
 if [[ "$1" == build-for-testing ]]; then
     build_args=("$@")
     derived=""
@@ -285,6 +295,8 @@ export PATH="$fake_bin:$PATH"
 export TALARIA_TEST_STATE="$state"
 export TALARIA_DEVICE_FIXTURE="$state/pool-devices"
 export IOS_SIMULATOR_POOL_DIR="$state/pool"
+
+unset TALARIA_SIMLOCK IOS_SIMULATOR_ID TALARIA_SIMULATOR_ID IOS_SIMULATOR_DEVICE_TYPE IOS_SIMULATOR_RUNTIME
 
 wait_until_active() {
     local pid=$1 target=${2:-1}
@@ -716,5 +728,47 @@ TALARIA_NATIVE_HISTORY_DRAG=second "$repo/scripts/test-ios" TalariaTests/NativeF
     exit 1
 }
 [[ ! -e "$native_marker" ]]
+
+# Use a private CLI fixture. A launch fault must retire the first device before acquiring the second.
+(
+    source "$source_root/ci/test_assertions.sh"
+    export TALARIA_SIMLOCK=1
+    export TALARIA_DEVICE_FIXTURE="$state/fallback-devices"
+    cat > "$fake_bin/simlock" <<'PY'
+#!/usr/bin/env python3
+import json, os, pathlib, signal, sys
+root = pathlib.Path(os.environ["TALARIA_TEST_STATE"])
+assert sys.argv[1:3] == ["--local", "lease"]
+assert int(sys.argv[sys.argv.index("--bind-pid") + 1]) == os.getppid()
+events = root / "leases"
+def record(line):
+    with events.open("a") as out:
+        print(line, file=out)
+def release(*_):
+    record("released " + serial)
+    sys.exit(0)
+serial = "2" if events.exists() else "1"
+if serial == "2":
+    assert events.read_text().endswith("released 1\n")
+signal.signal(signal.SIGTERM, release)
+record("granted " + serial)
+print(json.dumps({"device": {"address": "00000000-0000-0000-0000-" + serial * 12},
+                  "environment": {"SIMLOCK_IOS_DEVICE_SET": os.environ["TALARIA_TEST_STATE"] + "/device set " + serial}}), flush=True)
+signal.alarm(60)
+while True:
+    signal.pause()
+PY
+    chmod +x "$fake_bin/simlock"
+    "$repo/scripts/test-ios" TalariaTests/SimlockLaunchFaultOnce > "$state/simlock.log" 2>&1
+    expect_eq "$(<"$state/leases")" $'granted 1\nreleased 1\ngranted 2\nreleased 2'
+    expect_eq "$(<"$state/leased-commands")" $'build-for-testing 1\ntest-without-building 1\ntest-without-building 2'
+
+    # A refused lease must fail before building, even with a legacy device available.
+    printf '%s\n' '#!/bin/sh' 'exit 10' > "$fake_bin/simlock"
+    refused=0
+    TALARIA_DEVICE_FIXTURE="$state/pool-devices" "$repo/scripts/test-ios" TalariaTests/Refused > "$state/refused.log" 2>&1 || refused=$?
+    expect_eq "$refused" 75
+    expect_eq "$(runs_for TalariaTests/Refused)" 0
+)
 
 echo "test-ios worktree admission, selection, runner connection and cleanup checks passed ($rounds concurrent rounds)."
