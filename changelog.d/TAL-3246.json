@@ -1,0 +1,1 @@
+{"skip": "CI-only: the Web image build waits out raw.githubusercontent.com rate limits while it looks up the pinned Agent Python; no app behavior changes."}

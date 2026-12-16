@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import urllib.error
 import urllib.request
@@ -32,6 +33,24 @@ def python_request(source):
     return f"3.{int(ceiling[1]) - 1}"
 
 
+def fetch(url, attempts=5):
+    """Read url, waiting out rate limits and server errors that a shared CI runner IP draws."""
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if attempt == attempts - 1 or not (error.code == 429 or error.code >= 500):
+                raise
+            delay = error.headers.get("Retry-After") if error.headers else None
+            delay = int(delay) if delay and delay.isdigit() else 5 * 2 ** attempt
+        except urllib.error.URLError:
+            if attempt == attempts - 1:
+                raise
+            delay = 5 * 2 ** attempt
+        time.sleep(min(delay, 60))
+
+
 def install_pinned(pin):
     revision = json.loads(pin.read_text())["x-talaria"]["sourceRevision"]
     if not re.fullmatch(r"[a-f0-9]{40}", revision):
@@ -41,8 +60,7 @@ def install_pinned(pin):
         for name in ("pm/lock.json", "pyproject.toml"):
             url = f"https://raw.githubusercontent.com/NousResearch/hermes-agent/{revision}/{name}"
             try:
-                with urllib.request.urlopen(url, timeout=60) as response:
-                    content = response.read()
+                content = fetch(url)
             except urllib.error.HTTPError as error:
                 if name == "pm/lock.json" and error.code == 404:
                     return  # Legacy source uses the system Python already installed in the image.
