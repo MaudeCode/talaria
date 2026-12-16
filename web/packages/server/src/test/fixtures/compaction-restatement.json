@@ -1,6 +1,6 @@
 {
-  "agentRevision": "750c82d8c6ea29fe0d431cd71d4baef86692eb64",
-  "agentRelease": "v1.0.2",
+  "agentRevision": "e84079c39520fd83a678a41cbeaab2c01dc4c114",
+  "agentRelease": "v1.0.5",
   "request": "  Inspect every shard\n    and keep the indentation.  ",
   "lookalike": "[STILL IN PROGRESS \u2014 this is the active request, restated after the compaction boundary because it was not finished yet. Continue it; do not start over.]\n  Inspect every shard\n    and keep the indentation.  ",
   "schema": [
