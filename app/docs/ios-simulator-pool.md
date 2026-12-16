@@ -1,8 +1,33 @@
 # Shared iOS simulator pool
 
-Talaria and future iOS projects share `iOS Test 1` through `iOS Test 6`.
-These are disposable synthetic-test devices, not signed-in development phones.
-The current local pool uses iPhone 17 Pro on iOS 27.0. CI does not use the pool:
+## Local XCTest with Simlock
+
+On Xcode 27 or later with a running local [Simlock](https://incubator.callstack.com/simlock/docs/introduction)
+worker, run `scripts/test-ios` directly. No numbered devices are needed. The runner
+leases an iPhone 17 on the build Mac before starting Xcode. Both Xcode phases use
+the granted UDID. A private device set also needs the path in the grant.
+For Xcode's default device set the UDID alone is enough. Waiting for a lease happens
+outside the connection watchdog. The CLI renews the lease until the runner
+releases it or exits. A pre-connection recovery releases it before requesting a
+fresh one. A rejected lease fails the run without taking a second device elsewhere.
+
+Use `simlock --local daemon status` to inspect the worker. Set `TALARIA_SIMLOCK=1`
+to require the CLI, or `TALARIA_SIMLOCK=0` to use the local Xcode pool.
+Explicit simulator ID, runtime and device type selectors always use Xcode's
+default device set. A custom `IOS_SIMULATOR_POOL_DIR` disables automatic detection.
+
+For a T3 Simlock session, use `scripts/run-ios --build-only` and install the
+signed fixture through the session's bound command. This allows a gateway to
+select another Mac for interactive work. XCTest needs a local worker because
+Xcode opens its simulator set directly.
+
+## Local Xcode pool fallback
+
+Without a worker, choose an idle local simulator with `IOS_SIMULATOR_ID` or
+set up disposable `iOS Test N` devices. Use test devices without personal data.
+For a manual fixture or benchmark without a numbered pool, pass the local
+test device ID explicitly. A named non-pool device keeps its data on release.
+CI does not use either local pool:
 its disposable GitHub-hosted runners select Xcode 27.1 through
 `.github/actions/setup-xcode` and boot the image's own `iPhone 17` on the newest
 installed runtime that SDK runs (`IOS_SIMULATOR_OS`; the image has no iOS 27.1

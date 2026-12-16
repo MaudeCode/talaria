@@ -7,7 +7,7 @@ if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
     echo '       scripts/test-ios --remote [--sha SHA] [--repeat N] test-identifier ...'
     echo 'Runs the identifiers once through the shared simulator pool; defaults to TalariaTests.'
     echo 'A passing run in which a named identifier ran no test fails with status 65 and names it.'
-    echo 'Set IOS_SIMULATOR_ID to lease a specific disposable simulator.'
+    echo 'Use the local Simlock worker when available. Set IOS_SIMULATOR_ID to select a local Xcode device.'
     echo 'A test runner that fails to launch, or does not connect within TALARIA_RUNNER_CONNECT_TIMEOUT seconds'
     echo '(default 30), gets one relaunch on a rebooted simulator, then stops the run with status 70.'
     echo 'Explicit app installation has its own TALARIA_RUNNER_PREPARATION_TIMEOUT budget (default 30).'
@@ -150,8 +150,11 @@ while true; do
 done
 echo $$ > "$owner_file"
 
-ios_pool_acquire
-destination="platform=iOS Simulator,id=$simulator_id"
+acquire_destination() {
+    ios_pool_acquire xctest || return $?
+    destination="platform=iOS Simulator,id=$simulator_id"
+}
+acquire_destination
 
 explicit=("$@")
 (( $# )) || set -- TalariaTests
@@ -181,7 +184,8 @@ project=(
     -enableCodeCoverage NO
     APP_IDENTIFIER_SUFFIX=.xctest
 )
-xcodebuild build-for-testing -quiet "${project[@]}" -destination "$destination" &
+xcodebuild build-for-testing -quiet "${project[@]}" -destination "$destination" \
+    ${ios_device_set:+"-DVTSimulatorSetLocation=$ios_device_set"} &
 xcodebuild_pid=$!
 wait "$xcodebuild_pid" || exit $?
 xcodebuild_pid=""
@@ -198,8 +202,7 @@ fi
 source "$repo_root/scripts/xctest-launch"
 xctest_recover() {
     ios_pool_release
-    ios_pool_acquire || return $?
-    destination="platform=iOS Simulator,id=$simulator_id"
+    acquire_destination
 }
 run_name="$(date +%Y%m%d-%H%M%S)-$$"
 status=0

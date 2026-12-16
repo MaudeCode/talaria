@@ -58,7 +58,15 @@ worktrees. Let the current run finish instead of starting an overlapping run.
 
 ### T3 Code Device panel
 
-When T3's `device_*` tools are available:
+For a compatible Simlock host, build the signed fixture with
+`scripts/run-ios --build-only`, then use `device_list` and `device_open` on
+that host. From the directory named by `device_open`, use the returned
+command to `install dev.kil.talaria.xctest <printed-app-path>` and launch
+as in step 3. Return the lease with `device_close` and `shutdown=true`.
+Do not take a second local lease for the same session.
+
+For the local Xcode host, select an idle test device with `IOS_SIMULATOR_ID`
+if there is no numbered pool:
 
 1. Start `scripts/run-ios --prepare-only` in a persistent terminal session. Keep
    the runner alive throughout inspection; it owns the shared simulator lease and

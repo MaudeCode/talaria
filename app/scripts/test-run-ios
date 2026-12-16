@@ -115,6 +115,13 @@ for failure in ('xcodebuild', 'codesign'):
 status, output, calls, _ = run(('--no-open',), fail_simctl='launch')
 assert status == 43 and calls[-1] == 'release', (status, output, calls)
 
+# A Device panel lease receives the signed app without reserving a second simulator.
+status, output, calls, _ = run(('--build-only',))
+assert status == 0 and 'Fixture app:' in output and 'Talaria.app' in output, (status, output)
+assert any('generic/platform=iOS Simulator' in call for call in calls), calls
+assert any(call.startswith('codesign --verify --deep --strict ') for call in calls), calls
+assert not any(call.startswith(('acquire', 'release', 'open ', 'xcrun simctl')) for call in calls), calls
+
 # Prepare-only installs the verified fixture build and holds the lease; T3's Device command launches it.
 status, output, calls, _ = run(('--prepare-only',))
 assert status == 130 and f'Simulator ID: {UDID}' in output, (status, output)

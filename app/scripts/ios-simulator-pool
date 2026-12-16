@@ -6,6 +6,9 @@ pool_runtime_dir=${IOS_SIMULATOR_POOL_DIR:-/tmp/ios-simulator-pool-$EUID}
 pool_lock="$pool_runtime_dir/pool.lock"
 lease_dir="$pool_runtime_dir/leases"
 lease_file=""
+simlock_pid=""
+simlock_dir=""
+ios_device_set=""
 simulator_id=""
 simulator_disposable=false
 pool_lock_held=false
@@ -76,8 +79,44 @@ ios_pool_reclaim() {
     return "$reclaimed"
 }
 
+# XCTest can target a custom device set. Interactive sessions and explicit selectors
+# stay on CoreSimulator's default set, which Simulator.app and the local T3 panel see.
+ios_pool_simlock() {
+    local grant address
+    simlock_dir=$(mktemp -d "${TMPDIR:-/tmp}/ios-lease.XXXXXXXX") || return 1
+    mkfifo "$simlock_dir/grant" || return 1
+    # The CLI renews until released. Don't let it inherit the worktree's runner lock.
+    simlock --local lease --platform ios --device "iPhone 17" --bind-pid "$$" \
+        --label "Talaria XCTest" 9>&- > "$simlock_dir/grant" &
+    simlock_pid=$!
+    if ! IFS= read -r grant < "$simlock_dir/grant"; then
+        echo "Simlock did not grant a simulator. Check simlock --local daemon status." >&2
+        return 75
+    fi
+    address=$(printf '%s' "$grant" | /usr/bin/jq -er '.device.address | select(type == "string" and test("^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$"))') || return 65
+    # Simlock omits the override when it leases in Xcode's default device set.
+    ios_device_set=$(printf '%s' "$grant" | /usr/bin/jq -er '
+        .environment | if has("SIMLOCK_IOS_DEVICE_SET") then
+            .SIMLOCK_IOS_DEVICE_SET | select(type == "string" and startswith("/"))
+        else "" end') || return 65
+    [[ -n "$address" ]] && kill -0 "$simlock_pid" || return 65
+    simulator_id=$address
+}
+
 ios_pool_release() {
-    [[ -z "$simulator_id" ]] || ios_pool_retire "$simulator_id" "$simulator_disposable"
+    if [[ -n "$simlock_pid" ]]; then
+        kill -TERM "$simlock_pid" 2>/dev/null || true
+        wait "$simlock_pid" 2>/dev/null || true
+        simlock_pid=""
+        ios_device_set=""
+    elif [[ -n "$simulator_id" ]]; then
+        ios_pool_retire "$simulator_id" "$simulator_disposable"
+    fi
+    if [[ -n "$simlock_dir" ]]; then
+        rm -f "$simlock_dir/grant"
+        rmdir "$simlock_dir"
+        simlock_dir=""
+    fi
     [[ -z "$lease_file" ]] || ios_pool_unlease "$lease_file"
     simulator_id=""
     simulator_disposable=false
@@ -88,16 +127,30 @@ ios_pool_release() {
     fi
 }
 
+ios_pool_use_simlock() {
+    [[ -z "${IOS_SIMULATOR_ID:-}${IOS_SIMULATOR_RUNTIME:-}${IOS_SIMULATOR_DEVICE_TYPE:-}" ]] || return 1
+    case "${TALARIA_SIMLOCK:-auto}" in
+        1) return 0 ;;
+        auto) [[ -z "${IOS_SIMULATOR_POOL_DIR:-}" && -S "${SIMLOCK_HOME:-$HOME/.simlock}/daemon.sock" ]] &&
+            command -v simlock >/dev/null ;;
+        *) return 1 ;;
+    esac
+}
+
 ios_pool_acquire() {
     # A failed acquisition releases the pool lock and any lease it took itself, whether or not
     # the caller's EXIT trap runs.
-    ios_pool_try_acquire && return
+    ios_pool_try_acquire "$@" && return
     local acquire_status=$?
     ios_pool_release
     return "$acquire_status"
 }
 
 ios_pool_try_acquire() {
+    if [[ "${1:-}" == xctest ]] && ios_pool_use_simlock; then
+        ios_pool_simlock
+        return $?
+    fi
     ios_pool_lock || return $?
     local devices_json candidates candidate_id candidate_state candidate_disposable candidate_lease candidate
     devices_json=$(xcrun simctl list devices available --json) || return $?
@@ -117,7 +170,7 @@ ios_pool_try_acquire() {
         sort_by(.name) | .[] | [.udid, .state, (.name | test($pool))] | @tsv
     ') || return $?
     if [[ -z "$candidates" ]]; then
-        echo "No idle compatible iOS pool device is available. Run scripts/setup-ios-test-pool or inspect booted devices." >&2
+        echo "No compatible local simulator. Set IOS_SIMULATOR_ID or run scripts/setup-ios-test-pool for a numbered pool." >&2
         return 69
     fi
     # fd 3, so no command in the loop can consume the candidate list; bash 3.2 has no mapfile.

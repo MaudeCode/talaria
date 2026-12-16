@@ -7,11 +7,12 @@
     "web/packages",
     "web/sidecar/tests",
     "app/ci",
+    "app/scripts",
     "releases",
     "scripts",
     "web/scripts"
   ],
-  "filePattern": "^(?:app/TalariaTests/.*\\.swift|app/TalariaKit/Tests/.*\\.swift|web/sidecar/tests/.*\\.py|relay/tests/.*\\.ts|web/packages/[^/]+/(?:e2e/.*|src/test/.*|src/.*\\.test|(?:vitest|playwright)\\.config)\\.tsx?|scripts/test-[^/]+\\.py|app/ci/[^/]+_test\\.(?:py|rb|sh)|web/scripts/(?:.*/)?test[^/]*\\.py|releases/test_[^/]+\\.py)$",
+  "filePattern": "^(?:app/scripts/test-test-ios|app/TalariaTests/.*\\.swift|app/TalariaKit/Tests/.*\\.swift|web/sidecar/tests/.*\\.py|relay/tests/.*\\.ts|web/packages/[^/]+/(?:e2e/.*|src/test/.*|src/.*\\.test|(?:vitest|playwright)\\.config)\\.tsx?|scripts/test-[^/]+\\.py|app/ci/[^/]+_test\\.(?:py|rb|sh)|web/scripts/(?:.*/)?test[^/]*\\.py|releases/test_[^/]+\\.py)$",
   "excludeFilePattern": "/node_modules/",
   "baseline": "scripts/test-rules-baseline.json",
   "rules": {
@@ -203,6 +204,15 @@
         "\\bloadedText\\s*=\\s*\"iOS (?:permission not requested|notifications (?:allowed|disabled))\\.\""
       ],
       "message": "test-audit ready: use an app-owned visible control to establish notification Settings layout readiness (docs/testing.md)"
+    },
+    "leak-host-simlock": {
+      "paths": [
+        "app/scripts/test-test-ios"
+      ],
+      "patterns": [
+        "^\\s*unset\\s+[^#]*\\bTALARIA_SIMLOCK\\b"
+      ],
+      "message": "test-audit leak: block inherited environment files and pin TALARIA_SIMLOCK=0 until the fake CLI is installed"
     },
     "leak-report-webkit-ownership": {
       "paths": [
