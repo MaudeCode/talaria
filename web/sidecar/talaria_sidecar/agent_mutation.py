@@ -79,6 +79,34 @@ def _git_directory(root):
     return gitdir
 
 
+def _top_level_constants(source):
+    """Evaluate a module's top-level literal assignments in source order, without importing it.
+
+    Returns name -> (value, the names it spliced in, transitively). Beyond ast.literal_eval this accepts a name bound
+    by an earlier top-level string assignment and string `+`, as Agent v1.0.5 builds _CLOSURE_REPAIR around
+    _MODULE_EVICTION. Any other assignment binds nothing, so a reader that needs it refuses."""
+    bound = {}
+    def evaluate(node, uses):
+        if isinstance(node, ast.Name) and node.id in bound and isinstance(bound[node.id][0], str):
+            uses |= {node.id, *bound[node.id][1]}
+            return bound[node.id][0]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = evaluate(node.left, uses), evaluate(node.right, uses)
+            if isinstance(left, str) and isinstance(right, str):
+                return left + right
+        return ast.literal_eval(node)
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            uses = set()
+            try:
+                bound[node.targets[0].id] = evaluate(node.value, uses), frozenset(uses)
+            except (ValueError, TypeError):
+                bound.pop(node.targets[0].id, None)  # A later non-literal rebinding shadows the earlier value.
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)) and isinstance(node.target, ast.Name):
+            bound.pop(node.target.id, None)
+    return bound
+
+
 def _native_source_repair(root):
     marker = _git_directory(root) / 'hermes-update-pull'
     if not marker.exists():
@@ -97,10 +125,7 @@ def _native_source_repair(root):
     def constants(path, names):
         found = subprocess.run([executable, '--no-replace-objects', '-C', str(root), 'show', fields['pre'] + ':' + path],
                                capture_output=True, text=True, timeout=15, check=True)
-        values = {}
-        for node in ast.parse(found.stdout).body:
-            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and node.targets[0].id in names:
-                values[node.targets[0].id] = ast.literal_eval(node.value)
+        values = {name: value for name, (value, _) in _top_level_constants(found.stdout).items() if name in names}
         if values.keys() != names:
             raise RuntimeError('The recorded Agent baseline has no complete native launch-repair procedure.')
         return values
