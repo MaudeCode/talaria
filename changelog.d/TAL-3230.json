@@ -1,0 +1,1 @@
+{"skip": "Test-only: the dashboard credential test seeds its file-backed secret source in both of the Agent's source records, as v1.0.5 requires; no app behavior changes."}
