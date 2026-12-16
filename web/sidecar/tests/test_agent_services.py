@@ -1536,7 +1536,7 @@ def test_native_lifecycle_credentials_are_scoped_and_preserve_decoding(tmp_path)
     from conftest import isolated_env, SIDECAR_ROOT
     home = tmp_path / 'home'
     home.mkdir()
-    script = r'''import base64, os, threading
+    script = r'''import base64, contextlib, os, threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
@@ -1590,7 +1590,12 @@ check(root,'synthetic hashed signing key!',password='owner password',password_ha
 files(root,{'USERNAME':'owner','SECRET':'synthetic hashed signing key!'})
 assert session(root) is None, 'session minted without owner credential'
 files(root,{'USERNAME':'owner','SECRET':'synthetic scope-only signing key!',**password})
-env_loader._SECRET_SOURCE_VALUES_BY_HOME[str(root.resolve())]={prefix+'SECRET':'file-backed external signing key!'}
+# Seed the source as an override_existing hydration records it: v1.0.5 ranks a value over the .env only where the
+# values and restore records agree, under the record lock it added.
+source={prefix+'SECRET':'file-backed external signing key!'}
+with getattr(env_loader,'_SECRET_SOURCE_RECORD_LOCK',contextlib.nullcontext()):
+ env_loader._SECRET_SOURCE_VALUES_BY_HOME[str(root.resolve())]=dict(source)
+ env_loader._SECRET_SOURCE_RESTORE_BY_HOME[str(root.resolve())]=dict(source)
 env_loader._APPLIED_HOMES.add(str(root.resolve()))
 check(root,'file-backed external signing key!')
 env_loader.reset_secret_source_cache(root)
