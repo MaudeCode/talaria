@@ -1672,6 +1672,13 @@
         "[safe-error]"
       ]
     },
+    "tests/test_goals_dispatch.py::test_goal_without_a_configured_budget_uses_the_agents_default": {
+      "layer": "compatibility",
+      "reason": "TAL-3207: a /goal set with no configured budget must get the supported Agent's own DEFAULT_MAX_TURNS through its GoalManager, which changed from 20 to 250 in v1.0.4. Real sidecar on a disposable home.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_goals_dispatch.py::test_gate_runs_in_the_session_workspace": {
       "layer": "compatibility",
       "reason": "A /goal gate must run through the supported Agent's dispatch_goal_command and gate runner with the session workspace as its cwd, not the sidecar's TERMINAL_CWD. Real sidecar and gate shell on disposable home and workspace.",

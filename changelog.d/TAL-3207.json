@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A /goal set in Talaria now gets the Agent's own turn budget (250 turns on Hermes Agent v1.0.4 and later) instead of pausing after 20, unless the profile sets goals.max_turns.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

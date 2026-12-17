@@ -641,7 +641,8 @@ export function activeProviderFromConfig(config: Config, plugins?: ReadonlySet<s
 
 // ── max_tokens ────────────────────────────────────────────────────────
 
-function positiveInt(raw: unknown): number | null {
+/** A config count such as `max_tokens` or `goals.max_turns`: a positive integer, else `null` (unset). */
+export function positiveInt(raw: unknown): number | null {
   if (raw === null || raw === undefined) return null
   const n = typeof raw === 'number' ? Math.trunc(raw) : Number.parseInt(str(raw), 10)
   return Number.isFinite(n) && n > 0 ? n : null

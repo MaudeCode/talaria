@@ -15,6 +15,7 @@ import type { Session } from '../sessions/session.js'
 import { isSafeSessionId } from '../sessions/session.js'
 import { messageText } from '../sessions/merge.js'
 import { str } from '../util.js'
+import { dict, positiveInt } from '../config/agent-config.js'
 import { requestCanManageServer } from '../auth/gate.js'
 import { pendingForViewer } from '../sessions/pending.js'
 import { prewarmSessionSpeech } from './speech-stream.js'
@@ -112,12 +113,12 @@ export async function goalCommand(deps: AppDeps, body: Record<string, unknown>, 
   const sidecar = deps.sidecar()
   if (!sidecar) throw new HttpError(503, 'Goal controls need the Agent sidecar, which is not running.', { condition: 'sidecar_unavailable' })
   const profileHome = deps.sessions.deps.workspaces.deps.profileHome(s.profile ?? deps.activeProfile())
-  // Python `_default_max_turns`: the profile's `goals.max_turns` (default 20) is the /goal turn budget.
-  let defaultMaxTurns = 20
-  try { const cfg = await deps.agentConfig.read(profileHome); const goals = cfg.goals; const raw = goals && typeof goals === 'object' && !Array.isArray(goals) ? (goals as Record<string, unknown>).max_turns : undefined; const n = Number.parseInt(str(raw ?? 20), 10); if (Number.isFinite(n)) defaultMaxTurns = Math.max(1, n || 20) } catch { defaultMaxTurns = 20 }
-  const snapshot = await sidecar.call('goals.snapshot', { session_id: sid, profile_home: profileHome, default_max_turns: defaultMaxTurns })
+  // The profile's `goals.max_turns` is the /goal turn budget; unset, the Agent's own `DEFAULT_MAX_TURNS` applies (TAL-3207).
+  let budget: { default_max_turns?: number } = {}
+  try { const n = positiveInt(dict((await deps.agentConfig.read(profileHome)).goals).max_turns); if (n) budget = { default_max_turns: n } } catch { /* the Agent's default */ }
+  const snapshot = await sidecar.call('goals.snapshot', { session_id: sid, profile_home: profileHome, ...budget })
   await deps.sessions.assertWritable(s)
-  const payload = await sidecar.call('goals.command', { session_id: sid, profile_home: profileHome, args, stream_running: streamRunning, default_max_turns: defaultMaxTurns, workspace: str(s.workspace) || undefined, ...(authorizeGate ? { authorize_gate: true } : {}) }) as Record<string, unknown>
+  const payload = await sidecar.call('goals.command', { session_id: sid, profile_home: profileHome, args, stream_running: streamRunning, ...budget, workspace: str(s.workspace) || undefined, ...(authorizeGate ? { authorize_gate: true } : {}) }) as Record<string, unknown>
   // TAL-808: the session `goal` follows the command before the client reloads the session.
   await deps.turns.refreshGoal(s)
   if (payload.ok === false) {

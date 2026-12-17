@@ -3830,11 +3830,10 @@ describe('chat turns through the sidecar', () => {
   it('answers the goal route through the sidecar goals namespace', async () => {
     const sid = await newSession(s)
     sidecar.respond('goals.snapshot', () => ({ goal: null, snapshot: null }))
-    sidecar.respond('goals.command', (params) => ({ ok: true, action: 'status', message: `goal for ${params.session_id}: ${params.args} budget=${String(params.default_max_turns)}`, goal: null }))
+    sidecar.respond('goals.command', (params) => ({ ok: true, action: 'status', message: `goal for ${params.session_id}: ${params.args}`, goal: null }))
     const res = await post(s, '/api/goal', { session_id: sid, args: 'status' })
     expect(res.status).toBe(200)
-    // Python `_default_max_turns`: 20 unless `goals.max_turns` is configured.
-    expect(await json(res)).toMatchObject({ ok: true, message: `goal for ${sid}: status budget=20` })
+    expect(await json(res)).toMatchObject({ ok: true, message: `goal for ${sid}: status` })
     expect((await post(s, '/api/goal', { session_id: sid, args: '[SILENT]' })).status).toBe(200)
     // TAL-882: a refused command answers with the Agent's reason, which clients show from `error`.
     sidecar.respond('goals.command', () => ({ ok: false, action: 'gate', error: 'invalid_command', message: '/goal gate add: no active goal', goal: null }))
@@ -3843,6 +3842,28 @@ describe('chat turns through the sidecar', () => {
     expect(await json(refused)).toMatchObject({ ok: false, error: '/goal gate add: no active goal', message: '/goal gate add: no active goal' })
     // TAL-2198: with auth off every request has owner authority, so the route authorizes the gate.
     expect(sidecar.calls.filter((c) => c.method === 'goals.command').at(-1)?.params).toMatchObject({ args: 'gate add true', authorize_gate: true })
+  })
+
+  it('sends a /goal turn budget only when goals.max_turns is configured, leaving the default to the Agent (TAL-3207)', async () => {
+    const own = new FakeSidecar()
+    const server = await bootTestServer({ sidecar: own })
+    try {
+      const sid = await newSession(server)
+      own.respond('goals.snapshot', () => ({ goal: null, snapshot: null }))
+      own.respond('goals.command', () => ({ ok: true, action: 'status', message: '', goal: null }))
+      const budgets = async (): Promise<unknown[]> => {
+        const from = own.calls.length
+        expect((await post(server, '/api/goal', { session_id: sid, args: 'status' })).status).toBe(200)
+        return own.calls.slice(from).filter((c) => c.method === 'goals.snapshot' || c.method === 'goals.command').map((c) => { const params = c.params as Json; return 'default_max_turns' in params ? params.default_max_turns : 'absent' })
+      }
+      expect(await budgets()).toEqual(['absent', 'absent'])
+      own.respond('config.get', (params) => ({ path: params.config_path, exists: true, config: { goals: { max_turns: 7 } } }))
+      writeFileSync(join(server.state, 'config.yaml'), 'goals:\n  max_turns: 7\n')
+      server.deps.agentConfig.invalidate()
+      expect(await budgets()).toEqual([7, 7])
+    } finally {
+      await server.close()
+    }
   })
 
   it.each([
