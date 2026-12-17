@@ -45,7 +45,7 @@ export function ProviderQuotaRows({ quotas, mode, onRefresh }: { quotas: UseQuer
                   {unavailable.map((s) => (
                     <Row compact key={s.source_id} data-quota-source={s.source_id} data-quota-status={s.status ?? 'unavailable'}>
                       <span className="font-medium text-text">{quotaSourceName(s)}</span>
-                      <span className="text-muted">{quotaStatusText(s)}</span>
+                      <span className="text-muted">{quotaStatusText(s, locale)}</span>
                       {/* TAL-2681: an exhausted Codex account has no windows, and its banked resets matter most then. */}
                       {s.reset_credits && <ResetCredits sourceId={s.source_id} account={s.account_label || quotaSourceName(s)} locale={locale} />}
                     </Row>
@@ -75,7 +75,7 @@ function QuotaSourceRow({ source: s, mode, locale }: { source: QuotaSource; mode
         {account && <span className="text-xs text-muted">{account}</span>}
         {plan && <Badge tone="border-border text-muted">{plan}</Badge>}
         {s.is_active_provider && <Mark>{m.provider_quota_active_provider()}</Mark>}
-        {status !== 'available' && <span className={cn('text-xs', stale ? 'text-warning' : 'text-error')}>{quotaStatusText(s)}</span>}
+        {status !== 'available' && <span className={cn('text-xs', stale ? 'text-warning' : 'text-error')}>{quotaStatusText(s, locale)}</span>}
       </div>
       {(s.windows ?? []).map((w, i) => <QuotaWindowRow key={`${w.label}-${String(i)}`} window={w} source={s} mode={mode} locale={locale} />)}
       {(s.windows ?? []).length === 0 && credits !== null && <div className="text-xs text-text tabular-nums">{credits}</div>}

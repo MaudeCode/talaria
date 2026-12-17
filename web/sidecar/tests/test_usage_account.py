@@ -1,13 +1,15 @@
-"""``usage.account`` serialises the Agent's account-usage snapshot, driven in-process with a stand-in ``agent.account_usage``."""
+"""``usage.account`` serialises the Agent's account-usage snapshot, driven in-process with a stand-in ``agent.account_usage``,
+and honours the Agent's recorded usage rate limit on its interpreter."""
 
 from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
-from conftest import fake_module
+from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
 from talaria_sidecar.methods import usage
 from talaria_sidecar.rpc import plain
 
@@ -145,3 +147,60 @@ def test_codex_backfill_ignores_absent_invalid_and_boolean_durations(monkeypatch
     for raw in (None, {}, {"rate_limit": "junk"}):
         _fake_agent(monkeypatch, CodexSnapshot("openai-codex", _AT, windows=(Window("Session", 15),), raw=raw))
         assert usage.account("openai-codex", base_url=None, api_key=None)["windows"][0].get("limit_window_seconds") is None
+
+
+# Runs on the Agent interpreter: the pinned Agent's real Anthropic fetcher over a stubbed HTTP transport answering 429 with
+# a 30-minute `retry-after`, for one pool account and for the profile's own sign-in.
+RATE_LIMIT_PROBE = """
+import json, sys, time, types
+sys.path.append(sys.argv[1])
+import httpx
+from agent import account_usage_cache
+from talaria_sidecar.methods import usage
+
+requests = []
+
+def answer(request):
+    requests.append(request.headers["Authorization"])
+    return httpx.Response(429, headers={"retry-after": "1800"}, json={"error": {"type": "rate_limit_error"}})
+
+real_client = httpx.Client.__init__
+httpx.Client.__init__ = lambda self, *args, **kwargs: real_client(self, *args, **{**kwargs, "transport": httpx.MockTransport(answer)})
+usage._pool = lambda provider: (None, [types.SimpleNamespace(id="work", label="Work", runtime_api_key="sk-ant-oat01-work")])
+
+seen = {}
+for name, credential_id in (("pool", "work"), ("own", None)):
+    before = len(requests)
+    reads = [usage.account("anthropic", base_url=None, api_key=None, credential_id=credential_id) for _ in range(2)]
+    # The provider's deadline passes: the next read asks again.
+    with account_usage_cache._lock:
+        for key in getattr(account_usage_cache, "_rate_limited_until", {}):
+            account_usage_cache._rate_limited_until[key] = time.monotonic() - 1
+    reads.append(usage.account("anthropic", base_url=None, api_key=None, credential_id=credential_id))
+    seen[name] = {"reads": reads, "requests": requests[before:]}
+print(json.dumps({"now": time.time(), "gated": hasattr(account_usage_cache, "_rate_limited_until"), **seen}))
+"""
+
+
+@requires_agent
+def test_a_rate_limited_usage_endpoint_is_not_asked_again_before_its_retry_after(tmp_path):
+    """TAL-3235: inside the Agent's recorded 429 deadline `usage.account` does not reach the provider and answers rate-limited
+    with `retry_at`, never the Agent's host-timezone sentence; after the deadline it reads again. An Agent that records no
+    deadline (v1.0.4) asks every time, as before."""
+    root = tmp_path / ".hermes"
+    root.mkdir()
+    run = subprocess.run([AGENT_PYTHON, "-c", RATE_LIMIT_PROBE, str(AGENT_DIR)], env=isolated_env(root, ANTHROPIC_TOKEN="sk-ant-oat01-own"),
+                         capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr[-4000:]
+    seen = json.loads(run.stdout.strip().splitlines()[-1])
+    for name, token in (("pool", "Bearer sk-ant-oat01-work"), ("own", "Bearer sk-ant-oat01-own")):
+        first, second, after = seen[name]["reads"]
+        if not seen["gated"]:
+            assert seen[name]["requests"] == [token] * 3, seen
+            assert first is second is after is None, seen
+            continue
+        assert seen[name]["requests"] == [token, token], seen
+        for read in (first, second, after):
+            assert (read["available"], read["unavailable_reason"], read["windows"]) == (False, None, []), seen
+            retry_at = datetime.fromisoformat(read["retry_at"].replace("Z", "+00:00")).timestamp()
+            assert seen["now"] + 1700 < retry_at <= seen["now"] + 1801, seen  # rounded up to the second

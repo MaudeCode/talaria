@@ -93,8 +93,9 @@ export function ProviderStatus({ p, catalogUnavailable, extra }: { p: Provider; 
 
 /** A quota source the server could not refresh (`status` other than available), as a dot and the server's status text; nothing while available. */
 export function QuotaSourceStatus({ source }: { source: QuotaSource }) {
+  const locale = useLocale()
   if (source.status === 'available') return null
-  const text = quotaStatusText(source)
+  const text = quotaStatusText(source, locale)
   return <div className="flex min-w-0"><StatusDot state={source.status === 'stale' ? 'warning' : 'error'} title={text}>{text}</StatusDot></div>
 }
 

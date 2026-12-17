@@ -38,7 +38,7 @@ function SidebarQuotaRow({ source, locale }: { source: QuotaSource; locale: stri
   const { level, percent, marker, modeLabel } = quotaWindowFigures(source, w, 'used')
   const title = source.display_name ?? quotaSourceName(source)
   const status = source.status ?? 'unavailable'
-  const statusText = status === 'available' ? null : quotaStatusText(source)
+  const statusText = status === 'available' ? null : quotaStatusText(source, locale)
   const figure = percent === null ? (w?.detail ?? quotaCreditsText(source, locale)) : `${formatPercent(locale, percent)} ${modeLabel}`
   const description = [figure, statusText].filter(Boolean).join(', ')
   return (

@@ -1135,6 +1135,7 @@
 	"provider_quota_pool_summary_checked": "已检查 {a0} 个",
 	"provider_quota_pool_summary_exhausted": "{a0} 个已耗尽",
 	"provider_quota_pool_summary_failed": "{a0} 个失败",
+	"provider_quota_rate_limited_until": "速率受限至 {time}",
 	"provider_quota_refresh_failed": "提供商用量刷新失败",
 	"provider_quota_refresh_succeeded": "提供商用量已刷新",
 	"provider_quota_refresh_title": "立即刷新提供商用量限制",

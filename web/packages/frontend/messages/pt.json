@@ -1043,6 +1043,7 @@
 	"provider_quota_pool_summary_checked": "{a0} verificadas",
 	"provider_quota_pool_summary_exhausted": "{a0} esgotadas",
 	"provider_quota_pool_summary_failed": "{a0} com falha",
+	"provider_quota_rate_limited_until": "Limitado até {time}",
 	"provider_quota_refresh_failed": "Falha ao atualizar uso do provedor",
 	"provider_quota_refresh_succeeded": "Uso do provedor atualizado",
 	"provider_quota_refresh_title": "Atualizar agora os limites de uso do provedor",

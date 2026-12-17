@@ -117,6 +117,18 @@ describe('usage_read (TAL-1973)', () => {
     expect((source.windows as Json[]).map((w) => w.level)).toEqual((sidebar.windows as Json[]).map((w) => w.display_level))
   })
 
+  it('says until when a rate-limited provider may be read again, with or without a last reading (TAL-3235)', async () => {
+    await seed('anthropic')
+    await s.get('/api/provider/quotas')
+    sidecar.respond('usage.account', (params) => ({ snapshot: { provider: params.provider, available: false, unavailable_reason: null, retry_at: '2026-11-09T12:30:00Z', windows: [], details: [] } }))
+    await s.get('/api/provider/quotas?refresh=1')
+    expect(((await read()).result!.quota as { sources: Json[] }).sources[0]).toMatchObject({ status: 'stale', message: 'Rate limited; retry in 30m.' })
+    s.deps.agentConfig.invalidate()
+    writeFileSync(join(s.state, 'config.yaml'), '# no earlier reading\n')
+    await s.get('/api/provider/quotas?refresh=1')
+    expect((await read()).result).toMatchObject({ quota: null, quota_reason: 'Rate limited; retry in 30m.' })
+  })
+
   it('reads only a stored caller session', async () => {
     expect(await read('20261109_090000_unknown')).toEqual({ error: { condition: 'caller_unknown' } })
   })

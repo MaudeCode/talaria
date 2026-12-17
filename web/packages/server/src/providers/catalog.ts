@@ -658,7 +658,8 @@ function withQuotaDisplay<T extends QuotaSourceRow>(source: T, at: number): T {
   return {
     ...source,
     display_name: source.account_label && source.account_label !== name ? `${name} · ${source.account_label}` : name,
-    status_message: str(source.unavailable_reason) || str(source.message) || null,
+    // TAL-3235: a rate-limited source leaves the wording to the client, which says until when from `retry_after`.
+    status_message: source.retry_after && !source.unavailable_reason ? null : str(source.unavailable_reason) || str(source.message) || null,
     display_level: level(),
     is_stale: source.status === 'stale',
     stale_since: staleSince === null ? null : isoAt(staleSince),
@@ -1920,7 +1921,9 @@ export class ProviderCatalog {
       const hit = this.accountUsageCache.get(cacheKey)
       const source = this.sourceFingerprint(profileHome)
       const cached = hit?.source === source ? hit : undefined
-      if (cached && !opts.refresh && this.deps.now() - cached.at <= ACCOUNT_USAGE_CACHE_TTL_S) limits = cached.limits
+      // A rate-limited answer lasts only until its deadline (TAL-3235).
+      const until = Date.parse(str(cached?.limits?.retry_at)) / 1000
+      if (cached && !opts.refresh && this.deps.now() - cached.at <= ACCOUNT_USAGE_CACHE_TTL_S && !(until <= this.deps.now())) limits = cached.limits
       else if (sidecar) {
         try {
           const params = { profile_home: profileHome, provider, ...(opts.refresh ? { refresh: true } : {}), ...(credential ? { credential_id: credential.credential_id } : {}) }
@@ -1937,6 +1940,9 @@ export class ProviderCatalog {
       // The cache keeps the Agent's raw windows; pace is recomputed as of every response.
       if (limits) limits = { ...limits, ...normalizeQuotaWindows(limits.windows, at), fetched_at: isoUtc(limits.fetched_at) }
       if (limits?.available) return answer(true, limits.stale ? 'stale' : 'available', limits.stale ? `${name} refresh failed; showing last-known account limits.` : `${name} account limits loaded.`, { label: limits.title, account_limits: limits })
+      // TAL-3235: inside the provider's 429 deadline the sidecar answers the deadline instead of asking the provider again.
+      const retryAfter = isoUtc(limits?.retry_at)
+      if (retryAfter) return answer(false, 'rate_limited', `${name} is rate-limiting account limit reads.`, { account_limits: { ...limits, unavailable_reason: null, retry_after: retryAfter } })
       const reason = str(limits?.unavailable_reason).trim()
       return answer(false, 'unavailable', reason ? `${name} account limits are unavailable. ${reason}` : `${name} account limits are unavailable. Confirm provider authentication and try again.`, { account_limits: limits })
     }
@@ -2150,6 +2156,8 @@ export class ProviderCatalog {
     if (!poolUnknown) {
       sources = sources.map((s) => {
         const old = previous.find((p) => p.source_id === s.source_id)
+        // TAL-3235: a rate-limited read keeps the last reading it has, as stale until the deadline.
+        if (s.status === 'rate_limited') return old && ((old.windows as unknown[] | undefined)?.length || old.quota) ? this.staleQuotaSource(old, str(s.message), s.retry_after) : s
         return s.status === 'unavailable' && old ? this.staleQuotaSource(old, str(s.unavailable_reason || s.message)) : s
       })
       const latestMembership = prior && prior.sequence > sequence ? prior.membership : membership
@@ -2198,10 +2206,11 @@ export class ProviderCatalog {
   /** `unconfirmed` marks a snapshot the latest read could not confirm, which `quotas` answered stale. */
   private readonly lastQuotaSources = new Map<string, { source: string; sequence: number; membership: Set<string>; sources: QuotaSourceRow[]; sourceSequences: Map<string, number>; unconfirmed?: boolean }>()
 
-  private staleQuotaSource(source: QuotaSourceRow, reason = 'Provider data is temporarily unavailable. Showing last-confirmed data.'): QuotaSourceRow {
+  /** `retryAfter`: a rate-limited read (TAL-3235) keeps the last reading until then, with no reason of its own. */
+  private staleQuotaSource(source: QuotaSourceRow, reason = 'Provider data is temporarily unavailable. Showing last-confirmed data.', retryAfter: unknown = null): QuotaSourceRow {
     // TAL-2188: a refused or missing key confirmed no data to go stale, so its row keeps its actionable reason.
     if (source.status === 'invalid_key' || source.status === 'no_key') return source
-    return { ...source, ...(source.plan_usage ? { plan_stale: true } : {}), status: 'stale', unavailable_reason: reason, message: reason, urgency: { remaining: 'stale', pace: 'stale' } }
+    return { ...source, ...(source.plan_usage ? { plan_stale: true } : {}), status: 'stale', ...(retryAfter ? { unavailable_reason: null, retry_after: retryAfter } : { unavailable_reason: reason }), message: reason, urgency: { remaining: 'stale', pace: 'stale' } }
   }
 
   private availability(source: string, authoritative: boolean, cached: boolean): CatalogAvailability {

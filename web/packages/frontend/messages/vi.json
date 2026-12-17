@@ -1159,6 +1159,7 @@
 	"provider_quota_pool_summary_checked": "{a0} đã kiểm tra",
 	"provider_quota_pool_summary_exhausted": "{a0} đã hết",
 	"provider_quota_pool_summary_failed": "{a0} thất bại",
+	"provider_quota_rate_limited_until": "Bị giới hạn đến {time}",
 	"provider_quota_refresh_failed": "Làm mới usage provider thất bại",
 	"provider_quota_refresh_succeeded": "Đã làm mới usage provider",
 	"provider_quota_refresh_title": "Làm mới giới hạn sử dụng provider ngay bây giờ",

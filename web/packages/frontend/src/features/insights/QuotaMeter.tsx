@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import { m } from '../../paraglide/messages.js'
 import type { QuotaSourceSchema, QuotaLevel } from '@maudecode/talaria-web-contracts'
+import { resetTime } from '../../i18n/units'
 import { cn } from '../../ui/cn'
 import { METER_RAIL, METER_RAIL_THIN, type FigureTone } from '../../ui/List'
 
@@ -30,10 +31,10 @@ export const quotaSourceName = (s: QuotaSource): string => s.provider_label ?? s
 /** The server's plan name for a source's plan chip (§7), when it sends one as text. */
 export const quotaSourcePlan = (s: QuotaSource | undefined): string | null => typeof s?.plan === 'string' && s.plan ? s.plan : null
 
-/** The server's text for a source's status, else the localized status word. */
-export function quotaStatusText(s: QuotaSource): string {
+/** The server's text for a source's status, else the localized status word; a rate-limited source says until when (TAL-3235). */
+export function quotaStatusText(s: QuotaSource, locale: string): string {
   const status = s.status ?? 'unavailable'
-  return s.status_message ?? STATUS_LABEL[status]?.() ?? status
+  return s.status_message ?? (typeof s.retry_after === 'string' ? m.provider_quota_rate_limited_until({ time: resetTime(locale, s.retry_after) }) : STATUS_LABEL[status]?.() ?? status)
 }
 
 /** OpenRouter-style credits, for a source with no windows to show a percent from. */

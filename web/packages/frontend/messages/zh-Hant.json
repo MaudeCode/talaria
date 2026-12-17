@@ -1159,6 +1159,7 @@
 	"provider_quota_pool_summary_checked": "已檢查 {a0} 個",
 	"provider_quota_pool_summary_exhausted": "{a0} 個已耗盡",
 	"provider_quota_pool_summary_failed": "{a0} 個失敗",
+	"provider_quota_rate_limited_until": "速率受限至 {time}",
 	"provider_quota_refresh_failed": "提供者用量重新整理失敗",
 	"provider_quota_refresh_succeeded": "提供者用量已重新整理",
 	"provider_quota_refresh_title": "立即重新整理提供者用量限制",

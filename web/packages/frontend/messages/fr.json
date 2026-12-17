@@ -1211,6 +1211,7 @@
 	"provider_quota_pool_summary_checked": "{a0} vérifiés",
 	"provider_quota_pool_summary_exhausted": "{a0} épuisés",
 	"provider_quota_pool_summary_failed": "{a0} en échec",
+	"provider_quota_rate_limited_until": "Limité jusqu’à {time}",
 	"provider_quota_refresh_failed": "Échec du rafraîchissement de l'utilisation du fournisseur",
 	"provider_quota_refresh_succeeded": "Utilisation du fournisseur rafraîchie",
 	"provider_quota_refresh_title": "Rafraîchir maintenant les limites d'utilisation du fournisseur",

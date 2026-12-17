@@ -1206,6 +1206,7 @@
 	"provider_quota_pool_summary_checked": "{a0} controllati",
 	"provider_quota_pool_summary_exhausted": "{a0} esauriti",
 	"provider_quota_pool_summary_failed": "{a0} non riusciti",
+	"provider_quota_rate_limited_until": "Limitato fino a {time}",
 	"provider_quota_refresh_failed": "Aggiornamento dell’utilizzo del provider non riuscito",
 	"provider_quota_refresh_succeeded": "Utilizzo del provider aggiornato",
 	"provider_quota_refresh_title": "Aggiorna ora i limiti di utilizzo del provider",

@@ -1185,6 +1185,7 @@
 	"provider_quota_pool_summary_checked": "{a0} işaretlendi",
 	"provider_quota_pool_summary_exhausted": "{a0} bitkin",
 	"provider_quota_pool_summary_failed": "{a0} başarısız oldu",
+	"provider_quota_rate_limited_until": "Hız sınırı bitişi: {time}",
 	"provider_quota_refresh_failed": "Sağlayıcı kullanımı yenileme başarısız oldu",
 	"provider_quota_refresh_succeeded": "Sağlayıcı kullanımı yenilendi",
 	"provider_quota_refresh_title": "Sağlayıcı kullanım sınırlarını şimdi yenileyin",

@@ -1244,6 +1244,7 @@
 	"provider_quota_pool_summary_checked": "{a0} проверено",
 	"provider_quota_pool_summary_exhausted": "{a0} исчерпано",
 	"provider_quota_pool_summary_failed": "{a0} с ошибкой",
+	"provider_quota_rate_limited_until": "Ограничено до {time}",
 	"provider_quota_refresh_failed": "Не удалось обновить использование провайдера",
 	"provider_quota_refresh_succeeded": "Использование провайдера обновлено",
 	"provider_quota_refresh_title": "Обновить лимиты использования провайдера сейчас",
