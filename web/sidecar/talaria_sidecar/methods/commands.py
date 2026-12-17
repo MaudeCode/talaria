@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import hashlib
 import json
 import logging
@@ -660,31 +659,6 @@ def set_plugin_enabled(key: str, enabled) -> dict:
             "restart_required": bool(outcome.get("restart_required"))}
 
 
-_PLUGIN_ACTIVATIONS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("talaria_plugin_activations", default=None)
-_ACTIVATION_RECORDER_LOCK = threading.Lock()
-
-
-def _record_plugin_activations() -> None:
-    """TAL-3182: inside ``_PLUGIN_ACTIVATIONS``, each ``activate_plugin_now`` answer is kept by plugin name. The Agent's
-    Update all activates every plugin it moved and keeps only the row; a second activation here would reload the gateway
-    and note open chats twice. Every caller still runs the Agent's own function. Installed once per module."""
-    from hermes_cli import plugins_activation
-
-    with _ACTIVATION_RECORDER_LOCK:
-        activate = plugins_activation.activate_plugin_now
-        if getattr(activate, "talaria_recorded", False):
-            return
-
-        def recorded(name, *args, **kwargs):
-            answer = activate(name, *args, **kwargs)
-            if (seen := _PLUGIN_ACTIVATIONS.get()) is not None:
-                seen[str(name)] = answer
-            return answer
-
-        recorded.talaria_recorded = True
-        plugins_activation.activate_plugin_now = recorded
-
-
 def _gateway_reload(answer: dict | None) -> dict:
     """An ``activate_plugin_now`` answer as update results carry it. No answer means nothing reloaded the plugin."""
     fields = {"restart_required": answer is None or bool(answer.get("restart_required"))}
@@ -693,21 +667,48 @@ def _gateway_reload(answer: dict | None) -> dict:
     return fields
 
 
-def update_all_plugins() -> dict:
-    """The Agent's unattended batch: it moves nothing for a widened update, a caution scan or a ``--ref`` hold, and
-    activates each plugin it moved, which also rediscovers plugins here."""
-    _record_plugin_activations()
-    activations: dict = {}
-    token = _PLUGIN_ACTIVATIONS.set(activations)
+def _update_all_row(name: str) -> dict:
+    """One movable plugin through the Agent's non-interactive dashboard update, mapped as its own Update all row
+    (``plugins_auto_update._apply_one``). Its answer carries ``activate_plugin_now``'s gateway reload, which that row
+    drops (TAL-3182). A widened plugin or a caution scan is never accepted here: the row comes back ``needs_review``."""
+    from hermes_cli.plugins_cmd_update import dashboard_update_user_plugin
     try:
-        outcome = _plugin_auto_update().update_all_unattended()
-    finally:
-        _PLUGIN_ACTIVATIONS.reset(token)
-    rows = [{"name": str(row["name"]), "status": row["status"], "detail": _clean_text(row["detail"], 300),
-             **(_gateway_reload(activations.get(str(row["name"]))) if row["status"] == "updated" else {})}
-            for row in outcome["results"]]
-    rows += [{"name": str(row["name"]), "status": "skipped", "detail": _clean_text(row["reason"], 300)} for row in outcome["skipped"]]
-    return {"results": rows, "current": outcome["current"], "restart_required": any(row.get("restart_required") for row in rows)}
+        res = dashboard_update_user_plugin(name, unattended=True)
+    except Exception as exc:  # noqa: BLE001  per-plugin batch boundary, as the Agent's: one crash must not stop the rest
+        log.warning("update of plugin %s failed", name, exc_info=True)
+        return {"name": name, "status": "failed", "detail": f"{type(exc).__name__}: {exc}"}
+    detail = str(res.get("error") or "")
+    if res.get("held"):
+        return {"name": name, "status": "skipped", "detail": detail}
+    if res.get("consent_required") or res.get("scan_blocked"):
+        return {"name": name, "status": "needs_review", "detail": detail}
+    if not res.get("ok"):
+        return {"name": name, "status": "failed", "detail": detail}
+    if res.get("unchanged"):
+        return {"name": str(res.get("name") or name), "status": "current", "detail": ""}
+    return {"name": str(res.get("name") or name), "status": "updated", "detail": "", **_gateway_reload(res)}
+
+
+def update_all_plugins() -> dict:
+    """The Agent's unattended batch (``update_all_unattended``) from its own steps under one live catalog fetch: check,
+    plan, then each movable plugin's dashboard update. It moves nothing for a widened update, a caution scan or a
+    ``--ref`` hold, and each update loads the plugin here and in the running gateway."""
+    from hermes_cli.plugin_catalog import refresh_catalog_once
+    from hermes_cli.plugins_cadence import record_check_results, snapshot_installs
+    from hermes_cli.plugins_cmd_update_all import plan_update_all
+    from hermes_cli.plugins_updates import run_checks
+
+    with refresh_catalog_once():
+        plugins_dir = _plugin_update_modules()[0]._plugins_dir()
+        checked = snapshot_installs(plugins_dir)
+        results = run_checks(plugins_dir)
+        record_check_results(results, checked)
+        plan = plan_update_all(results, checked)
+        applied = [_update_all_row(str(row.name)) for row in plan.movable]
+    rows = [{**row, "detail": _clean_text(row["detail"], 300)} for row in applied if row["status"] != "skipped"]
+    rows += [{"name": str(row.name), "status": "skipped", "detail": _clean_text(reason, 300)} for row, reason in plan.skipped]
+    rows += [{**row, "detail": _clean_text(row["detail"], 300)} for row in applied if row["status"] == "skipped"]
+    return {"results": rows, "current": plan.current, "restart_required": any(row.get("restart_required") for row in rows)}
 
 
 def update_plugin(key: str, accept_caution: bool, consent_token: str | None = None) -> dict:

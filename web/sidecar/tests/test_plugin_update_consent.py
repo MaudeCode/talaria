@@ -1,5 +1,4 @@
 """Plugin consent and unattended-update ownership runs in-process; real Agent policy lives in test_plugin_updates."""
-import sys
 from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 
@@ -52,6 +51,7 @@ def plugin_update(monkeypatch, tmp_path):
         return state["pull"]
 
     pc = SimpleNamespace(_find_plugin_entry=find, PluginOperationError=OperationError, PluginScanBlocked=ScanBlocked,
+                         _plugins_dir=lambda: state["home"] / "plugins",
                          _read_install_metadata=lambda: {"p": {"source": state["source"]}},
                          _resolve_git_executable=lambda: "git", _git_head_revision=lambda *_: state["revision"])
     monkeypatch.setattr(commands, "_plugin_update_modules", lambda: (pc, SimpleNamespace(update_plugin=transaction), None))
@@ -199,8 +199,8 @@ def test_replaced_install_during_staging_cannot_use_caution_consent(plugin_updat
 def unattended(monkeypatch, plugin_update):
     """The Agent's plugins_auto_update module over synthetic install records."""
     state, effects = plugin_update
-    state.update(auto_apply=False, check_hours=24.0, lock_held=False, lock_busy=False, writes=[],
-                 outcome={"results": [], "skipped": [], "current": 0})
+    state.update(auto_apply=False, check_hours=24.0, lock_held=False, lock_busy=False, writes=[], recorded=[], dashboard_updates=[],
+                 plan=SimpleNamespace(movable=[], skipped=[], current=0), answers={})
 
     @contextmanager
     def plugin_update_lock(target):
@@ -219,16 +219,23 @@ def unattended(monkeypatch, plugin_update):
         state["auto_apply"] = enabled
         return {"auto_apply": enabled, "check_hours": state["check_hours"]}
 
-    def update_all_unattended():
-        # As the Agent's per-plugin dashboard update does: it activates each plugin it moved and keeps only the row.
-        for row in state["outcome"]["results"]:
-            if row["status"] == "updated":
-                sys.modules["hermes_cli.plugins_activation"].activate_plugin_now(row["name"])
-        return state["outcome"]
+    def dashboard_update_user_plugin(name, *, unattended):
+        # The Agent's dashboard update: it activates a plugin it moved and returns that answer beside its own fields.
+        assert unattended is True and state["refreshing"], "Update all moves plugins unattended under one catalog fetch"
+        state["dashboard_updates"].append(name)
+        answer = state["answers"][name]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
+    agent_module(monkeypatch, "hermes_cli.plugins_cadence", snapshot_installs=lambda plugins_dir: {"dir": plugins_dir},
+                 record_check_results=lambda results, checked: state["recorded"].append((results, checked)))
+    agent_module(monkeypatch, "hermes_cli.plugins_updates", run_checks=lambda plugins_dir: ["checked", plugins_dir])
+    agent_module(monkeypatch, "hermes_cli.plugins_cmd_update_all", plan_update_all=lambda results, checked: state["plan"])
+    agent_module(monkeypatch, "hermes_cli.plugins_cmd_update", dashboard_update_user_plugin=dashboard_update_user_plugin)
     agent_module(monkeypatch, "hermes_cli.plugins_auto_update", plugin_update_lock=plugin_update_lock, set_auto_update=set_auto_update,
                  auto_update_state=lambda: {"auto_apply": state["auto_apply"], "check_hours": state["check_hours"]},
-                 update_all_unattended=update_all_unattended, HELD_WITH_REF="held with --ref; {name}",
+                 HELD_WITH_REF="held with --ref; {name}",
                  held_with_ref=lambda record: bool(record and record.get("held")))
     return state, effects
 
@@ -263,26 +270,30 @@ def test_a_managed_config_returns_the_agents_refusal(unattended, tmp_path):
 
 def test_update_all_maps_every_row_and_reports_each_updated_plugins_gateway_reload(unattended, tmp_path):
     state, effects = unattended
-    state["outcome"] = {
-        "results": [{"name": "moved", "status": "updated", "detail": ""}, {"name": "platform", "status": "updated", "detail": ""},
-                    {"name": "same", "status": "current", "detail": ""}, {"name": "broken", "status": "failed", "detail": "git failed"},
-                    {"name": "wider", "status": "needs_review", "detail": "adds tools: x"}],
-        "skipped": [{"name": "held", "reason": "held with --ref"}], "current": 2,
+    movable = ["moved", "platform", "same", "broken", "wider", "late-hold", "crash"]
+    state["plan"] = SimpleNamespace(movable=[SimpleNamespace(name=name) for name in movable],
+                                    skipped=[(SimpleNamespace(name="pinned"), "needs fixing: bad manifest")], current=2)
+    state["answers"] = {
+        "moved": {"ok": True, "name": "moved", "unchanged": False, "gateway_reloaded": False, "restart_required": True},
+        "platform": {"ok": True, "name": "platform", "unchanged": False, "gateway_reloaded": True, "restart_required": False, "platforms_restarted": ["telegram"]},
+        "same": {"ok": True, "name": "same", "unchanged": True},
+        "broken": {"ok": False, "error": "git failed"},
+        "wider": {"ok": False, "consent_required": True, "error": "adds tools: x"},
+        "late-hold": {"ok": False, "held": True, "error": "held with --ref"},
+        "crash": OSError("disk full"),
     }
-    state["activations"] = {"moved": {"gateway_reloaded": False, "activation": None, "restart_required": True},
-                            "platform": {"gateway_reloaded": True, "activation": None, "restart_required": False, "platforms_restarted": ["telegram"]}}
     assert rpc("plugins.update_all", tmp_path) == {"current": 2, "restart_required": True, "results": [
         {"name": "moved", "status": "updated", "detail": "", "restart_required": True},
         {"name": "platform", "status": "updated", "detail": "", "restart_required": False, "platforms_restarted": ["telegram"]},
         {"name": "same", "status": "current", "detail": ""}, {"name": "broken", "status": "failed", "detail": "git failed"},
-        {"name": "wider", "status": "needs_review", "detail": "adds tools: x"}, {"name": "held", "status": "skipped", "detail": "held with --ref"}]}
-    assert state["activated"] == ["moved", "platform"], "The Agent's own activation is the only gateway reload per moved plugin"
-    assert effects == []
-    state["activated"].clear()
-    state["outcome"] = {"results": [{"name": "wider", "status": "needs_review", "detail": "adds tools: x"}], "skipped": [{"name": "held", "reason": "held with --ref"}], "current": 0}
+        {"name": "wider", "status": "needs_review", "detail": "adds tools: x"}, {"name": "crash", "status": "failed", "detail": "OSError: disk full"},
+        {"name": "pinned", "status": "skipped", "detail": "needs fixing: bad manifest"}, {"name": "late-hold", "status": "skipped", "detail": "held with --ref"}]}
+    assert state["dashboard_updates"] == movable and state["refreshes"] == 1
+    assert state["recorded"] == [(["checked", state["home"] / "plugins"], {"dir": state["home"] / "plugins"})], "The check is recorded as the Agent's batch records it"
+    assert state["activated"] == [] and effects == [], "Each dashboard update is the only gateway reload of its plugin"
+    state["plan"] = SimpleNamespace(movable=[SimpleNamespace(name="wider")], skipped=[], current=0)
     result = rpc("plugins.update_all", tmp_path)
-    assert [row["status"] for row in result["results"]] == ["needs_review", "skipped"] and result["restart_required"] is False
-    assert state["activated"] == [], "A batch that moved nothing has nothing to reload"
+    assert result == {"current": 0, "restart_required": False, "results": [{"name": "wider", "status": "needs_review", "detail": "adds tools: x"}]}
 
 
 def test_a_git_update_holds_the_update_lock_and_a_busy_lock_is_a_refusal(unattended, monkeypatch):
