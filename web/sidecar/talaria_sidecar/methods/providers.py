@@ -319,6 +319,13 @@ def model_ids(provider_id: str, *, force_refresh: bool) -> tuple[list[str], bool
     except Exception:  # noqa: BLE001 - an unverified owner must not expose another plugin's models
         log.debug("plugin ownership check for %r failed", provider_id, exc_info=True)
         return [], False
+    if force_refresh:
+        # Since v1.0.4 the Agent revalidates its catalog manifest only on an explicit refresh, as its own surfaces do here.
+        try:
+            from hermes_cli.model_catalog import refresh_catalogs
+            refresh_catalogs()
+        except Exception:  # noqa: BLE001 - best-effort, as upstream; the listing still answers
+            log.debug("refresh_catalogs failed", exc_info=True)
     try:
         ids = models.provider_model_ids(provider_id, force_refresh=force_refresh)
     except Exception:  # noqa: BLE001
