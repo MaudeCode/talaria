@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Talaria Web's Privacy settings can make the Agent refuse plain-HTTP package mirrors, on Agents that support it.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announcement": {
+        "title": "HTTPS-only package downloads",
+        "description": "Make the Agent refuse plain-HTTP package mirrors from Privacy settings.",
+        "icon": "security"
+      }
+    }
+  ]
+}

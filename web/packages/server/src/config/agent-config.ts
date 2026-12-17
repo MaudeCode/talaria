@@ -765,25 +765,40 @@ export async function setXSearchProvider(store: AgentConfig, home: string, value
   await store.update(home, (c) => { c.x_search = { ...dict(c.x_search), provider: stored } })
 }
 
-// ── chat phone numbers ────────────────────────────────────────────────
+// ── security switches ─────────────────────────────────────────────────
 
-export const REDACT_PHONE_NUMBERS_KEY = 'security.redact_phone_numbers'
+/** A boolean `security.<field>` key the Settings view offers as a switch, when the installed Agent reads it. */
+export interface SecuritySwitch {
+  /** The Settings view field and the key's name under `security`. */
+  readonly field: 'redact_phone_numbers' | 'require_https_downloads'
+  /** The key's value as the Agent reads it from a config. */
+  readonly read: (config: Config) => boolean
+  /** The 409 message when the installed Agent does not read the key. */
+  readonly unavailable: string
+}
 
 /**
  * TAL-2651: `security.redact_phone_numbers` as the Agent reads it (`agent/redact_phone_policy.py`): only a YAML `false`
  * keeps phone numbers in assistant replies; anything else, absent and malformed included, masks them.
  */
-const redactsPhoneNumbers = (config: Config): boolean => dict(config.security).redact_phone_numbers !== false
+export const PHONE_REDACTION: SecuritySwitch = { field: 'redact_phone_numbers', read: (config) => dict(config.security).redact_phone_numbers !== false, unavailable: 'This Agent does not offer keeping phone numbers in chat.' }
 
-/** TAL-2651: an administrator's pin of `security.redact_phone_numbers`, when the managed config sets it. */
-export function managedPhoneRedaction(managed: Config): boolean | undefined {
-  return 'redact_phone_numbers' in dict(managed.security) ? redactsPhoneNumbers(managed) : undefined
+/** TAL-3226: `security.require_https_downloads` as the Agent's package manager reads it (`pm/downloader.py`): only a YAML `true` refuses a plain-http npm mirror. */
+export const HTTPS_DOWNLOADS: SecuritySwitch = { field: 'require_https_downloads', read: (config) => dict(config.security).require_https_downloads === true, unavailable: 'This Agent does not offer requiring HTTPS for package downloads.' }
+
+export const SECURITY_SWITCHES = [PHONE_REDACTION, HTTPS_DOWNLOADS] as const
+
+export const securitySwitchKey = (sw: SecuritySwitch): string => `security.${sw.field}`
+
+/** An administrator's pin of the switch's key, when the managed config sets it. */
+export function managedSecuritySwitch(sw: SecuritySwitch, managed: Config): boolean | undefined {
+  return sw.field in dict(managed.security) ? sw.read(managed) : undefined
 }
 
-/** TAL-2651: the effective `security.redact_phone_numbers`: the Agent lays administrator policy over the profile file. Throws when either is unreadable. */
-async function effectivePhoneRedaction(store: AgentConfig, home: string): Promise<boolean> {
+/** The switch's effective value: the Agent lays administrator policy over the profile file. Throws when either is unreadable. */
+async function effectiveSecuritySwitch(sw: SecuritySwitch, store: AgentConfig, home: string): Promise<boolean> {
   const { config, managed } = await store.readWithManaged(home)
-  return managedPhoneRedaction(managed) ?? redactsPhoneNumbers(config)
+  return managedSecuritySwitch(sw, managed) ?? sw.read(config)
 }
 
 /**
@@ -794,25 +809,25 @@ export async function chatKeepsPhoneNumbers(store: AgentConfig, home: string): P
   try {
     // Every transcript read asks. A profile that masks, under a last-read administrator overlay that pins no opt-out,
     // costs only the cached config read; a pin added since is honoured from the next config read, masked until then.
-    if (redactsPhoneNumbers(await store.read(home)) && managedPhoneRedaction(store.peekManaged(home) ?? {}) !== false) return false
-    return !(await effectivePhoneRedaction(store, home)) && await store.declaresKey(REDACT_PHONE_NUMBERS_KEY)
+    if (PHONE_REDACTION.read(await store.read(home)) && managedSecuritySwitch(PHONE_REDACTION, store.peekManaged(home) ?? {}) !== false) return false
+    return !(await effectiveSecuritySwitch(PHONE_REDACTION, store, home)) && await store.declaresKey(securitySwitchKey(PHONE_REDACTION))
   } catch {
     return false
   }
 }
 
-/** TAL-2651: the Settings value: whether assistant replies mask phone numbers; null when the Agent does not offer the opt-out or the config cannot be read. */
-export async function phoneRedaction(store: AgentConfig, home: string): Promise<boolean | null> {
-  if (!(await store.declaresKey(REDACT_PHONE_NUMBERS_KEY))) return null
+/** The Settings value of a security switch; null when the Agent does not read its key or the config cannot be read. */
+export async function securitySwitch(sw: SecuritySwitch, store: AgentConfig, home: string): Promise<boolean | null> {
+  if (!(await store.declaresKey(securitySwitchKey(sw)))) return null
   try {
-    return await effectivePhoneRedaction(store, home)
+    return await effectiveSecuritySwitch(sw, store, home)
   } catch {
     return null
   }
 }
 
-export async function setPhoneRedaction(store: AgentConfig, home: string, enabled: boolean): Promise<void> {
-  await store.update(home, (c) => { c.security = { ...dict(c.security), redact_phone_numbers: enabled } })
+export async function setSecuritySwitch(sw: SecuritySwitch, store: AgentConfig, home: string, enabled: boolean): Promise<void> {
+  await store.update(home, (c) => { c.security = { ...dict(c.security), [sw.field]: enabled } })
 }
 
 // ── agent approvals ───────────────────────────────────────────────────

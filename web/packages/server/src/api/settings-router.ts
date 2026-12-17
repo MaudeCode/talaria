@@ -16,7 +16,7 @@ import { isPrivateLan } from '../http/addresses.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { ModelFavorite, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
-import { agentApprovals, configBoolean, managedAgentApprovals, managedPhoneRedaction, managedXSearchProvider, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, setXSearchProvider, X_SEARCH_PROVIDER_KEY, xSearchProvider, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PERSISTENT_REASONING_EFFORT, persistentRejectionMessage, PREPARE_AHEAD_KEY, resolvedReasoningRoute, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
+import { agentApprovals, configBoolean, managedAgentApprovals, managedSecuritySwitch, managedXSearchProvider, securitySwitch, securitySwitchKey, SECURITY_SWITCHES, setSecuritySwitch, setXSearchProvider, X_SEARCH_PROVIDER_KEY, xSearchProvider, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PERSISTENT_REASONING_EFFORT, persistentRejectionMessage, PREPARE_AHEAD_KEY, resolvedReasoningRoute, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
 import { validateProfileName } from '../profiles/profiles.js'
 import { EnvWriteError } from '../providers/env-file.js'
 import { deleteEnvKey, listEnvKeys, setEnvKey } from '../providers/env-keys.js'
@@ -179,7 +179,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   into.provider_quota_thresholds = (await deps.settings.quotaThresholds(activeProfileName(ctx)))
   into.compression_prepare_ahead = await compressionPrepareAhead(deps.agentConfig, home(ctx))
   into.x_search_provider = (await canManageServer(ctx)) ? await xSearchProvider(deps.agentConfig, home(ctx)) : null
-  into.redact_phone_numbers = await phoneRedaction(deps.agentConfig, home(ctx))
+  for (const sw of SECURITY_SWITCHES) into[sw.field] = await securitySwitch(sw, deps.agentConfig, home(ctx))
   const talkConfig = await deps.agentConfig.read(home(ctx)).catch(() => ({}))
   into.talk = { ...talkTiming(talkConfig, into.talk_thinking_sound !== false), speech_format: speechSocket(talkConfig) ? 'pcm' : 'mp3' }
   // TAL-2160: title refresh rewrites only generated titles, so it runs only while the profile generates them.
@@ -199,7 +199,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
 
 const DISCUSSION_LIMIT_FIELDS = { group_discussion_max_rounds: 'max_rounds', group_discussion_max_messages: 'max_messages' } as const
 const ROOT_PROFILE = 'default'
-const PROFILE_MANAGED_FIELDS = ['max_tokens', 'compression_prepare_ahead', 'agent_approvals', 'redact_phone_numbers', 'x_search_provider'] as const
+const PROFILE_MANAGED_FIELDS = ['max_tokens', 'compression_prepare_ahead', 'agent_approvals', 'x_search_provider', ...SECURITY_SWITCHES.map((sw) => sw.field)]
 
 interface ManagedSetting { key: string; value: unknown }
 
@@ -219,8 +219,11 @@ async function managedSettings(ctx: RequestContext, includeDiscussion: boolean, 
     const approvals = managedAgentApprovals(managed)
     if (projection) projection.agent_approvals = approvals ?? configBoolean(dict(config.talaria).agent_approvals)
     if (approvals !== undefined) fields.agent_approvals = { key: 'talaria.agent_approvals', value: approvals }
-    const phones = managedPhoneRedaction(managed)
-    if (phones !== undefined) fields.redact_phone_numbers = { key: REDACT_PHONE_NUMBERS_KEY, value: phones }
+    for (const sw of SECURITY_SWITCHES) {
+      const pin = managedSecuritySwitch(sw, managed)
+      // A pin of a key the installed Agent does not read stays hidden, as the switch does.
+      if (pin !== undefined && projection?.[sw.field] !== null) fields[sw.field] = { key: securitySwitchKey(sw), value: pin }
+    }
     const xSearch = managedXSearchProvider(managed)
     if (xSearch !== undefined && projection?.x_search_provider !== null) fields.x_search_provider = { key: X_SEARCH_PROVIDER_KEY, value: xSearch }
   }
@@ -303,6 +306,8 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
   if (['confirm_external_links', 'trusted_link_hosts'].some((key) => key in body) && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage link safety')
   // Redaction decides what every user of this server sees, so only an owner may change it.
   if (['api_redact_enabled', 'redact_phone_numbers'].some((key) => key in body) && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage secret redaction')
+  // TAL-3226: the Agent's package downloads serve every user of the profile.
+  if ('require_https_downloads' in body && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage package download security')
   // TAL-2336: call details leave the server for every user's Live Activities and push alerts.
   if ('activity_call_details' in body && !(await canManageServer(ctx))) throw new HttpError(403, 'An owner session is required to manage call details outside the chat')
   // TAL-2022: approval summaries send every user's approvals through the model, so only an owner may turn them on.
@@ -357,10 +362,12 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
   const agentApprovalsValue = body.agent_approvals
   Reflect.deleteProperty(body, 'agent_approvals')
   if (agentApprovalsProvided && typeof agentApprovalsValue !== 'boolean') throw new HttpError(400, 'agent_approvals must be a boolean')
-  const phonesProvided = 'redact_phone_numbers' in body
-  const phonesValue = body.redact_phone_numbers
-  Reflect.deleteProperty(body, 'redact_phone_numbers')
-  if (phonesProvided && typeof phonesValue !== 'boolean') throw new HttpError(400, 'redact_phone_numbers must be a boolean')
+  const securityWrites = SECURITY_SWITCHES.filter((sw) => sw.field in body).map((sw) => {
+    const value = body[sw.field]
+    Reflect.deleteProperty(body, sw.field)
+    if (typeof value !== 'boolean') throw new HttpError(400, `${sw.field} must be a boolean`)
+    return { sw, value }
+  })
   const discussionPatch: Partial<DiscussionLimits> = {}
   for (const [field, limit] of Object.entries(DISCUSSION_LIMIT_FIELDS)) {
     if (!(field in body)) continue
@@ -391,10 +398,10 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
   }
   if (xSearchProviderProvided) await setXSearchProvider(deps.agentConfig, cfgHome, XSearchProviderSchema.parse(xSearchProviderValue))
   if (agentApprovalsProvided) await setAgentApprovals(deps.agentConfig, cfgHome, agentApprovalsValue as boolean)
-  if (phonesProvided) {
-    if (!(await deps.agentConfig.declaresKey(REDACT_PHONE_NUMBERS_KEY))) throw new HttpError(409, 'This Agent does not offer keeping phone numbers in chat.', { condition: 'setting_unavailable' })
-    await setPhoneRedaction(deps.agentConfig, cfgHome, phonesValue as boolean)
+  for (const { sw } of securityWrites) {
+    if (!(await deps.agentConfig.declaresKey(securitySwitchKey(sw)))) throw new HttpError(409, sw.unavailable, { condition: 'setting_unavailable' })
   }
+  for (const { sw, value } of securityWrites) await setSecuritySwitch(sw, deps.agentConfig, cfgHome, value)
   if (Object.keys(discussionPatch).length) {
     if (!(await discussionLimitsOffered(ctx))) throw new HttpError(409, 'This Agent does not offer Group Chat limits.', { condition: 'setting_unavailable' })
     await saveGroupDiscussionLimits(ctx, discussionPatch, pins)
