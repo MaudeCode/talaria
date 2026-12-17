@@ -24,7 +24,8 @@ def capability() -> tuple[bool, str]:
     ``_action_provider`` (Agent v1.0.3+) is what ``transcribe_audio`` runs: it counts a Local Whisper that installs on
     first use without installing it (TAL-3195); older Agents only have ``_get_provider``. Both pass an unknown explicit
     name through, so availability takes the Agent's ``check_voice_requirements`` bar: a built-in, a
-    ``stt.providers.<name>`` command, or an available plugin."""
+    ``stt.providers.<name>`` command, or an available plugin. An unset selection is labelled with the Agent's picker
+    value, ``auto_stt_provider``, so the managed route reads ``nous`` rather than its ``openai`` backend (TAL-3208)."""
     try:
         transcriber = agent_speech("transcriber")
         stt_config = transcriber._load_stt_config()
@@ -35,9 +36,11 @@ def capability() -> tuple[bool, str]:
         available = (provider in transcriber.BUILTIN_STT_PROVIDERS
                      or transcriber._resolve_command_stt_provider_config(provider, stt_config) is not None
                      or agent_speech("voice_mode")._check_plugin_stt_provider(provider))
+        auto_label = getattr(transcriber, "auto_stt_provider", None)
+        label = str((auto_label and auto_label(stt_config)) or provider)
     except Exception:  # noqa: BLE001 - an Agent without STT, or a broken STT config
         return False, "none"
-    return bool(available), provider
+    return bool(available), label
 
 
 def streaming_available() -> bool:
