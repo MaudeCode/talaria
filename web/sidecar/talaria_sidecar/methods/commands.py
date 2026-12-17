@@ -347,12 +347,15 @@ def _reload_skills() -> str:
 def _codex_runtime(arg_string: str) -> str:
     try:
         from hermes_cli.codex_runtime_switch import apply, parse_args
-        from hermes_cli.config import load_config, save_config
+        from hermes_cli.config import format_managed_message, is_managed, load_config, save_config
     except Exception as exc:  # noqa: BLE001
         raise RpcError("Codex runtime switch unavailable", condition="codex_runtime_unavailable") from exc
     new_value, errors = parse_args(arg_string)
     if errors:
         return "\n".join(str(error) for error in errors)
+    # As in set_plugin_enabled: on a managed install ``apply`` would report the switch (and migrate ~/.codex) unsaved.
+    if new_value is not None and is_managed():
+        raise RpcError(format_managed_message("change the Codex runtime"), condition="codex_runtime_managed")
     with _CODEX_RUNTIME_LOCK:
         try:
             status = apply(load_config(), new_value, persist_callback=save_config)

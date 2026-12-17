@@ -307,6 +307,10 @@ def register(registry):
                 plugin = next((p for p in _plugins(home) if p['name'] == name and p['panel']), None)
                 if plugin is None or not isinstance(params.get('enabled'), bool):
                     raise InvalidParams('Unknown Web dashboard plugin or invalid enablement')
+                from hermes_cli.config import format_managed_message, is_managed
+                # As in set_plugin_enabled: the Agent's managed config writer only prints its refusal.
+                if is_managed():
+                    raise RpcError(format_managed_message('change plugins'), condition='plugin_toggle_managed')
                 from hermes_cli.plugins_cmd import _activate_key, _resolve_plugin_key
                 key = _resolve_plugin_key(name)
                 if key is None:

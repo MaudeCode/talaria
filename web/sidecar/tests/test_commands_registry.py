@@ -109,3 +109,28 @@ def test_reload_modes_run_the_existing_reload_owners(monkeypatch, typed, reload)
     output = commands.execute_agent_command(typed)
     assert (output, ran) == ((f"{reload} reloaded", [reload]) if reload else ("Usage: /reload mcp [now] or /reload skills", []))
     assert len(fired) == (1 if reload else 0)
+
+
+@pytest.mark.parametrize("managed,typed,applied", [
+    (True, "/codex-runtime codex_app_server", False), (True, "/codex-runtime", True),
+    (False, "/codex-runtime codex_app_server", True), (False, "/codex-runtime", True),
+])
+def test_a_managed_install_refuses_a_codex_runtime_switch_before_the_agent_applies_it(monkeypatch, managed, typed, applied) -> None:
+    """TAL-3250: the Agent's managed config writer only prints its refusal, so a switch would report a runtime change
+    (and migrate ~/.codex) while config.yaml kept the old value. Showing the current runtime stays allowed."""
+    from talaria_sidecar.errors import RpcError
+    from talaria_sidecar.methods import commands
+
+    _agent_registry(monkeypatch)
+    applies: list = []
+    fake_module(monkeypatch, "hermes_cli.codex_runtime_switch", parse_args=lambda raw: (raw.strip() or None, []),
+                apply=lambda config, value, persist_callback: applies.append(value) or SimpleNamespace(message=f"openai_runtime: auto → {value}"))
+    fake_module(monkeypatch, "hermes_cli.config", load_config=dict, save_config=lambda config: None, is_managed=lambda: managed,
+                format_managed_message=lambda action: f"Managed install: cannot {action}.")
+    if applied:
+        assert commands.execute_agent_command(typed).startswith("openai_runtime:")
+    else:
+        with pytest.raises(RpcError) as refused:
+            commands.execute_agent_command(typed)
+        assert (refused.value.data, str(refused.value)) == ({"condition": "codex_runtime_managed"}, "Managed install: cannot change the Codex runtime.")
+    assert applies == ([typed.partition(" ")[2] or None] if applied else [])
