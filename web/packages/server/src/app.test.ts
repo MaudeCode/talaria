@@ -16,6 +16,8 @@ import { JsonDocuments } from './sessions/storage/json-documents.js'
 import { os } from '@orpc/server'
 import { z } from 'zod'
 import { tempDir } from './test/temp-dir.js'
+import { createStorage } from './runtime.js'
+import { SqliteStorage } from './sessions/storage/sqlite.js'
 
 const DIST_INDEX = resolve(WEB_ROOT, 'static/dist/index.html')
 type Json = Record<string, unknown>
@@ -1224,6 +1226,18 @@ describe('storage full (TAL-2716)', () => {
     vi.spyOn(s.deps.sessionStore, 'newSession').mockRejectedValueOnce(failure)
     const res = await post(s, '/api/session/new', {})
     expect({ status: res.status, body: await json(res) }).toEqual({ status: 507, body: STORAGE_FULL })
+  })
+
+  it('a write that fails with SQLITE_FULL on the SQLite backend answers 507 (TAL-3249)', async () => {
+    let storage: SqliteStorage | undefined
+    const sqlite = await bootTestServer({ env: { TALARIA_STORAGE: 'sqlite' }, storage: async (config) => { const backend = await createStorage(config); if (backend instanceof SqliteStorage) storage = backend; return backend } })
+    try {
+      // SQLite raises the cap to the database's current size, so the first write that needs a new page fails as a full disk does.
+      storage?.db.db.exec('PRAGMA max_page_count = 1')
+      let res = await post(sqlite, '/api/projects/create', { name: 'Project 0' })
+      for (let created = 1; res.status === 200 && created < 64; created += 1) res = await post(sqlite, '/api/projects/create', { name: `Project ${String(created)}` })
+      expect({ status: res.status, body: await json(res) }).toEqual({ status: 507, body: STORAGE_FULL })
+    } finally { await sqlite.close() }
   })
 
   it('a raw route whose handler fails with ENOSPC answers 507', async () => {

@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talaria Web says the server's storage is full, instead of showing an internal server error, when a SQLite or Postgres server runs out of disk space.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
