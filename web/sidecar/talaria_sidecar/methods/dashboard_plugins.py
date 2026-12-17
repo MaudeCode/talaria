@@ -235,6 +235,7 @@ def _request(ctx, plugin, params, *, require_panel=True, timeout=10.0):
     if source is None:
         return _reply()
     from hermes_cli.plugins import get_plugin_manager
+    from hermes_cli.plugins_revision import source_digest
     body = base64.b64decode(params.get('body') or '', validate=True)
     if len(body) > _MAX_API:
         return _reply(413)
@@ -248,7 +249,8 @@ def _request(ctx, plugin, params, *, require_panel=True, timeout=10.0):
     try:
         result = get_plugin_manager()._plugin_host().asgi_request(
             plugin['name'], plugin['_admitted_dir'], snapshot, method, path, query, headers, body,
-            timeout=timeout, authenticated=True)
+            # TAL-3182: the snapshot key covers only the API file; the revision makes the host re-import an updated sibling.
+            timeout=timeout, authenticated=True, revision=source_digest(plugin['_dir']))
     except TimeoutError:
         ctx.check_cancelled()
         return _reply(504)

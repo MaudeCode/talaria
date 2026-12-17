@@ -820,7 +820,8 @@
       },
       "result": {
         "key": "update-probe",
-        "status": "updated"
+        "status": "updated",
+        "restart_required": true
       }
     },
     {

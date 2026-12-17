@@ -22,6 +22,11 @@ def test_native_dashboard_host_profile_and_request_admission(tmp_path):
 
 
 @requires_agent
+def test_native_dashboard_serves_an_updated_sibling_module_on_the_next_request(tmp_path):
+    run_probe(tmp_path, 'sibling')
+
+
+@requires_agent
 @pytest.mark.pm_store
 @pytest.mark.parametrize('switch', ['off', 'on'])
 def test_native_dashboard_toggle_runs_the_agent_admission(tmp_path, switch):

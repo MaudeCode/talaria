@@ -3276,6 +3276,13 @@
         ""
       ]
     },
+    "tests/test_dashboard_host_compat.py::test_native_dashboard_serves_an_updated_sibling_module_on_the_next_request": {
+      "layer": "compatibility",
+      "reason": "Actual supported-Agent hermes_cli.plugin_host child re-importing a cached dashboard app when the revision Talaria sends changes (TAL-3182). Synthetic home and plugin only. Only the native host's app cache can show whether an updated sibling module is served.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_dashboard_host_compat.py::test_native_dashboard_toggle_runs_the_agent_admission": {
       "layer": "compatibility",
       "reason": "Each dashboard switch runs the installed Agent's plugin admission transaction, which builds a real environment, and persists for one profile only. [on] turns on a board the profile's config left off. Synthetic homes/plugins only; only the release's admission and config writer prove this.",

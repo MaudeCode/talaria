@@ -1,7 +1,8 @@
 """Native compatibility probe; all files and child hosts belong to the caller's disposable home.
 
 Usage: probe_dashboard_plugins.py AGENT_DIR SCENARIO. ``hosts`` proves discovery, assets, requests and host isolation;
-``toggle-off`` and ``toggle-on`` each make one real switch, since each runs the Agent's admission transaction (TAL-2493).
+``toggle-off`` and ``toggle-on`` each make one real switch, since each runs the Agent's admission transaction (TAL-2493);
+``sibling`` proves an update that changes only a module the API loads by path serves the new code next (TAL-3182).
 """
 import base64
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +14,7 @@ from types import SimpleNamespace as NS
 
 sys.path.insert(0, sys.argv[1])
 scenario = sys.argv[2]
-assert scenario in ('hosts', 'toggle-off', 'toggle-on'), scenario
+assert scenario in ('hosts', 'toggle-off', 'toggle-on', 'sibling'), scenario
 from talaria_sidecar.methods import Registry, dashboard_plugins
 from talaria_sidecar.home import scoped_home
 
@@ -124,6 +125,34 @@ try:
                 pass
         print('native profile discovery, credential stripping, host isolation, concurrent request-local admission, '
               'checked-snapshot execution and moved-profile refusal passed')
+    elif scenario == 'sibling':
+        # The API loads a sibling by path under the module name the Agent's host tracks for this plugin.
+        dashboard = base / 'plugins/board/dashboard'
+        (dashboard / 'api.py').write_text('''
+import importlib.util
+import sys
+from pathlib import Path
+from fastapi import APIRouter
+spec = importlib.util.spec_from_file_location("hermes_dashboard_plugin_board_helper", Path(__file__).with_name("helper.py"))
+helper = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = helper
+spec.loader.exec_module(helper)
+router = APIRouter()
+@router.get("/identity")
+async def identity():
+    return {"version": helper.VERSION}
+''')
+        def version():
+            result = call('request', base, name='board', **request_params)
+            assert result['status'] == 200, result
+            return json.loads(base64.b64decode(result['body']))['version']
+        (dashboard / 'helper.py').write_text('VERSION = "before"\n')
+        assert version() == 'before'
+        with scoped_home(base, load_plugins=False):
+            hosts.append(get_plugin_manager()._plugin_host())
+        (dashboard / 'helper.py').write_text('VERSION = "after"\n')
+        assert version() == 'after', 'an update that changed only a sibling module kept serving the old app'
+        print('an updated sibling module serves on the next request')
     elif scenario == 'toggle-off':
         call('toggle', other, name='board', enabled=False)
         assert not board_enabled(other)

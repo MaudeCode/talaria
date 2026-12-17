@@ -41,7 +41,9 @@ export function PluginsSection() {
     onSuccess: (result) => {
       if (result.status === 'updated') {
         setScan(null)
-        showToast(m.plugins_updated())
+        // TAL-3182: the server says when the running gateway could not load the update.
+        if (result.restart_required) showToast(m.plugins_toggle_restart_required(), 10000)
+        else showToast(m.plugins_updated())
         refreshInstalled()
       } else setScan(result)
     },
@@ -57,6 +59,7 @@ export function PluginsSection() {
       if (context !== getStreamContext()) return
       setUpdatedAll({ context, rows: result.results })
       if (result.results.length === 0) showToast(m.plugins_update_all_none())
+      else if (result.restart_required) showToast(m.plugins_toggle_restart_required(), 10000)
     },
     onError: (error, context) => {
       if (context === getStreamContext()) showToast(error instanceof Error ? error.message : String(error), 5000, 'error')

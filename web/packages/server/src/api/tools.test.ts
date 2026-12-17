@@ -1063,7 +1063,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
     sidecar.respond('plugins.list', () => ({ plugins: [{ ...row, update_available: true, latest_revision: 'new-sha' }, { ...row, key: 'legacy' }], supported_hooks: [] }))
     sidecar.respond('plugins.update', (params) => {
       calls.push(params)
-      return params.accept_caution ? { status: 'updated', key: params.key } : { status: 'needs_consent', key: params.key, verdict: 'caution', findings: 'Review this revision', consent_token: 'synthetic-consent' }
+      return params.accept_caution ? { status: 'updated', key: params.key, restart_required: true, platforms_restarted: ['telegram'] } : { status: 'needs_consent', key: params.key, verdict: 'caution', findings: 'Review this revision', consent_token: 'synthetic-consent' }
     })
     try {
       const body = await json(await s.get('/api/plugins'))
@@ -1071,7 +1071,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
       expect(plugins[0]?.update).toEqual({ available: true, latest_revision: 'new-sha' })
       expect(plugins[1]?.update).toBeUndefined()
       expect(await json(await post(s, '/api/plugins/update', { key: 'probe' }))).toMatchObject({ status: 'needs_consent', verdict: 'caution', findings: 'Review this revision', consent_token: 'synthetic-consent' })
-      expect(await json(await post(s, '/api/plugins/update', { key: 'probe', accept_caution: true, consent_token: 'synthetic-consent' }))).toMatchObject({ status: 'updated', key: 'probe' })
+      expect(await json(await post(s, '/api/plugins/update', { key: 'probe', accept_caution: true, consent_token: 'synthetic-consent' }))).toEqual({ status: 'updated', key: 'probe', restart_required: true, platforms_restarted: ['telegram'] })
       expect(calls).toEqual([{ profile_home: s.deps.profileHome('default'), key: 'probe', accept_caution: false }, { profile_home: s.deps.profileHome('default'), key: 'probe', accept_caution: true, consent_token: 'synthetic-consent' }])
       sidecar.respond('plugins.update', (params) => ({ status: 'blocked', key: params.key, verdict: 'dangerous', findings: 'Dangerous revision' }))
       expect(await json(await post(s, '/api/plugins/update', { key: 'probe', accept_caution: true }))).toMatchObject({ status: 'blocked', verdict: 'dangerous' })
@@ -1148,10 +1148,10 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
 
   it('TAL-1914: Update all returns the Agent rows', async () => {
     const calls: unknown[] = []
-    const rows = [{ name: 'moved', status: 'updated', detail: '' }, { name: 'wider', status: 'needs_review', detail: 'adds tools: x' }, { name: 'held', status: 'skipped', detail: 'held with --ref' }] as const
-    sidecar.respond('plugins.update_all', (params) => { calls.push(params); return { results: [...rows], current: 3 } })
+    const rows = [{ name: 'moved', status: 'updated', detail: '', restart_required: true }, { name: 'wider', status: 'needs_review', detail: 'adds tools: x' }, { name: 'held', status: 'skipped', detail: 'held with --ref' }] as const
+    sidecar.respond('plugins.update_all', (params) => { calls.push(params); return { results: [...rows], current: 3, restart_required: true } })
     try {
-      expect(await json(await post(s, '/api/plugins/update-all', {}))).toEqual({ results: rows, current: 3 })
+      expect(await json(await post(s, '/api/plugins/update-all', {}))).toEqual({ results: rows, current: 3, restart_required: true })
       expect(calls).toEqual([{ profile_home: s.deps.profileHome('default') }])
     } finally {
       sidecar.respond('plugins.update_all', undefined)

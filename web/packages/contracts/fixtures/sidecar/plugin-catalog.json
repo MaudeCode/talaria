@@ -55,7 +55,8 @@
           {
             "name": "moved-probe",
             "status": "updated",
-            "detail": ""
+            "detail": "",
+            "restart_required": true
           },
           {
             "name": "same-probe",
@@ -78,7 +79,8 @@
             "detail": "held with --ref (installed off the catalog pin); `hermes plugins update held-probe` moves it"
           }
         ],
-        "current": 1
+        "current": 1,
+        "restart_required": true
       }
     }
   ],

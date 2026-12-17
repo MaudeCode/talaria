@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Updating a plugin, alone or with Update all, now loads the new version in the running gateway and says when the gateway still needs a restart.",
+      "highlight": false,
+      "components": ["web"]
+    },
+    {
+      "category": "Fixed",
+      "summary": "Updating a plugin checks the plugin catalog again instead of a copy up to six hours old.",
+      "highlight": false,
+      "components": ["web"]
+    },
+    {
+      "category": "Fixed",
+      "summary": "A plugin page in Settings serves the updated plugin's code on the next request, even when the update changed only a helper file.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

@@ -23,6 +23,12 @@ plugin_catalog.fetch_live_catalog = lambda **_: None
 in_tree, read_catalog = plugin_catalog.load_catalog(), plugin_catalog.load_catalog
 plugin_catalog.load_catalog = lambda catalog_dir=None: read_catalog(catalog_dir) if catalog_dir else list(in_tree)
 
+# No gateway runs here: its reload nudge answers as a running gateway that rebuilt one platform's adapter (TAL-3182).
+from hermes_cli import plugins_activation
+reloads = []
+plugins_activation.reload_running_gateway = lambda: reloads.append(1) or {"reloaded": True, "platforms_restarted": ["probe-platform"]}
+reloaded = {'restart_required': False, 'platforms_restarted': ['probe-platform']}
+
 registry = Registry(SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
 commands.register(registry)
 
@@ -107,7 +113,7 @@ with scoped_home(home):
         git(repo, 'reset', '--hard', latest)
         review = call('plugins.update', key='update-probe', accept_caution=False)
         result = call('plugins.update', key='update-probe', accept_caution=True, consent_token=review['consent_token'])
-    assert result['status'] == 'updated', result
+    assert result == {'key': 'update-probe', 'status': 'updated', **reloaded}, result
     assert git(target, 'rev-parse', 'HEAD') == latest
     assert len(publications) == 1
     row = next(row for row in call('plugins.list')['plugins'] if row['key'] == 'update-probe')
@@ -248,10 +254,13 @@ with scoped_home(home):
     published_before = len(publications)
     held_entry = plugin_catalog.PluginCatalogEntry(name='held-probe', repo=str(held_repo), sha=git(held_repo, 'rev-parse', 'HEAD'), description='Synthetic',
                                                    maintainer='Fixture', tier='official', category='tools')
+    reloads.clear()
     with reviewed_catalog({'catalog-probe': entry, 'held-probe': held_entry}):
         outcome = call('plugins.update_all')
     statuses = {row['name']: row['status'] for row in outcome['results']}
     assert statuses.get('moved-probe') == 'updated', outcome
+    assert next(row for row in outcome['results'] if row['name'] == 'moved-probe') == {'name': 'moved-probe', 'status': 'updated', 'detail': '', **reloaded}, outcome
+    assert reloads == [1] and outcome['restart_required'] is False, 'Update all reloads the gateway once per moved plugin'
     assert statuses.get('wider-probe') == 'needs_review', outcome
     assert statuses.get('held-probe') == 'skipped', outcome
     assert 'held with --ref' in next(row['detail'] for row in outcome['results'] if row['name'] == 'held-probe'), outcome

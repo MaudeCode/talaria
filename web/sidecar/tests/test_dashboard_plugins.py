@@ -59,6 +59,7 @@ def dashboards(tmp_path, monkeypatch):
         _resolve_plugin_key=lambda name: name,
         _activate_key=lambda key, enable: consent[current.get()].add(key) if enable else consent[current.get()].discard(key))
     fake_module(monkeypatch, 'hermes_cli.config', is_managed=lambda: managed.on, format_managed_message=lambda action: f'Managed install: cannot {action}.')
+    fake_module(monkeypatch, 'hermes_cli.plugins_revision', source_digest=lambda root: f'digest:{root}')
     try:
         yield NS(homes=homes, plugins=plugins, consent=consent, managed=managed, call=call, ctx=ctx, methods=methods, current=current)
     finally:
@@ -152,9 +153,10 @@ def test_api_keeps_profile_identity_and_strips_credentials_with_request_local_ad
     import base64
     d = dashboards
     seen = []
-    def native(name, root, api, method, path, query, headers, body, *, timeout, authenticated):
+    def native(name, root, api, method, path, query, headers, body, *, timeout, authenticated, revision):
         # The Agent's moved-home guard judges the directory it scanned; the join yields the absolute snapshot (TAL-2795).
-        seen.append((d.current.get(), authenticated, query, headers, root, os.path.join(root, api) == api))
+        # The revision is the whole dashboard directory's code, so an updated sibling module re-imports (TAL-3182).
+        seen.append((d.current.get(), authenticated, query, headers, root, os.path.join(root, api) == api, revision))
         return {'status': 200, 'body': d.current.get().encode(), 'headers': [('content-type', 'text/plain'), ('set-cookie', 'nope')]}
     _api(d, monkeypatch, native)
     d.call('toggle', d.homes[1], name='board', enabled=True)
@@ -166,8 +168,8 @@ def test_api_keeps_profile_identity_and_strips_credentials_with_request_local_ad
         result = d.call('request', home, authenticated=True, **params)
         assert base64.b64decode(result['body']).decode() == str(home)
         assert result['content_type'] == 'text/plain'
-    assert seen == [(str(home), True, 'q=hello', [('accept', 'application/json')], str(home / 'plugins/board/dashboard'), True)
-                    for home in d.homes]
+    assert seen == [(str(home), True, 'q=hello', [('accept', 'application/json')], str(home / 'plugins/board/dashboard'), True,
+                     f"digest:{(home / 'plugins/board/dashboard').resolve()}") for home in d.homes]
 
 
 @pytest.mark.parametrize('outcome', ['timeout', 'cancel', 'oversize', 'stream', 'websocket'])
@@ -321,7 +323,7 @@ def _managed(d, monkeypatch):
     (d.homes[0] / 'plugins/board/dashboard/manifest.json').write_text('{"name":"devkit","api":"api.py"}')
     d.consent[str(d.homes[0])] = {'devkit'}
     state = NS(text='original', exists=True, present=True, calls=[], bad=None)
-    def native(name, root, api, method, path, query, headers, body, *, timeout, authenticated):
+    def native(name, root, api, method, path, query, headers, body, *, timeout, authenticated, revision):
         assert name == 'devkit' and authenticated and not query
         state.calls.append((method, path))
         if path == '/sessions':

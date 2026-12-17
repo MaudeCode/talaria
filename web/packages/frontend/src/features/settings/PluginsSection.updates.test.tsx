@@ -18,7 +18,7 @@ function setup(readOnly = false) {
 
 it('asks for scan consent, suppresses duplicate requests, and refreshes after a confirmed update', async () => {
   const held = deferred<Awaited<ReturnType<typeof api.updatePlugin>>>()
-  vi.mocked(api.updatePlugin).mockReturnValueOnce(held.promise).mockResolvedValueOnce({ key: 'probe', status: 'updated' })
+  vi.mocked(api.updatePlugin).mockReturnValueOnce(held.promise).mockResolvedValueOnce({ key: 'probe', status: 'updated', restart_required: true })
   setup()
   const update = await screen.findByRole('button', { name: 'Update' })
   fireEvent.click(update)
@@ -31,6 +31,9 @@ it('asks for scan consent, suppresses duplicate requests, and refreshes after a 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }))
   await waitFor(() => expect(api.updatePlugin).toHaveBeenCalledWith('probe', true, 'synthetic-consent'))
   await waitFor(() => expect(api.fetchPlugins).toHaveBeenCalledTimes(2))
+  // TAL-3182: the running gateway could not load the update.
+  expect(showToast).toHaveBeenCalledWith('Restart the gateway to finish this plugin change.', 10000)
+  expect(showToast).not.toHaveBeenCalledWith('Plugin updated')
 })
 
 it('Cancel sends nothing, renewed scan findings ask again, and a dangerous revision is blocked on its row', async () => {
@@ -39,7 +42,7 @@ it('Cancel sends nothing, renewed scan findings ask again, and a dangerous revis
     .mockResolvedValueOnce(consent('first', 'Review outbound network access'))
     .mockResolvedValueOnce(consent('first', 'Review outbound network access'))
     .mockResolvedValueOnce(consent('renewed', 'The scan findings changed. Review this revision again.'))
-    .mockResolvedValueOnce({ key: 'probe', status: 'updated' })
+    .mockResolvedValueOnce({ key: 'probe', status: 'updated', restart_required: false })
     .mockResolvedValueOnce({ key: 'probe', status: 'blocked', verdict: 'dangerous', findings: 'Credential exfiltration in plugin.py:14' })
   setup()
   fireEvent.click(await screen.findByRole('button', { name: 'Update' }))
@@ -137,15 +140,16 @@ describe('TAL-1914', () => {
     expect(api.updateAllPlugins).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('button', { name: 'Update' })).toBeDisabled()
     expect(screen.getByRole('switch', { name: 'Update automatically' })).toBeEnabled()
-    held.resolve({ current: 1, results: [{ name: 'moved', status: 'updated', detail: '' }, { name: 'gone', status: 'failed', detail: 'git failed' }, { name: 'wider', status: 'needs_review', detail: 'adds tools: x' }, { name: 'held', status: 'skipped', detail: 'held with --ref' }] })
+    held.resolve({ current: 1, restart_required: true, results: [{ name: 'moved', status: 'updated', detail: '', restart_required: true }, { name: 'gone', status: 'failed', detail: 'git failed' }, { name: 'wider', status: 'needs_review', detail: 'adds tools: x' }, { name: 'held', status: 'skipped', detail: 'held with --ref' }] })
     const rows = within(await screen.findByRole('list', { name: 'Update all results' })).getAllByRole('listitem')
     expect(rows.map((row) => row.textContent)).toEqual(['movedUpdated', 'goneFailedgit failed', 'widerNeeds reviewadds tools: x', 'heldSkippedheld with --ref'])
     await waitFor(() => expect(api.fetchPlugins).toHaveBeenCalledTimes(2))
     expect(all).toBeEnabled()
+    expect(showToast).toHaveBeenCalledWith('Restart the gateway to finish this plugin change.', 10000)
   })
 
   it('Update all with nothing to move says so', async () => {
-    vi.mocked(api.updateAllPlugins).mockResolvedValue({ current: 2, results: [] })
+    vi.mocked(api.updateAllPlugins).mockResolvedValue({ current: 2, results: [], restart_required: false })
     vi.mocked(api.fetchPlugins).mockResolvedValue({ ...plugins(off), ...pending })
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Update all' }))
@@ -157,7 +161,7 @@ describe('TAL-1914', () => {
     const entry = { title: 'Behind', description: '', repo: 'https://example.invalid/p', sha: 'b'.repeat(40), tier: 'verified', category: 'tools', requirements: [], installed_sha: 'a'.repeat(40), can_install: false, refusal: null }
     vi.mocked(api.fetchPlugins).mockResolvedValue({ total: 2, plugins: [{ key: 'probe', name: 'Probe', update: { available: true } }, { key: 'plain', name: 'Plain' }] })
     vi.mocked(api.fetchPluginCatalog).mockResolvedValue({ supported: true, total: 1, next_offset: null, entries: [{ ...entry, name: 'behind', installed_key: 'catalog-key', can_update: true }] })
-    vi.mocked(api.updatePlugin).mockResolvedValue({ key: 'catalog-key', status: 'updated' })
+    vi.mocked(api.updatePlugin).mockResolvedValue({ key: 'catalog-key', status: 'updated', restart_required: false })
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Add plugin' }))
     const plain = (await screen.findByText('Plain')).closest('li')!
@@ -175,7 +179,7 @@ describe('TAL-1914', () => {
     const entry = { title: 'Catalog', description: '', repo: 'https://example.invalid/p', sha: 'b'.repeat(40), tier: 'verified', category: 'tools', requirements: [], installed_sha: 'a'.repeat(40), can_install: false, refusal: null }
     vi.mocked(api.fetchPlugins).mockResolvedValue(plugins())
     vi.mocked(api.fetchPluginCatalog).mockResolvedValue({ supported: true, total: 2, next_offset: null, entries: [{ ...entry, name: 'behind', installed_key: 'probe', can_update: true }, { ...entry, name: 'at-pin', title: 'At pin', installed_key: 'other', can_update: false }] })
-    vi.mocked(api.updatePlugin).mockResolvedValueOnce({ key: 'probe', status: 'needs_consent', verdict: 'widened', findings: 'adds tools: new_tool', consent_token: 'synthetic-consent' }).mockResolvedValueOnce({ key: 'probe', status: 'updated' })
+    vi.mocked(api.updatePlugin).mockResolvedValueOnce({ key: 'probe', status: 'needs_consent', verdict: 'widened', findings: 'adds tools: new_tool', consent_token: 'synthetic-consent' }).mockResolvedValueOnce({ key: 'probe', status: 'updated', restart_required: false })
     show()
     fireEvent.click(await screen.findByRole('button', { name: 'Add plugin' }))
     const row = (await screen.findByText('At pin')).closest('li')!
