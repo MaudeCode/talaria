@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A compressed CLI chat no longer opens a subagent's transcript in Talaria Web's sidebar; the subagent now shows as its own subagent row under the chat.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

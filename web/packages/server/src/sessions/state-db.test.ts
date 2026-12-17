@@ -2159,3 +2159,44 @@ describe('delegated subagents under person isolation (TAL-48)', () => {
     }
   })
 })
+
+describe('subagent-created rows never continue a chat (TAL-3234)', () => {
+  /**
+   * A chat segment `chat` that ended by compression and a later child `next` with the parent's `source` and no
+   * `_delegate_from`, so only `created_source` tells a subagent row from a continuation. `workerParent` makes `chat` a
+   * subagent run's own segment; `column: false` is a store from before `created_source`.
+   */
+  const store = (opts: { childCreated: string | null; workerParent?: boolean; column?: boolean }): string => {
+    const path = join(realpathSync(tempDir('subagent-continuation-')), 'state.db')
+    const db = createStateDb(path)
+    onTestFinished(() => { db.close() })
+    if (opts.column !== false) db.exec('ALTER TABLE sessions ADD COLUMN created_source TEXT; ALTER TABLE sessions ADD COLUMN model_config TEXT')
+    insertSession(db, { id: 'chat', source: 'cli', started_at: 100, title: 'Chat', messages: [['user', 101], ['assistant', 102]], ended_at: 110, end_reason: 'compression' })
+    insertSession(db, { id: 'next', source: 'cli', started_at: 111, parent: 'chat', messages: [['user', 112], ['assistant', 120]] })
+    if (opts.column !== false) {
+      const created = db.prepare('UPDATE sessions SET created_source = ? WHERE id = ?')
+      created.run(opts.workerParent ? 'subagent' : 'cli', 'chat')
+      created.run(opts.childCreated, 'next')
+    }
+    return path
+  }
+  const listed = (path: string): Record<string, Json> => Object.fromEntries(readImportableAgentSessionRows(path).map((r): [string, Json] => [str(r.id), r]))
+
+  it('keeps the chat segment as the tip and lists the subagent row as a subagent', () => {
+    const path = store({ childCreated: 'subagent' })
+    const rows = listed(path)
+    expect(Object.keys(rows).sort()).toEqual(['chat', 'next'])
+    expect(rows.chat).toMatchObject({ raw_source: 'cli', actual_message_count: 2 })
+    expect(rows.next).toMatchObject({ source: 'subagent', raw_source: 'subagent', relationship_type: 'child_session', parent_source: 'cli' })
+    expect(stateDbSessionRead(path, 'next').rows.map((m) => m.timestamp)).toEqual([112, 120])
+  })
+
+  it.each([
+    ['a real continuation', { childCreated: 'cli' }],
+    ['a worker segment\'s own continuation', { childCreated: 'subagent', workerParent: true }],
+    ['a store without created_source', { childCreated: null, column: false }],
+  ])('chains %s', (_name, opts) => {
+    const path = store(opts)
+    expect(readImportableAgentSessionRows(path)).toEqual([expect.objectContaining({ id: 'next', _lineage_root_id: 'chat', _lineage_tip_id: 'next', _compression_segment_count: 2 })])
+  })
+})
