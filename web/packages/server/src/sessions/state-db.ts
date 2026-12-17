@@ -125,6 +125,7 @@ function isContinuationSession(parent: Dict | undefined, child: Dict | undefined
   if (!parent || !child) return false
   if (lower(child.source) === 'tool' || explicitForkMarkers(child, true).length > 0) return false
   if (lower(child.session_source) === 'fork') return false
+  if (isChatWorkerEdge(parent, child)) return false
   const parentSource = lower(parent.source)
   const childSource = lower(child.source)
   if (parentSource && childSource && parentSource !== childSource) return false
@@ -143,7 +144,7 @@ function isContinuationSession(parent: Dict | undefined, child: Dict | undefined
  */
 function compressionChainIds(db: DatabaseSync, cols: Set<string>, ids: string[]): string[] {
   if (!['parent_session_id', 'end_reason'].every((c) => cols.has(c))) return ids
-  const fields = ['id', 'source', 'session_source', 'model_config', 'started_at', 'parent_session_id', 'end_reason', 'ended_at'].map((c) => cols.has(c) ? c : `NULL AS ${c}`).join(', ')
+  const fields = ['id', 'source', 'session_source', 'model_config', 'created_source', 'started_at', 'parent_session_id', 'end_reason', 'ended_at'].map((c) => cols.has(c) ? c : `NULL AS ${c}`).join(', ')
   const row = db.prepare(`SELECT ${fields} FROM sessions WHERE id = ?`)
   const children = db.prepare(`SELECT ${fields} FROM sessions WHERE parent_session_id = ?`)
   const seen = new Set(ids)
@@ -654,7 +655,7 @@ export function readImportableAgentSessionRowBatches(dbPath: string, queries: Re
         orderBy = messagesIndexPresent ? 'ORDER BY COALESCE(last_activity, s.started_at) DESC' : 'ORDER BY COALESCE(MAX(m.timestamp), s.started_at) DESC'
         candidateOrder = `ORDER BY COALESCE(${lastMessageTimestamp(messagesIndexPresent, 'mx')}, s.started_at) DESC, s.started_at DESC`
       }
-      const selectSql = `SELECT s.id, s.title, s.model, s.message_count, s.started_at, s.source, ${['model_config', 'session_source', 'user_id', 'chat_id', 'chat_type', 'thread_id', 'session_key', 'origin_chat_id', 'origin_user_id', 'platform', 'parent_session_id', 'ended_at', 'end_reason'].map(col).join(', ')}, ${actualCountExpr} AS actual_message_count, ${userCountExpr} AS actual_user_message_count, ${lastActivityExpr} AS last_activity`
+      const selectSql = `SELECT s.id, s.title, s.model, s.message_count, s.started_at, s.source, ${['model_config', 'created_source', 'session_source', 'user_id', 'chat_id', 'chat_type', 'thread_id', 'session_key', 'origin_chat_id', 'origin_user_id', 'platform', 'parent_session_id', 'ended_at', 'end_reason'].map(col).join(', ')}, ${actualCountExpr} AS actual_message_count, ${userCountExpr} AS actual_user_message_count, ${lastActivityExpr} AS last_activity`
       let raw: Dict[]
       if (limit !== null) {
         const resultLimit = Math.max(0, Math.trunc(limit))
@@ -738,7 +739,9 @@ export function readImportableAgentSessionRowBatches(dbPath: string, queries: Re
       }
       projected = projected.map((r) => {
         const parent = local.get(str(r.parent_session_id))
-        const base: Dict = { ...r, ...normalizeAgentSessionSource(r.source), ...(parent ? { _parent_lineage_root_id: parent.owner, parent_title: parent.title, parent_source: parent.rows.at(-1)?.source ?? null } : {}) }
+        // A subagent-created row is listed as a subagent whatever `source` the peer stamp gave it (TAL-3234).
+        const source = isDelegateChildRow(r) ? 'subagent' : r.source
+        const base: Dict = { ...r, source, ...normalizeAgentSessionSource(source), ...(parent ? { _parent_lineage_root_id: parent.owner, parent_title: parent.title, parent_source: parent.rows.at(-1)?.source ?? null } : {}) }
         if (lower(base.raw_source || base.source) === 'subagent' && !base.parent_source && str(base.parent_session_id)) {
           const ancestorSource = resolveAncestorSource(str(base.parent_session_id))
           if (ancestorSource) base.parent_source = ancestorSource
@@ -1009,13 +1012,36 @@ export function stateDbSessionSources(dbPath: string, sessionIds: Iterable<strin
   })
 }
 
+/** A row's `model_config` object; empty when absent or malformed. */
+function modelConfig(row: Dict): Dict {
+  let cfg: unknown = row.model_config
+  if (typeof cfg === 'string') { try { cfg = JSON.parse(cfg) } catch { return {} } }
+  return cfg && typeof cfg === 'object' && !Array.isArray(cfg) ? cfg as Dict : {}
+}
+
 /** The same marker parser serves conservative history boundaries and exact-parent ownership walks. */
 function explicitForkMarkers(row: Dict, includeReset: boolean): unknown[] {
-  let cfg: unknown = row.model_config
-  if (typeof cfg === 'string') { try { cfg = JSON.parse(cfg) } catch { return [] } }
-  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return []
-  const c = cfg as Dict
+  const c = modelConfig(row)
   return [c._branched_from, c._delegate_from, ...(includeReset ? [c._reset_from] : [])].filter((m) => m !== undefined && m !== null)
+}
+
+const isSet = (v: unknown): boolean => v !== undefined && v !== null
+
+/**
+ * Agent `_DELEGATE_CHILD_SQL` (TAL-3234): a row a subagent created, by `_delegate_from` or `created_source = 'subagent'`
+ * (which the peer stamp that relabels `source` never rewrites), unless the chat owns it (`_reset_from`, `_chat_adopted`).
+ * A store without `created_source` decides by the marker alone.
+ */
+function isDelegateChildRow(row: Dict): boolean {
+  const c = modelConfig(row)
+  return (Boolean(str(c._delegate_from)) || str(row.created_source) === 'subagent') && !isSet(c._reset_from) && !isSet(c._chat_adopted)
+}
+
+/** Agent `_CHAT_WORKER_EDGE_SQL`: a subagent-created `child` of a chat segment, never its continuation; a worker run's own segments still continue each other. */
+function isChatWorkerEdge(parent: Dict, child: Dict): boolean {
+  const c = modelConfig(parent)
+  const workerParent = (str(parent.created_source) === 'subagent' || str(parent.source) === 'subagent' || Boolean(str(c._delegate_from))) && !isSet(c._chat_adopted)
+  return !workerParent && isDelegateChildRow(child)
 }
 
 /** Python `_is_explicit_fork_child_row`: a tool child, or a branch/delegate (`includeReset`: also reset) fork of its parent. */
@@ -1033,7 +1059,8 @@ function isExplicitForkChild(row: Dict, includeReset: boolean): boolean {
  */
 function resumeLineageWalker(db: DatabaseSync, cols: Set<string>): (sid: string) => string[] {
   if (!['parent_session_id', 'end_reason'].every((c) => cols.has(c))) return (sid) => [sid]
-  const select = db.prepare(`SELECT id, source, parent_session_id, end_reason, ${cols.has('model_config') ? 'model_config' : 'NULL AS model_config'} FROM sessions WHERE id = ?`)
+  const extra = ['model_config', 'created_source'].map((c) => cols.has(c) ? c : `NULL AS ${c}`).join(', ')
+  const select = db.prepare(`SELECT id, source, parent_session_id, end_reason, ${extra} FROM sessions WHERE id = ?`)
   return (sid) => {
     const chain = [sid]
     let current = select.get(sid) as Dict | undefined
@@ -1042,7 +1069,7 @@ function resumeLineageWalker(db: DatabaseSync, cols: Set<string>): (sid: string)
       const parentId = str(current.parent_session_id)
       if (!parentId || chain.includes(parentId) || isExplicitForkChild(current, true)) break
       const parent = select.get(parentId) as Dict | undefined
-      if (str(parent?.end_reason) !== 'compression') break
+      if (str(parent?.end_reason) !== 'compression' || isChatWorkerEdge(parent!, current)) break
       chain.push(parentId)
       current = parent!
     }
@@ -1307,7 +1334,7 @@ function supersededContinuationIds(db: DatabaseSync, sessionCols: Set<string>, m
     : 'NULL'
   const activitySql = freshestActivity(sessionCols.has('last_activity_at') ? 's.last_activity_at' : 'NULL', lastActivitySql)
   const chainRows = db.prepare(`
-    SELECT s.id, ${col('source')}, ${col('session_source')}, ${col('model_config')}, ${col('started_at')},
+    SELECT s.id, ${col('source')}, ${col('session_source')}, ${col('model_config')}, ${col('created_source')}, ${col('started_at')},
            s.parent_session_id, s.end_reason, ${col('ended_at')},
            ${activitySql} AS last_activity, ${hasMessagesSql} AS has_messages
     FROM sessions s
@@ -1866,7 +1893,7 @@ function transcriptChain(db: DatabaseSync, id: string, opts: { stitch?: boolean;
   if (!local && !opts.lineage?.length && (opts.stitch ?? true)) {
     const sessionCols = tableColumns(db, 'sessions')
     if (['parent_session_id', 'end_reason', 'started_at', 'source'].every((c) => sessionCols.has(c))) {
-      const extra = ['model_config', 'session_source'].map((c) => sessionCols.has(c) ? c : `NULL AS ${c}`).join(', ')
+      const extra = ['model_config', 'session_source', 'created_source'].map((c) => sessionCols.has(c) ? c : `NULL AS ${c}`).join(', ')
       const select = db.prepare(`SELECT id, source, started_at, parent_session_id, ended_at, end_reason, ${extra} FROM sessions WHERE id = ?`)
       let current = select.get(id) as Dict | undefined
       const seen = new Set([id])
@@ -2020,8 +2047,8 @@ export function stateDbCompressionLineage(dbPath: string, sid: string): string[]
     const sessionCols = tableColumns(db, 'sessions')
     if (!['id', 'parent_session_id', 'end_reason', 'ended_at', 'started_at', 'source'].every((c) => sessionCols.has(c))) return lineage
     const sessionSource = sessionCols.has('session_source') ? 'session_source' : 'NULL AS session_source'
-    const modelConfig = sessionCols.has('model_config') ? 'model_config' : 'NULL AS model_config'
-    const cols = `id, source, ${sessionSource}, started_at, parent_session_id, ended_at, end_reason, ${modelConfig}`
+    const extra = ['model_config', 'created_source'].map((c) => sessionCols.has(c) ? c : `NULL AS ${c}`).join(', ')
+    const cols = `id, source, ${sessionSource}, started_at, parent_session_id, ended_at, end_reason, ${extra}`
     let current = db.prepare(`SELECT ${cols} FROM sessions WHERE id = ?`).get(id) as Dict | undefined
     const children = db.prepare(`SELECT ${cols} FROM sessions WHERE parent_session_id = ?`)
     for (let hop = 0; hop < COMPRESSION_CHAIN_CAP && current; hop += 1) {
@@ -2106,9 +2133,11 @@ export function stateDbSessionRow(dbPath: string, sid: string): Dict | null {
   if (!id || !existsSync(dbPath)) return null
   return withStateDb(dbPath, () => null, (db) => {
     const cols = tableColumns(db, 'sessions')
-    const wanted = ['id', 'source', 'title', 'model', 'cwd', 'started_at', 'last_activity_at', 'ended_at', 'parent_session_id', 'end_reason'].filter((c) => cols.has(c))
+    const wanted = ['id', 'source', 'title', 'model', 'cwd', 'started_at', 'last_activity_at', 'ended_at', 'parent_session_id', 'end_reason', 'model_config', 'created_source'].filter((c) => cols.has(c))
     if (!wanted.includes('id')) return null
-    return (db.prepare(`SELECT ${wanted.join(', ')} FROM sessions WHERE id = ?`).get(id) as Dict | undefined) ?? null
+    const row = db.prepare(`SELECT ${wanted.join(', ')} FROM sessions WHERE id = ?`).get(id) as Dict | undefined
+    // A subagent-created row reads as a subagent whatever `source` the peer stamp gave it (TAL-3234).
+    return row ? { ...row, ...(isDelegateChildRow(row) ? { source: 'subagent' } : {}) } : null
   })
 }
 
