@@ -781,10 +781,10 @@ export interface SecuritySwitch {
  * TAL-2651: `security.redact_phone_numbers` as the Agent reads it (`agent/redact_phone_policy.py`): only a YAML `false`
  * keeps phone numbers in assistant replies; anything else, absent and malformed included, masks them.
  */
-export const PHONE_REDACTION: SecuritySwitch = { field: 'redact_phone_numbers', read: (config) => dict(config.security).redact_phone_numbers !== false, unavailable: 'This Agent does not offer keeping phone numbers in chat.' }
+const PHONE_REDACTION: SecuritySwitch = { field: 'redact_phone_numbers', read: (config) => dict(config.security).redact_phone_numbers !== false, unavailable: 'This Agent does not offer keeping phone numbers in chat.' }
 
 /** TAL-3226: `security.require_https_downloads` as the Agent's package manager reads it (`pm/downloader.py`): only a YAML `true` refuses a plain-http npm mirror. */
-export const HTTPS_DOWNLOADS: SecuritySwitch = { field: 'require_https_downloads', read: (config) => dict(config.security).require_https_downloads === true, unavailable: 'This Agent does not offer requiring HTTPS for package downloads.' }
+const HTTPS_DOWNLOADS: SecuritySwitch = { field: 'require_https_downloads', read: (config) => dict(config.security).require_https_downloads === true, unavailable: 'This Agent does not offer requiring HTTPS for package downloads.' }
 
 export const SECURITY_SWITCHES = [PHONE_REDACTION, HTTPS_DOWNLOADS] as const
 
