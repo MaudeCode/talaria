@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { MAX_TRANSCRIBE_STREAMS, endOfSpeechMsForPartial } from './transcribe-stream.js'
@@ -67,10 +69,9 @@ describe('end of speech for a partial (TAL-3138)', () => {
   it.each([
     ['Ship the release notes.', 500],
     ['What time is it?', 500],
-    ['Stop!', 500],
+    ['Thanks.', 500],
     ['Well…', 500],
     ['今日は晴れです。', 500],
-    ['Stop', 500],
     ['what time is it', 500],
     ['  Ship the release notes  ', 500],
     ['Ship the notes and', 1200],
@@ -86,6 +87,20 @@ describe('end of speech for a partial (TAL-3138)', () => {
     ['   ', 1200],
   ])('%j waits %i ms', (text, ms) => {
     expect(endOfSpeechMsForPartial(text)).toBe(ms)
+  })
+})
+
+describe('end of speech for a bare stop phrase (TAL-3185)', () => {
+  it.each(['Stop.', 'Stop', 'stop!', ' STOP '])('%j holds 1500 ms with the default stop phrases', (text) => {
+    expect(endOfSpeechMsForPartial(text)).toBe(1500)
+  })
+
+  it('holds only the profile\'s own phrases, and never shortens a longer base', () => {
+    expect(endOfSpeechMsForPartial('Hold on.', ['hold on'])).toBe(1500)
+    expect(endOfSpeechMsForPartial('Stop.', ['hold on'])).toBe(500)
+    expect(endOfSpeechMsForPartial('Stop.', [])).toBe(500)
+    expect(endOfSpeechMsForPartial('Stop.', ['stop'], 2000)).toBe(2000)
+    expect(endOfSpeechMsForPartial('Stop. Actually', ['stop'])).toBe(500)
   })
 })
 
@@ -118,6 +133,28 @@ describe('live dictation stream (TAL-802)', () => {
     expect(session.pushes.reduce((total, push) => total + push.bytes, 0)).toBe(19_200)
     expect(session.pushes.map((push) => push.end)).toEqual([...session.pushes.slice(1).map(() => false), true])
     expect(session.cancelled).toBe(false)
+  })
+
+  it('holds a partial that is only one of the profile\'s configured stop phrases (TAL-3185)', async () => {
+    const configPath = join(s.deps.profileHome('default'), 'config.yaml')
+    const prior = existsSync(configPath) ? readFileSync(configPath, 'utf8') : null
+    writeFileSync(configPath, 'voice:\n  stop_phrases: ["hold on"]\n')
+    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { voice: { stop_phrases: ['hold on'] } } }))
+    s.deps.agentConfig.invalidate()
+    sidecar.respond('stt.stream', (_params, emit) => {
+      emit({ event: 'partial', data: { text: 'Hold on.' } })
+      emit({ event: 'partial', data: { text: 'Stop.' } })
+      return { transcript: 'Stop.', filtered: false, provider: 'fake-live' }
+    })
+    try {
+      const done = await dictate(s, [])
+      expect(done.events.slice(0, 2)).toEqual([{ type: 'partial', text: 'Hold on.', end_of_speech_ms: 1500 }, { type: 'partial', text: 'Stop.', end_of_speech_ms: 500 }])
+    } finally {
+      if (prior === null) rmSync(configPath)
+      else writeFileSync(configPath, prior)
+      sidecar.respond('config.get', undefined)
+      s.deps.agentConfig.invalidate()
+    }
   })
 
   it('marks the live final unusable when the sidecar filters a silence artifact', async () => {
