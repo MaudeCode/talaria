@@ -1620,6 +1620,8 @@ export function withSceneRowMedia(rows: unknown, project: (text: string) => Medi
  * each photo the notes name as an image attachment, with `download_url` when `/api/media` serves its path here.
  */
 function withLiftedImageNotes(m: Record<string, unknown>, mediaUrl: MediaRefResolver['localMedia']): Record<string, unknown> {
+  // Already projected: a second pass would add each photo again.
+  if (typeof m._display_content === 'string') return m
   const notes = splitImageNotes(messageText(m.content))
   if (!notes.paths.length) return m
   const lifted = notes.paths.map((path) => {
@@ -1628,6 +1630,11 @@ function withLiftedImageNotes(m: Record<string, unknown>, mediaUrl: MediaRefReso
     return { name: path.split(/[\\/]/).pop() || path, kind: 'image', ...(served ? { download_url: served.url, ...(served.size === null ? {} : { size: served.size }) } : {}) }
   })
   return { ...m, _display_content: notes.text.trim(), attachments: [...(Array.isArray(m.attachments) ? (m.attachments as unknown[]) : []), ...lifted] }
+}
+
+/** TAL-2682: `withLiftedImageNotes` over every user row, for the pages that skip `withDisplayMedia` (state.db and owner chats). */
+export function withUserImageNotes<T>(messages: T[], mediaUrl: MediaRefResolver['localMedia']): T[] {
+  return messages.map((m) => (isDict(m) && m.role === 'user' ? withLiftedImageNotes(m, mediaUrl) as T : m))
 }
 
 /**

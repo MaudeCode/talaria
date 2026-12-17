@@ -27,7 +27,7 @@ import { SessionNotices } from './notices.js'
 import type { RunJournal, RunJournalWriter } from './journal.js'
 import { SessionEventBus } from './events.js'
 import { messageCountsAsRenderable, messageWindowForDisplay, messagesForLimitedPayload } from './window.js'
-import { compactionRow, isCompactionRow, messageText, pendingUserRow, withDisplayText } from './merge.js'
+import { compactionRow, isCompactionRow, messageText, pendingUserRow, withDisplayText, withUserImageNotes } from './merge.js'
 import { withTurnIds } from './anchor.js'
 import { TalariaActivitySchema, type TalariaActivity } from '@maudecode/talaria-web-contracts'
 import type { DocumentBackend } from './storage/backend.js'
@@ -1157,7 +1157,10 @@ export class GatewaySessions {
       const model = str(snapshot.info.model) || str(base.model) || null
       const provider = Object.hasOwn(snapshot.info, 'provider')
         ? str(snapshot.info.provider) || null : str(base.model_provider) || null
-      Object.assign(fields, { messages: withDisplayText(limit === null ? rows : messagesForLimitedPayload(rows)), message_count: Math.max(snapshot.message_count, nativeRows.length), _messages_offset: offset, _messages_truncated: offset > 0,
+      // TAL-2682: the owner's photo notes as typed text and attachments, served under this chat's media access.
+      const photos = withMessages ? (await this.deps.service.mediaProjector({ session_id: str(base.session_id), profile: str(base.profile) || null, workspace: str(snapshot.info.cwd) || str(base.workspace), messages: nativeRows, sidecarLoadedSignature: null })).localMedia : null
+      const page = withDisplayText(limit === null ? rows : messagesForLimitedPayload(rows))
+      Object.assign(fields, { messages: photos ? withUserImageNotes(page, photos) : page, message_count: Math.max(snapshot.message_count, nativeRows.length), _messages_offset: offset, _messages_truncated: offset > 0,
         title: str(snapshot.info.title) || base.title, model: str(snapshot.info.model) || base.model,
         model_provider: provider, model_option_id: this.deps.service.deps.modelOptionFor?.(model, provider) ?? null,
         // TAL-978: the owner runs this session's turns; a route the Web copy recorded says nothing about them.

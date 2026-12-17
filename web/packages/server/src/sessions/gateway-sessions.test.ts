@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Worker } from 'node:worker_threads'
@@ -159,6 +159,18 @@ describe('canonical owner attachment', () => {
     expect(await s.deps.sessionStore.backend.ids()).not.toContain(sid)
   })
 
+
+  it('shows the owner\'s photo notes as typed text and served photos (TAL-2682)', async () => {
+    const notes = (JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/web-session.json', import.meta.url), 'utf8')) as { image_notes_session: { workspace: string; stored: Record<string, unknown>[] } }).image_notes_session
+    const ws = realpathSync(s.workspace)
+    writeFileSync(join(ws, 'chart.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    const rows = JSON.parse(JSON.stringify(notes.stored).replaceAll(notes.workspace, ws)) as Record<string, unknown>[]
+    sidecar.respond('gateway.session', () => attached(snapshot({ messages: rows, message_count: rows.length, info: { cwd: ws } })))
+    const users = SessionEnvelopeSchema.parse(await (await s.get(`/api/session?session_id=${sid}`)).json()).session.messages!.filter((m) => m.role === 'user')
+    expect(users.map((m) => m._display_content)).toEqual(['', 'Explain the chart', 'What breed is this?'])
+    expect(users[1]!.attachments).toEqual([{ name: 'chart.png', kind: 'image', size: 8, download_url: `./api/media?${new URLSearchParams({ path: join(ws, 'chart.png'), session_id: sid }).toString()}` }])
+    expect(users[2]!.attachments).toEqual([{ name: 'dog.jpg', kind: 'image' }])
+  })
 
   it('adds, toggles and removes canonical reactions and reads them on reconnect', async () => {
     let reactions: { author: string; emoji: string }[] = []

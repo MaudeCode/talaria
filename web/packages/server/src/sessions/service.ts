@@ -37,7 +37,7 @@ import { sessionFindMatches } from './find.js'
 import { unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
-import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutputRows, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withoutRunningTurnOutput, type ToolResultView } from './merge.js'
+import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutputRows, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, type ToolResultView } from './merge.js'
 import { withBackgroundUpdates } from './background-updates.js'
 import { withResultFocusPaths } from './tool-display.js'
 import { inheritedTalariaActivities, pruneTalariaActivities, recordTalariaActivity, talariaActivity, withTalariaActivities } from './talaria-activities.js'
@@ -50,7 +50,7 @@ import { redactString, redactText } from '../redact.js'
 import { workspaceDisplayName, type WorkspaceEntry, type WorkspaceRegistry } from '../workspace/workspaces.js'
 import { buildShareSnapshot, SHARE_MATERIALIZE_MAX_BYTES, shareAllowedRoots, shareAttachmentDir, shareEmbeddable, shareMediaPaths, ShareOwnedElsewhere, type SameConversation, type ShareStore } from './shares.js'
 import { attachmentKey, attachmentPrefix, blobKeyForPath, type BlobStore } from './storage/blobs.js'
-import { isHostMediaCacheFile, mediaAccessFor, mediaAccessResolver, resolveMediaAccess, mediaRefTarget, type MediaAccessBase } from '../workspace/media.js'
+import { isHostMediaCacheFile, mediaAccessFor, mediaAccessResolver, resolveMediaAccess, mediaRefTarget, type MediaAccessBase, type MediaGrantSession } from '../workspace/media.js'
 import { meshyDirectives, parseFileLinkDestination, projectMediaRefs, type MediaProjection, type MediaRefResolver, type MeshyDirective } from '../workspace/media-refs.js'
 import { isWithin } from '../workspace/paths.js'
 import { withSceneRowDiagramPreviews, withTranscriptDiagramPreviews } from './display-diagrams.js'
@@ -401,7 +401,7 @@ export class SessionService {
    * TAL-186: rewrites a session's media references to their URLs. A local path is rewritten only when `/api/media`
    * serves it for this session, under the same resolution, so every rewritten reference loads.
    */
-  async mediaProjector(s: Session): Promise<((text: string) => MediaProjection | null) & { localMedia: MediaRefResolver['localMedia'] }> {
+  async mediaProjector(s: MediaGrantSession & Pick<Session, 'profile' | 'workspace'>): Promise<((text: string) => MediaProjection | null) & { localMedia: MediaRefResolver['localMedia'] }> {
     const media = this.deps.media
     // TAL-2205: the viewer's authority, as `/api/media` applies it; a visible session is in the viewer's profile.
     const serverOwner = media ? await media.serverOwner() : false
@@ -1660,7 +1660,7 @@ export class SessionService {
       // whole transcript so every page carries the same values; only the page is then clipped and redacted.
       msgs = this.foreignMessages(read.rows, synth, await this.deps.showReasoning?.(synth.profile) ?? true, { running })
       const [rows, start] = messageWindowForDisplay(msgs, msgLimit, msgBefore)
-      page = withDisplayText(msgLimit === null ? rows as Message[] : messagesForLimitedPayload(rows))
+      page = withUserImageNotes(withDisplayText(msgLimit === null ? rows as Message[] : messagesForLimitedPayload(rows)), (await this.mediaProjector(synth)).localMedia)
       offset = start
     }
     const count = loadMessages ? msgs.length : summary?.count ?? 0
