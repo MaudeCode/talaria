@@ -1,7 +1,8 @@
 """``goals.*``: Hermes persistent session goals (ported from api/goals.py).
 
-The server passes the session's ``profile_home``, its workspace and the configured
-turn budget; the sidecar never reads WebUI settings itself. ``/goal`` parses through
+The server passes the session's ``profile_home``, its workspace and, when ``goals.max_turns``
+is configured, the turn budget; otherwise the Agent's own ``DEFAULT_MAX_TURNS`` applies (TAL-3207).
+The sidecar never reads WebUI settings itself. ``/goal`` parses through
 the Agent's own ``dispatch_goal_command``, like its CLI, gateway and TUI.
 """
 
@@ -32,13 +33,13 @@ def _native():
 class _Manager:
     """Native GoalManager scoped to one profile home and the session's workspace, where its gates run."""
 
-    def __init__(self, session_id: str, profile_home: Path, default_max_turns: int, workspace: str | None = None):
+    def __init__(self, session_id: str, profile_home: Path, default_max_turns: int | None, workspace: str | None = None):
         _, default, GoalManager, _, _ = _native()
         self.session_id = session_id
         self.profile_home = profile_home
         self.workspace = workspace
         with scoped_home(profile_home):
-            self._manager = GoalManager(session_id=session_id, default_max_turns=int(default_max_turns or default or 20))
+            self._manager = GoalManager(session_id=session_id, default_max_turns=int(default_max_turns or default))
 
     def scoped(self, func, *args, **kwargs):
         with scoped_home(self.profile_home), session_workspace(self.workspace):
@@ -147,8 +148,7 @@ def _inactive(reason: str, status=None) -> dict:
 
 def _manager_from(params: dict) -> _Manager:
     session_id = required_text(params, "session_id")
-    max_turns = params.get("default_max_turns") or 20
-    return _Manager(session_id, profile_home_param(params), int(max_turns), str(params.get("workspace") or "") or None)
+    return _Manager(session_id, profile_home_param(params), params.get("default_max_turns"), str(params.get("workspace") or "") or None)
 
 
 _GATE_REFUSAL = "Gate commands must be added by the server owner from the chat composer."

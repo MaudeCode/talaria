@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { chatServiceTier, coerceReasoningEffort, dict, effectiveReasoningEffort, type Config, type ServiceTier } from '../config/agent-config.js'
+import { chatServiceTier, coerceReasoningEffort, dict, effectiveReasoningEffort, positiveInt, type Config, type ServiceTier } from '../config/agent-config.js'
 import type { Session } from './session.js'
 import { BACKGROUND_TURN_PROMPT } from './background-updates.js'
 import { VALID_REASONING_EFFORTS } from '../providers/tables.js'
@@ -43,12 +43,6 @@ export const VOICE_TURN_WORK_PROMPT = `Talk mode work:
 - Hand anything longer to background_start right away: shell commands that take a while, builds, tests, scripts, file edits, multi-step research, and delegated tasks. Call background_start with a self-contained prompt, because the task cannot see this conversation.
 - After calling background_start, say in one short sentence that it is running in the background, then end your turn. Do not run more tools, wait for it, or poll it; its result comes back to this chat on its own.
 ${MASKED_SECRET_NOTE}`
-
-function positiveInt(raw: unknown): number | null {
-  if (raw === null || raw === undefined) return null
-  const n = typeof raw === 'number' ? Math.trunc(raw) : Number.parseInt(str(raw), 10)
-  return Number.isFinite(n) && n > 0 ? n : null
-}
 
 /** Python `_process_wakeup_max_iterations`: automatic wakeup turns get a separate bounded tool-call budget. */
 export function processWakeupMaxIterations(configured: number | null, source: string, env: Record<string, string | undefined>): number | null {

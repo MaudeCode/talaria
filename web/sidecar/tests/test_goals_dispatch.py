@@ -6,11 +6,12 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
 import time
 
 import pytest
 
-from conftest import SidecarProcess, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
 
 pytestmark = requires_agent
 
@@ -130,3 +131,10 @@ def test_kickoff_carries_the_completion_contract(goal):
     goal("pause")
     assert goal("resume")["kickoff_prompt"].count(block) == 1
     assert goal("ship the release notes")["kickoff_prompt"] == "ship the release notes"
+
+
+def test_goal_without_a_configured_budget_uses_the_agents_default(goal, hermes_home):
+    """TAL-3207: with no ``default_max_turns`` the goal gets the loaded Agent's own ``DEFAULT_MAX_TURNS`` (250 from v1.0.4)."""
+    read = "import sys; sys.path.insert(0, sys.argv[1]); from hermes_cli.goals import DEFAULT_MAX_TURNS; print(DEFAULT_MAX_TURNS)"
+    agent_default = int(subprocess.run([AGENT_PYTHON, "-c", read, str(AGENT_DIR)], env=isolated_env(hermes_home), capture_output=True, text=True, check=True).stdout)
+    assert goal("ship the release notes")["goal"]["max_turns"] == agent_default
