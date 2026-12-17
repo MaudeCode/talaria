@@ -28,6 +28,21 @@ def test_a_live_list_is_not(monkeypatch):
     assert providers.model_ids('anthropic', force_refresh=False) == (['claude-fable-5.1'], False)
 
 
+def test_a_forced_refresh_revalidates_the_agent_catalog_once_and_tolerates_its_failure(monkeypatch):
+    install_models(monkeypatch, lambda curated: ['claude-fable-5.1'])
+    calls = []
+
+    def refresh_catalogs():
+        calls.append(1)
+        raise OSError('manifest unreachable')
+
+    fake_module(monkeypatch, 'hermes_cli.model_catalog', refresh_catalogs=refresh_catalogs)
+    assert providers.model_ids('anthropic', force_refresh=False) == (['claude-fable-5.1'], False)
+    assert calls == []
+    assert providers.model_ids('anthropic', force_refresh=True) == (['claude-fable-5.1'], False)
+    assert calls == [1]
+
+
 def test_native_plan_metadata_is_bounded_to_the_selected_provider(monkeypatch):
     fixture = json.loads((Path(__file__).parents[3] / 'contracts/fixtures/plan-allowance.json').read_text())
     install_plan_inventory(monkeypatch, [

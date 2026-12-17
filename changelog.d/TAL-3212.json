@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Refreshing a provider's model list now also picks up models the Agent's model catalog has added since it was last fetched.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
