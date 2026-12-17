@@ -1954,7 +1954,14 @@ const PROVIDER_ISSUED_REASONING_KEYS = new Set(['reasoning_details', 'codex_reas
 const OOB_USER_MESSAGE_BLOCK_RE = /\[OUT-OF-BAND\s+USER\s+MESSAGE(?:\s*(?:—|-)\s*[\s\S]*?)?\]\s*?[\s\S]*?\[\/OUT-OF-BAND\s+USER\s+MESSAGE\]/gi
 const OOB_DELIVERY_RE = /^\s*\[OUT-OF-BAND\s+USER\s+MESSAGE[^\]]*\]\s*([\s\S]*?)\s*\[\/OUT-OF-BAND\s+USER\s+MESSAGE\]\s*$/i
 
-const OOB_MARKER_RE = /\[OUT-OF-BAND\s+USER\s+MESSAGE[^\]]*\]\s*([\s\S]*?)\s*\[\/OUT-OF-BAND\s+USER\s+MESSAGE\]/i
+/** Agent `steer_marker_text`: the words inside the first steer marker in `text`, else null. One forward scan. */
+function steerMarkerText(text: unknown): string | null {
+  if (typeof text !== 'string') return null
+  const lead = text.indexOf('[OUT-OF-BAND USER MESSAGE')
+  const open = lead < 0 ? -1 : text.indexOf(']', lead)
+  const end = open < 0 ? -1 : text.indexOf('[/OUT-OF-BAND USER MESSAGE]', open)
+  return end < 0 ? null : text.slice(open + 1, end).trim() || null
+}
 
 /**
  * The Agent's own record of a steer it delivered (`display_kind: 'steer'`, an out-of-band block): its text, else null.
@@ -1967,8 +1974,7 @@ export function agentSteerText(m: Message): string | null {
   const inner = OOB_DELIVERY_RE.exec(content)?.[1]
   if (inner !== undefined) return inner.trim()
   if (m.display_kind !== 'steer') return null
-  const marked = (text: unknown): string | null => typeof text === 'string' ? OOB_MARKER_RE.exec(text)?.[1]?.trim() || null : null
-  return marked(content) ?? marked(m.api_content) ?? content.trim()
+  return steerMarkerText(content) ?? steerMarkerText(m.api_content) ?? content.trim()
 }
 
 /** The Agent's `api_content` replay sidecar: the exact bytes a user/assistant row was sent as, else undefined. */
