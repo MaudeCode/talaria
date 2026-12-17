@@ -176580,6 +176580,12 @@
                     },
                     "notification_controls_supported": {
                       "type": "boolean"
+                    },
+                    "reasoning_effort_options": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [

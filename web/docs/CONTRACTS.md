@@ -280,6 +280,20 @@ unsealed git checkouts sync `update.installs.<sha16>.channel` in root
 (bumping `SIDECAR_RPC_VERSION` to 119), falling back cleanly on older Agents
 without `update_channel`.
 
+Persistent reasoning effort (TAL-3247): `persistent` is in the shared effort
+vocabulary (`ReasoningEffortSchema`, `VALID_REASONING_EFFORTS`) as a route-gated
+level, never on the coercion ladder. Sidecar RPC `models.reasoning_efforts`
+accepts an optional `base_url`, narrows levels with
+`hermes_cli.reasoning_persistent.filter_persistent` when available, and returns
+optional `persistent_rejection` (bumping `SIDECAR_RPC_VERSION` to 122). Chat,
+profile, owner, and auxiliary reasoning writes accept `persistent` only where
+the route's `supported_efforts` include it and otherwise answer 400 with the
+Agent's `persistent_rejection` text (or an equivalent server fallback on older
+Agents); a saved `persistent` on an incapable route resolves to `''` (provider
+default). `GET /api/crons` exposes server-owned `reasoning_effort_options` for
+the scheduled-task editor (absent on older servers). Shared example:
+`contracts/fixtures/reasoning-scope.json`.
+
 ## PR checklist
 
 Before opening or updating a PR, verify the body against the root PR template

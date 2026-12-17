@@ -3438,6 +3438,12 @@ describe('catalog helpers', () => {
     expect(coerceReasoningEffort('max', [], 'anthropic')).toBe('max')
     expect(coerceReasoningEffort('high', [], 'custom')).toBe('high')
     expect(coerceReasoningEffort('max', [])).toBe('xhigh')
+    // TAL-3247: persistent is route-gated, never coerced onto xhigh or another level.
+    expect(coerceReasoningEffort('persistent', ['low', 'medium', 'high', 'persistent'])).toBe('persistent')
+    expect(coerceReasoningEffort('persistent', ['low', 'medium', 'high'])).toBe('')
+    expect(coerceReasoningEffort('persistent', [], 'custom')).toBe('')
+    expect(coerceReasoningEffort('persistent', [], 'openai')).toBe('')
+    expect(coerceReasoningEffort('ultra', ['low', 'medium', 'high', 'persistent'])).toBe('high')
     expect(splitProviderModel('@anthropic:claude-x', null)).toEqual(['claude-x', 'anthropic'])
   })
 })

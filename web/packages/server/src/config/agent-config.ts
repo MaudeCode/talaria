@@ -857,7 +857,17 @@ export function discussionLimits(config: Config): DiscussionLimits {
 
 export interface ReasoningStatus { show_reasoning: boolean; reasoning_effort: string; supported_efforts: string[]; effort_options: string[]; supports_reasoning_effort: boolean; supports_thinking_toggle: boolean; supports_session_scope: boolean }
 
+export const PERSISTENT_REASONING_EFFORT = 'persistent'
+
+export interface RouteEfforts { efforts: string[]; persistent_rejection?: string | null | undefined }
+
 export type EffortsResolver = (model: string, provider: string, baseUrl: string) => Promise<string[]>
+
+/** TAL-3247: Agent's refusal text when `persistent` is picked on an incapable route, with a server fallback for older Agents without `hermes_cli.reasoning_persistent`. */
+export const persistentRejectionMessage = (model: string, agentMessage?: string | null): string => {
+  const msg = str(agentMessage).trim()
+  return msg || `Persistent reasoning is only available for GPT-6.3 Astra on OpenAI or ChatGPT/Codex routes (current model: ${str(model).trim() || 'unknown'}).`
+}
 
 /** Python `_KNOWN_REASONING_PROVIDERS`: providers whose models take supra-`xhigh` levels even when unresolved. */
 const KNOWN_REASONING_PROVIDERS = new Set(['anthropic', 'claude', 'anthropic-claude', 'openai', 'openai-api', 'openai-codex', 'azure', 'azure-openai', 'azure-foundry', 'bedrock', 'aws-bedrock', 'vertex', 'google-vertex', 'gemini', 'google', 'google-gemini', 'deepseek', 'x-ai', 'xai', 'grok', 'copilot', 'github-copilot', 'openrouter'])
@@ -865,7 +875,8 @@ const KNOWN_REASONING_PROVIDERS = new Set(['anthropic', 'claude', 'anthropic-cla
 /**
  * Python `coerce_reasoning_effort_for_model` (ceiling ladder, `none` passthrough). With no resolved capability list a
  * `max`/`ultra` level degrades to `xhigh` unless the provider is known reasoning-capable, so an unknown or custom
- * endpoint never receives a supra-ceiling level.
+ * endpoint never receives a supra-ceiling level. TAL-3247: `persistent` is route-gated (not on the ladder), so it is
+ * kept only when `supported` lists it and otherwise resolves to the provider default (`''`).
  */
 export function coerceReasoningEffort(effort: string, supported: string[], provider = ''): string {
   const raw = effort.trim().toLowerCase()
@@ -873,14 +884,14 @@ export function coerceReasoningEffort(effort: string, supported: string[], provi
   if (raw === 'none') return 'none'
   if (!(VALID_REASONING_EFFORTS as readonly string[]).includes(raw)) return ''
   const levels = supported.filter((e) => e !== 'none')
+  if (raw === PERSISTENT_REASONING_EFFORT) return levels.includes(PERSISTENT_REASONING_EFFORT) ? PERSISTENT_REASONING_EFFORT : ''
+  const ladder = (VALID_REASONING_EFFORTS as readonly string[]).filter((e) => e !== PERSISTENT_REASONING_EFFORT)
   if (!levels.length) {
-    const ladder = VALID_REASONING_EFFORTS as readonly string[]
     const supra = ladder.slice(ladder.indexOf('xhigh') + 1)
     if (supra.includes(raw) && !KNOWN_REASONING_PROVIDERS.has(resolveProviderAlias(provider))) return 'xhigh'
     return raw
   }
   if (levels.includes(raw)) return raw
-  const ladder = VALID_REASONING_EFFORTS as readonly string[]
   for (let i = ladder.indexOf(raw) - 1; i >= 0; i -= 1) {
     const level = ladder[i]
     if (level && levels.includes(level)) return level
@@ -947,16 +958,23 @@ export function profileReasoningEffort(config: Config): string {
   return validReasoningEffort(raw) ? raw : ''
 }
 
-export async function reasoningStatus(config: Config, resolve: EffortsResolver, opts: { model?: string | null; provider?: string | null; baseUrl?: string | null; effort?: string | null } = {}): Promise<ReasoningStatus> {
+/** Shared route resolution for reasoning capability checks, including the effective endpoint URL (TAL-3247). */
+export function resolvedReasoningRoute(config: Config, opts: { model?: string | null; provider?: string | null; baseUrl?: string | null } = {}): { model: string; provider: string; baseUrl: string } {
   let model = str(opts.model).trim()
   let provider = str(opts.provider).trim()
   let baseUrl = str(opts.baseUrl).trim()
   if (!model) {
     const m = modelSection(config)
-    model = str(m.default).trim()
+    model = str(m.default ?? m.name).trim()
     if (!provider && m.provider) provider = str(m.provider).trim()
     if (!baseUrl && m.base_url) baseUrl = str(m.base_url).trim()
   }
+  if (!baseUrl && provider) baseUrl = modelBaseUrl(config, provider)
+  return { model, provider, baseUrl }
+}
+
+export async function reasoningStatus(config: Config, resolve: EffortsResolver, opts: { model?: string | null; provider?: string | null; baseUrl?: string | null; effort?: string | null } = {}): Promise<ReasoningStatus> {
+  const { model, provider, baseUrl } = resolvedReasoningRoute(config, opts)
   const supported = model ? await resolve(model, provider, baseUrl) : []
   const effort = coerceReasoningEffort(effectiveReasoningEffort(config, opts.effort ?? null), supported, provider)
   return {
@@ -1121,7 +1139,7 @@ function auxTaskPayload(slot: AuxSlot, entry: unknown, reasoning: AuxReasoning |
 // ── auxiliary reasoning (TAL-1285) ────────────────────────────────────
 
 /** The levels the Agent offers for a model on a provider; null when it could not say. */
-export type AuxEfforts = (model: string, provider: string, baseUrl: string) => Promise<string[] | null>
+export type AuxEfforts = (model: string, provider: string, baseUrl: string) => Promise<RouteEfforts | null>
 export interface AuxReasoning { saved: string | null; effective: string | null; inherited: boolean; default_source: 'provider' | 'parent'; options: string[]; unavailable: 'slot' | 'model' | 'agent' | null }
 
 const defaultSource = (task: string): AuxReasoning['default_source'] => (task === DELEGATION_TASK ? 'parent' : 'provider')
@@ -1138,7 +1156,11 @@ const auxiliarySlotForRoute = (slot: AuxSlot, entry: Dict): AuxSlot => isAutoRou
  * the Agent resolved it before the write.
  */
 function effortRoute(config: Config, slot: AuxSlot): { provider: string; model: string; base_url: string } {
-  const pick = (route: Dict) => ({ provider: str(route.provider).trim(), model: str(route.model).trim(), base_url: str(route.base_url).trim() })
+  const pick = (route: Dict) => {
+    const provider = str(route.provider).trim()
+    const base_url = str(route.base_url).trim() || (provider && provider !== 'auto' ? modelBaseUrl(config, provider) : '')
+    return { provider, model: str(route.model).trim(), base_url }
+  }
   const entry = auxEntry(config, slot.key)
   if (!isAutoRoute(entry)) return pick(entry)
   if (slot.effective && !isAutoRoute(slot.effective)) return pick(slot.effective)
@@ -1148,26 +1170,30 @@ function effortRoute(config: Config, slot: AuxSlot): { provider: string; model: 
   return pick({ provider: main.provider, model: main.default ?? main.name, base_url: main.base_url })
 }
 
+type AuxEffortCapability = Pick<AuxReasoning, 'options' | 'unavailable'> & { persistentRejection?: string | null | undefined }
+
 /** What a slot may save: the Agent's levels for its route plus `none`, or why it may save nothing. Unknown fails closed. */
-async function effortOptions(config: Config, slot: AuxSlot, resolve: AuxEfforts): Promise<Pick<AuxReasoning, 'options' | 'unavailable'>> {
+async function effortOptions(config: Config, slot: AuxSlot, resolve: AuxEfforts): Promise<AuxEffortCapability> {
   if (slot.takes_reasoning === false) return { options: [], unavailable: 'slot' }
   if (slot.takes_reasoning !== true) return { options: [], unavailable: 'agent' }
   const route = effortRoute(config, slot)
   if (!route.model) return { options: [], unavailable: 'model' }
-  const efforts = await resolve(route.model, route.provider === 'auto' ? '' : route.provider, route.base_url)
-  if (efforts === null) return { options: [], unavailable: 'agent' }
-  const levels = [...new Set(efforts.map((e) => e.trim().toLowerCase()).filter((e) => e && e !== 'none'))]
-  return levels.length ? { options: [...levels, 'none'], unavailable: null } : { options: [], unavailable: 'model' }
+  const result = await resolve(route.model, route.provider === 'auto' ? '' : route.provider, route.base_url)
+  if (result === null) return { options: [], unavailable: 'agent' }
+  const levels = [...new Set(result.efforts.map((e) => e.trim().toLowerCase()).filter((e) => e && e !== 'none'))]
+  return levels.length
+    ? { options: [...levels, 'none'], unavailable: null, persistentRejection: result.persistent_rejection }
+    : { options: [], unavailable: 'model', persistentRejection: result.persistent_rejection }
 }
 
-function auxiliaryReasoningState(slot: AuxSlot, entry: Dict, capability: Pick<AuxReasoning, 'options' | 'unavailable'>): AuxReasoning {
+function auxiliaryReasoningState(slot: AuxSlot, entry: Dict, capability: AuxEffortCapability): AuxReasoning {
   const saved = savedEffort(entry)
-  return { saved, effective: slot.reasoning_effort, inherited: saved === null, default_source: defaultSource(slot.key), ...capability }
+  return { saved, effective: slot.reasoning_effort, inherited: saved === null, default_source: defaultSource(slot.key), options: capability.options, unavailable: capability.unavailable }
 }
 
 /** Every slot's reasoning control, reading each distinct route's capability once. */
 export async function auxiliaryReasoning(config: Config, slots: AuxSlot[], resolve: AuxEfforts): Promise<Map<string, AuxReasoning>> {
-  const reads = new Map<string, Promise<string[] | null>>()
+  const reads = new Map<string, Promise<RouteEfforts | null>>()
   const once: AuxEfforts = (model, provider, baseUrl) => {
     const key = [model, provider, baseUrl].join('\0')
     const read = reads.get(key) ?? resolve(model, provider, baseUrl)
@@ -1192,7 +1218,7 @@ async function applyAuxEffort(config: Config, slot: AuxSlot, requested: string |
     Reflect.deleteProperty(auxEntry(config, slot.key), 'reasoning_effort')
     return
   }
-  const { options, unavailable } = await effortOptions(config, slot, resolve)
+  const { options, unavailable, persistentRejection } = await effortOptions(config, slot, resolve)
   const block = (): Dict => {
     if (slot.key === DELEGATION_TASK) return (config.delegation = auxEntry(config, slot.key))
     const aux = (config.auxiliary = dict(config.auxiliary))
@@ -1206,6 +1232,9 @@ async function applyAuxEffort(config: Config, slot: AuxSlot, requested: string |
     return
   }
   if (!options.includes(requested)) {
+    if (requested === PERSISTENT_REASONING_EFFORT && unavailable !== 'slot' && unavailable !== 'agent') {
+      throw new Error(persistentRejectionMessage(effortRoute(config, slot).model, persistentRejection))
+    }
     throw new Error(unavailable ? `${slot.label} cannot use a reasoning effort here` : `Reasoning effort '${requested}' is not supported for ${slot.label}. Valid: ${options.join(', ')}`)
   }
   block().reasoning_effort = requested

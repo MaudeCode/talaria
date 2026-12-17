@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Accept and label the Persistent reasoning effort on routes that offer it, and load scheduled-task effort choices from the server.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

@@ -2426,6 +2426,7 @@
 	"reasoning_level_medium": "Medium",
 	"reasoning_level_minimal": "Minimal",
 	"reasoning_level_none": "None",
+	"reasoning_level_persistent": "Persistent",
 	"reasoning_level_ultra": "Ultra",
 	"reasoning_level_xhigh": "Extra high",
 	"reconnect_active": "A response is still being generated. Reload when ready?",

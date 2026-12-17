@@ -104,6 +104,28 @@ describe('a canonical owner chat\'s own reasoning level (TAL-1319)', () => {
     expect(calls('mutate')).toEqual([])
   })
 
+  it('accepts persistent when the owner route offers it and refuses it with persistent_rejection otherwise (TAL-3247)', async () => {
+    const refusalText = 'Persistent reasoning is only available for GPT-6.3 Astra on OpenAI or ChatGPT/Codex routes (current model: native-model).'
+    sidecar.respond('models.reasoning_efforts', () => ({ efforts: ['low', 'medium', 'high'], supports_reasoning: true, persistent_rejection: refusalText }))
+    owner(() => attached(owned(fixtures.pinned.info)))
+    const refused = await post('/api/chat/owner-action', { ...request('set'), payload: { effort: 'persistent' } })
+    expect(refused.status).toBe(400)
+    expect(await refused.text()).toContain(refusalText)
+    expect(calls('mutate')).toEqual([])
+
+    sidecar.respond('models.reasoning_efforts', () => ({ efforts: ['low', 'medium', 'high', 'persistent'], supports_reasoning: true, persistent_rejection: null }))
+    let snap = owned({ model: 'gpt-6.3-astra', provider: 'openai-codex', reasoning_effort: 'high', reasoning_effort_wire: 'high' })
+    owner((params) => {
+      if (params.action !== 'mutate') return attached(snap)
+      snap = owned({ model: 'gpt-6.3-astra', provider: 'openai-codex', reasoning_effort: 'persistent', reasoning_effort_wire: 'persistent' }, { revision: 3 })
+      return { ...attached(snap), receipt: { operation: 'reasoning', effort: 'persistent', revision: 3 } }
+    })
+    const accepted = await post('/api/chat/owner-action', { ...request('set'), payload: { effort: 'persistent' } })
+    expect(accepted.status, await accepted.clone().text()).toBe(200)
+    expect(await accepted.json()).toMatchObject({ session: { owner_attachment: { reasoning_control: { reasoning_effort: 'persistent' } } } })
+    expect(calls('mutate')).toEqual([expect.objectContaining({ operation: 'reasoning', payload: { effort: 'persistent' } })])
+  })
+
   it('a refusing receipt is an error, not an applied change', async () => {
     owner((params) => ({ ...attached(owned(fixtures.pinned.info)), receipt: params.action === 'mutate' ? { operation: 'reasoning', status: 'refused', reason: 'reasoning_resolution_failed' } : null }))
     expect((await post('/api/chat/owner-action', request('set'))).status).toBe(409)

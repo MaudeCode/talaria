@@ -876,4 +876,20 @@ describe('TasksPage', () => {
     expect(screen.queryByRole('button', { name: 'Start from a blueprint' })).toBeNull()
   })
 
+  it('loads scheduled-task reasoning effort choices from the server field and labels Persistent (TAL-3247)', async () => {
+    vi.mocked(api.fetchCrons).mockResolvedValue({ ...cronList([feed]), reasoning_effort_options: ['none', 'low', 'high', 'persistent'] })
+    qc = testQueryClient()
+    render(<Page />)
+    await userEvent.click(await within(screen.getByTestId('main')).findByRole('button', { name: /new job/i }))
+    const form = within(await screen.findByRole('form', { name: /new job/i }))
+    await userEvent.click(form.getByText(/^advanced$/i))
+    await userEvent.click(form.getByRole('combobox', { name: /^reasoning effort$/i }))
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Default (follow config)', 'None', 'Low', 'High', 'Persistent'])
+    await userEvent.click(screen.getByRole('option', { name: 'Persistent' }))
+    await userEvent.type(form.getByLabelText(/^schedule$/i), '0 9 * * *')
+    await userEvent.type(form.getByLabelText(/^prompt$/i), 'Run check')
+    await userEvent.click(form.getByRole('button', { name: /^save$/i }))
+    await waitFor(() => expect(api.cronAction).toHaveBeenCalledWith('create', expect.objectContaining({ reasoning_effort: 'persistent' })))
+  })
+
 })

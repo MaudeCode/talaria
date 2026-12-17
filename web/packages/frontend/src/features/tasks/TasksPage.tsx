@@ -36,6 +36,7 @@ import { runNowRefusal, statusLabel } from './automationStatus'
 import { usePromptQueues, queueSelection } from './PromptQueue'
 import type { CronCompletionNotice, PromptQueueRun } from '@maudecode/talaria-web-contracts'
 import { JobForm, type EditorMode } from './JobForm'
+import { reasoningLevelLabel } from '../composer/chips'
 import { useResourceEffects, useResourceMutation, withCreated, withEffects, type ResourceEffect } from '../sessions/useResourceMutation'
 import { getStreamContext, useStreamContext } from '../../stream/connection'
 import { noticeKey, noticeReadKey, useMarkNotificationRead } from '../notifications/notificationRead'
@@ -180,6 +181,7 @@ export function useTasksWorkbench(selectedId: string | null, onSelect: (id: stri
         job={editor.job}
         jobs={jobs}
         wrapResponseSupported={crons.data?.wrap_response_supported === true}
+        reasoningEffortOptions={crons.data?.reasoning_effort_options}
         onCancel={() => setEditor(null)}
         onSubmitted={(id) => { setEditor(null); if (id) onSelect(id) }}
         onCreated={(id) => { if (id && context === getStreamContext()) onSelect(id) }}
@@ -466,7 +468,7 @@ function TaskDetail({ job, jobs, starting, unwritable, back, jobActions, onActio
               {job.monitor && <Row label={m.cron_monitor_label()}><code>{job.monitor}</code></Row>}
               {!isScript && <Row label={m.cron_continuity_label()}>{job.continuity ? m.cron_toast_notifications_enabled() : m.cron_toast_notifications_disabled()}</Row>}
               {contextFrom.length > 0 && <Row label={m.cron_context_from_label()}>{contextFrom.join(', ')}</Row>}
-              {job.reasoning_effort && <Row label={m.cron_reasoning_effort_label()}>{job.reasoning_effort}</Row>}
+              {job.reasoning_effort && <Row label={m.cron_reasoning_effort_label()}>{reasoningLevelLabel(job.reasoning_effort)}</Row>}
               <Row label={m.cron_notify_on_success_label()}>{job.notify_on_success === false ? m.cron_toast_notifications_disabled() : m.cron_toast_notifications_enabled()}</Row>
               <Row label={m.cron_notify_on_failure_label()}>{job.notify_on_failure === false ? m.cron_toast_notifications_disabled() : m.cron_toast_notifications_enabled()}</Row>
               <Row label={m.cron_toast_notifications_label()}>{job.toast_notifications === false ? m.cron_toast_notifications_disabled() : m.cron_toast_notifications_enabled()}</Row>

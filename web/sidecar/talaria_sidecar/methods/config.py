@@ -691,9 +691,11 @@ def env_write(home: Path, updates, *, dry_run: bool = False, lifecycle: bool = F
     }
 
 
-def reasoning_efforts(model: str, provider: str) -> dict:
+def reasoning_efforts(model: str, provider: str, base_url: str = "") -> dict:
     """Levels the Agent would offer for ``model`` on ``provider`` (``hermes_cli.main_provider_setup``), trimmed,
-    lowercased, non-empty and unique in the Agent's order (TAL-2506): every caller ships this list as is."""
+    lowercased, non-empty and unique in the Agent's order (TAL-2506): every caller ships this list as is.
+    TAL-3247: when the Agent ships ``hermes_cli.reasoning_persistent``, narrows with ``filter_persistent`` using
+    ``base_url`` and reports ``persistent_rejection`` when the route cannot take ``persistent``."""
     efforts: list[str] | None = None
     supports_reasoning: bool | None = None
     try:
@@ -710,8 +712,23 @@ def reasoning_efforts(model: str, provider: str) -> dict:
             supports_reasoning = bool(getattr(meta, "supports_reasoning", False))
     except Exception:  # noqa: BLE001
         pass
-    levels = dict.fromkeys(level for level in (str(e).strip().lower() for e in (efforts or [])) if level)
-    return {"efforts": list(levels), "supports_reasoning": supports_reasoning}
+    levels = list(dict.fromkeys(level for level in (str(e).strip().lower() for e in (efforts or [])) if level))
+    rejection: str | None = None
+    try:
+        from hermes_cli.reasoning_persistent import filter_persistent, persistent_rejection
+    except ImportError:
+        pass
+    else:
+        url = base_url.strip() or None
+        try:
+            if levels:
+                levels = list(filter_persistent(levels, provider, model, base_url=url))
+            if "persistent" not in levels:
+                rejection = persistent_rejection("persistent", provider, model, base_url=url)
+        except Exception:  # noqa: BLE001
+            log.debug("reasoning_persistent check(%r, %r, %r) failed", provider, model, url, exc_info=True)
+            levels = [level for level in levels if level != "persistent"]
+    return {"efforts": levels, "supports_reasoning": supports_reasoning, "persistent_rejection": rejection}
 
 
 def personalities(config) -> list[dict]:
@@ -809,7 +826,11 @@ def register(registry) -> None:
 
     @registry.method("models.reasoning_efforts", scoped=True)
     def efforts(ctx: CallContext, params: dict) -> dict:
-        return reasoning_efforts(str(params.get("model") or ""), str(params.get("provider") or ""))
+        return reasoning_efforts(
+            str(params.get("model") or ""),
+            str(params.get("provider") or ""),
+            str(params.get("base_url") or ""),
+        )
 
     @registry.method("personalities.list")
     def personalities_(ctx: CallContext, params: dict) -> dict:

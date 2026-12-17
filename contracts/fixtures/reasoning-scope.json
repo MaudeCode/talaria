@@ -82,5 +82,40 @@
       "error": "This speed is not available for the conversation's model",
       "code": "speed_unsupported"
     }
+  },
+  "persistent": {
+    "write": {
+      "session_id": "direct-chat",
+      "effort": "persistent"
+    },
+    "status": {
+      "reasoning_effort": "persistent",
+      "supported_efforts": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra",
+        "persistent"
+      ],
+      "effort_options": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra",
+        "persistent"
+      ],
+      "supports_reasoning_effort": true,
+      "supports_thinking_toggle": true,
+      "supports_session_scope": true
+    },
+    "refusal": {
+      "error": "Persistent reasoning is only available for GPT-6.3 Astra on OpenAI or ChatGPT/Codex routes (current model: claude-sonnet-4-6)."
+    }
   }
 }
