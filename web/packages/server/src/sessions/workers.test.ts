@@ -1589,11 +1589,15 @@ describe('run-journal retention sweep', () => {
 })
 
 describe('MCP health prober', () => {
+  /** The JSON-RPC method of a probe request, or its HTTP method when it has no body. */
+  const rpcOf = (init?: RequestInit) => typeof init?.body === 'string' ? str((JSON.parse(init.body) as Record<string, unknown>).method) : init?.method ?? 'GET'
+  /** A legacy peer rejects `server/discover` as the MCP SDKs' handshake-only servers do, and answers everything else with `body`. */
   const fetchFor = (status: number, body: unknown, headers: Record<string, string> = {}) => {
     const calls: { method: string; headers: Record<string, string> }[] = []
     const f: typeof fetch = (input, init) => {
-      calls.push({ method: init?.method ?? 'GET', headers: Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v])) })
+      calls.push({ method: rpcOf(init), headers: Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v])) })
       if (typeof input !== 'string') throw new Error('string url expected')
+      if (rpcOf(init) === 'server/discover') return Promise.resolve(new Response('Bad Request: Server not initialized', { status: 400 }))
       return Promise.resolve(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers }))
     }
     return { f, calls }
@@ -1602,8 +1606,8 @@ describe('MCP health prober', () => {
   it('classifies initialize replies, auth failures, protocol mismatches, and stdio commands', async () => {
     const ok = fetchFor(200, { jsonrpc: '2.0', id: 'hermes-webui-health', result: { protocolVersion: '2025-06-18', capabilities: {} } }, { 'Mcp-Session-Id': 'sess-1' })
     expect(await probeServer({ url: 'https://mcp.example/mcp', headers: { Authorization: 'Bearer t' } }, ok.f)).toEqual(['healthy', 'HTTP 200'])
-    expect(ok.calls.map((c) => c.method)).toEqual(['POST', 'DELETE'])
-    expect(ok.calls[1]?.headers).toMatchObject({ 'mcp-session-id': 'sess-1', 'mcp-protocol-version': '2025-06-18', authorization: 'Bearer t' })
+    expect(ok.calls.map((c) => c.method)).toEqual(['server/discover', 'initialize', 'DELETE'])
+    expect(ok.calls[2]?.headers).toMatchObject({ 'mcp-session-id': 'sess-1', 'mcp-protocol-version': '2025-06-18', authorization: 'Bearer t' })
     const sse = fetchFor(200, 'event: message\ndata: {"jsonrpc":"2.0","id":"hermes-webui-health","result":{"protocolVersion":"2025-03-26"}}\n\n')
     expect(await probeServer({ url: 'https://mcp.example/mcp' }, sse.f)).toEqual(['healthy', 'HTTP 200'])
     expect(await probeServer({ url: 'https://mcp.example/mcp' }, fetchFor(401, '').f)).toEqual(['needs_auth', 'HTTP 401'])
@@ -1617,6 +1621,40 @@ describe('MCP health prober', () => {
     expect(configFingerprint({ b: 1, a: [2] })).toBe(configFingerprint({ a: [2], b: 1 }))
   })
 
+  describe('protocol negotiation (TAL-2933)', () => {
+    const url = 'https://mcp.example/mcp'
+    /** A modern-only peer: it answers the stateless `server/discover` and 404s the handshake it no longer serves. */
+    const modernPeer = (discover: Response = Response.json({ jsonrpc: '2.0', id: 'hermes-webui-health', result: { supportedVersions: ['2026-07-28'], capabilities: { tools: {} }, resultType: 'complete' } })) => {
+      const calls: { method: string; version: string | null }[] = []
+      const f: typeof fetch = (_input, init) => {
+        calls.push({ method: rpcOf(init), version: new Headers(init?.headers).get('mcp-protocol-version') })
+        return Promise.resolve(rpcOf(init) === 'server/discover' ? discover : new Response('', { status: 404 }))
+      }
+      return { f, calls }
+    }
+
+    it('reads a discover-first peer healthy from server/discover alone', async () => {
+      const peer = modernPeer()
+      expect(await probeServer({ url }, peer.f)).toEqual(['healthy', 'HTTP 200'])
+      expect(peer.calls).toEqual([{ method: 'server/discover', version: '2026-07-28' }])
+    })
+
+    it('sends only the handshake for protocol: legacy, as the Agent connects', async () => {
+      const modern = modernPeer()
+      expect(await probeServer({ url, protocol: 'legacy' }, modern.f)).toEqual(['unknown', 'HTTP 404 (protocol mismatch)'])
+      expect(modern.calls).toEqual([{ method: 'initialize', version: '2025-06-18' }])
+      const legacy = fetchFor(200, { jsonrpc: '2.0', id: 'hermes-webui-health', result: { protocolVersion: '2025-06-18' } }, { 'Mcp-Session-Id': 'sess-legacy' })
+      expect(await probeServer({ url, protocol: 'Handshake' }, legacy.f)).toEqual(['healthy', 'HTTP 200'])
+      expect(legacy.calls.map((c) => c.method)).toEqual(['initialize', 'DELETE'])
+    })
+
+    it('stops at a credential rejection of server/discover without trying the handshake', async () => {
+      const peer = modernPeer(new Response('', { status: 401 }))
+      expect(await probeServer({ url }, peer.f)).toEqual(['needs_auth', 'HTTP 401'])
+      expect(peer.calls.map((c) => c.method)).toEqual(['server/discover'])
+    })
+  })
+
   it('keys verdicts by config fingerprint and reports pending while a probe runs', async () => {
     let now = 1000
     const ok = fetchFor(200, { jsonrpc: '2.0', id: 'x', result: { protocolVersion: '2025-06-18' } })
@@ -1625,7 +1663,7 @@ describe('MCP health prober', () => {
     expect(prober.refreshAndRead('/profiles/test', servers).one).toEqual({ pending: true })
     await prober.settle()
     expect(prober.refreshAndRead('/profiles/test', servers).one).toMatchObject({ health: 'healthy', detail: 'HTTP 200', checked_at: 1000, pending: false })
-    expect(ok.calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+    expect(ok.calls.filter((c) => c.method === 'initialize')).toHaveLength(1)
     // An edited config is a different identity and starts pending again; the old verdict never leaks.
     expect(prober.refreshAndRead('/profiles/test', { one: { url: 'https://two.example/mcp' } }).one).toEqual({ pending: true })
     now += 200
@@ -1640,8 +1678,9 @@ describe('MCP health prober', () => {
     const sseServer = (chunks: (string | Uint8Array)[], opts: { open?: boolean; pull?: (c: ReadableStreamDefaultController<Uint8Array>) => void } = {}) => {
       const state = { cancelled: false, calls: [] as { method: string; headers: Record<string, string> }[] }
       const f: typeof fetch = (_input, init) => {
-        state.calls.push({ method: init?.method ?? 'GET', headers: (init?.headers ?? {}) as Record<string, string> })
+        state.calls.push({ method: rpcOf(init), headers: (init?.headers ?? {}) as Record<string, string> })
         if (init?.method === 'DELETE') return Promise.resolve(new Response(null, { status: 204 }))
+        if (rpcOf(init) === 'server/discover') return Promise.resolve(new Response('', { status: 400 }))
         const body = new ReadableStream<Uint8Array>({
           start(c) { for (const chunk of chunks) c.enqueue(typeof chunk === 'string' ? enc.encode(chunk) : chunk); if (!opts.open && !opts.pull) c.close() },
           ...(opts.pull ? { pull: opts.pull } : {}),
@@ -1665,8 +1704,8 @@ describe('MCP health prober', () => {
         expect(await probeAfter(server.f, 1)).toEqual(['healthy', 'HTTP 200'])
         expect(server.state.cancelled).toBe(true)
         expect(vi.getTimerCount()).toBe(0)
-        expect(server.state.calls.map((c) => c.method)).toEqual(['POST', 'DELETE'])
-        expect(server.state.calls[1]?.headers).toMatchObject({ 'Mcp-Session-Id': 'sess-sse', 'MCP-Protocol-Version': '2025-06-18' })
+        expect(server.state.calls.map((c) => c.method)).toEqual(['server/discover', 'initialize', 'DELETE'])
+        expect(server.state.calls[2]?.headers).toMatchObject({ 'Mcp-Session-Id': 'sess-sse', 'MCP-Protocol-Version': '2025-06-18' })
 
         const prober = new McpHealthProber({ fetch: () => sseServer([`data: ${INIT_OK}\n\n`], { open: true }).f, now: () => 1000, log: () => undefined })
         expect(prober.refreshAndRead('/profiles/test', { one: { url: 'https://synthetic.invalid/mcp' } }).one).toEqual({ pending: true })
@@ -1728,7 +1767,7 @@ describe('MCP health prober', () => {
         expect(verdict).toEqual(['unknown', 'unexpected initialize reply'])
         expect(server.state.cancelled).toBe(true)
         expect(vi.getTimerCount()).toBe(0)
-        expect(server.state.calls.map((c) => c.method)).toEqual(['POST'])
+        expect(server.state.calls.map((c) => c.method)).toEqual(['server/discover', 'initialize'])
       } finally { vi.useRealTimers() }
     })
   })
