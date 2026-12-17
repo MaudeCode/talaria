@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import SIDECAR_RPC_VERSION
 from .errors import RpcError
+from .git import git_executable
 
 log = logging.getLogger("talaria_sidecar.runtime")
 
@@ -120,7 +121,7 @@ class _RevisionUnavailable(Exception):
 
 def _git(agent_dir: Path, check: str, *args: str) -> str:
     try:
-        result = subprocess.run(["git", "-C", str(agent_dir), *args], check=False, capture_output=True, text=True, timeout=2)
+        result = subprocess.run([git_executable(), "-C", str(agent_dir), *args], check=False, capture_output=True, text=True, timeout=2)
     except OSError:
         raise _RevisionUnavailable(f"{check}: Git launch error") from None
     except subprocess.TimeoutExpired:

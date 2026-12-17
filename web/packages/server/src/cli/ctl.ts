@@ -16,6 +16,7 @@ import { loadLauncherDotenv, loadStartupEnv, parseDotenv } from './dotenv.js'
 import { migrateLegacyWebEnv, resolveHermesHome, truthy } from '../config.js'
 import { str } from '../util.js'
 import { STOP_GRACE_MS } from './supervise.js'
+import { usableGit } from '../workspace/git-executable.js'
 
 export interface CtlContext {
   env: Record<string, string | undefined>
@@ -43,7 +44,9 @@ const timedOut = (r: { error?: NodeJS.ErrnoException }): boolean => r.error?.cod
 export interface CtlPaths { hermesHome: string; runtimeRoot: string; runtimeBase: string | null; worktreeMode: boolean; pidFile: string; logFile: string; stateFile: string; stateDir: string; launchdLabels: string[] }
 
 function gitPath(webRoot: string, flag: string): string {
-  const r = spawnSync('git', ['-C', webRoot, 'rev-parse', '--path-format=absolute', flag], { encoding: 'utf8' })
+  const git = usableGit()
+  if (!git) return ''
+  const r = spawnSync(git, ['-C', webRoot, 'rev-parse', '--path-format=absolute', flag], { encoding: 'utf8' })
   return r.status === 0 ? r.stdout.trim() : ''
 }
 

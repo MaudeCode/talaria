@@ -107,6 +107,7 @@ def test_an_unreadable_worktree_is_unconfirmed_not_missing(tmp_path: pathlib.Pat
 def test_an_agent_that_cannot_neutralize_repo_filters_refuses_a_repo_that_configures_one(monkeypatch, stdout, code, refused) -> None:
     # Security, fail closed: an older Agent still loads with only a warning, and its checkout would run these programs.
     monkeypatch.setitem(sys.modules, "hermes_cli._subprocess_compat", None)  # the v0.21.6 neutralizer is missing
+    monkeypatch.setattr(worktree, "git_executable", lambda: "git")  # the scripted run answers Git alone
     monkeypatch.setattr(worktree.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, code, stdout, ""))
     if refused:
         with pytest.raises(RpcError) as refusal:
