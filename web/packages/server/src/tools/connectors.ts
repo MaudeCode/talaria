@@ -107,6 +107,23 @@ const tagBlocks = (rules: Rules, hints: string[]): boolean =>
   rules.tags.disable.some((tag) => hints.includes(tag)) || (rules.tags.enable.length > 0 && !rules.tags.enable.some((tag) => hints.includes(tag)))
 
 /**
+ * TAL-3236: a name several accounts share gets " (n)" in list order, skipping a numbered form another account already uses,
+ * so each row and its Disconnect confirmation name one account. Unique names stay as they are.
+ */
+function distinctNames(names: string[]): string[] {
+  const taken = new Set(names)
+  const next = new Map<string, number>()
+  return names.map((name) => {
+    if (names.indexOf(name) === names.lastIndexOf(name)) return name
+    let n = next.get(name) ?? 1
+    while (taken.has(`${name} (${n})`)) n++
+    next.set(name, n + 1)
+    taken.add(`${name} (${n})`)
+    return `${name} (${n})`
+  })
+}
+
+/**
  * `available: false` hides the page. Rules that cannot be read (`policy` null) fail closed: every app reads off and
  * read-only, and `rules_error` says why, instead of showing apps the rules may keep off as on.
  */
@@ -118,11 +135,12 @@ export function connectorsPage(catalog: Catalog, accounts: Accounts, policy: Pol
     // Live accounts only (a reconnect retires the one it replaced), active first, then newest.
     const mine = accounts.filter((row) => row.connector === slug && !row.disabled)
       .sort((a, b) => Number(b.active) - Number(a.active) || b.created_at.localeCompare(a.created_at))
+    const names = distinctNames(mine.map((row) => row.alias?.trim() || row.label))
     const orgLocked = others.some((rules) => !allows(rules, slug))
     return {
       slug, name: entry?.name || slug, description: entry?.description ?? '', category: entry?.category ?? '', logo_url: connectorLogo(slug),
       connected: mine.length > 0,
-      accounts: mine.map((row) => ({ connection_id: row.connection_id, name: row.alias?.trim() || row.label, problem: accountProblem(row.status), status_reason: row.status_reason?.trim() || null, active: row.active, created_at: row.created_at })),
+      accounts: mine.map((row, i) => ({ connection_id: row.connection_id, name: names[i]!, problem: accountProblem(row.status), status_reason: row.status_reason?.trim() || null, active: row.active, created_at: row.created_at })),
       // The switch shows what Hermes gets: an app another layer locks off reads off, whatever the member rule says.
       enabled: policy !== null && (member === null || allows(member, slug)) && !orgLocked,
       org_locked: orgLocked,
