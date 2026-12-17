@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "shims": [
     {
+      "id": "config-write-lock",
+      "lastRequired": "1.0.3",
+      "path": "update",
+      "summary": "Agent v1.0.3 and older have no config.yaml.lock and no ConfigStore.cas_version; config.set writes there without the lock and compares a digest of the file instead.",
+      "tests": [
+        "web/sidecar/tests/test_config_write.py"
+      ]
+    },
+    {
       "id": "dashboard-credential-binding",
       "lastRequired": "0.23.1",
       "path": "update",

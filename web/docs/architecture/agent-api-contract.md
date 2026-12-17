@@ -628,6 +628,16 @@ or invalid staged value fails with `config_invalid` and leaves the original file
 The import-failure fallback uses the same value check. Target permissions and symlink
 retarget protection apply to both paths.
 
+The whole write holds the Agent's own `config.yaml` locks in its order
+(`CONFIG_MUTATION_LOCK`, `_CONFIG_LOCK`, then `_path_write_lock(target, "config")`), so
+the Agent's `save_config`, `ConfigStore.patch_keys` and `migrate_config` never interleave
+with it (TAL-3209). `config.get` returns a `version` token, taken before the read: the
+Agent's `ConfigStore.cas_version` or, on Agents before v1.0.4 and broken imports, a SHA-256
+of the file. A `config.set` carrying it as `expected_version` is refused with
+`config_changed` when the file's token moved, and `AgentConfig.update` re-reads and
+re-applies its change once. Agents before v1.0.4 have no config lock and write unlocked
+(shim `config-write-lock`).
+
 Profile YAML parse failures in reads and comment-preserving saves return `config_invalid`
 with a fixed message. Debug logs for unreadable managed config omit the parser's message
 and traceback. The managed-policy read still returns `managed: null`, and writes refuse it.

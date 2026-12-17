@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Saving settings in Talaria Web no longer undoes a config change the Agent made at the same moment, such as a plugin toggle or a gateway model switch.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

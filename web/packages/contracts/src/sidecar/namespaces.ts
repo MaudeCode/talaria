@@ -683,8 +683,9 @@ export const EnvCatalogResultSchema = z.object({
 export const CONFIG_METHODS = {
   // `config_path` is the server-resolved file (honouring HERMES_CONFIG_PATH); the sidecar reads and writes exactly that path.
   /** TAL-1833: `config` is the raw document; `resolved` is the Agent's `${VAR}` expansion under the profile's scope, null when the Agent cannot provide it. It can hold secrets, so it stays on the server. */
-  'config.get': { params: ProfileHomeParams.extend({ config_path: z.string().min(1) }), result: z.object({ path: z.string(), exists: z.boolean(), config: Loose, resolved: Loose.nullable().optional(), managed: Loose.nullable().optional() }) },
-  'config.set': { params: ProfileHomeParams.extend({ config_path: z.string().min(1), config: Loose }), result: z.object({ ok: z.literal(true), path: z.string() }) },
+  /** TAL-3209: `version` identifies the file `config` was read from (the Agent's `cas_version`, else a digest); passed back as `config.set`'s `expected_version`, a write over a changed file is refused with condition `config_changed`. */
+  'config.get': { params: ProfileHomeParams.extend({ config_path: z.string().min(1) }), result: z.object({ path: z.string(), exists: z.boolean(), config: Loose, version: z.string().optional(), resolved: Loose.nullable().optional(), managed: Loose.nullable().optional() }) },
+  'config.set': { params: ProfileHomeParams.extend({ config_path: z.string().min(1), config: Loose, expected_version: z.string().min(1).optional() }), result: z.object({ ok: z.literal(true), path: z.string() }) },
   /** TAL-1825: whether the installed Agent's default config declares a dotted key, for settings only some supported Agents offer; TAL-3178: `default` is its `DEFAULT_CONFIG` value, null when that holds none. */
   'config.declares_key': { params: z.object({ key: z.string().min(1) }), result: z.object({ declared: z.boolean(), default: Json.default(null) }) },
   /** TAL-2660: Agent environment-key catalog facts, channel boundaries, managed locks and writer denylist; never returns secret values. */

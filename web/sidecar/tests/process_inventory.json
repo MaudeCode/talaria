@@ -1085,6 +1085,16 @@
       "reason": "Real config.set through the installed Agent writer with its credential-reference module unimportable: the save is refused before config.yaml or .env changes, so an entered key never lands inline.",
       "cases": [""]
     },
+    "tests/test_config_write.py::test_config_set_refuses_a_document_an_agent_write_changed_since_its_read": {
+      "layer": "compatibility",
+      "reason": "TAL-3209: the supported Agent's own ConfigStore.patch_keys write and cas_version token must make a config.set carrying an earlier config.get's token refuse with config_changed and keep the Agent's key.",
+      "cases": [""]
+    },
+    "tests/test_config_write.py::test_config_set_waits_for_the_agents_config_lock": {
+      "layer": "compatibility",
+      "reason": "TAL-3209: actual lock exclusion. config.set must block on the supported Agent's cross-process config.yaml.lock (_path_write_lock) while another thread holds it, then write once it is released.",
+      "cases": [""]
+    },
     "tests/test_config_write.py::test_config_set_preserves_comments_quotes_order_and_removals": {
       "layer": "compatibility",
       "reason": "The installed Agent's YAML parser and atomic_config_replace writer must keep comments, quoting, key order and removals through config.get and config.set on a real sidecar; only the release's own round-trip writer shows what it preserves.",

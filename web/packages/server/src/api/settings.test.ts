@@ -39,18 +39,25 @@ function profileShapedHome(profile: string): { base: string; home: string } {
   return { base, home }
 }
 
-/** An in-memory config.yaml the fake sidecar serves and stores, keyed by profile home. */
+/**
+ * An in-memory config.yaml the fake sidecar serves and stores, keyed by profile home. Like the real sidecar (TAL-3209), `config.get`
+ * returns a version of the file (here its bytes) and `config.set` refuses a stale `expected_version` with `config_changed`.
+ */
 function fakeConfigStore(sidecar: FakeSidecar, initial: Record<string, Json> = {}): Map<string, Json> {
   const store = new Map<string, Json>(Object.entries(initial))
+  const version = (path: string): string => (existsSync(path) ? readFileSync(path, 'utf8') : 'missing')
   sidecar.respond('config.get', (params) => {
     const path = join(params.profile_home, 'config.yaml')
     if (existsSync(path)) {
-      // The server only calls config.get when a file exists; the fake serves the in-memory copy written by config.set.
-      return { path, exists: true, config: store.get(params.profile_home) ?? {} }
+      // The fake serves the in-memory copy written by config.set.
+      return { path, exists: true, config: store.get(params.profile_home) ?? {}, version: version(path) }
     }
-    return { path, exists: false, config: {} }
+    return { path, exists: false, config: {}, version: version(path) }
   })
   sidecar.respond('config.set', (params) => {
+    if (params.expected_version !== undefined && params.expected_version !== version(join(params.profile_home, 'config.yaml'))) {
+      throw new SidecarError('config.yaml changed since it was read; reload and retry', { condition: 'config_changed' })
+    }
     store.set(params.profile_home, params.config)
     const path = join(params.profile_home, 'config.yaml')
     mkdirSync(params.profile_home, { recursive: true })

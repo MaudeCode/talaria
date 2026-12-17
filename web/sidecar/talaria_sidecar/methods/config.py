@@ -3,7 +3,8 @@ the Agent's per-model reasoning capability, and the personalities the Agent offe
 
 The TypeScript server owns every config.yaml *policy* (which keys mean what);
 the sidecar only parses and serialises YAML with the Agent's own parser so the
-Node side needs no YAML dependency. Writes are atomic and keep the file's mode.
+Node side needs no YAML dependency. Writes are atomic and keep the file's mode, hold the Agent's ``config.yaml.lock``
+and refuse a document that changed since the caller's ``config.get`` (its ``version`` token).
 ``.env`` edits use the Agent's own line helpers under the ``<.env>.lock`` the
 gateway, CLI and plugins also take, so concurrent writers never drop a key.
 """
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import hashlib
 import importlib
 import io
 import json
@@ -19,7 +21,7 @@ import logging
 import os
 import re
 import tempfile
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from ..errors import InvalidParams, RpcError
@@ -72,6 +74,42 @@ def read_config(path: Path) -> dict:
     if data is not None and not isinstance(data, dict):
         raise RpcError("config.yaml must contain a mapping", condition="config_invalid")
     return {"path": str(path), "exists": True, "config": data if data is not None else {}}
+
+
+def config_version(path: Path) -> str:
+    """TAL-3209: the token ``config.set`` compares under the lock: the Agent's ``cas_version`` (the same stat signature
+    its ``patch_keys(expected_version=...)`` checks), else a digest of the file's bytes. Take it before reading the
+    document, so a write landing between the two makes the token stale, never the document."""
+    try:
+        return "cas:" + json.dumps(importlib.import_module("hermes_cli.config_store").ConfigStore.for_path(path).cas_version(), default=str)
+    except Exception:  # noqa: BLE001 - v1.0.3 and older (no cas_version), or a broken Agent  # agent-shim: config-write-lock
+        pass
+    try:
+        return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return "missing"
+
+
+@contextmanager
+def _agent_config_lock(target: Path):
+    """The Agent's own ``config.yaml`` write locks, in its order (``CONFIG_MUTATION_LOCK`` → ``_CONFIG_LOCK`` →
+    ``_path_write_lock``), so a plugin toggle, gateway ``/model`` save, ``hermes config set`` or ``migrate_config``
+    never interleaves with this write. Agents before v1.0.4 have no file lock and keep today's unlocked write."""
+    try:
+        agent = importlib.import_module("hermes_cli.config")
+        file_lock = agent._path_write_lock
+        locks = (importlib.import_module("hermes_cli.config_backend").CONFIG_MUTATION_LOCK, agent._CONFIG_LOCK)
+    except Exception:  # noqa: BLE001 - operator config stays writable on an older or broken Agent  # agent-shim: config-write-lock
+        yield
+        return
+    with ExitStack() as stack:
+        for lock in locks:
+            stack.enter_context(lock)
+        try:
+            stack.enter_context(file_lock(target, "config"))
+        except TimeoutError as exc:
+            raise RpcError(str(exc), condition="config_locked") from exc
+        yield
 
 
 def resolved_config(home: Path, config: dict) -> dict | None:
@@ -370,11 +408,21 @@ def _publish_config(path: Path, target: Path, config: dict, before_replace=None)
         raise
 
 
-def write_config(path: Path, config: dict, *, profile_home: Path | None = None) -> dict:
+def write_config(path: Path, config: dict, *, profile_home: Path | None = None, expected_version: str | None = None) -> dict:
     if not isinstance(config, dict):
         raise InvalidParams("config must be an object")
+    if expected_version is not None and not isinstance(expected_version, str):
+        raise InvalidParams("expected_version must be a string")
     assert_config_writable(profile_home)
     target = _write_target(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with _agent_config_lock(target):
+        if expected_version is not None and config_version(path) != expected_version:
+            raise RpcError("config.yaml changed since it was read; reload and retry", condition="config_changed")
+        return _write_config_locked(path, target, config, profile_home)
+
+
+def _write_config_locked(path: Path, target: Path, config: dict, profile_home: Path | None) -> dict:
     try:
         managed = managed_config()
     except Exception:  # noqa: BLE001
@@ -826,13 +874,15 @@ def register(registry) -> None:
 
     @registry.method("config.get", requires_agent=False)
     def get(ctx: CallContext, params: dict) -> dict:
-        result = read_config(config_path_param(params))
+        path = config_path_param(params)
+        version = config_version(path)
+        result = read_config(path)
         try:
             managed = managed_config()
         except Exception:  # noqa: BLE001 - raw config remains readable even on a broken Agent
             log.debug("Managed config unavailable")
             managed = None
-        return {**result, "resolved": resolved_config(profile_home_param(params), result["config"]), "managed": managed}
+        return {**result, "version": version, "resolved": resolved_config(profile_home_param(params), result["config"]), "managed": managed}
 
     @registry.method("config.set", requires_agent=False)
     def set_(ctx: CallContext, params: dict) -> dict:
@@ -840,7 +890,8 @@ def register(registry) -> None:
 
         home = profile_home_param(params)
         try:
-            return write_config(config_path_param(params), params.get("config"), profile_home=home)
+            return write_config(config_path_param(params), params.get("config"), profile_home=home,
+                                expected_version=params.get("expected_version"))
         finally:
             invalidate_skill_stats(home)  # the disabled-skill set lives in config.yaml
 

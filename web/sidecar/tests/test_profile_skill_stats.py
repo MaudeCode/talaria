@@ -241,7 +241,7 @@ def test_talaria_writes_invalidate_immediately(tmp_path: Path, agent: _Agent, cl
         methods["profiles.skills_stats_invalidate"](None, home)
         expected = (3, 3)
     elif mutation == "config.set":  # the server's skill toggle
-        def write(path: Path, value: dict, *, profile_home: Path | None = None) -> dict:
+        def write(path: Path, value: dict, *, profile_home: Path | None = None, expected_version: str | None = None) -> dict:
             path.write_text(json.dumps(value), encoding="utf-8")
             return {"ok": True, "path": str(path)}
 
