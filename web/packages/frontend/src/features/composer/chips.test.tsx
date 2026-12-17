@@ -69,7 +69,7 @@ const TOOLSETS = [
 function toolsetsCatalog(choice: string[] | null, q = '') {
   const selected = choice ?? ['file']
   const rows = TOOLSETS.filter((row) => `${row.name} ${row.description}`.toLowerCase().includes(q.toLowerCase()))
-  return { toolsets: rows.map((row) => ({ ...row, selected: selected.includes(row.name) })), selected_toolsets: selected, using_defaults: choice === null, default_toolsets: ['file'] }
+  return { toolsets: rows.map((row) => ({ ...row, selected: selected.includes(row.name), can_deselect: selected.includes(row.name) ? selected.length > 1 : row.available })), selected_toolsets: selected, using_defaults: choice === null, default_toolsets: ['file'] }
 }
 
 let modes: Awaited<ReturnType<typeof fetchExecutionModes>> = { modes: [{ mode: 'normal', available: true, reason: null, can_attach: true }, { mode: 'ignore_config', available: true, reason: null, can_attach: true }, { mode: 'safe', available: true, reason: null, can_attach: true }], selectable: true }
@@ -543,6 +543,15 @@ describe('ToolsetsChip (TAL-2096)', () => {
     ])
     const unavailable = within(screen.getByRole('group', { name: 'Not available' })).getAllByRole('menuitemcheckbox')
     expect(unavailable.map((item) => item.getAttribute('aria-disabled'))).toEqual(['true', 'true'])
+  })
+
+  it('keeps the last switch on as the server decides, even beside a selected toolset with no row (TAL-3183)', async () => {
+    const answer = toolsetsCatalog(['file', 'context_engine'])
+    vi.mocked(fetchToolsetsCatalog).mockResolvedValue({ ...answer, toolsets: answer.toolsets.map((item) => item.name === 'file' ? { ...item, can_deselect: false } : item) })
+    renderToolsets(['file', 'context_engine'])
+    await userEvent.click(screen.getByRole('button'))
+    expect(await row(/^file/)).toHaveAttribute('aria-disabled', 'true')
+    expect(await row(/^web/)).not.toHaveAttribute('aria-disabled', 'true')
   })
 
   it('sends its search field to the server as q and renders the rows that come back; the field hands ArrowDown and Escape to the menu', async () => {

@@ -84,6 +84,7 @@ def _agent_surface(monkeypatch):
     with no vault, secret prompt or review in play."""
     fake_module(monkeypatch, "tools.todo_tool", is_todo_tool_name=lambda name: name in ("todo_list", "todo"))
     fake_module(monkeypatch, "tools.skills_tool", bind_turn_secret_capture=contextlib.contextmanager(lambda callback: (yield)))
+    fake_module(monkeypatch, "tools.toolsets", UNLISTED_TOOLSETS=frozenset({"context_engine", "discord", "discord_admin"}))
     fake_module(monkeypatch, "agent.vault_backends.unlock",
                 set_current_session_id=lambda sid: None, release_session=lambda sid: None, set_unlock_prompt_callback=lambda cb: None,
                 set_save_login_prompt_callback=lambda cb: None, set_code_prompt_callback=lambda cb: None)

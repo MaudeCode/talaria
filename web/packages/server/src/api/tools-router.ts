@@ -136,7 +136,9 @@ type ToolsetsCatalog = SidecarResult<'toolsets.catalog'>
  * dropped (TAL-2282: even one that is unavailable now) unless it is the last. Available rows come first.
  */
 function catalogRows(catalog: ToolsetsCatalog, needle = ''): ToolsetsCatalog {
-  const selected = new Set(catalog.selected_toolsets)
+  // TAL-3183: a selected toolset with no row (the Agent's unlisted ones, such as a plugin engine's) has no switch to keep on.
+  const rowNames = new Set(catalog.toolsets.map((row) => row.name))
+  const selected = new Set(catalog.selected_toolsets.filter((name) => rowNames.has(name)))
   const toolsets = catalog.toolsets.map((row) => ({ ...row, can_deselect: selected.has(row.name) ? selected.size > 1 : row.available }))
   const shown = needle ? toolsets.filter((row) => row.name.toLowerCase().includes(needle) || row.description.toLowerCase().includes(needle)) : toolsets
   return { ...catalog, toolsets: [...shown.filter((row) => row.group === 'available'), ...shown.filter((row) => row.group !== 'available')] }

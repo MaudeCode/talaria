@@ -36,7 +36,7 @@ from ..runtime import agent_mcp, agent_module
 from .checkpoints import checkpoint_kwargs
 from .providers import context_window_source, require_runtime_ownership, runtime_failure
 from .state_db import release_all, release_home, release_session_db
-from .toolsets import disabled_toolsets
+from .toolsets import disabled_toolsets, unlisted_toolsets
 from ..harness_toolset import TOOLSET as HARNESS_TOOLSET
 
 log = logging.getLogger("talaria_sidecar.chat")
@@ -889,8 +889,13 @@ def _seed_terminal_cwd(session_id: str, params: dict) -> Callable[[], str | None
 
 def _turn_toolsets(toolsets, cfg: dict | None = None) -> list[str]:
     """The session's override as sent, else the profile's configured toolsets. ``None`` would hand the Agent every
-    registered toolset."""
-    return toolsets if isinstance(toolsets, list) else _profile_toolsets(cfg)
+    registered toolset. An override keeps the defaults' unlisted toolsets, which no switch offers, as ``hermes tools``
+    keeps them (TAL-3183)."""
+    if not isinstance(toolsets, list):
+        return _profile_toolsets(cfg)
+    unlisted = unlisted_toolsets()
+    kept = [name for name in _profile_toolsets(cfg) if name in unlisted and name not in toolsets] if unlisted else []
+    return toolsets + kept
 
 
 def _profile_toolsets(cfg: dict | None = None) -> list[str]:
