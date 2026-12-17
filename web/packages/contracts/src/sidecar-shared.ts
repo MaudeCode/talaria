@@ -62,18 +62,24 @@ export const PluginIdleTaskStateSchema = z.object({ plugin: z.string(), task: z.
 export type PluginIdleTaskState = z.infer<typeof PluginIdleTaskStateSchema>
 /** TAL-1829: why the plugin is off when something other than the user turned it off; `update` comes from the Agent's `plugins.disabled_by_update` record (v0.22.6+). */
 export const PluginDisabledReasonSchema = z.object({ kind: z.literal('update'), reason: z.string() })
+/**
+ * TAL-3182: an update that moved a plugin loads it in the running gateway. `restart_required` is true when no gateway
+ * reloaded it or a process cannot import its dependencies; `platforms_restarted` names the messaging adapters the gateway
+ * rebuilt from the new code.
+ */
+const PluginGatewayReloadShape = { restart_required: z.boolean(), platforms_restarted: z.array(z.string()).optional() }
 export const PluginUpdateResultSchema = z.discriminatedUnion('status', [
-  z.object({ key: z.string(), status: z.literal('updated') }),
+  z.object({ key: z.string(), status: z.literal('updated'), ...PluginGatewayReloadShape }),
   /** `caution`: the scan of a Git update needs confirming. `widened` (TAL-1914): a catalog pin adds surface the install lacks. */
   z.object({ key: z.string(), status: z.literal('needs_consent'), verdict: z.enum(['caution', 'widened']), findings: z.string(), consent_token: z.string().min(1) }),
   z.object({ key: z.string(), status: z.literal('blocked'), verdict: z.string(), findings: z.string() }),
 ])
 export type PluginUpdateResult = z.infer<typeof PluginUpdateResultSchema>
-/** TAL-1914: one plugin Update all looked at. `needs_review` and `skipped` changed nothing; `needs_review` goes through the plugin's own Update. */
-export const PluginUpdateAllRowSchema = z.object({ name: z.string(), status: z.enum(['updated', 'current', 'failed', 'needs_review', 'skipped']), detail: z.string() })
+/** TAL-1914: one plugin Update all looked at. `needs_review` and `skipped` changed nothing; `needs_review` goes through the plugin's own Update. Only an `updated` row carries the gateway reload fields. */
+export const PluginUpdateAllRowSchema = z.object({ name: z.string(), status: z.enum(['updated', 'current', 'failed', 'needs_review', 'skipped']), detail: z.string(), ...PluginGatewayReloadShape }).partial({ restart_required: true })
 export type PluginUpdateAllRow = z.infer<typeof PluginUpdateAllRowSchema>
-/** `current` counts the plugins the check found up to date; they have no row. */
-export const PluginUpdateAllResultSchema = z.object({ results: z.array(PluginUpdateAllRowSchema), current: z.number().int().nonnegative() })
+/** `current` counts the plugins the check found up to date; they have no row. `restart_required`: some updated row needs a gateway restart. */
+export const PluginUpdateAllResultSchema = z.object({ results: z.array(PluginUpdateAllRowSchema), current: z.number().int().nonnegative(), restart_required: z.boolean() })
 export const PluginCatalogQuerySchema = z.object({ query: z.string().trim().max(200).default(''), offset: z.coerce.number().int().min(0).max(10000).default(0), limit: z.coerce.number().int().min(1).max(50).default(20) })
 /** TAL-3124: Agent v1.0.1+ structured capability disclosure for a catalog install preview. */
 export const PluginInstallCapabilitiesSchema = z.object({

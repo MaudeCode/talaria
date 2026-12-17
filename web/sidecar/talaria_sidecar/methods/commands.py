@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 import json
 import logging
@@ -659,15 +660,54 @@ def set_plugin_enabled(key: str, enabled) -> dict:
             "restart_required": bool(outcome.get("restart_required"))}
 
 
+_PLUGIN_ACTIVATIONS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("talaria_plugin_activations", default=None)
+_ACTIVATION_RECORDER_LOCK = threading.Lock()
+
+
+def _record_plugin_activations() -> None:
+    """TAL-3182: inside ``_PLUGIN_ACTIVATIONS``, each ``activate_plugin_now`` answer is kept by plugin name. The Agent's
+    Update all activates every plugin it moved and keeps only the row; a second activation here would reload the gateway
+    and note open chats twice. Every caller still runs the Agent's own function. Installed once per module."""
+    from hermes_cli import plugins_activation
+
+    with _ACTIVATION_RECORDER_LOCK:
+        activate = plugins_activation.activate_plugin_now
+        if getattr(activate, "talaria_recorded", False):
+            return
+
+        def recorded(name, *args, **kwargs):
+            answer = activate(name, *args, **kwargs)
+            if (seen := _PLUGIN_ACTIVATIONS.get()) is not None:
+                seen[str(name)] = answer
+            return answer
+
+        recorded.talaria_recorded = True
+        plugins_activation.activate_plugin_now = recorded
+
+
+def _gateway_reload(answer: dict | None) -> dict:
+    """An ``activate_plugin_now`` answer as update results carry it. No answer means nothing reloaded the plugin."""
+    fields = {"restart_required": answer is None or bool(answer.get("restart_required"))}
+    if answer and answer.get("platforms_restarted"):
+        fields["platforms_restarted"] = [str(platform) for platform in answer["platforms_restarted"]]
+    return fields
+
+
 def update_all_plugins() -> dict:
-    """The Agent's unattended batch: it moves nothing for a widened update, a caution scan or a ``--ref`` hold."""
-    outcome = _plugin_auto_update().update_all_unattended()
-    rows = [{"name": str(row["name"]), "status": row["status"], "detail": _clean_text(row["detail"], 300)} for row in outcome["results"]]
+    """The Agent's unattended batch: it moves nothing for a widened update, a caution scan or a ``--ref`` hold, and
+    activates each plugin it moved, which also rediscovers plugins here."""
+    _record_plugin_activations()
+    activations: dict = {}
+    token = _PLUGIN_ACTIVATIONS.set(activations)
+    try:
+        outcome = _plugin_auto_update().update_all_unattended()
+    finally:
+        _PLUGIN_ACTIVATIONS.reset(token)
+    rows = [{"name": str(row["name"]), "status": row["status"], "detail": _clean_text(row["detail"], 300),
+             **(_gateway_reload(activations.get(str(row["name"]))) if row["status"] == "updated" else {})}
+            for row in outcome["results"]]
     rows += [{"name": str(row["name"]), "status": "skipped", "detail": _clean_text(row["reason"], 300)} for row in outcome["skipped"]]
-    if any(row["status"] == "updated" for row in rows):
-        from hermes_cli.plugins import discover_plugins
-        discover_plugins(force=True)
-    return {"results": rows, "current": outcome["current"]}
+    return {"results": rows, "current": outcome["current"], "restart_required": any(row.get("restart_required") for row in rows)}
 
 
 def update_plugin(key: str, accept_caution: bool, consent_token: str | None = None) -> dict:
@@ -741,9 +781,13 @@ def update_plugin(key: str, accept_caution: bool, consent_token: str | None = No
     def delta_binding(delta) -> str:
         return hashlib.sha256(json.dumps(delta, sort_keys=True).encode()).hexdigest()
 
+    from hermes_cli.plugin_catalog import refresh_catalog_once
+
     catalog_record = None
+    moved_as = None
     try:
-        with _plugin_update_lock(target):
+        # One forced live catalog fetch per explicit update, as every Agent update surface does, not the 6 h cache.
+        with refresh_catalog_once(), _plugin_update_lock(target):
             catalog_record = native.catalog_install_record(target)
             if catalog_record:
                 auto = _plugin_auto_update()
@@ -762,14 +806,17 @@ def update_plugin(key: str, accept_caution: bool, consent_token: str | None = No
                     return entry is not None and consent["revision"] == entry.sha
 
                 try:
-                    native.repin_catalog_plugin(target, catalog_record, consent_cb=accept_widening)
+                    repinned = native.repin_catalog_plugin(target, catalog_record, consent_cb=accept_widening)
+                    moved_as = repinned.installed_name if repinned.changed else None
                 except native.RepinConsentRequired as exc:
                     if consent_changed:
                         raise RpcError(changed_message, condition="plugin_update_consent_changed") from exc
                     return issue_consent("widened", str(exc), exc.sha, delta_binding(exc.delta))
             else:
                 # A blanket force would bypass the callback: only the exact scanned identity can accept caution.
-                transaction.update_plugin(target, force=False, scan_decision_cb=accept_scan, carry_user_files=capture_revision)
+                pulled = transaction.update_plugin(target, force=False, scan_decision_cb=accept_scan, carry_user_files=capture_revision)
+                # The Agent's own dashboard update reads an unchanged pull from this message the same way.
+                moved_as = None if "Already up to date" in str(pulled) else target.name
     except pc.PluginScanBlocked as exc:
         if consent_changed:
             raise RpcError(changed_message, condition="plugin_update_consent_changed") from exc
@@ -781,9 +828,11 @@ def update_plugin(key: str, accept_caution: bool, consent_token: str | None = No
         return {"key": found[5], "status": "blocked", "verdict": verdict, "findings": str(exc)}
     except pc.PluginOperationError as exc:
         raise RpcError(str(exc), condition="plugin_update_consent_changed" if consent_changed else "plugin_update_refused") from exc
-    from hermes_cli.plugins import discover_plugins
-    discover_plugins(force=True)
-    return {"key": found[5], "status": "updated"}
+    if moved_as is None:
+        return {"key": found[5], "status": "updated", "restart_required": False}
+    # TAL-3182: load the new code here and in the running gateway, which rebuilds an updated platform plugin's adapters.
+    from hermes_cli.plugins_activation import activate_plugin_now
+    return {"key": found[5], "status": "updated", **_gateway_reload(activate_plugin_now(moved_as))}
 
 
 def _update_disabled_reasons() -> dict:

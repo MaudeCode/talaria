@@ -149,7 +149,7 @@ describe('PluginWatch in the server runtime (TAL-3134)', () => {
     const sidecar = new FakeSidecar()
     const s = await bootTestServer({ sidecar })
     onTestFinished(() => s.close())
-    sidecar.respond('plugins.update_all', () => ({ results: [], current: 0 }))
+    sidecar.respond('plugins.update_all', () => ({ results: [], current: 0, restart_required: false }))
     const check = vi.spyOn(s.deps.pluginWatch!, 'check')
     expect((await post(s, '/api/plugins/update-all', {})).status).toBe(200)
     expect(check).toHaveBeenCalledTimes(1)

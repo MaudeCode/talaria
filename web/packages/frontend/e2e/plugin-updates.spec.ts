@@ -48,7 +48,7 @@ async function openUpdates(page: Page) {
     state.autoApply = body.enabled
     return route.fulfill({ json: { auto_apply: state.autoApply, check_hours: 24, inactive_reason: null } })
   })
-  await page.route('**/api/plugins/update-all', (route) => route.fulfill({ json: { current: 1, results: [
+  await page.route('**/api/plugins/update-all', (route) => route.fulfill({ json: { current: 1, restart_required: false, results: [
     { name: 'notes', status: 'current', detail: '' },
     { name: 'weather', status: 'needs_review', detail: `Updating 'weather' to bbbbbbbb adds tools: ${'synthetic_forecast_tool, '.repeat(6)}. Confirm to continue.` },
   ] } }))
@@ -57,7 +57,8 @@ async function openUpdates(page: Page) {
     if (!body.accept_caution) return route.fulfill({ json: { key: body.key, status: 'needs_consent', verdict: 'widened', findings: "Updating 'weather' to bbbbbbbb adds tools: forecast. Confirm to continue.", consent_token: 'synthetic-consent' } })
     expect(body.consent_token).toBe('synthetic-consent')
     state.updated = true
-    return route.fulfill({ json: { key: body.key, status: 'updated' } })
+    // TAL-3182: no running gateway loaded the update.
+    return route.fulfill({ json: { key: body.key, status: 'updated', restart_required: true } })
   })
   await page.goto('/settings/tools?tab=plugins')
   await settle(page)
@@ -72,7 +73,7 @@ test('TAL-1914: Update all lists each plugin result without widening the page', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('TAL-1914: a behind catalog row updates through the consent dialog', async ({ page }) => {
+test('TAL-1914: a behind catalog row updates through the consent dialog', async ({ page }, testInfo) => {
   const { section } = await openUpdates(page)
   await page.getByRole('button', { name: 'Add plugin', exact: true }).click()
   const catalog = page.getByRole('dialog', { name: 'Add plugin' })
@@ -82,4 +83,6 @@ test('TAL-1914: a behind catalog row updates through the consent dialog', async 
   await consent.getByRole('button', { name: 'Update', exact: true }).click()
   await expect(section.getByText('2.0.0', { exact: true })).toBeVisible()
   await expect(catalog.getByRole('button', { name: 'Update', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Restart the gateway to finish this plugin change.')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath(`restart-notice-${testInfo.project.name}.png`) })
 })
