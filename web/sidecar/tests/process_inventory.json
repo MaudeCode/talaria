@@ -2667,12 +2667,13 @@
     },
     "tests/test_stt_capability.py::test_capability_matches_agent_provider": {
       "layer": "compatibility",
-      "reason": "stt.capability must agree with the installed Agent's _get_provider and its check_voice_requirements bar for built-in, command, unknown and auto-detected providers; the auto row takes its expected provider from the release itself. Real sidecar, no network.",
+      "reason": "stt.capability must agree with the installed Agent's action resolver (_action_provider, else _get_provider) and its check_voice_requirements bar for built-in, command, unknown, disabled and auto-detected providers; the auto row takes its expected provider from the release itself. Real sidecar, no network.",
       "cases": [
         "[stt:\\n  provider: local_command\\n-expected0]",
         "[stt:\\n  provider: deepinfra\\n-expected1]",
         "[stt:\\n  provider: mycmd\\n  providers:\\n    mycmd:\\n      type: command\\n      command: echo hi > {output_dir}/out.txt\\n-expected2]",
         "[stt:\\n  provider: not-registered\\n-expected3]",
+        "[stt:\\n  enabled: false\\n-expected4]",
         "[-None]"
       ]
     },

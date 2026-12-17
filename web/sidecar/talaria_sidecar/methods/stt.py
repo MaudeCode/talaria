@@ -21,12 +21,15 @@ log = logging.getLogger("talaria_sidecar.stt")
 def capability() -> tuple[bool, str]:
     """The provider the Agent's own resolver would transcribe with, so the client never disagrees with ``stt.transcribe``.
 
-    ``_get_provider`` passes an unknown explicit name through, so availability takes the Agent's
-    ``check_voice_requirements`` bar: a built-in, a ``stt.providers.<name>`` command, or an available plugin."""
+    ``_action_provider`` (Agent v1.0.3+) is what ``transcribe_audio`` runs: it counts a Local Whisper that installs on
+    first use without installing it (TAL-3195); older Agents only have ``_get_provider``. Both pass an unknown explicit
+    name through, so availability takes the Agent's ``check_voice_requirements`` bar: a built-in, a
+    ``stt.providers.<name>`` command, or an available plugin."""
     try:
         transcriber = agent_speech("transcriber")
         stt_config = transcriber._load_stt_config()
-        provider = str(transcriber._get_provider(stt_config) or "none")
+        resolve = getattr(transcriber, "_action_provider", transcriber._get_provider)
+        provider = str(resolve(stt_config) or "none")
         if provider == "none":
             return False, "none"
         available = (provider in transcriber.BUILTIN_STT_PROVIDERS

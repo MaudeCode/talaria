@@ -1,4 +1,4 @@
-"""``stt.capability`` reports the provider the Agent's own ``_get_provider`` picks (TAL-786)."""
+"""``stt.capability`` reports the provider the Agent's own transcription would run (TAL-786, TAL-3195)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, isolated_env, requires_agent
+from talaria_sidecar.methods import stt
 
 # Synthetic credentials and a local command: every built-in the old hand-rolled resolver knew,
 # plus deepinfra, which it did not.
@@ -18,10 +19,11 @@ STT_ENV = {
 
 
 def agent_provider(hermes_home) -> str:
-    """The provider the Agent itself resolves for ``hermes_home``."""
+    """The provider the Agent itself would transcribe with for ``hermes_home`` (its action resolver where it has one)."""
     script = (
-        "from talaria_sidecar.agent_speech import agent_speech; "
-        "transcriber = agent_speech('transcriber'); print(transcriber._get_provider(transcriber._load_stt_config()))"
+        "from talaria_sidecar.agent_speech import agent_speech; transcriber = agent_speech('transcriber'); "
+        "resolve = getattr(transcriber, '_action_provider', transcriber._get_provider); "
+        "print(resolve(transcriber._load_stt_config()))"
     )
     env = isolated_env(hermes_home, **STT_ENV)
     done = subprocess.run([AGENT_PYTHON, "-c", script], cwd=str(AGENT_DIR), env=env, capture_output=True, text=True, timeout=60, check=True)
@@ -40,6 +42,7 @@ COMMAND_PROVIDER = "stt:\n  provider: mycmd\n  providers:\n    mycmd:\n      typ
         (COMMAND_PROVIDER, {"available": True, "provider": "mycmd", "streaming": False, "warm_supported": False}),
         # The Agent passes an unknown name through; stt.transcribe fails it as not registered.
         ("stt:\n  provider: not-registered\n", {"available": False, "provider": "not-registered", "streaming": False, "warm_supported": False}),
+        ("stt:\n  enabled: false\n", {"available": False, "provider": "none", "streaming": False, "warm_supported": False}),
         ("", None),  # auto-detect: whatever the Agent picks
     ],
 )
@@ -54,3 +57,32 @@ def test_capability_matches_agent_provider(hermes_home, config, expected):
     finally:
         sidecar.close()
     assert result == expected
+
+
+def _transcriber(monkeypatch, **resolvers) -> list:
+    """A stand-in Agent transcriber whose status resolution answers "none" (Local Whisper not installed yet), with
+    ``resolvers`` on top. Returns the calls its install and transcription paths saw, which a probe must never reach."""
+    installs: list = []
+    fake_module(
+        monkeypatch, "speech.transcription.transcriber",
+        _load_stt_config=lambda: {},
+        _get_provider=lambda config: "none",
+        BUILTIN_STT_PROVIDERS=("local", "openai"),
+        _resolve_command_stt_provider_config=lambda provider, config: None,
+        _try_lazy_install_stt=lambda: installs.append("install"),
+        transcribe_audio=lambda *args, **kwargs: installs.append("transcribe"),
+        **resolvers,
+    )
+    return installs
+
+
+def test_capability_counts_local_whisper_that_installs_on_first_use(monkeypatch) -> None:
+    installs = _transcriber(monkeypatch, _action_provider=lambda config: "local")
+    assert stt.capability() == (True, "local")
+    assert installs == []
+
+
+def test_capability_without_an_action_resolver_keeps_status_resolution(monkeypatch) -> None:
+    installs = _transcriber(monkeypatch)
+    assert stt.capability() == (False, "none")
+    assert installs == []
