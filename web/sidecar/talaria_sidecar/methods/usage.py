@@ -386,6 +386,36 @@ def _own_plugin(provider: str) -> Any:
         return None
 
 
+def _rate_limit_slot(provider: str, entry, api_key: str | None, base_url: str | None):
+    """TAL-3235: the Agent's usage slot whose 429 deadline (``account_usage_cache._rate_limited_until``) governs this read,
+    keyed as ``fetch_account_usage`` records it (a pool entry's identity, else the given key's, else the profile's
+    sign-in) and endpoint; None on an Agent that records no deadline (v1.0.4), whose reads stay as they were."""
+    try:
+        from agent import account_usage_cache as cache
+
+        if not hasattr(cache, "_rate_limited_until"):
+            return None
+        key = str(api_key or "").strip()
+        identity = cache._identity_id_for(provider, entry) if entry is not None else cache._token_identity(provider, key) if key else None
+        return cache, cache._reading_key(provider, identity, base_url)
+    except Exception:  # noqa: BLE001 - an unreadable slot leaves the read ungated, as on an Agent without one
+        log.debug("usage rate-limit slot for %r unavailable", provider, exc_info=True)
+        return None
+
+
+def _rate_limited(provider: str, slot) -> dict | None:
+    """A rate-limited reading until the slot's deadline, with ``retry_at`` in UTC; None once it has passed."""
+    if slot is None:
+        return None
+    cache, key = slot
+    with cache._lock:
+        deadline = cache._rate_limited_until.get(key)
+    remaining = None if deadline is None else deadline - time.monotonic()
+    if remaining is None or remaining <= 0:
+        return None
+    return {"provider": provider, "available": False, "unavailable_reason": None, "retry_at": _iso(math.ceil(time.time() + remaining)), "windows": [], "details": []}
+
+
 def account(provider: str, *, base_url: str | None, api_key: str | None, credential_id: str | None = None) -> dict | None:
     entry = None
     if credential_id:
@@ -409,6 +439,11 @@ def account(provider: str, *, base_url: str | None, api_key: str | None, credent
         return {"provider": provider, "available": False, "unavailable_reason": f"{provider} is not an enabled provider plugin in this profile.", "windows": [], "details": []}
     if plugin is not None and reads_antigravity_usage(plugin):
         return antigravity_usage.account()
+    # A read inside the provider's 429 deadline would restart its penalty: answer from the deadline instead. The plugin hook
+    # below bypasses `fetch_account_usage`, so no deadline is ever recorded for it.
+    slot = None if plugin is not None else _rate_limit_slot(provider, entry, api_key, base_url)
+    if limited := _rate_limited(provider, slot):
+        return limited
     try:
         if plugin is not None:
             # TAL-3177: the verified plugin's own hook under the Agent's deadline, without `fetch_account_usage`'s picker
@@ -428,6 +463,9 @@ def account(provider: str, *, base_url: str | None, api_key: str | None, credent
         return {"provider": provider, "available": False, "unavailable_reason": reason, "windows": [], "details": []}
     if snapshot is None:
         return None
+    # The Agent's own sentence for a 429 names a host-timezone time fixed at fetch time; the deadline it recorded replaces it.
+    if not getattr(snapshot, "windows", None) and (limited := _rate_limited(provider, slot)):
+        return limited
     row = plain(snapshot)
     if not isinstance(row, dict):
         return None

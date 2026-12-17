@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Provider account limits stop asking a provider that rate-limited its usage read until the time it gave, keep the last reading, and say \"Rate limited until\" that time in your own time zone.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

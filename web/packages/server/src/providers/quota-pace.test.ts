@@ -1,5 +1,6 @@
 /** TAL-409: the App's pace and forecast cases (`ProviderQuotaWidgetTests`), ported to the server normaliser. */
 import { describe, expect, it } from 'vitest'
+import type { SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import { realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AgentConfig } from '../config/agent-config.js'
@@ -178,32 +179,66 @@ describe('quota urgency (TAL-411)', () => {
   })
 })
 
+type Snapshot = SidecarResultInput<'usage.account'>['snapshot']
+
+/** One Codex pool account whose `usage.account` answer and pool outage the caller controls. */
+function codexQuotas(account: () => Snapshot, poolDown = () => false) {
+  const home = realpathSync(tempDir('talaria-quota-fresh-'))
+  let clock = NOW
+  const sidecar = new FakeSidecar()
+  sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'openai-codex' } } }))
+  sidecar.respond('providers.auth_status', (p) => ({ status: { logged_in: p.provider === 'openai-codex' } }))
+  sidecar.respond('plugins.providers', () => ({ providers: [] }))
+  sidecar.respond('providers.local_models', () => ({ provider_id: 'llamacpp', models: [], current_endpoint: null }))
+  sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
+  sidecar.respond('usage.pool_providers', () => { if (poolDown()) throw new SidecarError('synthetic pool outage', { condition: 'pool_unavailable' }); return { providers: ['openai-codex'] } })
+  sidecar.respond('usage.pool', () => ({ entries: [{ credential_id: 'synthetic', label: 'Synthetic', status: 'available', unavailable_reason: null, retry_after: null, matches_api_key: false }] }))
+  sidecar.respond('usage.account', () => ({ snapshot: account() }))
+  const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => clock, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
+  writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
+  return {
+    at: (seconds: number) => { clock = NOW + seconds },
+    read: async (refresh = true) => ((await catalog.quotas(home, 'synthetic', { refresh })).sources as Record<string, unknown>[])[0] as Record<string, unknown> & { windows: Record<string, unknown>[] },
+  }
+}
+
+const READING: Snapshot = { provider: 'openai-codex', available: true, fetched_at: isoUtc(resetIn(0)), windows: [{ label: '5h', used_percent: 25, reset_at: resetIn(3600) }], details: [] }
+
 describe('quota freshness and pace expiry (TAL-1533)', () => {
   it('stale_since is 15 minutes after the provider read, is_stale is the server\'s stale copy, and its pace past reset needs a refresh', async () => {
-    const home = realpathSync(tempDir('talaria-quota-fresh-'))
-    let clock = NOW
     let poolDown = false
-    const sidecar = new FakeSidecar()
-    sidecar.respond('config.get', (p) => ({ path: join(p.profile_home, 'config.yaml'), exists: true, config: { model: { provider: 'openai-codex' } } }))
-    sidecar.respond('providers.auth_status', (p) => ({ status: { logged_in: p.provider === 'openai-codex' } }))
-    sidecar.respond('plugins.providers', () => ({ providers: [] }))
-    sidecar.respond('providers.local_models', () => ({ provider_id: 'llamacpp', models: [], current_endpoint: null }))
-    sidecar.respond('providers.model_ids', (p) => ({ provider: p.provider, model_ids: [] }))
-    sidecar.respond('usage.pool_providers', () => { if (poolDown) throw new SidecarError('synthetic pool outage', { condition: 'pool_unavailable' }); return { providers: ['openai-codex'] } })
-    sidecar.respond('usage.pool', () => ({ entries: [{ credential_id: 'synthetic', label: 'Synthetic', status: 'available', unavailable_reason: null, retry_after: null, matches_api_key: false }] }))
-    sidecar.respond('usage.account', () => ({ snapshot: { provider: 'openai-codex', available: true, fetched_at: isoUtc(resetIn(0)), windows: [{ label: '5h', used_percent: 25, reset_at: resetIn(3600) }], details: [] } }))
-    const catalog = new ProviderCatalog({ sidecar: () => sidecar, config: new AgentConfig({ sidecar: () => sidecar, env: {} }), env: {}, now: () => clock, log: () => undefined, costBudget: () => null, isRootProfileHome: () => true })
-    const read = async () => ((await catalog.quotas(home, 'synthetic', { refresh: true })).sources as Record<string, unknown>[])[0] as { status: string; is_stale: boolean; stale_since: string; windows: { pace: unknown; pace_needs_refresh: boolean }[] }
-    writeFileSync(join(home, 'config.yaml'), '# synthetic configuration\n')
+    const { at, read } = codexQuotas(() => READING, () => poolDown)
     expect(await read()).toMatchObject({ status: 'available', is_stale: false, stale_since: isoUtc(resetIn(900)), windows: [{ pace_needs_refresh: false }] })
     // The deadline follows the provider's read time, not this read's.
-    clock = NOW + 901
+    at(901)
     expect(await read()).toMatchObject({ status: 'available', is_stale: false, stale_since: isoUtc(resetIn(900)) })
     // An outage keeps the last read as a stale copy; once its window resets, its pace describes the previous window.
     poolDown = true
-    clock = NOW + 3599
+    at(3599)
     expect(await read()).toMatchObject({ status: 'stale', is_stale: true, windows: [{ pace: { valid_until: isoUtc(resetIn(3600)) }, pace_needs_refresh: false }] })
-    clock = NOW + 3600
+    at(3600)
     expect(await read()).toMatchObject({ status: 'stale', windows: [{ pace_needs_refresh: true }] })
+  })
+
+  it('a usage read the provider rate-limited says until when, keeping the last reading as stale (TAL-3235)', async () => {
+    const limited = { provider: 'openai-codex', available: false, unavailable_reason: null, retry_at: resetIn(1800), windows: [], details: [] }
+    let answer: Snapshot = limited
+    const first = codexQuotas(() => answer)
+    // No earlier reading: rate-limited, with the time and no server sentence, so the client says until when.
+    expect(await first.read()).toMatchObject({ status: 'rate_limited', retry_after: isoUtc(resetIn(1800)), unavailable_reason: null, status_message: null, display_level: 'unavailable', windows: [] })
+    answer = READING
+    const second = codexQuotas(() => answer)
+    expect(await second.read()).toMatchObject({ status: 'available', retry_after: null })
+    answer = limited
+    expect(await second.read()).toMatchObject({ status: 'stale', is_stale: true, retry_after: isoUtc(resetIn(1800)), status_message: null, windows: [{ used_percent: 25 }] })
+    // A cached rate-limited answer lasts only until its deadline, even inside the usage cache's 45 s.
+    answer = { ...limited, retry_at: resetIn(30) }
+    const third = codexQuotas(() => answer)
+    expect(await third.read()).toMatchObject({ status: 'rate_limited' })
+    answer = READING
+    third.at(29)
+    expect(await third.read(false)).toMatchObject({ status: 'rate_limited' })
+    third.at(30)
+    expect(await third.read(false)).toMatchObject({ status: 'available' })
   })
 })

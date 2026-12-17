@@ -600,7 +600,7 @@ export const PROCESS_METHODS = {
     result: z.object({ ledger: z.enum(['available', 'unknown']), running_count: z.number().int().nonnegative().nullable(), awaiting_delivery_count: z.number().int().nonnegative().nullable(), memory_live: z.boolean().nullable() }),
   },
 } as const
-export const AccountUsageSnapshotSchema = z.object({ provider: z.string().nullable(), available: z.boolean(), unavailable_reason: z.string().nullable().optional(), windows: z.array(Loose), details: z.array(Json) }).catchall(Json)
+export const AccountUsageSnapshotSchema = z.object({ provider: z.string().nullable(), available: z.boolean(), unavailable_reason: z.string().nullable().optional(), retry_at: z.string().nullable().optional().describe('TAL-3235: ISO-8601 UTC; the provider answered this account\'s usage read with 429 and is not asked again before then.'), windows: z.array(Loose), details: z.array(Json) }).catchall(Json)
 /**
  * TAL-548: one credential-pool entry's local state (no network, no secrets); the server derives a quota source per entry.
  * `matches_api_key`: the entry's key is the configured key, passed as `api_key` or resolved from `env_vars` in the profile's secret scope.

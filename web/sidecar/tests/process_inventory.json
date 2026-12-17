@@ -2991,6 +2991,13 @@
         ""
       ]
     },
+    "tests/test_usage_account.py::test_a_rate_limited_usage_endpoint_is_not_asked_again_before_its_retry_after": {
+      "layer": "compatibility",
+      "reason": "The installed Agent's own Anthropic usage fetcher must record a 429's retry-after where usage.account reads it (account_usage_cache._rate_limited_until under _reading_key), for a pool account and the profile's sign-in, in the Agent interpreter; an Agent without that deadline keeps reading every time (TAL-3235).",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_usage_balance.py::test_usage_credentials_follow_real_agent_profile_secret_sources": {
       "layer": "compatibility",
       "reason": "The installed Agent's per-profile secret sources (a synthetic vault plugin in each profile) must resolve each profile's own key for usage.balance, usage.pool and usage.pool_providers, never the launch environment's, in the Agent interpreter (TAL-932).",

@@ -1227,6 +1227,7 @@
 	"provider_quota_pool_summary_checked": "{a0} sprawdzonych",
 	"provider_quota_pool_summary_exhausted": "{a0} wyczerpanych",
 	"provider_quota_pool_summary_failed": "{a0} nie powiodło się",
+	"provider_quota_rate_limited_until": "Ograniczono do {time}",
 	"provider_quota_refresh_failed": "Odświeżenie zużycia dostawcy nie powiodło się",
 	"provider_quota_refresh_succeeded": "Zużycie dostawcy odświeżone",
 	"provider_quota_refresh_title": "Odśwież limity zużycia dostawcy teraz",

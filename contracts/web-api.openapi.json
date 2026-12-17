@@ -144055,7 +144055,9 @@
                           "plan": {},
                           "details": {},
                           "unavailable_reason": {},
-                          "retry_after": {},
+                          "retry_after": {
+                            "description": "ISO-8601 UTC: when an exhausted account or a rate-limited usage read (status `rate_limited`, or `stale` with the last reading, TAL-3235) may be read again."
+                          },
                           "fetched_at": {},
                           "pace_window_index": {
                             "anyOf": [
@@ -144100,7 +144102,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "TAL-1870: the server text a source status shows: its unavailable reason, else its message; null leaves the status word."
+                            "description": "TAL-1870: the server text a source status shows: its unavailable reason, else its message; null leaves the status word, which for a source with `retry_after` says it is rate-limited until then (TAL-3235)."
                           },
                           "display_level": {
                             "enum": [

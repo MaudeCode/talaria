@@ -1159,6 +1159,7 @@
 	"provider_quota_pool_summary_checked": "{a0} 確認済み",
 	"provider_quota_pool_summary_exhausted": "{a0} 使い切り済み",
 	"provider_quota_pool_summary_failed": "{a0} 失敗",
+	"provider_quota_rate_limited_until": "{time} までレート制限中",
 	"provider_quota_refresh_failed": "プロバイダーの使用量の更新に失敗しました",
 	"provider_quota_refresh_succeeded": "プロバイダーの使用量を更新しました",
 	"provider_quota_refresh_title": "プロバイダーの使用制限を今すぐ更新",

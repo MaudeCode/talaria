@@ -57,6 +57,11 @@ export async function usageRead(deps: Pick<AppDeps, 'sessions' | 'sessionStore' 
   if (!provider) return unavailable('This session has no provider to read quotas for.')
   const own = rows.filter((row) => row.provider_id === provider)
   const t = now()
+  // TAL-3235: a rate-limited source carries no text of its own, only until when.
+  const message = (row: (typeof own)[number]): string | null => {
+    const retry = row.status_message ? null : relative(row.retry_after, t)
+    return row.status_message ?? (retry ? `Rate limited; retry ${retry.text}.` : null)
+  }
   const sources = own.flatMap((row) => {
     const credits = finite((row.quota as { limit_remaining?: unknown } | null | undefined)?.limit_remaining)
     const windows = (row.windows ?? []).map((w) => ({
@@ -64,10 +69,10 @@ export async function usageRead(deps: Pick<AppDeps, 'sessions' | 'sessionStore' 
       resets_at: relative(w.reset_at, t), level: w.display_level ?? row.display_level ?? 'unavailable',
     }))
     if (!windows.length && credits === null) return []
-    return [{ name: row.display_name ?? row.provider_label ?? provider, status: row.status ?? 'unavailable', level: row.display_level ?? 'unavailable', message: row.status_message ?? null, fetched_at: relative(row.fetched_at, t), credits: credits === null ? null : usd(credits), windows }]
+    return [{ name: row.display_name ?? row.provider_label ?? provider, status: row.status ?? 'unavailable', level: row.display_level ?? 'unavailable', message: message(row), fetched_at: relative(row.fetched_at, t), credits: credits === null ? null : usd(credits), windows }]
   })
   if (sources.length) return { ...base, quota: { provider, sources }, quota_reason: null }
   // An available row's message only says it loaded; a refusal's names why there is no quota.
   if (!own.length) return unavailable(`Talaria has no quota source for ${provider}.`)
-  return unavailable(own.find((row) => row.status !== 'available' && row.status_message)?.status_message ?? `${own[0]!.display_name ?? provider} reports no quota windows or credits.`)
+  return unavailable(own.map((row) => row.status !== 'available' ? message(row) : null).find(Boolean) ?? `${own[0]!.display_name ?? provider} reports no quota windows or credits.`)
 }

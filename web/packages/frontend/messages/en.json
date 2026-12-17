@@ -2295,6 +2295,7 @@
 	"provider_quota_pool_summary_checked": "{a0} checked",
 	"provider_quota_pool_summary_exhausted": "{a0} exhausted",
 	"provider_quota_pool_summary_failed": "{a0} failed",
+	"provider_quota_rate_limited_until": "Rate limited until {time}",
 	"provider_quota_refresh_failed": "Provider usage refresh failed",
 	"provider_quota_refresh_succeeded": "Provider usage refreshed",
 	"provider_quota_refresh_title": "Refresh provider usage limits now",

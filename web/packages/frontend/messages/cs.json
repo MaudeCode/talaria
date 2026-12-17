@@ -1214,6 +1214,7 @@
 	"provider_quota_pool_summary_checked": "{a0} zkontrolováno",
 	"provider_quota_pool_summary_exhausted": "{a0} vyčerpáno",
 	"provider_quota_pool_summary_failed": "{a0} selhalo",
+	"provider_quota_rate_limited_until": "Omezení požadavků do {time}",
 	"provider_quota_refresh_failed": "Obnovení využití poskytovatele selhalo",
 	"provider_quota_refresh_succeeded": "Využití poskytovatele obnoveno",
 	"provider_quota_refresh_title": "Nyní obnovit limity využití poskytovatele",

@@ -1196,6 +1196,7 @@
 	"provider_quota_pool_summary_checked": "{a0} comprobadas",
 	"provider_quota_pool_summary_exhausted": "{a0} agotadas",
 	"provider_quota_pool_summary_failed": "{a0} fallidas",
+	"provider_quota_rate_limited_until": "Limitado hasta {time}",
 	"provider_quota_refresh_failed": "Error al actualizar el uso del proveedor",
 	"provider_quota_refresh_succeeded": "Uso del proveedor actualizado",
 	"provider_quota_refresh_title": "Actualizar ahora los límites de uso del proveedor",
