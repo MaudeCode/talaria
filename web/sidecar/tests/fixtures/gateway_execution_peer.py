@@ -8,7 +8,6 @@ Usage: gateway_execution_peer.py SCENARIO, one of SCENARIOS, each on its own dis
 """
 import asyncio
 from contextlib import ExitStack, contextmanager
-import io
 from http.server import ThreadingHTTPServer
 import json
 import os
@@ -20,7 +19,7 @@ import time
 STARTED = time.monotonic()
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
-from peer_phases import POLL_SECONDS, Phases, report_modes
+from peer_phases import POLL_SECONDS, Phases, held_request, report_modes
 
 SCENARIOS = ["controls", "restart-config", "restart-safe", "safe", "safe-sibling", "safe-error"]
 # The MCP sentinel witnesses a safe worker's launches. Every owner boot waits out its connect timeout, so only the
@@ -76,8 +75,7 @@ FORBIDDEN = ("config.yaml", ".env", "SOUL.md", "AGENTS.md", "/memories/", "/skil
 
 class Provider(Model):
     def do_POST(self):
-        raw = self.rfile.read(int(self.headers["Content-Length"]))
-        body = json.loads(raw)
+        body = held_request(self)
         text = next((m.get("content", "") for m in reversed(body.get("messages", [])) if m["role"] == "user"), "")
         # Keyed by the prompt it carries: concurrent owners' requests arrive in any order (test-audit rule fake).
         self.server.authorization.append((text, self.headers.get("Authorization")))
@@ -94,7 +92,6 @@ class Provider(Model):
             self.end_headers()
             self.wfile.write(payload)
             return
-        self.rfile = io.BytesIO(raw)
         super().do_POST()
 
 

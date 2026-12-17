@@ -22,7 +22,7 @@ STARTED = time.monotonic()
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 SIDECAR = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
-from peer_phases import POLL_SECONDS, Phases, report_modes
+from peer_phases import POLL_SECONDS, SURFACE_NOTE, Phases, held_request, report_modes
 
 # A watch's injected idle reaction poll: the production 10 s interval is pinned by the fast watch tests.
 REACTION_POLL_S = .5
@@ -74,12 +74,20 @@ if not MODES and not SERVE:
     report_modes([], SKIPPED)
     sys.exit(0)
 from agent.context_compressor import SUMMARY_PREFIX
-from local_recovery_probe import Model, child_env, daemon as owner_daemon, rpc, websocket as owner_websocket
+from local_recovery_probe import Model as HeldModel, child_env, daemon as owner_daemon, rpc, websocket as owner_websocket
 from authority_clarify_peer import ModelPeer as ClarifyPeer
 from authority_controls_peer import ModelPeer as ApprovalPeer
 from conftest import SidecarProcess, answer_completion
 
 PHASES = Phases(STARTED)
+
+
+class Model(HeldModel):
+    """The Agent's held provider, matching a turn's text without the surface note (TAL-3237)."""
+
+    def do_POST(self):
+        held_request(self)
+        super().do_POST()
 
 
 def daemon(*args, **kwargs):
@@ -395,6 +403,11 @@ async def probe_queued_controls(home, peer, desc):
             assert corrected < edited, contexts
             assert "NEVER_RUN_ORIGINAL" not in json.dumps(contexts), contexts
             assert "REPLACED_QUEUED" in json.dumps(final["snapshot"]["messages"]), final
+            # TAL-3237: this CLI-launched chat answers in Talaria's format once an owner takes the reply surface (v1.0.5).
+            from hermes_cli import gateway_client
+            notes = peer.__dict__.get("surface_notes", [])
+            desktop = [note for note in notes if note.startswith(SURFACE_NOTE.lstrip() + "desktop ")]
+            assert desktop == notes and len(desktop) == hasattr(gateway_client, "cli_reply_surface"), notes
     finally:
         peer.release.set()
         sidecar.close()
@@ -1739,7 +1752,7 @@ def arm(peer, home, mode):
     peer.RequestHandlerClass = {"detail": DetailModel, "approval": ApprovalPeer, "approval-tell": ApprovalPeer, "restart": ApprovalPeer, "batch": BatchPeer,
                                 "clarify": ClarifyPeer, "profiles": ProfileModel, "connections": ConnectionModel,
                                 "session-open": ApprovalPeer}.get(mode, Model)
-    peer.requests, peer.mcp_requests = [], []
+    peer.requests, peer.mcp_requests, peer.surface_notes = [], [], []
     peer.blocked, peer.release = threading.Event(), threading.Event()
     if mode in {"approval", "approval-tell", "restart", "session-open"}:
         import shlex

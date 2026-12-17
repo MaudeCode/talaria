@@ -339,6 +339,12 @@ async def _reload(client, sid: str, mode: str, now: bool):
     return {"type": "exec", "output": value.get("message")} if isinstance(value, dict) and value.get("status") == "reloaded" else value
 
 
+def _reply_surface(client) -> dict:
+    """TAL-3237: a CLI- or TUI-launched chat answers this turn in Talaria's format (Markdown, ``MEDIA:`` files).
+    Only an owner whose ``gateway.ready`` advertised ``reply_surface`` (v1.0.5+) accepts the field; older ones reject it."""
+    return {"surface": "desktop"} if getattr(client, "reply_surface_supported", False) is True else {}
+
+
 def _refused(state: str, reason: str) -> dict:
     return {"state": state, "reason": reason, "snapshot": None, "receipt": None}
 
@@ -911,8 +917,8 @@ async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -
                 # causes this adapter to generate a replacement or replay started work. A retry
                 # stages again; the owner matches it to the admission by identity and image digest.
                 receipt = await (client.rpc("prompt.receipt", **common, admission_id=prior) if prior else
-                                 client.rpc("prompt.submit", **common, submission_id=params["request_id"], text=params["text"],
-                                            **({"attachments": staged} if staged else {})))
+                                 client.rpc("prompt.submit", **common, **_reply_surface(client), submission_id=params["request_id"],
+                                            text=params["text"], **({"attachments": staged} if staged else {})))
             elif action == "receipt":
                 receipt = _admission_receipt(await client.rpc("prompt.receipt", **common, admission_id=params["admission_id"], include_result=True))
             elif action in {"cancel", "discard"}:
@@ -924,7 +930,8 @@ async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -
                 receipt = await client.rpc("session.steer", **common, execution_generation=params["execution_generation"], text=params["text"])
             elif action in {"steer_queued", "replace_queued"}:
                 receipt = await client.rpc("prompt." + action, **common, admission_id=params["admission_id"],
-                    **({"submission_id": params["submission_id"], "text": params["text"]} if action == "replace_queued" else {}))
+                    **({"submission_id": params["submission_id"], "text": params["text"], **_reply_surface(client)}
+                       if action == "replace_queued" else {}))
             elif action == "interrupt":
                 await client.rpc("session.interrupt", **common, execution_generation=params["execution_generation"])
             elif action == "clarify_lock":

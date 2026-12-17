@@ -171,6 +171,22 @@ def test_queued_controls_use_owner_verbs_and_caller_ids(tmp_path, native_owner_s
     assert native_owner_stub.session(None, {"profile_home": str(tmp_path), "session_id": "native", "action": action, "admission_id": "queued", **extra})["receipt"] == result["receipt"]
 
 
+@pytest.mark.parametrize("advertised,surface", [(True, {"surface": "desktop"}), (False, {}), (None, {})],
+                         ids=["reply surface owner", "owner without reply surface", "older client"])
+def test_submissions_ask_for_the_desktop_reply_surface_only_from_an_owner_that_advertises_it(native_owner_stub, advertised, surface):
+    """TAL-3237: a CLI-launched chat read in Talaria gets Markdown and MEDIA: files; v1.0.4 owners reject the field."""
+    if advertised is not None:
+        native_owner_stub.reply_surface = advertised
+    native_owner_stub.receipt = {"admission_id": "queued"}
+    native_owner_stub.run(None, {"session_id": "native", "action": "submit", "request_id": "stable-input", "text": "Hi"})
+    native_owner_stub.run(None, {"session_id": "native", "action": "replace_queued", "admission_id": "queued",
+                                 "submission_id": "stable-edit", "text": "Edited"})
+    sent = {method: params for method, params in native_owner_stub.calls if method in {"prompt.submit", "prompt.replace_queued"}}
+    assert sent == {"prompt.submit": {"session_id": "native", "submission_id": "stable-input", "text": "Hi", **surface},
+                    "prompt.replace_queued": {"session_id": "native", "admission_id": "queued", "submission_id": "stable-edit",
+                                              "text": "Edited", **surface}}
+
+
 def test_steer_forwards_only_its_declared_fields_and_returns_the_owner_verdict(native_owner_stub):
     verdict = {"status": "rejected", "text": "Do this", "execution_generation": 7, "authority_epoch": 1, "delivered": False}
     native_owner_stub.receipt = verdict
@@ -431,7 +447,7 @@ def native_owner_stub(tmp_path, monkeypatch):
             queue.put_nowait({"method": "event", "params": event})
         for frame in owner.frames:
             queue.put_nowait(frame)
-        yield SimpleNamespace(rpc=rpc), queue
+        yield SimpleNamespace(rpc=rpc, **({"reply_surface_supported": owner.reply_surface} if hasattr(owner, "reply_surface") else {})), queue
     fake_module(monkeypatch, "hermes_cli.gateway_client", GatewayRPCError=RuntimeError, GatewayClientError=ConnectionError)
     # The Agent's redactor leaves these key-free launch lines as they are; test_connectors.py proves the real one masks a key.
     fake_module(monkeypatch, "agent.redact", redact_sensitive_text=lambda text, force: text)

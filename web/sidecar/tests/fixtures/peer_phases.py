@@ -7,6 +7,23 @@ import time
 # Each poll is a full reconnect through a sidecar and the owner. Tighter polling only takes CPU from the turn being
 # waited for, most of all with parallel peers on a small CI runner.
 POLL_SECONDS = .25
+# The one-shot note an owner since v1.0.5 appends to a CLI-launched chat's first turn Talaria submits (TAL-3237).
+SURFACE_NOTE = "\n\n[System: This conversation is now being answered on a different interface: "
+
+
+def held_request(handler):
+    """A held provider's request body with the surface note cut from its newest user turn, so the provider matches that
+    turn's text. The note goes to ``server.surface_notes``; the handler's stream replays the cut body."""
+    import io
+    body = json.loads(handler.rfile.read(int(handler.headers["Content-Length"])))
+    user = next((m for m in reversed(body.get("messages", [])) if m["role"] == "user"), None)
+    if user and isinstance(user.get("content"), str) and SURFACE_NOTE in user["content"]:
+        user["content"], note = user["content"].split(SURFACE_NOTE, 1)
+        handler.server.__dict__.setdefault("surface_notes", []).append(SURFACE_NOTE.lstrip() + note)
+    raw = json.dumps(body).encode()
+    handler.headers.replace_header("Content-Length", str(len(raw)))
+    handler.rfile = io.BytesIO(raw)
+    return body
 
 
 class Phases:
