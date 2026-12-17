@@ -116,7 +116,8 @@ export const UserMessageRow = memo(function UserMessageRow({ row, renderMarkdown
   const items: MessageAction[] = pending ? [] : [
     ...replyActions(row, actions),
     { label: m.copy(), Icon: Copy, run: () => copyWithToast(text) },
-    ...(actions.onEdit ? [{ label: m.edit_message(), Icon: Pencil, run: () => actions.onEdit?.(row, text) }] : []),
+    // The stored text, image notes included: the cut restores only stored attachments, so the notes keep the photos (TAL-2682).
+    ...(actions.onEdit ? [{ label: m.edit_message(), Icon: Pencil, run: () => actions.onEdit?.(row, rowText(row.message)) }] : []),
     ...(actions.onBranch ? [{ label: m.branch_from_here(), Icon: GitBranch, run: () => actions.onBranch?.(row) }] : []),
   ]
   return <MessageMenu items={items} row={
