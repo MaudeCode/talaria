@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { beginFirstSend, bindFirstSend, endFirstSend } from '../chat/firstSend'
 import { ApiError } from '../../schemas/common'
-import { BargeInDetector, claimTalk, endTalk, getTalkSession, SAMPLE_MS, startTalk, TalkSession, type Heard, type SpeechPlaybackEvent, type TalkDeps, type TalkTiming, type TalkTurn } from './talk'
+import { BargeInDetector, claimTalk, endTalk, getTalkSession, LISTEN_SAMPLE_MS, SAMPLE_MS, startTalk, TalkSession, type Heard, type SpeechPlaybackEvent, type TalkDeps, type TalkTiming, type TalkTurn, type VoiceActivity } from './talk'
 
 /** Settles a promise the test resolves or rejects by hand. */
 function held<T = void>() {
@@ -16,18 +16,18 @@ interface Settle { promise: Promise<void>; resolve: () => void; reject: (error: 
 /** Every dependency a fake that records its calls; timers fire only when the test fires them. */
 function harness(timing: Partial<TalkTiming> = {}) {
   const calls: string[] = []
-  const listens: { onText: (text: string, endOfSpeechMs?: number) => void; onEnd: (text: string, failed?: boolean) => void; heard: Heard | undefined; stop: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }[] = []
+  const listens: { onText: (text: string, endOfSpeechMs?: number) => void; onEnd: (text: string, failed?: boolean) => void; heard: Heard | undefined; activity: VoiceActivity; stop: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }[] = []
   /** The barge-in microphones, one per reply; the test sets what each hears and the clock. */
   const mics: { input: number | null; heard: Heard; take: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[] = []
   const clock = { now: 0, level: 0 }
-  const timers: { run: () => void; ms: number; cleared: boolean }[] = []
+  const timers: { run: () => void; ms: number; at: number; cleared: boolean }[] = []
   const sends: { text: string; reply: ReturnType<typeof held<{ streamId: string; startedAt?: number } | 'stopped'>> }[] = []
   const streams: Settle[] = []
   const playback: ((event: SpeechPlaybackEvent) => void)[] = []
   const tts: (Settle & { signal?: AbortSignal | undefined })[] = []
   const browser: Settle[] = []
   const deps: TalkDeps = {
-    listen: (onText, onEnd, heard) => { const l = { onText, onEnd, heard, stop: vi.fn(), cancel: vi.fn() }; listens.push(l); calls.push('listen'); return l },
+    listen: (onText, onEnd, heard, activity) => { const l = { onText, onEnd, heard, activity, stop: vi.fn(), cancel: vi.fn() }; listens.push(l); calls.push('listen'); return l },
     send: (text) => { const reply = held<{ streamId: string; startedAt?: number } | 'stopped'>(); sends.push({ text, reply }); return reply.promise },
     playStream: (sessionId, turnId, onActivity) => {
       calls.push(turnId ? `stream:${sessionId}:${turnId}` : `stream:${sessionId}`)
@@ -45,7 +45,7 @@ function harness(timing: Partial<TalkTiming> = {}) {
     wakeLock: (on) => calls.push(`wakeLock:${String(on)}`),
     warm: () => calls.push('warm'),
     release: () => calls.push('release'),
-    timer: (run, ms) => { const t = { run, ms, cleared: false }; timers.push(t); return () => { t.cleared = true } },
+    timer: (run, ms) => { const t = { run, ms, at: clock.now + ms, cleared: false }; timers.push(t); return () => { t.cleared = true } },
     level: () => clock.level,
     bargeInMic: () => {
       const heard: Heard = { stream: {} as MediaStream, capture: null, discard: vi.fn() }
@@ -81,7 +81,22 @@ function harness(timing: Partial<TalkTiming> = {}) {
       fire(SAMPLE_MS)
     }
   }
-  return { session, calls, listens, timers, sends, streams, tts, browser, mics, clock, fire, flush, turn, ask, hear, playback }
+  /** Each silence timer's length and whether it was replaced, without the listen's level readings. */
+  const silences = () => timers.filter((t) => t.ms !== LISTEN_SAMPLE_MS).map((t) => [t.ms, t.cleared])
+  /** `ms` pass while the microphone stays at `level`: every timer due by then fires at its own time, in order. */
+  const elapse = (ms: number, level: number) => {
+    clock.level = level
+    const end = clock.now + ms
+    for (;;) {
+      const due = timers.filter((t) => !t.cleared && t.at <= end).sort((a, b) => a.at - b.at)[0]
+      if (!due) break
+      clock.now = due.at
+      due.cleared = true
+      due.run()
+    }
+    clock.now = end
+  }
+  return { session, calls, listens, timers, sends, streams, tts, browser, mics, clock, fire, flush, turn, ask, hear, elapse, silences, playback }
 }
 
 describe('Talk mode loop (TAL-2855)', () => {
@@ -117,13 +132,13 @@ describe('Talk mode loop (TAL-2855)', () => {
   })
 
   it('sends only after end_of_speech_ms of silence; a shorter pause keeps listening', () => {
-    const { session, listens, sends, timers, fire } = harness({ endOfSpeechMs: 1200 })
+    const { session, listens, sends, silences, fire } = harness({ endOfSpeechMs: 1200 })
     const l = listens[0]!
     l.onText("What's on")
     expect(session.state.heard).toBe("What's on")
     l.onText("What's on my calendar")
     // The pause after the first words was shorter than the silence window: its timer was replaced, nothing was sent.
-    expect(timers.map((t) => [t.ms, t.cleared])).toEqual([[1200, true], [1200, false]])
+    expect(silences()).toEqual([[1200, true], [1200, false]])
     expect(l.stop).not.toHaveBeenCalled()
     fire(1200)
     expect(l.stop).toHaveBeenCalledOnce()
@@ -133,20 +148,68 @@ describe('Talk mode loop (TAL-2855)', () => {
   })
 
   it('waits the end_of_speech_ms the server sent with the latest partial, else the session timing (TAL-3138)', () => {
-    const { listens, sends, timers, fire } = harness({ endOfSpeechMs: 1200 })
+    const { listens, sends, silences, fire } = harness({ endOfSpeechMs: 1200 })
     const l = listens[0]!
     l.onText('Book a table for the', 1200)
     l.onText('Book a table for two', 500)
     // Words that read as finished end the turn after the server's shorter pause.
-    expect(timers.map((t) => [t.ms, t.cleared])).toEqual([[1200, true], [500, false]])
+    expect(silences()).toEqual([[1200, true], [500, false]])
     l.onText('Book a table for two at')
     // A partial without the server's timing (an older server) waits the session's own end_of_speech_ms.
-    expect(timers.map((t) => [t.ms, t.cleared])).toEqual([[1200, true], [500, true], [1200, false]])
+    expect(silences()).toEqual([[1200, true], [500, true], [1200, false]])
     l.onText('Book a table for two at eight', 500)
     fire(500)
     expect(l.stop).toHaveBeenCalledOnce()
     l.onEnd('Book a table for two at eight.')
     expect(sends.map((s) => s.text)).toEqual(['Book a table for two at eight.'])
+  })
+
+  it('keeps recording while the microphone still hears a voice, then stops once after the latest partial’s pause (TAL-3163)', () => {
+    const { listens, sends, elapse } = harness({ endOfSpeechMs: 3000 })
+    const l = listens[0]!
+    l.onText('Book a table for the', 1200)
+    elapse(300, 0.8)
+    l.onText('Book a table for two', 500)
+    // Still speaking, with no new partial, well past the server's 500 ms pause.
+    elapse(800, 0.8)
+    expect(l.stop).not.toHaveBeenCalled()
+    elapse(499, 0)
+    expect(l.stop).not.toHaveBeenCalled()
+    elapse(30, 0)
+    expect(l.stop).toHaveBeenCalledOnce()
+    l.onEnd('Book a table for two at eight.')
+    elapse(5000, 0)
+    expect(l.stop).toHaveBeenCalledOnce()
+    expect(sends.map((s) => s.text)).toEqual(['Book a table for two at eight.'])
+  })
+
+  it('hands each listen the time since its microphone last heard a voice (TAL-3163)', () => {
+    const { listens, elapse } = harness()
+    const { activity } = listens[0]!
+    elapse(200, 0)
+    expect(activity.quietMs()).toBeNull()
+    elapse(300, 0.8)
+    elapse(400, 0)
+    expect(activity.quietMs()).toBe(400)
+  })
+
+  it('never lets a muted or empty listen’s silence watch stop the listen that replaced it (TAL-3163)', () => {
+    const { session, listens, sends, elapse } = harness()
+    listens[0]!.onText('Remind me', 500)
+    elapse(100, 0.8)
+    session.mute()
+    session.toggleMute()
+    const second = listens[1]!
+    second.onText('Remind me tomorrow', 1200)
+    elapse(1199, 0)
+    expect(second.stop).not.toHaveBeenCalled()
+    elapse(1, 0)
+    expect(second.stop).toHaveBeenCalledOnce()
+    second.onEnd('')
+    elapse(5000, 0.8)
+    expect(listens).toHaveLength(3)
+    expect([listens[0]!.stop, second.stop, listens[2]!.stop].map((stop) => stop.mock.calls.length)).toEqual([0, 1, 0])
+    expect(sends).toHaveLength(0)
   })
 
   it('listens again after empty recognition without sending', () => {

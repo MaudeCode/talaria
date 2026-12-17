@@ -1347,4 +1347,7 @@ carries 1500, or `talk.end_of_speech_ms` when that is longer, so words after
 "Stop." join the same turn and only a stop phrase followed by silence ends Talk.
 Talk mode on both clients ends the turn after the latest partial's value, read
 every 25 ms, and keeps `talk.end_of_speech_ms` when a partial has none
-(on-device or browser recognition, an older server).
+(on-device or browser recognition, an older server). On Web that pause counts
+from the later of the partial and the microphone's last voiced level reading,
+so a recognizer that lags the speaker cannot end the turn mid-sentence; the
+recording fallback ends on the same listen's activity (TAL-3163).

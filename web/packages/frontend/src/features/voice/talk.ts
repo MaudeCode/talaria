@@ -45,6 +45,12 @@ export interface Listening {
  */
 export interface Heard { stream: MediaStream; capture: PcmCapture | null; discard: () => void }
 
+/** TAL-3163: one listen's voice activity, from the level meter read every `LISTEN_SAMPLE_MS`. */
+export interface VoiceActivity {
+  /** How long the microphone has been quiet since it last heard a voice in this listen; null until it has. */
+  quietMs: () => number | null
+}
+
 /** TAL-2856: the microphone held open while a reply is prepared and played, so speaking can interrupt it. */
 export interface BargeInMic {
   /** The input's normalized 0 to 1 level, null until the microphone has opened. */
@@ -61,9 +67,10 @@ export type SpeechPlaybackEvent = 'ready' | 'playing' | 'waiting'
 export interface TalkDeps {
   /**
    * `onText` gets each partial, with the silence the server says ends the turn after it when it sent one (TAL-3138);
-   * `onEnd` the final text ('' when none was heard), or `failed` when listening cannot go on.
+   * `onEnd` the final text ('' when none was heard), or `failed` when listening cannot go on. `activity` is this listen's
+   * voice activity, which the recording fallback ends on too.
    */
-  listen: (onText: (text: string, endOfSpeechMs?: number) => void, onEnd: (text: string, failed?: boolean) => void, heard?: Heard) => Listening
+  listen: (onText: (text: string, endOfSpeechMs?: number) => void, onEnd: (text: string, failed?: boolean) => void, heard: Heard | undefined, activity: VoiceActivity) => Listening
   /** The composer's send with `voice_turn: true`; `stopped` when the server took it as a stop phrase. */
   send: (text: string) => Promise<{ streamId: string; startedAt?: number | null | undefined } | 'stopped'>
   /** The session's speech stream through the one `<audio>` element; settles when it ends, rejects when it cannot play. */
@@ -109,6 +116,8 @@ const ttsFailure = (error: unknown): TtsFailureCondition | null => {
 const RELISTEN_MS = 250
 /** The level above which the microphone hears a voice. */
 export const VOICED = 0.06
+/** How often a listen reads the microphone's level, so a turn ends within this of the pause (TAL-3138, TAL-3163). */
+export const LISTEN_SAMPLE_MS = 25
 
 /** The quiet-room floor is the mean input level over this long before a reply starts playing. */
 export const CALIBRATE_MS = 300
@@ -161,6 +170,8 @@ export class TalkSession {
   private generation = 0
   private listening: Listening | null = null
   private silence: (() => void) | null = null
+  /** The open listen's level reading (TAL-3163). */
+  private sampling: (() => void) | null = null
   private relisten: (() => void) | null = null
   private reply: Reply | null = null
   private checkin: CheckinPlayback | null = null
@@ -198,23 +209,50 @@ export class TalkSession {
     const generation = this.generation
     let handle: Listening | null = null
     const own = () => this.live(generation) && this.listening === handle
+    // TAL-3163: the server's pause counts from the later of the latest partial and the last voiced reading, so a
+    // recognizer that lags the speaker cannot end the turn mid-sentence.
+    let lastVoiced: number | null = null
+    let stopping = false
+    const activity: VoiceActivity = { quietMs: () => lastVoiced === null ? null : this.deps.now() - lastVoiced }
+    const sample = () => {
+      if (!own()) return
+      if (this.deps.level() >= VOICED) lastVoiced = this.deps.now()
+      this.sampling = this.deps.timer(sample, LISTEN_SAMPLE_MS)
+    }
+    const settle = (pauseMs: number) => {
+      if (!own()) return
+      this.silence = null
+      const quiet = activity.quietMs() ?? Infinity
+      if (quiet < pauseMs) { this.silence = this.deps.timer(() => { settle(pauseMs) }, pauseMs - quiet); return }
+      stopping = true
+      handle?.stop()
+    }
     handle = this.deps.listen((text, endOfSpeechMs) => {
       if (!own()) return
       this.set({ heard: text })
+      if (stopping) return
       this.silence?.()
-      this.silence = text.trim() ? this.deps.timer(() => { if (own()) handle?.stop() }, endOfSpeechMs ?? this.timing.endOfSpeechMs) : null
+      const pauseMs = endOfSpeechMs ?? this.timing.endOfSpeechMs
+      this.silence = text.trim() ? this.deps.timer(() => { settle(pauseMs) }, pauseMs) : null
     }, (text, failed) => {
       if (!own()) return
       this.listening = null
-      this.silence?.()
-      this.silence = null
+      this.stopWatching()
       if (failed) { this.end(); return }
       const said = text.trim()
       if (said) { void this.sendTurn(said); return }
       this.set({ heard: '' })
       this.relisten = this.deps.timer(() => { if (this.live(generation)) { this.relisten = null; this.listen() } }, RELISTEN_MS)
-    }, heard)
+    }, heard, activity)
     this.listening = handle
+    sample()
+  }
+
+  private stopWatching(): void {
+    this.silence?.()
+    this.silence = null
+    this.sampling?.()
+    this.sampling = null
   }
 
   /** TAL-2856: from the send until the reply has played, the microphone calibrates and then listens for an interruption. */
@@ -274,8 +312,7 @@ export class TalkSession {
     const handle = this.listening
     this.listening = null
     handle?.cancel()
-    this.silence?.()
-    this.silence = null
+    this.stopWatching()
     this.relisten?.()
     this.relisten = null
   }

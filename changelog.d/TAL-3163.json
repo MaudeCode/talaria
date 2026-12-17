@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talk mode keeps listening while you are still speaking, even when the transcript pauses between updates.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
