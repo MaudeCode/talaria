@@ -13,6 +13,7 @@ import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, stat, symlink, writ
 import { devNull, homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { expandHome, isWithin, resolvePathLikePython } from './paths.js'
+import { gitNotFound, usableGit, type GitHost } from './git-executable.js'
 import { decodeText, FileTooLargeError, isBinary, readFileUpToAsync, rmtreeAnchored, safeResolveWs, unlinkAnchored } from './fs.js'
 import { str } from '../util.js'
 import { diffHunks, hunkTotals } from '../text/diff.js'
@@ -154,6 +155,8 @@ export interface GitRunnerDeps {
   mutationLockTimeoutMs?: number
   /** Whether a chat run is active in a workspace overlapping `path`; a working-tree mutation refuses to start then. */
   activeRunIn?: (path: string) => boolean
+  /** The platform deciding which Git may run (TAL-2793); the server's own by default. */
+  gitHost?: GitHost
 }
 
 interface RepoPrograms {
@@ -196,11 +199,6 @@ export function porcelainStatusEntries(output: string): string[][] {
 
 export interface GitSpawn { status: number | null; stdout: string; stderr: string; error?: NodeJS.ErrnoException }
 
-/**
- * Run `git` without blocking the event loop, resolving like `spawnSync`: the exit status (null when a signal ended it),
- * plus the `error` that prevented a normal run (`ETIMEDOUT` when the timeout killed it). Without `env` the child
- * inherits the server's environment.
- */
 /** The subcommand after Git's global options; `-c` and `-C` take their value as the next argument. */
 function gitSubcommand(argv: string[]): string | undefined {
   for (let i = 0; i < argv.length; i++) {
@@ -211,9 +209,16 @@ function gitSubcommand(argv: string[]): string | undefined {
   return undefined
 }
 
-export function spawnGit(cwd: string, argv: string[], timeoutMs: number, env?: Record<string, string>): Promise<GitSpawn> {
+/**
+ * Run `git` without blocking the event loop, resolving like `spawnSync`: the exit status (null when a signal ended it),
+ * plus the `error` that prevented a normal run (`ETIMEDOUT` when the timeout killed it, `ENOENT` when no usable Git is on
+ * PATH). Without `env` the child inherits the server's environment.
+ */
+export function spawnGit(cwd: string, argv: string[], timeoutMs: number, env?: Record<string, string>, host?: GitHost): Promise<GitSpawn> {
+  const git = usableGit(env, cwd, host)
+  if (!git) return Promise.resolve({ status: null, stdout: '', stderr: '', error: gitNotFound() })
   return new Promise((done) => {
-    execFile('git', argv, { cwd, ...(env ? { env } : {}), encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(git, argv, { cwd, ...(env ? { env } : {}), encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
       if (!error) done({ status: 0, stdout, stderr })
       else if (typeof error.code === 'number') done({ status: error.code, stdout, stderr })
       else if (error.code == null) done({ status: null, stdout, stderr, ...(error.killed ? { error: Object.assign(new Error('git timed out'), { code: 'ETIMEDOUT' }) } : {}) })
@@ -419,7 +424,7 @@ export class GitRunner {
   }
 
   private async spawnHardenedProbe(cwd: string, args: string[], env: Record<string, string>): Promise<GitSpawn> {
-    return await spawnGit(cwd, [...GIT_HARDENED_ARGS, ...args], GIT_TIMEOUT_MS, { ...env, ...BYTE_LOCALE_ENV })
+    return await spawnGit(cwd, [...GIT_HARDENED_ARGS, ...args], GIT_TIMEOUT_MS, { ...env, ...BYTE_LOCALE_ENV }, this.deps.gitHost)
   }
 
   /**
@@ -892,7 +897,7 @@ export class GitRunner {
       }
       if (attributesFile) full.push('-c', `core.attributesFile=${attributesFile}`)
       full.push(...argv)
-      const result = await spawnGit(cwd, full, opts.timeoutMs ?? GIT_TIMEOUT_MS, runEnv)
+      const result = await spawnGit(cwd, full, opts.timeoutMs ?? GIT_TIMEOUT_MS, runEnv, this.deps.gitHost)
       if (result.error) {
         const err = result.error
         if (err.code === 'ETIMEDOUT') throw new GitWorkspaceError('Git command timed out', 'timeout', { cause: err })

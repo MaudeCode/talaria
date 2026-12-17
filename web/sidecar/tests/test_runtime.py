@@ -364,6 +364,7 @@ def test_runtime_refusal_only_reports_verified_source_changes(tmp_path, monkeypa
         if isinstance(result, str):
             result = subprocess.CompletedProcess([], 0, str(runtime.agent_dir) if result == 'root' else result, '')
         results.append(result)
+    monkeypatch.setattr(module, 'git_executable', lambda: 'git')  # the scripted runs answer Git alone
     monkeypatch.setattr(subprocess, 'run', Mock(side_effect=results))
     if not changed and not diagnostic:
         runtime.ensure_current()

@@ -4,10 +4,11 @@
  * (`<webRoot>/contract_versions.json`), the process-lifetime version string, and the
  * installed release's What's New announcement (`<webRoot>/_whats_new.json`, TAL-1616).
  */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { gitNotFound, usableGit } from './workspace/git-executable.js'
 import { ReleaseInfoSchema, WhatsNewAnnouncementSchema, type ReleaseInfo, type WhatsNewAnnouncement, type WhatsNewState } from '@maudecode/talaria-web-contracts'
 
 const SHA_RE = /^[a-f0-9]{40}$/
@@ -109,9 +110,16 @@ export function validateReleaseInfo(metadata: unknown, webRoot: string): Release
   return ReleaseInfoSchema.parse(m)
 }
 
+/** Development build identity runs only a usable Git (TAL-2793); none fails like a missing one. */
+function gitSync(args: string[], options: Omit<ExecFileSyncOptionsWithStringEncoding, 'encoding'>): string {
+  const git = usableGit()
+  if (!git) throw gitNotFound()
+  return execFileSync(git, args, { ...options, encoding: 'utf8' })
+}
+
 export function checkoutRevision(root: string): string | null {
   try {
-    const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim()
+    const head = gitSync(['-C', root, 'rev-parse', 'HEAD'], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim()
     return SHA_RE.test(head) ? head : null
   } catch {
     return null
@@ -141,13 +149,13 @@ function dirtySuffix(webRoot: string): string {
   // A version lookup must not refresh the whole Git index behind a Web-only pathspec.
   const gitDiff = ['-C', webRoot, '-c', 'diff.autoRefreshIndex=false', 'diff']
   try {
-    execFileSync('git', [...gitDiff, '--quiet', 'HEAD', '--', '.'], { stdio: 'ignore', timeout: 1000 })
+    gitSync([...gitDiff, '--quiet', 'HEAD', '--', '.'], { stdio: 'ignore', timeout: 1000 })
     return ''
   } catch (error) {
     if ((error as { status?: number }).status !== 1) return ''
   }
   try {
-    const diff = execFileSync('git', [...gitDiff, '--binary', 'HEAD', '--', '.'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 1000, maxBuffer: 64 * 1024 * 1024 })
+    const diff = gitSync([...gitDiff, '--binary', 'HEAD', '--', '.'], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 1000, maxBuffer: 64 * 1024 * 1024 })
     if (diff) return `-dirty-${createHash('sha1').update(diff, 'utf8').digest('hex').slice(0, 8)}`
   } catch {
     /* fall through */
@@ -159,10 +167,9 @@ function dirtySuffix(webRoot: string): string {
 export function detectWebuiVersion(release: ReleaseInfo, webRoot: string, packageVersion?: string): string {
   if (release.tag) return release.tag
   try {
-    const out = execFileSync(
-      'git',
+    const out = gitSync(
       ['-C', webRoot, 'describe', '--tags', '--always', '--abbrev=7', '--match', 'web-v[0-9]*', '--match', 'web-exp-v[0-9]*'],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
+      { stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 },
     ).trim()
     if (out) return out + dirtySuffix(webRoot)
   } catch {

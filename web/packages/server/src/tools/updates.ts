@@ -32,6 +32,7 @@ import { readUpdateRollback, rollbackPaths } from './update-rollback.js'
 import type { VerifiedUpdateIdentity } from './update-notifications.js'
 import { claimContinuation, readContinuation, restoreContinuation, writeContinuation, type ContinuationEntry, type ContinuationRun, type ContinueOutcome } from './update-continuation.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
+import { usableGit } from '../workspace/git-executable.js'
 
 export const REPOSITORY = 'MaudeCode/talaria'
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY}`
@@ -152,9 +153,10 @@ interface CommandRun {
   tail?: number
 }
 
-/** One command: stdout on success, else stderr, stdout or a status line, never a throw. */
-function runCommand(file: string, args: string[], run: CommandRun): Promise<GitOutcome> {
+/** One command: stdout on success, else stderr, stdout or a status line, never a throw. A null `file` is not found. */
+function runCommand(file: string | null, args: string[], run: CommandRun): Promise<GitOutcome> {
   const { name, label = `${name} ${args.join(' ')}`, stderr: clean = (text: string) => text } = run
+  if (file === null) return Promise.resolve({ out: `${name} executable not found`, ok: false })
   return new Promise((done) => {
     const child = execFile(file, args, { cwd: run.cwd, encoding: 'utf8', timeout: run.timeoutMs, ...(run.killSignal ? { killSignal: run.killSignal } : {}), maxBuffer: 16 * 1024 * 1024, env: run.env }, (error, stdout, stderr) => {
       const out = stdout.trim()
@@ -171,8 +173,10 @@ function runCommand(file: string, args: string[], run: CommandRun): Promise<GitO
 }
 
 /** Python `_run_git`: stdout on success, else stderr/stdout/a status line, never a throw. */
-export const runGit: GitRun = (args, cwd, timeoutMs = 10_000, onOutput) =>
-  runCommand('git', args, { cwd, timeoutMs, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, name: 'git', notFound: true, onOutput, stderr: withoutProgress, timeoutStderr: true })
+export const runGit: GitRun = (args, cwd, timeoutMs = 10_000, onOutput) => {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+  return runCommand(usableGit(env, cwd), args, { cwd, timeoutMs, env, name: 'git', notFound: true, onOutput, stderr: withoutProgress, timeoutStderr: true })
+}
 
 /** Runs one `npm` command in `cwd`; same outcome shape as `GitRun`. */
 export type BuildRun = (args: string[], cwd: string, timeoutMs: number, onOutput?: (line: string) => void) => Promise<GitOutcome>

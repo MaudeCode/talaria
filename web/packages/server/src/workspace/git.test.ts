@@ -2,7 +2,7 @@ import { execFile, spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { devNull } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { cleanGeneratedCommitMessage, classifyGitError, gitBadge, gitChangeKind, GitRunner, gitStatusCode } from './git.js'
@@ -748,6 +748,23 @@ describe('git diff reads', () => {
     expect(diff.diff).toContain('+one\n+two')
     expect(readFileSync(index)).toEqual(bytes)
     expect(statSync(index).mtimeMs).toBe(mtimeMs)
+  })
+})
+
+describe('macOS Git installer stub (TAL-2793)', () => {
+  it('answers missing_git for a PATH with only the stub without running it, and runs a usable Git later on PATH', async () => {
+    const dir = realpathSync(tempDir('talaria-git-stub-'))
+    const [stubDir, realDir, repo, ran] = ['stub', 'real', 'repo', 'stub-ran'].map((name) => join(dir, name)) as [string, string, string, string]
+    for (const d of [stubDir, realDir, repo]) mkdirSync(d)
+    writeFileSync(join(stubDir, 'git'), `#!/bin/sh\n: > '${ran}'\nexit 1\n`, { mode: 0o755 })
+    symlinkSync(spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim(), join(realDir, 'git'))
+    git(repo, 'init', '-q')
+    // A Mac without Command Line Tools: the stub is Apple's /usr/bin/git and xcode-select names no developer directory.
+    const gitHost = { platform: 'darwin' as const, appleStub: join(stubDir, 'git'), developerDir: () => '' }
+
+    await expect(new GitRunner({ env: { PATH: stubDir }, gitHost }).resolveContext(repo)).rejects.toMatchObject({ code: 'missing_git' })
+    expect(await new GitRunner({ env: { PATH: `${stubDir}${delimiter}${realDir}` }, gitHost }).resolveContext(repo)).toMatchObject({ repoRoot: repo })
+    expect(existsSync(ran)).toBe(false)
   })
 })
 

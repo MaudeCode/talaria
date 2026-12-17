@@ -13,6 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from ..errors import InvalidParams, RpcError
+from ..git import git_executable
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
 
@@ -36,7 +37,7 @@ def _refuse_unneutralized_repo_filters(repo_root: str) -> None:
         return
     except ImportError:
         pass
-    probe = subprocess.run(["git", "-C", repo_root, "config", "--includes", "--show-scope", "-z", "--get-regexp", _REPO_FILTER_KEYS],
+    probe = subprocess.run([git_executable(), "-C", repo_root, "config", "--includes", "--show-scope", "-z", "--get-regexp", _REPO_FILTER_KEYS],
                            text=True, capture_output=True, timeout=5, check=False, stdin=subprocess.DEVNULL)
     # -z --show-scope answers "<scope>\0<key>\n<value>\0" per match.
     scopes = set(probe.stdout.split("\0")[::2]) - {""}
@@ -133,7 +134,7 @@ def retain(path: str) -> str:
         if not _take_lock(admin, reason):
             raise OSError("the lock changed while it was being replaced")
     # git refuses to lock a tree someone locked meanwhile, so that lock stays too.
-    locked = subprocess.run(["git", "-C", str(tree), "worktree", "lock", "--reason", ours, str(tree)],
+    locked = subprocess.run([git_executable(), "-C", str(tree), "worktree", "lock", "--reason", ours, str(tree)],
                             capture_output=True, timeout=10, check=False, stdin=subprocess.DEVNULL)
     if locked.returncode != 0:
         raise OSError(locked.stderr.decode(errors="replace").strip() or "git worktree lock failed")
@@ -155,7 +156,7 @@ def create(repo_root: str) -> dict:
     root = Path(repo_root).expanduser()
     if not root.is_dir():
         raise RpcError("Workspace path does not exist or is not a directory", condition="not_a_repo")
-    probe = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=str(root), text=True, capture_output=True, timeout=5, check=False)
+    probe = subprocess.run([git_executable(cwd=root), "rev-parse", "--show-toplevel"], cwd=str(root), text=True, capture_output=True, timeout=5, check=False)
     if probe.returncode != 0 or not probe.stdout.strip():
         raise RpcError("Workspace is not inside a git repository", condition="not_a_repo")
     repo = str(Path(probe.stdout.strip()).resolve())
