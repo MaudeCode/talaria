@@ -317,14 +317,15 @@ export class AgentConfig {
     })
   }
 
-  async resetDelegation(profileHome: string, config: Config): Promise<void> {
+  /** Selects the default delegation backend natively; true when it did, so the caller's document keeps `backend: default`. */
+  async resetDelegation(profileHome: string, config: Config): Promise<boolean> {
     const state = await this.delegation(profileHome, config)
     if (!state.supported) {
       if ((str(dict(config.delegation).backend) || 'default') !== 'default') throw new ConfigUnavailable('Update Hermes Agent to restore the saved delegation backend')
-      return
+      return false
     }
     await this.selectDelegationBackend(profileHome, 'default')
-    config.delegation = { ...dict(config.delegation), backend: 'default' }
+    return true
   }
 
   /** TAL-901: the personalities the profile's Agent offers for its config; throws when the Agent cannot list them. */
@@ -1399,6 +1400,10 @@ export async function setAuxiliaryModel(store: AgentConfig, home: string, task: 
   const keepRoute = task !== '__reset__' && write.provider === undefined && write.model === undefined && requested !== undefined
   let [provider, model] = task === '__reset__' || keepRoute ? ['auto', ''] : auxiliarySelection(write.provider ?? '', write.model ?? '')
   const advanced = write.advanced
+  // TAL-3209: Reset All's native delegation backend write moves config.yaml's version, so it runs as its own queued step,
+  // never inside the document write below, whose read would otherwise be stale against its own change.
+  let backendReset = false
+  if (task === '__reset__') await store.update(home, async (config) => { backendReset = await store.resetDelegation(home, config); return false })
   await store.update(home, async (config) => {
     const aux = dict(config.auxiliary)
     const listed = listing.slots.find((s) => s.key === task)
@@ -1412,7 +1417,7 @@ export async function setAuxiliaryModel(store: AgentConfig, home: string, task: 
       return
     }
     if (task === '__reset__') {
-      await store.resetDelegation(home, config)
+      if (backendReset) config.delegation = { ...dict(config.delegation), backend: 'default' }
       for (const retired of RETIRED_AUX_TASK_SLOTS) Reflect.deleteProperty(aux, retired)
       // A route block the Agent neither lists nor owns is a disabled or removed plugin's task: Reset All clears it too, so
       // re-enabling the plugin does not bring back a pin the user reset. Unknown ownership (no listing) leaves it alone.
