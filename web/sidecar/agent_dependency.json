@@ -1,12 +1,12 @@
 {
   "x-talaria": {
-    "releaseTag": "v1.0.5",
-    "version": "1.0.5",
-    "sourceRevision": "e84079c39520fd83a678a41cbeaab2c01dc4c114"
+    "releaseTag": "v1.0.6",
+    "version": "1.0.6",
+    "sourceRevision": "bfc3c81caa2837c53baa6930c3c9a458b1c0acc0"
   },
   "services": {
     "hermes-agent": {
-      "image": "docker.io/nousresearch/hermes-agent@sha256:26b503759c276c8cfee55026e47d3153226f9c82ee6d5eec9c6be4ec4e79588a"
+      "image": "docker.io/nousresearch/hermes-agent@sha256:31757ca295c4f050a47c2712bf9f2dcb5bc5d0ce3478c9709aa730d81388638b"
     }
   }
 }
