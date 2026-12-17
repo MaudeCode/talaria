@@ -1124,7 +1124,8 @@ function clarifyOutcome(data: Record<string, unknown>): ToolOutcome | undefined 
 /**
  * TAL-2335: the outcome a completed call's collapsed row shows after its label (`ToolOutcomeSchema`), decided once for live,
  * replayed and persisted calls from the classification `toolOutcome` made (`failed`, `isError`), the parsed result (`data`,
- * nested JSON parsed) and its uncapped display `view`: a shell tool's non-zero exit; any other failure's first error line; a
+ * nested JSON parsed) and its uncapped display `view`: a shell tool's non-zero exit, unless the Agent refused it before
+ * running (`executed: false`); any other failure's first error line; a
  * neutral `skill_manage` refusal (the Agent retries it) nothing; else what the tool changed, a search that found nothing, or
  * what waits on the user. Undefined for every other call: reads, lists, views, media, edits and app successes.
  */
@@ -1132,7 +1133,8 @@ export function toolCallOutcome(name: unknown, args: unknown, data: unknown, vie
   const tool = str(name)
   const d = isDict(data) ? data : {}
   const a = isDict(args) ? args : {}
-  if (EXIT_TOOLS.has(tool)) {
+  // TAL-3251: a call the Agent refused before running (`executed: false`, Agent v1.0.6) shows its reason, not its exit 126.
+  if (EXIT_TOOLS.has(tool) && d.executed !== false) {
     const exit = d.exit_code ?? d.exitCode ?? view.exit_code
     if (typeof exit === 'number' && Number.isSafeInteger(exit) && exit !== 0) return outcome('exit', { tone: 'error', count: exit })
   }
