@@ -237,13 +237,15 @@ describe('MCP tool inventory', () => {
 
 describe('MCP health probe credentials (TAL-1565)', () => {
   const INIT_OK = JSON.stringify({ jsonrpc: '2.0', id: 'hermes-webui-health', result: { protocolVersion: '2025-06-18' } })
-  /** An MCP endpoint that answers initialize only for an accepted Authorization header, recording each one it saw. */
+  /** A legacy MCP endpoint that answers initialize only for an accepted Authorization header, recording the one each probe opened with. */
   const endpoint = (accepted: Set<string>) => {
     const seen: string[] = []
     const f = ((_url: string, init: RequestInit) => {
       const auth = new Headers(init.headers).get('authorization') ?? ''
-      if (init.method === 'POST') seen.push(auth)
-      return Promise.resolve(accepted.has(auth) ? new Response(INIT_OK, { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('', { status: 401 }))
+      const discover = typeof init.body === 'string' && (JSON.parse(init.body) as Dict).method === 'server/discover'
+      if (discover) seen.push(auth)
+      if (!accepted.has(auth)) return Promise.resolve(new Response('', { status: 401 }))
+      return Promise.resolve(discover ? new Response('', { status: 400 }) : new Response(INIT_OK, { status: 200, headers: { 'content-type': 'application/json' } }))
     }) as typeof fetch
     return { f, seen }
   }
@@ -562,7 +564,7 @@ it('masks a credential nested inside an MCP header object and keeps its plain si
 describe('MCP health probe body cap', () => {
   it('the MCP health probe stops reading past its body cap', async () => {
     // A valid initialize reply padded past the 64 KiB cap is never parsed.
-    const oversized = Response.json({ jsonrpc: '2.0', id: 'hermes-webui-health', result: { protocolVersion: '2025-06-18', padding: 'x'.repeat(64 * 1024) } })
-    expect(await probeServer({ url: 'https://mcp.example/mcp' }, () => Promise.resolve(oversized))).toEqual(['unknown', 'unexpected initialize reply'])
+    const oversized = () => Response.json({ jsonrpc: '2.0', id: 'hermes-webui-health', result: { protocolVersion: '2025-06-18', padding: 'x'.repeat(64 * 1024) } })
+    expect(await probeServer({ url: 'https://mcp.example/mcp' }, () => Promise.resolve(oversized()))).toEqual(['unknown', 'unexpected initialize reply'])
   })
 })

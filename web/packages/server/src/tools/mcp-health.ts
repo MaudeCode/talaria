@@ -2,6 +2,9 @@
  * Background MCP server health probes (Python `api/mcp_health.py`): demand
  * driven, fingerprint keyed, at most four in flight, eight seconds each, one
  * probe per server identity per 120 s. `unknown` is never treated as healthy.
+ * An HTTP probe negotiates as the Agent connects (TAL-2933): `server/discover`
+ * first, the legacy `initialize` handshake when that fails, and only the
+ * handshake for a server configured with `protocol: legacy`.
  */
 import { createHmac, randomBytes } from 'node:crypto'
 import { accessSync, constants as fsConstants } from 'node:fs'
@@ -20,7 +23,15 @@ const PROTOCOL_VERSION_RE = /\d{4}-\d{2}-\d{2}/
 const ENV_REF_RE = /\$\{([^}]+)\}/g
 /** Fingerprints cover resolved credentials, so they are keyed per process rather than plain hashes. */
 const FINGERPRINT_KEY = randomBytes(32)
-const INITIALIZE_REQUEST = { jsonrpc: '2.0', id: 'hermes-webui-health', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'hermes-webui-health', version: '1' } } }
+const PROBE_ID = 'hermes-webui-health'
+const CLIENT_INFO = { name: 'hermes-webui-health', version: '1' }
+const HANDSHAKE_VERSION = '2025-06-18'
+/** The stateless revision the Agent's `server/discover` proposes. */
+const MODERN_VERSION = '2026-07-28'
+/** Agent `_negotiate_session`: these `protocol` values skip discovery; any other value discovers first. */
+const LEGACY_PROTOCOLS = new Set(['legacy', 'handshake'])
+const INITIALIZE_REQUEST = { jsonrpc: '2.0', id: PROBE_ID, method: 'initialize', params: { protocolVersion: HANDSHAKE_VERSION, capabilities: {}, clientInfo: CLIENT_INFO } }
+const DISCOVER_REQUEST = { jsonrpc: '2.0', id: PROBE_ID, method: 'server/discover', params: { _meta: { 'io.modelcontextprotocol/protocolVersion': MODERN_VERSION, 'io.modelcontextprotocol/clientInfo': CLIENT_INFO, 'io.modelcontextprotocol/clientCapabilities': {} } } }
 
 export type Health = 'healthy' | 'needs_auth' | 'unhealthy' | 'unknown'
 export interface HealthRow { health?: Health; detail?: string; checked_at?: number; pending: boolean }
@@ -51,13 +62,13 @@ function sseFramer(): (text: string) => string[] {
   }
 }
 
-/** The initialize reply within the byte and deadline budget: a JSON body, or the SSE event answering our request id, read without waiting for EOF. */
-async function readInitializeReply(res: Response, deadline: number): Promise<Dict | null> {
+/** The probe's reply within the byte and deadline budget: a JSON body, or the SSE event answering our request id, read without waiting for EOF. */
+async function readReply(res: Response, deadline: number): Promise<Dict | null> {
   if (!res.body) return null
   const reader = (res.body as ReadableStream<Uint8Array>).getReader()
   const decoder = new TextDecoder()
   const frame = sseFramer()
-  const reply = (events: string[]): Dict | null => events.map(parseObject).find((p) => p?.id === INITIALIZE_REQUEST.id && ('result' in p || 'error' in p)) ?? null
+  const reply = (events: string[]): Dict | null => events.map(parseObject).find((p) => p?.id === PROBE_ID && ('result' in p || 'error' in p)) ?? null
   let timer: NodeJS.Timeout | undefined
   const expired = new Promise<null>((resolve) => { timer = setTimeout(() => { resolve(null) }, Math.max(1, deadline - Date.now())).unref() })
   let text = ''
@@ -92,6 +103,12 @@ function initializeResult(payload: Dict | null): Dict | null {
   return typeof r.protocolVersion === 'string' && PROTOCOL_VERSION_RE.test(r.protocolVersion) ? r : null
 }
 
+/** A discover result the Agent adopts: it names the revision the Agent proposed. */
+function discovered(payload: Dict | null): boolean {
+  const result = payload?.result
+  return Boolean(result && typeof result === 'object' && Array.isArray((result as Dict).supportedVersions) && ((result as Dict).supportedVersions as unknown[]).includes(MODERN_VERSION))
+}
+
 function statusResult(code: number, payload: Dict | null): [Health, string] {
   if (code >= 200 && code < 300) {
     if (initializeResult(payload)) return ['healthy', `HTTP ${String(code)}`]
@@ -117,29 +134,43 @@ async function probeHttp(url: string, cfg: Dict, fetchImpl: typeof fetch): Promi
   // A transport error or initialize rejection can quote a header value or the url, which may hold a resolved credential.
   const scrub = (text: string) => [url, ...Object.values(configured)].filter((v) => v.length >= 4).reduce((t, v) => t.split(v).join('[REDACTED]'), text)
   const deadline = Date.now() + PROBE_TIMEOUT_MS
-  let sessionId: string | null = null
-  let protocolVersion: string | null = null
+  /** Each session a reply opened, with the revision to end it at. */
+  const sessions: [string, string | null][] = []
+  const post = async (request: Dict, sent: Record<string, string>): Promise<[number, Dict | null, string | null]> => {
+    const res = await fetchImpl(url, { method: 'POST', headers: sent, body: JSON.stringify(request), redirect: 'manual', signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) })
+    const payload = res.ok ? await readReply(res, deadline) : null
+    if (!res.ok) res.body?.cancel().catch(() => undefined)
+    return [res.status, payload, res.headers.get('mcp-session-id')]
+  }
+  const legacy = LEGACY_PROTOCOLS.has(str(cfg.protocol).trim().toLowerCase())
   try {
-    const res = await fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(INITIALIZE_REQUEST), redirect: 'manual', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
-    sessionId = res.headers.get('mcp-session-id')
-    let payload: Dict | null = null
-    if (res.ok) {
-      payload = await readInitializeReply(res, deadline)
-      protocolVersion = str(initializeResult(payload)?.protocolVersion) || null
-    } else {
-      res.body?.cancel().catch(() => undefined)
+    if (!legacy) {
+      try {
+        const discoverHeaders = { ...Object.fromEntries(Object.entries(headers).filter(([k]) => !['mcp-protocol-version', 'mcp-method'].includes(k.toLowerCase()))), 'MCP-Protocol-Version': MODERN_VERSION, 'Mcp-Method': 'server/discover' }
+        const [status, payload, sessionId] = await post(DISCOVER_REQUEST, discoverHeaders)
+        if (sessionId) sessions.push([sessionId, MODERN_VERSION])
+        if (status >= 200 && status < 300 && discovered(payload)) return ['healthy', `HTTP ${String(status)}`]
+        if (AUTH_STATUSES.has(status)) return ['needs_auth', `HTTP ${String(status)}`]
+      } catch (error) {
+        if ((error as Error).name === 'TimeoutError') throw error
+      }
+      // Agent: any discover failure but a timeout or a credential rejection falls back to the handshake.
+      if (Date.now() >= deadline) return ['unhealthy', 'timeout']
     }
-    const [health, detail] = statusResult(res.status, payload)
+    // Agent `_run_http`: a legacy server is told the handshake revision unless the config names one.
+    const handshakeHeaders = legacy && !Object.keys(headers).some((k) => k.toLowerCase() === 'mcp-protocol-version') ? { ...headers, 'MCP-Protocol-Version': HANDSHAKE_VERSION } : headers
+    const [status, payload, sessionId] = await post(INITIALIZE_REQUEST, handshakeHeaders)
+    if (sessionId) sessions.push([sessionId, str(initializeResult(payload)?.protocolVersion) || null])
+    const [health, detail] = statusResult(status, payload)
     return [health, scrub(detail)]
   } catch (error) {
     return ['unhealthy', (error as Error).name === 'TimeoutError' ? 'timeout' : scrub((error as Error).message || 'transport error')]
   } finally {
-    if (sessionId) {
+    for (const [sessionId, protocolVersion] of sessions) {
       const remaining = deadline - Date.now()
-      if (remaining > 0) {
-        const terminate = { ...headers, 'Mcp-Session-Id': sessionId, ...(protocolVersion ? { 'MCP-Protocol-Version': protocolVersion } : {}) }
-        try { await fetchImpl(url, { method: 'DELETE', headers: terminate, signal: AbortSignal.timeout(remaining) }) } catch { /* best effort */ }
-      }
+      if (remaining <= 0) break
+      const terminate = { ...headers, 'Mcp-Session-Id': sessionId, ...(protocolVersion ? { 'MCP-Protocol-Version': protocolVersion } : {}) }
+      try { await fetchImpl(url, { method: 'DELETE', headers: terminate, signal: AbortSignal.timeout(remaining) }) } catch { /* best effort */ }
     }
   }
 }

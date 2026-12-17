@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "MCP connection health now reads servers that use the newer stateless MCP protocol as healthy instead of unknown.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
