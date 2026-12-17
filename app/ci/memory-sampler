@@ -85,8 +85,11 @@ summary() {
 # expires (peak crossed the burst threshold while footprint is still >= 400 MB, as in main run 48681331989), wait up
 # to MEMORY_SETTLE_DRAIN_SECONDS (default 180 s when CAP_SECONDS > 0) for it to drain instead of launching tests
 # mid-burst (TAL-3148).
+# One low reading does not end the wait: a burst dips between its peaks, and main run 50003426183 returned on 164 MB
+# while the burst still climbed from a 2587 to a 2720 MB peak and stalled the host for eight minutes. Settled takes
+# three samples in a row under 400 MB with the lifetime peak unchanged (TAL-3260).
 settle() {
-  local cap=$1 fresh=${2:-} start=${SECONDS} processes current=0 peak=0 baseline=-1 burst=0
+  local cap=$1 fresh=${2:-} start=${SECONDS} processes current=0 peak=0 baseline=-1 burst=0 last_peak=-1 quiet=0
   local drain=${MEMORY_SETTLE_DRAIN_SECONDS:-180}
   (( cap > 0 )) || drain=0
   while true; do
@@ -99,7 +102,13 @@ settle() {
       (( baseline >= 0 )) || baseline=${peak}
       (( current <= 1024 && peak <= baseline + 512 )) || burst=1
     fi
-    if (( burst && current < 400 )); then
+    if (( burst && current < 400 && (last_peak < 0 || peak <= last_peak) )); then
+      quiet=$(( quiet + 1 ))
+    else
+      quiet=0
+    fi
+    last_peak=${peak}
+    if (( quiet >= 3 )); then
       echo "SimRenderServer settled after $((SECONDS - start)) s: ${current} MB, lifetime peak ${peak} MB"
       return 0
     fi

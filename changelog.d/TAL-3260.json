@@ -1,0 +1,1 @@
+{"skip": "CI tooling only; hosted test shards wait for three quiet render-server samples before launching, not one low reading mid-burst."}
