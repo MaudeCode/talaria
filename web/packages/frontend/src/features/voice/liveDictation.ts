@@ -64,9 +64,15 @@ export async function openPcmTap(media: MediaStream): Promise<PcmTap> {
  * `microphone` records an already open stream (Talk mode meters it); its tracks stop with the recording either way.
  * `onStreamLost` hears that the stream failed and only the recording remains: no more partials until Stop.
  * `capture` is `microphone`'s tap, already running (TAL-2856); the stream starts with its pre-roll.
+ * `onMicrophoneEnded` hears that the microphone this opened itself ended under it (unplugged, input switched, access
+ * revoked), so the caller can finish the take; a passed-in `microphone` stays with its owner's handling (TAL-3214).
  */
-export async function startLiveDictation(onPartial: (text: string, endOfSpeechMs?: number) => void, microphone?: MediaStream, onStreamLost?: () => void, capture?: PcmCapture): Promise<LiveDictation> {
+export async function startLiveDictation(onPartial: (text: string, endOfSpeechMs?: number) => void, microphone?: MediaStream, onStreamLost?: () => void, capture?: PcmCapture, onMicrophoneEnded?: () => void): Promise<LiveDictation> {
   const media = microphone ?? await openMicrophone()
+  if (!microphone && onMicrophoneEnded) {
+    const tracks = media.getTracks()
+    for (const track of tracks) track.onended = () => { if (tracks.every((each) => each.readyState === 'ended')) onMicrophoneEnded() }
+  }
   const recorded: Blob[] = []
   const { recorder, audio, tap, source, ws } = await openCapture(media, recorded, capture)
   const early: ArrayBuffer[] = []
@@ -268,17 +274,19 @@ export function dictateLive(onText: (text: string, endOfSpeechMs?: number) => vo
       onEnd(null)
     }, (error: unknown) => { if (!cancelled) onEnd(error) })
   }
-  startLiveDictation((text, endOfSpeechMs) => { if (!cancelled) onText(text, endOfSpeechMs) }, microphone, () => { if (!cancelled) onStreamLost?.() }, capture).then((started) => {
+  const stop = () => {
+    if (stopRequested || cancelled) return
+    stopRequested = true
+    if (session) finish(session)
+  }
+  // A microphone that ends under the take finishes it the way Stop does (TAL-3214).
+  startLiveDictation((text, endOfSpeechMs) => { if (!cancelled) onText(text, endOfSpeechMs) }, microphone, () => { if (!cancelled) onStreamLost?.() }, capture, stop).then((started) => {
     session = started
     if (cancelled) started.cancel()
     else if (stopRequested) finish(started)
   }, (error: unknown) => { if (!cancelled) onEnd(error) })
   return {
-    stop: () => {
-      if (stopRequested || cancelled) return
-      stopRequested = true
-      if (session) finish(session)
-    },
+    stop,
     cancel: () => {
       cancelled = true
       session?.cancel()

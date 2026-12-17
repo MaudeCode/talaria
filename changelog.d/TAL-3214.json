@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Dictation in Talaria Web now finishes and transcribes what you said when the microphone is unplugged, switched, or revoked mid-recording, instead of staying in the recording state until you press Stop.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

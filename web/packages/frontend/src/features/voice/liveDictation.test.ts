@@ -458,6 +458,25 @@ describe('live dictation (TAL-802)', () => {
     expect(FakeSocket.last?.readyState ?? FakeSocket.CLOSED).toBe(FakeSocket.CLOSED)
   })
 
+  it('finishes the take once every microphone track ends under it (TAL-3214)', async () => {
+    const tracks = [0, 1].map(() => ({ readyState: 'live', onended: null as (() => void) | null, stop: vi.fn() }))
+    const end = (index: number) => { const ended = tracks[index]!; ended.readyState = 'ended'; ended.onended?.() }
+    getUserMedia.mockResolvedValue({ getTracks: () => tracks })
+    const { handle, texts, ends, ws } = await start()
+    end(0)
+    await flush()
+    expect(ws.text()).toEqual([exchange.start])
+    end(1)
+    await vi.waitFor(() => { expect(ws.text()).toEqual([exchange.start, { eos: true }]) })
+    ws.close()
+    await vi.waitFor(() => { expect(ends).toEqual([null]) })
+    expect(texts).toEqual(['from the recording'])
+    handle.stop()
+    await flush()
+    expect(api.transcribeRecording).toHaveBeenCalledOnce()
+    expect(ends).toEqual([null])
+  })
+
   it('reports a refused microphone as denied', async () => {
     const refused = new DOMException('Permission denied', 'NotAllowedError')
     getUserMedia.mockRejectedValue(refused)
