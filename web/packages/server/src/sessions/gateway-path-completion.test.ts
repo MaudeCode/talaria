@@ -60,6 +60,11 @@ describe('native owner path completion (TAL-1342)', () => {
     expect(asked()[0]!.word).toBe('@file:no')
   })
 
+  it('quotes a reference value the Agent would read as a line range or trim, so the picked file is the one read (TAL-3213)', async () => {
+    listing = ['notes:1', 'v2:10-20', 'done!', 'notes.md'].map((name) => ({ text: `@file:${name}`, display: name, meta: '' }))
+    expect((await read('@file:')).items.map((i) => i.insert)).toEqual(['@file:`notes:1`', '@file:`v2:10-20`', '@file:`done!`', '@file:notes.md'])
+  })
+
   it('completes inside a quoted reference as one path and replaces the whole reference', async () => {
     listing = [{ text: '@file:my notes/src.md', display: 'src.md', meta: 'my notes' }]
     const before = 'read @file:`my notes/sr'
