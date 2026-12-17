@@ -315,8 +315,9 @@ function ToolsetsPicker({ value, sessionId, search, onChange }: { value: string[
   const toolsetRow = (item: (typeof rows)[number]) => {
     const on = selected.includes(item.name)
     return (
-      // The last selected toolset stays: a session runs with at least one.
-      <MenuChoiceCheckbox key={item.name} checked={on} disabled={!item.available || (on && selected.length === 1)}
+      // The last selected toolset stays: a session runs with at least one. The server decides which switch that is (TAL-3183);
+      // until the catalog for the user's own new choice arrives, that choice keeps its last row.
+      <MenuChoiceCheckbox key={item.name} checked={on} disabled={choosing ? !item.available || (on && selected.length === 1) : item.can_deselect !== true}
         onCheckedChange={(next) => onChange(next ? [...selected, item.name] : selected.filter((name) => name !== item.name))}>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate">{item.name}</span>
