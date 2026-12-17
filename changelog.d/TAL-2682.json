@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A photo sent to the Agent from another app now shows as a picture in Talaria Web, with only the words you typed, and chat titles no longer quote the Agent's image notes.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

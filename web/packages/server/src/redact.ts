@@ -9,7 +9,7 @@ import { codeExcerpt, gutterLines, gutterText, hiddenLookup, rawToolName, snapsh
 import { maskTypedBrowserText, typesIntoPage } from './redact-browser-input.js'
 import { cappedFields, codexCommentary, hasNativeImages, messageText, normalizeAssistantDisplay, normalizeUserDisplay, toolFields, TOOL_ARG_CONTENT_CAP, withoutImageData, withoutReasoningParts } from './sessions/merge.js'
 import { REASONING_FIELDS } from './sessions/reasoning-display.js'
-import { stripAttachedFilesMarker } from './sessions/session.js'
+import { typedPromptText } from './sessions/session.js'
 import { kindDisplay } from './sessions/transcript-row.js'
 
 // Supported work instrumentation carries counts only, never transcript text or credentials.
@@ -2446,13 +2446,13 @@ const COLLAPSIBLE_USER_MESSAGE_CHARS = 2000
 
 /**
  * Whether a public (redacted) row is a typed user message (no steer, wakeup, marker or delivery) longer than either limit, measured
- * without the `[Attached files: ...]` line clients hide. TAL-2638: a scheduled task's prompt counts too, so a client that shows it
+ * without the `[Attached files: ...]` line clients hide and the Agent's image notes (TAL-2682). TAL-2638: a scheduled task's prompt counts too, so a client that shows it
  * as a message keeps it bounded.
  */
 function isCollapsibleUserMessage(item: Record<string, unknown>): boolean {
   const marker = item._marker_kind !== undefined && item._marker_kind !== 'scheduled_task'
   if (item.role !== 'user' || item._steer !== undefined || item._background_update !== undefined || marker || item._delivery !== undefined) return false
-  const text = stripAttachedFilesMarker(messageText(item.content))
+  const text = typedPromptText(messageText(item.content))
   return text.length > COLLAPSIBLE_USER_MESSAGE_CHARS || text.split('\n').length > COLLAPSIBLE_USER_MESSAGE_LINES
 }
 

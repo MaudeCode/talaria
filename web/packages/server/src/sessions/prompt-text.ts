@@ -14,6 +14,39 @@ export function stripAttachedFilesMarker(text: string): string {
   return text.replace(ATTACHED_FILES_RE, '').trim()
 }
 
+// The Agent's image notes (`split_image_notes` in its `agent/image_routing.py`): text-mode descriptions before the typed
+// text, one per photo, each naming its file as `image_url: <path>]`; or the native form's trailing hints, one
+// `[Image attached at: <absolute path>]` line per photo, here followed by the `[screenshot]` lines its store saves.
+const IMAGE_NOTE_RE = /^\[The user (?:sent|attached) an image[\s\S]*?image_url: ([^\n]+?)(?: ~)?\](?:\n\n|$)/
+const IMAGE_HINT_RE = /^\[Image attached(?: at)?: ((?:\/|[A-Za-z]:[\\/])[^\n]*)\]$/
+const DEFAULT_IMAGE_CAPTIONS = new Set(['What do you see in this image?', "What's in this attachment?"])
+
+/**
+ * TAL-2682: a stored user prompt without the image notes the Agent saved for its photos, and the paths they name. A
+ * native caption that is only the Agent's default is no text. Text without notes comes back unchanged with no paths.
+ * Notes are lifted before any footer is cut, as the Agent saves its footer ahead of the native hints.
+ */
+export function splitImageNotes(text: string): { text: string; paths: string[] } {
+  const paths: string[] = []
+  let rest = text
+  for (let note = IMAGE_NOTE_RE.exec(rest); note; note = IMAGE_NOTE_RE.exec(rest)) {
+    paths.push(note[1]!.trim())
+    rest = rest.slice(note[0].length)
+  }
+  if (paths.length) return { text: rest, paths }
+  const gap = text.lastIndexOf('\n\n')
+  if (gap < 0) return { text, paths }
+  const lines = text.slice(gap + 2).trim().split('\n')
+  const hints = lines.findIndex((line) => !IMAGE_HINT_RE.test(line))
+  const count = hints < 0 ? lines.length : hints
+  if (!count || lines.slice(count).some((line) => line !== '[screenshot]')) return { text, paths }
+  const caption = text.slice(0, gap)
+  return { text: DEFAULT_IMAGE_CAPTIONS.has(caption.trim()) ? '' : caption, paths: lines.slice(0, count).map((line) => IMAGE_HINT_RE.exec(line)![1]!) }
+}
+
+/** A user prompt's typed text for titles and measures: without the Agent's image notes and the attached-files line. */
+export const typedPromptText = (text: string): string => stripAttachedFilesMarker(splitImageNotes(text).text)
+
 /** The escaped, comma-joined paths an attached-files line names, or null when the text carries none. */
 export function attachedFilesNamed(text: string): string | null {
   return ATTACHED_FILES_RE.exec(text)?.[1] ?? null

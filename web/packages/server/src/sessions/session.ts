@@ -12,9 +12,9 @@ import { randomUUID } from 'node:crypto'
 import { resolvePathLikePython } from '../workspace/paths.js'
 import { turnOrigin } from './background-updates.js'
 import { withLegacyCompactionRow } from './compress.js'
-import { attachedFilesNamed, escapeWorkspacePrefixPath, stripAttachedFilesMarker, stripWorkspacePrefix, userPromptText } from './prompt-text.js'
+import { attachedFilesNamed, escapeWorkspacePrefixPath, stripWorkspacePrefix, typedPromptText, userPromptText } from './prompt-text.js'
 import { stateDbIdentityKeys } from './state-db-identity.js'
-export { stripAttachedFilesMarker, stripWorkspacePrefix, WORKSPACE_PREFIX_RE } from './prompt-text.js'
+export { stripAttachedFilesMarker, stripWorkspacePrefix, typedPromptText, WORKSPACE_PREFIX_RE } from './prompt-text.js'
 
 export type Message = Record<string, unknown>
 
@@ -718,14 +718,14 @@ export class Session {
   }
 }
 
-/** Python `title_from`: first user message, attachment marker stripped, 64 chars. */
+/** Python `title_from`: first user message, attachment marker and the Agent's image notes stripped (TAL-2682), 64 chars. */
 export function titleFrom(messages: unknown[], fallback = 'Untitled'): string {
   for (const m of messages) {
     if (!isDict(m) || m.role !== 'user' || isDict(m._steer)) continue
     const c = m.content
     if (c === null || c === undefined) continue
     let text = Array.isArray(c) ? c.filter((p): p is Record<string, unknown> => isDict(p) && p.type === 'text').map((p) => str(p.text)).join(' ') : str(c)
-    text = stripAttachedFilesMarker(text)
+    text = typedPromptText(text)
     if (text) return text.slice(0, 64)
   }
   return fallback

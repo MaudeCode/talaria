@@ -401,7 +401,7 @@ export class SessionService {
    * TAL-186: rewrites a session's media references to their URLs. A local path is rewritten only when `/api/media`
    * serves it for this session, under the same resolution, so every rewritten reference loads.
    */
-  async mediaProjector(s: Session): Promise<(text: string) => MediaProjection | null> {
+  async mediaProjector(s: Session): Promise<((text: string) => MediaProjection | null) & { localMedia: MediaRefResolver['localMedia'] }> {
     const media = this.deps.media
     // TAL-2205: the viewer's authority, as `/api/media` applies it; a visible session is in the viewer's profile.
     const serverOwner = media ? await media.serverOwner() : false
@@ -493,10 +493,11 @@ export class SessionService {
     }
     // A scene's final answer usually repeats its row's text: each distinct text is parsed once.
     const projected = new Map<string, MediaProjection | null>()
-    return (text) => {
+    // TAL-2682: `localMedia` also serves the photos a user row's image notes name (`withDisplayMedia`).
+    return Object.assign((text: string) => {
       if (!projected.has(text)) projected.set(text, projectMediaRefs(text, { workspace, localMedia, htmlPreviewUrl, fileLinkUrl }))
       return projected.get(text) ?? null
-    }
+    }, { localMedia })
   }
 
   publish(reason: string, profile?: string | null, sessionId?: string | null): void {

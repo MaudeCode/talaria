@@ -40,7 +40,7 @@ export const SessionIdSchema = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/, 'inv
 export type SessionId = z.infer<typeof SessionIdSchema>
 
 export const AttachmentSchema = z.looseObject({
-  download_url: z.string().startsWith('/api/groups/file?').optional(),
+  download_url: z.string().regex(/^(?:\/api\/groups\/file\?|\.\/api\/media\?)/).optional().describe('Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent\'s image notes name on a user row.'),
   filename: z.string().optional(), name: z.string().optional(), path: z.string().optional(), size: z.number().optional(), mime: z.string().optional(), is_image: z.boolean().optional(), rollback_token: z.string().optional(),
   kind: DisplayMediaSchema.shape.kind.optional().describe('TAL-2507: the server\'s display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it.'),
 })
@@ -556,6 +556,8 @@ export const MessageSchema = z.looseObject({
    * TAL-186: an assistant row's text with each media reference the server serves rewritten to standard Markdown: an
    * image to `![alt](url)`, any other file to `[name](url)`. Clients render it in place of `content` as one Markdown
    * document; `content` stays as stored for copy and edit. Absent when the text has no such reference.
+   * TAL-2682: a user row whose text carries the Agent's image notes: only the typed text, possibly empty, with each photo
+   * the notes name in `attachments`. Clients show it in place of the row's text.
    */
   _display_content: z.string().optional(),
   /**
