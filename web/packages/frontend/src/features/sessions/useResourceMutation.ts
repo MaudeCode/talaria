@@ -16,6 +16,8 @@ export interface ResourceEffect<T = unknown> {
   value?: T
   /** Row fields as the write sets them (title, name, color, pinned, project_id, status, …). */
   fields?: Record<string, unknown>
+  /** The whole row, for a write that brings back a row the list snapshot no longer holds (an undone archive). */
+  row?: object
 }
 interface OwnedEffect extends ResourceEffect { context: object; exclusive: boolean; settled: Promise<unknown> }
 const effectKey = ['resource-effects'] as const
@@ -51,6 +53,22 @@ export const newResource = (kind: string) => `${kind}:new:${++created}`
 export function withCreated<R extends object>(rows: readonly R[], kind: string, effects: Record<string, ResourceEffect>): R[] {
   const prefix = `${kind}:new:`
   return [...rows, ...Object.entries(effects).flatMap(([id, effect]) => id.startsWith(prefix) && effect.fields ? [effect.fields as R] : [])]
+}
+
+/**
+ * Server rows plus the rows pending writes bring back (`row`) that the snapshot lacks and that `belongs` admits to this
+ * list, each placed before the first row `precedes` names.
+ */
+export function withRestored<R extends object>(rows: readonly R[], resource: (row: R) => string, effects: Record<string, ResourceEffect>, belongs: (restored: R) => boolean, precedes: (restored: R, listed: R) => boolean): R[] {
+  const listed = new Set(rows.map(resource))
+  const out = [...rows]
+  for (const [id, effect] of Object.entries(effects)) {
+    if (!effect.row || listed.has(id) || !belongs(effect.row as R)) continue
+    const row = effect.row as R
+    const at = out.findIndex((r) => precedes(row, r))
+    out.splice(at < 0 ? out.length : at, 0, row)
+  }
+  return out
 }
 
 /** Server rows as the user's pending writes show them: removed ids dropped, fields patched. */

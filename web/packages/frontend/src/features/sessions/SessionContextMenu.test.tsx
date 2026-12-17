@@ -6,9 +6,12 @@ import type { SessionRow } from '@maudecode/talaria-web-contracts'
 
 vi.mock(import('@tanstack/react-router'), async (importOriginal) => ({ ...(await importOriginal()), useNavigate: () => vi.fn() }))
 import { SessionContextMenu } from './SessionContextMenu'
+import { Toaster } from '../toast/Toaster'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { testQueryClient } from '../../test/fixtures'
+import { sessionRowResult } from '../../test/responses'
+import { teardownAll } from '../../stream/connection'
 
 const writable: SessionRow = { session_id: 'mine', title: 'Mine', is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, sort_ts: 0 }
 
@@ -72,4 +75,26 @@ it('removes confirmed deletion from every cached list and session resource', asy
   expect(qc.getQueryData(keys.sessions.search('Mine', {}))).toEqual({ sessions: [{ ...writable, session_id: 'keeper' }] })
   expect(qc.getQueryData(keys.sessions.detail('mine'))).toBeUndefined()
   expect(qc.getQueryData(keys.sessions.usage('mine'))).toBeUndefined()
+})
+
+it('offers Undo after archiving from the menu, which unarchives the chat (TAL-3252)', async () => {
+  vi.spyOn(api, 'archiveSession').mockImplementation((session_id, archived) => Promise.resolve(sessionRowResult('session.archive', { ...writable, session_id, archived })))
+  render(<QueryClientProvider client={testQueryClient()}><SessionContextMenu row={writable} active={false} /><Toaster /></QueryClientProvider>)
+  await userEvent.click(screen.getByRole('button', { name: 'Conversation actions' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive conversation' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  expect(vi.mocked(api.archiveSession).mock.calls).toEqual([['mine', true], ['mine', false]])
+})
+
+it('retires the archive Undo when the profile or server context changes (TAL-3252)', async () => {
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
+  vi.spyOn(api, 'archiveSession').mockImplementation((session_id, archived) => Promise.resolve(sessionRowResult('session.archive', { ...writable, session_id, archived })))
+  render(<QueryClientProvider client={testQueryClient()}><SessionContextMenu row={writable} active={false} /><Toaster /></QueryClientProvider>)
+  await userEvent.click(screen.getByRole('button', { name: 'Conversation actions' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive conversation' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' }).closest('[data-visible]')).toHaveAttribute('data-visible', 'true'))
+  act(() => { teardownAll() })
+  await userEvent.keyboard('{Meta>}z{/Meta}')
+  expect(vi.mocked(api.archiveSession).mock.calls).toEqual([['mine', true]])
+  vi.unstubAllGlobals()
 })

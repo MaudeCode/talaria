@@ -1,5 +1,6 @@
 import { useResourceMutation } from './useResourceMutation'
 import { useSessionPin } from './useSessionPin'
+import { useSessionArchive } from './useSessionArchive'
 import { discardSession } from '../../stream/connection'
 import { discardStagedFiles } from '../composer/useDraft'
 import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -157,7 +158,7 @@ export function SessionMenuItems({ row, active, anchor }: { row: SessionRow; act
   const invalidate = () => { void qc.invalidateQueries({ queryKey: keys.sessions.all }) }
   // `row` is the displayed row, so a repeated toggle targets the state the user sees.
   const pin = useSessionPin()
-  const archive = useResourceMutation({ resource: () => `session:${sid}`, effect: (archived: boolean) => ({ fields: { archived } }), mutationFn: (archived) => api.archiveSession(sid, archived), onSuccess: (_, archived) => { if (archived) showToast(m.session_archived()) }, onError: (e) => showToast(m.session_archive_failed() + (e instanceof Error ? e.message : ''), 4000, 'error') })
+  const archive = useSessionArchive()
   const duplicate = useMutation({ mutationFn: () => api.duplicateSession(sid), onSuccess: (r) => { showToast(m.session_duplicated()); invalidate(); void navigate({ to: '/session/$sessionId', params: { sessionId: r.session.session_id } }) }, onError: (e) => showToast(m.session_duplicate_failed() + (e instanceof Error ? e.message : ''), 4000, 'error') })
   const regen = useMutation({ mutationFn: () => api.regenerateTitle(sid), onSuccess: (r) => { showToast(r.title ? m.session_title_regenerated({ title: r.title }) : m.session_title_regenerating()); invalidate() }, onError: (e) => showToast(m.session_title_regenerate_failed() + (e instanceof Error ? e.message : ''), 4000, 'error') })
   const shareUrl = row.share_url
@@ -200,7 +201,7 @@ export function SessionMenuItems({ row, active, anchor }: { row: SessionRow; act
       <MenuItem onClick={() => exportAs('html')}>{m.session_export_html()}</MenuItem>
       <MenuSeparator />
       {allowed.worktree(row) && <MenuItem className="text-error" onClick={() => openAction('worktree')}>{m.session_worktree_remove()}</MenuItem>}
-      {row.can_archive && <MenuItem onClick={() => archive.mutate(!row.archived)}>{row.archived ? m.session_unarchive() : m.session_archive()}</MenuItem>}
+      {row.can_archive && <MenuItem onClick={() => archive.mutate(row, !row.archived)}>{row.archived ? m.session_unarchive() : m.session_archive()}</MenuItem>}
       {allowed.delete(row) && <MenuItem className="text-error" onClick={() => openAction('delete')}>{m.session_delete()}</MenuItem>}
     </>
   )

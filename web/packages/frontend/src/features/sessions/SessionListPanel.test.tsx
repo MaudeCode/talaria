@@ -20,7 +20,7 @@ vi.mock('./SessionContextMenu', () => ({ SessionActions: ({ children }: { childr
 const navigate = vi.hoisted(() => vi.fn())
 const route = vi.hoisted(() => ({ sessionId: undefined as string | undefined, listeners: new Set<() => void>() }))
 const toast = vi.hoisted(() => vi.fn())
-vi.mock('../toast/toast', () => ({ showToast: toast }))
+vi.mock(import('../toast/toast'), async (importOriginal) => ({ ...await importOriginal(), showToast: toast }))
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => ({ sessionId: useSyncExternalStore((callback) => { route.listeners.add(callback); return () => { route.listeners.delete(callback) } }, () => route.sessionId) }),
   useNavigate: () => navigate,
@@ -29,6 +29,7 @@ vi.mock('@tanstack/react-router', () => ({
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { groupSessionRows, relativeTime, SessionListItem, SessionListPanel } from './SessionListPanel'
+import { Toaster } from '../toast/Toaster'
 import { useSessionListStream } from './useSessionListStream'
 import { stubAnimate } from '../../test/animate'
 import { testQueryClient } from '../../test/fixtures'
@@ -786,7 +787,7 @@ describe('optimistic session and project writes (TAL-1179)', () => {
     expect(shown()).toEqual([])
     refuse(new ApiError({ kind: 'http', status: 409, path: '/x', message: 'Session is busy' }))
     await waitFor(() => expect(shown()).toEqual(['alpha']))
-    expect(toast).toHaveBeenCalledWith('Session is busy', 4000, 'error')
+    expect(toast).toHaveBeenCalledWith('Archive failed: Session is busy', 4000, 'error')
   })
 
   it('shows a new project at once and adopts the server project', async () => {
@@ -906,5 +907,80 @@ describe('select mode (TAL-606)', () => {
     await waitFor(() => { expect(box(/Delta/)).toHaveAttribute('aria-checked', 'false') })
     expect(box(/Other zebra/)).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByText('1 selected')).toBeInTheDocument()
+  })
+})
+
+describe('archive undo (TAL-3252)', () => {
+  const newer = row('newer', 'Newer chat')
+  const older = row('older', 'Older chat', { sort_ts: now - 60 })
+  let listed: SessionRow[]
+  beforeEach(() => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
+    listed = [newer, older]
+    answer(() => listed)
+    vi.mocked(api.archiveSession).mockReset().mockImplementation((id, archived) => Promise.resolve(sessionRowResult('session.archive', { ...(id === 'newer' ? newer : older), archived })))
+    toast.mockReset()
+  })
+  const mount = async () => {
+    render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /><Toaster /></QueryClientProvider>)
+    await screen.findByText('Older chat')
+  }
+  /** Archives the newer chat from its row and waits until the server's list, now `rest`, has dropped it. */
+  const archiveNewer = async (rest = [older]) => {
+    listed = rest
+    await userEvent.click(within(document.querySelector<HTMLElement>('[data-sid="newer"]')!).getByRole('button', { name: 'Archive' }))
+    await waitFor(() => expect(vi.mocked(api.fetchSessions).mock.calls.length).toBeGreaterThan(1))
+    await waitFor(() => expect(shown()).toEqual(rest.map((r) => r.session_id)))
+  }
+
+  it('brings an archived chat back at its place from the toast\'s Undo, before the server answers', async () => {
+    await mount()
+    await archiveNewer()
+    vi.mocked(api.archiveSession).mockReturnValue(new Promise<never>(() => undefined))
+    expect(screen.getByText('Session archived')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(api.archiveSession).toHaveBeenLastCalledWith('newer', false)
+    expect(shown()).toEqual(['newer', 'older'])
+  })
+
+  it('takes the chat away again with the error when the server refuses the Undo', async () => {
+    await mount()
+    await archiveNewer()
+    let refuse!: (error: unknown) => void
+    vi.mocked(api.archiveSession).mockReturnValue(new Promise<never>((_, reject) => { refuse = reject }))
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(shown()).toEqual(['newer', 'older'])
+    await act(async () => { refuse(new ApiError({ kind: 'http', status: 409, path: '/archive', message: 'refused' })); await Promise.resolve() })
+    await waitFor(() => expect(shown()).toEqual(['older']))
+    expect(toast).toHaveBeenCalledWith('Archive failed: refused', 4000, 'error')
+  })
+
+  it('leaves a restored chat out of a project list it does not belong to', async () => {
+    const filed = row('filed', 'Filed chat', { project_id: 'p1', sort_ts: now - 30 })
+    listed = [newer, filed, older]
+    answer((params) => listed.filter((r) => params.project_id !== 'p1' || r.project_id === 'p1'))
+    await mount()
+    await screen.findByText('Filed chat')
+    await archiveNewer([filed, older])
+    await pick('Proj')
+    await waitFor(() => expect(shown()).toEqual(['filed']))
+    vi.mocked(api.archiveSession).mockReturnValue(new Promise<never>(() => undefined))
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(api.archiveSession).toHaveBeenLastCalledWith('newer', false)
+    expect(shown()).toEqual(['filed'])
+  })
+
+  it('restores every chat a bulk archive took away from one toast, with ⌘Z', async () => {
+    vi.mocked(api.bulkSessions).mockReset().mockImplementation((_action, ids) => { listed = []; return Promise.resolve({ results: ids.map((session_id) => ({ session_id, ok: true })) }) })
+    await mount()
+    await userEvent.click(within(await openFilters()).getByRole('menuitem', { name: 'Select' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Select all' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Archive' }))
+    await screen.findByText('2 conversations archived')
+    await waitFor(() => expect(shown()).toEqual([]))
+    vi.mocked(api.archiveSession).mockReturnValue(new Promise<never>(() => undefined))
+    await userEvent.keyboard('{Meta>}z{/Meta}')
+    expect(vi.mocked(api.archiveSession).mock.calls).toEqual([['newer', false], ['older', false]])
+    expect(shown()).toEqual(['newer', 'older'])
   })
 })

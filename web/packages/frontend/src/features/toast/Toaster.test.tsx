@@ -92,4 +92,35 @@ describe('notification toasts', () => {
     await act(() => vi.advanceTimersByTimeAsync(1))
     expect(screen.queryByText('Leaving')).not.toBeInTheDocument()
   })
+
+  describe('action shortcuts (TAL-3252)', () => {
+    const undoToast = (onSelect: () => void, ttl = 0) => act(() => showRichToast({ id: 'undo', text: 'Archived', ttl, kind: 'info', dismissible: false, actions: [{ id: 'undo', label: 'Undo', style: 'default', icon: <svg />, shortcut: 'z', onSelect }] }))
+
+    it.each([['⌘Z', '{Meta>}z{/Meta}'], ['Ctrl+Z', '{Control>}z{/Control}']])('runs a shown toast\'s icon action from %s', async (_name, keys) => {
+      const select = vi.fn()
+      undoToast(select)
+      render(<Toaster />)
+      expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('data-icon-button', 'default')
+      await userEvent.keyboard(keys)
+      expect(select).toHaveBeenCalledOnce()
+    })
+
+    it('leaves the shortcut to a focused text field', async () => {
+      const select = vi.fn()
+      undoToast(select)
+      render(<><textarea aria-label="Draft" /><Toaster /></>)
+      await userEvent.click(screen.getByRole('textbox', { name: 'Draft' }))
+      await userEvent.keyboard('{Meta>}z{/Meta}')
+      expect(select).not.toHaveBeenCalled()
+    })
+
+    it('ignores the shortcut once its toast has gone', async () => {
+      const select = vi.fn()
+      undoToast(select, 5000)
+      render(<Toaster />)
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      await userEvent.keyboard('{Meta>}z{/Meta}')
+      expect(select).not.toHaveBeenCalled()
+    })
+  })
 })

@@ -36,7 +36,7 @@ interface Live {
 
 let context = {}
 const contextListeners = new Set<() => void>()
-const subscribeStreamContext = (listener: () => void): (() => void) => { contextListeners.add(listener); return () => { contextListeners.delete(listener) } }
+export const subscribeStreamContext = (listener: () => void): (() => void) => { contextListeners.add(listener); return () => { contextListeners.delete(listener) } }
 /** Changes whenever auth, profile or server context is discarded. */
 export const getStreamContext = (): object => context
 /** The stream context for render: re-renders on change, where a render-time `getStreamContext()` read would go stale under the React Compiler. */

@@ -23,8 +23,8 @@ import { closeMobileSidebar } from '../../shell/useShellState'
 import { inTextField } from '../../shell/useShortcuts'
 import { useLocale } from '../../i18n/useLocale'
 import { showToast } from '../toast/toast'
-import { showErrorToast } from '../toast/errorToast'
-import { useResourceEffects, useResourceMutation, withEffects } from './useResourceMutation'
+import { useResourceEffects, withEffects, withRestored } from './useResourceMutation'
+import { useSessionArchive } from './useSessionArchive'
 import { useSessionPin } from './useSessionPin'
 import { getStreamContext, useStreamContext } from '../../stream/connection'
 import { randomHex } from '../../lib/randomHex'
@@ -188,7 +188,7 @@ export const SessionListItem = memo(function SessionListItem({ row, active, proj
   preview: string | undefined
   timeLabel: string
   timeMotion?: { previous: string; enabled: boolean } | undefined
-  onArchive: (id: string, archived: boolean) => void
+  onArchive: (row: SessionRow, archived: boolean) => void
   selection?: { selected: boolean; disabled: boolean; onSelect: () => void }
   onDragStart?: (event: DragEvent<HTMLAnchorElement>, row: SessionRow) => void
   onDragEnd?: () => void
@@ -239,7 +239,7 @@ export const SessionListItem = memo(function SessionListItem({ row, active, proj
         {/* The row's left edge shows status by color; this says it in words (TAL-365). */}
         <span className="sr-only" id={`${id}-status`}>{row.is_streaming ? m.status_streaming() : row.attention ? attentionLabel(row.attention.kind) : null}</span>
         <div className="session-actions">
-          {row.can_archive && <button type="button" className="session-archive-toggle" title={row.archived ? m.session_restore() : m.session_batch_archive()} aria-label={row.archived ? m.session_restore() : m.session_batch_archive()} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onArchive(row.session_id, !row.archived) }}>
+          {row.can_archive && <button type="button" className="session-archive-toggle" title={row.archived ? m.session_restore() : m.session_batch_archive()} aria-label={row.archived ? m.session_restore() : m.session_batch_archive()} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onArchive(row, !row.archived) }}>
             {row.archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
           </button>}
           <SessionContextMenu row={row} active={active} />
@@ -282,7 +282,10 @@ export function SessionListPanel() {
     if (!showArchived && pending.archived === true) return true
     return projectParam !== undefined && 'project_id' in pending && (projectParam === 'none' ? !!pending.project_id : pending.project_id !== projectParam)
   }
-  const rows = shown(data?.sessions ?? []).filter((r) => !leavesView(r))
+  // TAL-3252: a chat an Undo restores shows at once, at its place in the server's newest-first order, until the list holds
+  // it; only a list of its own source tab and project takes it.
+  const listsRow = (r: SessionRow) => (r.sidebar_source ?? 'webui') === source && (projectParam === undefined || (projectParam === 'none' ? !r.project_id : r.project_id === projectParam))
+  const rows = shown(withRestored(data?.sessions ?? [], (r) => `session:${r.session_id}`, effects, listsRow, (restored, listed) => listed.sort_ts < restored.sort_ts)).filter((r) => !leavesView(r))
   const tree = sidebarTree(rows)
   // The server counts each tab (a nested row in its parent's); an optimistic write that hides a row takes it and its nested rows off at once.
   const shownIds = new Set(rows.map((r) => r.session_id))
@@ -395,13 +398,7 @@ export function SessionListPanel() {
   if (viewAll && viewAll.at !== activeId) setViewAll(null)
   const viewAllGroup = viewAll ? groups.find((g) => g.id === viewAll.id) : undefined
   const navIds = groups.flatMap((g) => (isCollapsed(g.id) ? [] : shownRows(g).flatMap((r) => [r.session_id, ...(children.get(r.session_id) ?? []).map((c) => c.session_id)])))
-  const archive = useResourceMutation({
-    resource: ({ id }: { id: string; archived: boolean }) => `session:${id}`,
-    effect: ({ archived }) => ({ fields: { archived } }),
-    mutationFn: ({ id, archived }) => api.archiveSession(id, archived),
-    onError: (e) => showErrorToast(e),
-  })
-  const mutateArchive = archive.mutate
+  const archive = useSessionArchive()
   const withNested = (r: SessionRow) => [r, ...(children.get(r.session_id) ?? [])]
   const selectedRows = filtered.flatMap(withNested).filter((r) => canSelect(r) && selected.includes(r.session_id))
   // Select all covers the dated groups, never the collapsed Scheduled and Webhook groups (as in the App).
@@ -415,7 +412,7 @@ export function SessionListPanel() {
     return ids.length ? { session, ids } : null
   })
   const selection = select ? { ids: selected, full: selectedRows.length >= SESSIONS_BULK_MAX, onToggle: (id: string) => setSelected((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])) } : undefined
-  const onArchive = (id: string, archived: boolean) => mutateArchive({ id, archived })
+  const onArchive = archive.mutate
   const navigate = useNavigate()
   // Legacy J/K: open the next or previous shown session in sidebar order, unless typing, modified, or inside a dialog or menu (TAL-613).
   useEffect(() => {
@@ -525,7 +522,7 @@ function SessionTreeItem({ row, nested, activeId, projectsById, previews, onArch
   activeId: string | null
   projectsById: ProjectsById
   previews: Map<string, string>
-  onArchive: (id: string, archived: boolean) => void
+  onArchive: (row: SessionRow, archived: boolean) => void
   onDragStart?: (event: DragEvent<HTMLAnchorElement>, row: SessionRow) => void
   onDragEnd?: () => void
   /** TAL-606: select mode's chosen ids; a row the server lets neither archive nor delete is not selectable. */
@@ -549,7 +546,7 @@ function SessionGroupDialog({ title, kind, rows, nested, filters, activeId, proj
   filters: api.SessionSearchFilters
   activeId: string | null
   projectsById: ProjectsById
-  onArchive: (id: string, archived: boolean) => void
+  onArchive: (row: SessionRow, archived: boolean) => void
   onClose: () => void
 }) {
   const [filter, setFilter] = useState('')
