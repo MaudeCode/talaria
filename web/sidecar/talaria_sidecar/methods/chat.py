@@ -2674,12 +2674,27 @@ def finalize_compression(token: str, committed: bool) -> bool:
     return True
 
 
+def _hand_over_prepared_summary(session_id: str, agent) -> None:
+    """TAL-3194: give ``agent`` the summary the session's cached turn agent prepared ahead (``compression.prepare_ahead``),
+    a running pass included, so ``compress_now`` splices or waits for it like the gateway's ``/compress``; the cached agent
+    stays cached with empty state, and ``agent``'s close discards what is left. Agents before v1.0.3 lack ``hand_over``."""
+    try:
+        from agent.prepared_compaction import hand_over
+    except ImportError:
+        return
+    with _AGENT_CACHE_LOCK:
+        cached = _AGENT_CACHE.get(session_id)
+        if cached is not None:
+            hand_over(cached[0], agent)
+
+
 def compress(ctx: CallContext, params: dict) -> dict:
     """Manual ``/compress`` of ``conversation_history`` through the Agent's shared core (``compress_now``) on a throwaway
     agent, like the gateway's ``_run_manual_compression``. The server owns the transcript: it re-checks the session and
-    installs ``messages`` itself, so nothing here touches history or the cached turn agent. The agent has no session
-    store, so the Agent neither rotates nor writes state.db; its one deferred effect, the context-engine notification,
-    waits for ``chat.compress_finalize`` with the returned ``commit_token`` (two-phase, like the gateway's commit)."""
+    installs ``messages`` itself, so nothing here touches history, and the cached turn agent only hands over the summary it
+    prepared ahead (``_hand_over_prepared_summary``). The agent has no session store, so the Agent neither rotates nor
+    writes state.db; its one deferred effect, the context-engine notification, waits for ``chat.compress_finalize`` with
+    the returned ``commit_token`` (two-phase, like the gateway's commit)."""
     home = profile_home_param(params)
     session_id = required_text(params, "session_id")
     history = params.get("conversation_history")
@@ -2722,6 +2737,7 @@ def compress(ctx: CallContext, params: dict) -> dict:
     agent = AIAgent(**kwargs)
     held = False
     try:
+        _hand_over_prepared_summary(session_id, agent)
         result = compress_now(agent, history, CompressRequest(focus_topic=focus_topic), task_id=session_id)
         message = None
         if result.status != "compressed":

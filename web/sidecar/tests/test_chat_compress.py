@@ -228,3 +228,35 @@ def test_registered_method_scopes_the_profile_home(stand_in_env, monkeypatch) ->
     # The second phase runs in the same profile home, without the runtime gate.
     assert registry.methods["chat.compress_finalize"](Ctx(), {"commit_token": result["commit_token"], "committed": False}) == {"finalized": True}
     assert homes == ["/tmp/profiles/work", "/tmp/profiles/work"]
+
+
+def test_a_plain_compress_takes_over_what_the_cached_turn_agent_prepared(stand_in_env, monkeypatch) -> None:
+    """TAL-3194: like the gateway's ``/compress``, the throwaway agent splices (or waits for) the summary the session's
+    cached turn agent prepared ahead instead of paying for a new one; the cached agent stays cached."""
+    calls, _ = stand_in_env
+    handed = []
+
+    def hand_over(source, target):
+        handed.append((source, target, chat._AGENT_CACHE_LOCK.locked(), len(calls["compress"])))
+
+    fake_module(monkeypatch, "agent.prepared_compaction", hand_over=hand_over)
+    cached = object()
+    chat._AGENT_CACHE["s1"] = entry = (cached, "sig", "/tmp/unused")
+    chat._AGENT_CACHE["other"] = (object(), "sig", "/tmp/unused")
+    chat.compress(Ctx(), _params())
+    [throwaway] = ThrowawayAgent.instances
+    # Under the cache lock, before the core runs.
+    assert handed == [(cached, throwaway, True, 0)]
+    assert chat._AGENT_CACHE["s1"] is entry and list(chat._AGENT_CACHE) == ["s1", "other"]
+    # A session with no cached agent has nothing to hand over.
+    chat._AGENT_CACHE.pop("s1")
+    chat.compress(Ctx(), _params())
+    assert len(handed) == 1 and len(calls["compress"]) == 2
+
+
+def test_an_agent_without_hand_over_compresses_as_before(stand_in_env, monkeypatch) -> None:
+    calls, _ = stand_in_env
+    monkeypatch.setitem(sys.modules, "agent.prepared_compaction", None)  # a pinned Agent older than v1.0.3
+    chat._AGENT_CACHE["s1"] = (object(), "sig", "/tmp/unused")
+    assert chat.compress(Ctx(), _params())["status"] == "compressed"
+    assert len(calls["compress"]) == 1
