@@ -16,9 +16,12 @@ export interface GitHost {
 }
 
 let selected: { dir: string; until: number } | null = null
-/** `xcode-select -p`, held while it names a directory and for 5 s while it does not, so installing the tools heals promptly. */
+/**
+ * `xcode-select -p`, held while the directory it named still ships Git and for 5 s while it does not, so installing,
+ * moving or removing the tools takes effect promptly.
+ */
 function xcodeSelect(env: Record<string, string | undefined>): string {
-  if (selected && Date.now() < selected.until) return selected.dir
+  if (selected && Date.now() < selected.until && (selected.until !== Infinity || hasGit(selected.dir))) return selected.dir
   const r = spawnSync('/usr/bin/xcode-select', ['-p'], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 })
   const dir = r.status === 0 ? r.stdout.trim() : ''
   selected = { dir, until: dir && hasGit(dir) ? Infinity : Date.now() + 5000 }
