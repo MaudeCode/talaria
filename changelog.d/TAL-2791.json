@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "An imported terminal chat that was named partway through keeps that name in the sidebar after its context is compacted.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

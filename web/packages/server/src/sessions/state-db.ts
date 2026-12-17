@@ -238,11 +238,22 @@ export function projectAgentSessionRows(rows: Dict[], keepEmpty = false): Dict[]
     if (tip === row) { projected.push({ ...row }); continue }
     const merged: Dict = { ...row }
     for (const key of ['id', 'model', 'message_count', 'actual_message_count', 'actual_user_message_count', 'ended_at', 'end_reason', 'last_activity']) if (key in tip) merged[key] = tip[key]
+    // TAL-2791 (Agent `project_compression_tips`): an untitled tip takes the nearest title walking back to the root along its
+    // own continuation path, never one from a sibling branch.
+    const nearestTitle = (): unknown => {
+      const seen = new Set<string>()
+      for (let current: Dict | undefined = tip; current && !seen.has(str(current.id)); current = rowsById.get(str(current.parent_session_id))) {
+        if (current.title) return current.title
+        if (str(current.id) === str(row.id)) break
+        seen.add(str(current.id))
+      }
+      return row.title
+    }
     if (lower(tip.source) === 'tui') {
-      if (tip.title) merged.title = tip.title
+      merged.title = nearestTitle()
       if (tip.source) merged.source = tip.source
     } else {
-      if (!merged.title) merged.title = tip.title
+      if (!merged.title) merged.title = nearestTitle()
       if (!merged.source) merged.source = tip.source
     }
     merged._lineage_root_id = row.id
