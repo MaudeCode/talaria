@@ -10,7 +10,7 @@ import { activeProfileName } from '../auth/gate.js'
 import type { RequestContext } from '../http/context.js'
 import { acceptUpgrade, pendingUpgrade } from '../http/websocket.js'
 import { SidecarError, type SidecarLike } from '../sidecar/client.js'
-import { TALK_END_OF_SPEECH_MS } from '../config/agent-config.js'
+import { TALK_END_OF_SPEECH_MS, isVoiceStopPhrase, voiceStopPhrases } from '../config/agent-config.js'
 import { transcriptionResult } from './transcription-result.js'
 
 /** One PCM frame; a browser sends a few hundred milliseconds at a time. */
@@ -25,6 +25,8 @@ export const MAX_TRANSCRIBE_STREAMS = 8
 
 /** TAL-3138: the pause that ends a turn whose words already read as finished. */
 const COMPLETE_END_OF_SPEECH_MS = 500
+/** TAL-3185: the pause after a bare stop phrase, so "Stop. Actually, …" joins one take instead of ending Talk (Agent `a94ad92d32`). */
+const STOP_PHRASE_END_OF_SPEECH_MS = 1500
 const TERMINAL = /[.?!…。？！]$/u
 const CONTINUING = /[,;:\-—–]$/u
 /** A last word that leaves the thought open: a pause after it is the speaker thinking, not done. */
@@ -32,10 +34,12 @@ const OPEN_WORDS = new Set(['and', 'or', 'but', 'so', 'because', 'that', 'if', '
 
 /**
  * TAL-3138: how long Talk mode waits in silence after this partial before it ends the turn. Finished-sounding words end
- * sooner; nothing heard, trailing continuation punctuation or an open last word keep the full `baseMs`.
+ * sooner; nothing heard, trailing continuation punctuation or an open last word keep the full `baseMs`. TAL-3185: a
+ * partial that is only one of the profile's `stopPhrases` waits longer, so only a stop phrase followed by silence ends Talk.
  */
-export function endOfSpeechMsForPartial(text: string, baseMs = TALK_END_OF_SPEECH_MS): number {
+export function endOfSpeechMsForPartial(text: string, stopPhrases: readonly string[] = voiceStopPhrases({}), baseMs = TALK_END_OF_SPEECH_MS): number {
   const said = text.trim()
+  if (isVoiceStopPhrase(said, stopPhrases)) return Math.max(baseMs, STOP_PHRASE_END_OF_SPEECH_MS)
   if (!said || CONTINUING.test(said)) return baseMs
   if (TERMINAL.test(said)) return Math.min(COMPLETE_END_OF_SPEECH_MS, baseMs)
   const last = said.split(/\s+/u).at(-1)?.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase() ?? ''
@@ -57,16 +61,19 @@ export async function handleTranscribeStream(ctx: RequestContext): Promise<void>
     await ctx.json({ error: 'Speech-to-text is unavailable on this server' }, { status: 503 })
     return
   }
+  const profileHome = ctx.deps.profileHome(activeProfileName(ctx))
+  // The same phrases admission ends Talk on; an unreadable config keeps the Agent default. Read before the cap check, so
+  // no await sits between the check and the accept.
+  const stopPhrases = voiceStopPhrases(await ctx.deps.agentConfig.read(profileHome).catch(() => ({})))
   if (sockets.clients.size >= MAX_TRANSCRIBE_STREAMS) {
     await ctx.json({ error: 'Too many live dictations are open' }, { status: 503 })
     return
   }
-  const profileHome = ctx.deps.profileHome(activeProfileName(ctx))
   const log = ctx.deps.log
-  acceptUpgrade(ctx, upgrade, sockets, (ws) => { relay(ws, sidecar, profileHome, log) })
+  acceptUpgrade(ctx, upgrade, sockets, (ws) => { relay(ws, sidecar, profileHome, stopPhrases, log) })
 }
 
-function relay(ws: WebSocket, sidecar: SidecarLike, profileHome: string, log: (line: string) => void): void {
+function relay(ws: WebSocket, sidecar: SidecarLike, profileHome: string, stopPhrases: readonly string[], log: (line: string) => void): void {
   const abort = new AbortController()
   const queued: Buffer[] = []
   let backlog = 0
@@ -121,7 +128,7 @@ function relay(ws: WebSocket, sidecar: SidecarLike, profileHome: string, log: (l
           streamId = data.stream_id
           void pump()
         } else if (frame.event === 'partial' && typeof data.text === 'string') {
-          send({ type: 'partial', text: data.text, end_of_speech_ms: endOfSpeechMsForPartial(data.text) })
+          send({ type: 'partial', text: data.text, end_of_speech_ms: endOfSpeechMsForPartial(data.text, stopPhrases) })
         }
       },
     }).then((result) => { finish({ type: 'final', ...transcriptionResult(result), provider: result.provider }) }, (error: unknown) => {

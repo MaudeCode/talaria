@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In Talk mode, saying \"Stop\" and then going on after a short pause, such as \"Stop. Actually, what time is it in Tokyo?\", now sends the request instead of ending Talk; a stop phrase followed by silence still ends it.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

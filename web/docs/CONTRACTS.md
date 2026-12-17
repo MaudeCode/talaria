@@ -1331,6 +1331,9 @@ Each `partial` on `/api/transcribe/stream` carries `end_of_speech_ms` for its
 text (TAL-3138): 500 when the trimmed words end with sentence punctuation, or
 end in a word that is not continuation punctuation or an open connector or
 filler (`and`, `to`, `the`, `um`, …), and `talk.end_of_speech_ms` otherwise.
+A partial that is only one of the profile's `voice.stop_phrases` (TAL-3185)
+carries 1500, or `talk.end_of_speech_ms` when that is longer, so words after
+"Stop." join the same turn and only a stop phrase followed by silence ends Talk.
 Talk mode on both clients ends the turn after the latest partial's value, read
 every 25 ms, and keeps `talk.end_of_speech_ms` when a partial has none
 (on-device or browser recognition, an older server).
