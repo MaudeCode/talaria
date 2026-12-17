@@ -138,6 +138,7 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("config.declares_key", {"key": "compression.prepare_ahead"}),
     ("config.declares_key", {"key": "hosted_rooms.discussion.max_rounds"}),
     ("config.declares_key", {"key": "security.redact_phone_numbers"}),
+    ("config.declares_key", {"key": "security.require_https_downloads"}),
     ("config.declares_key", {"key": "x_search.provider"}),
     ("config.env_catalog", {"profile_home": "{home}"}),
     ("config.env_write", {"profile_home": "{home}", "updates": {"TALARIA_FIXTURE_KEY": "sk-fixture-1234", "TALARIA_ABSENT_KEY": None}}),

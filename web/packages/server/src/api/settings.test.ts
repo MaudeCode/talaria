@@ -251,6 +251,49 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     }
   })
 
+  it('round-trips security.require_https_downloads through the profile config, off by default, and withholds it on an Agent without it (TAL-3226)', async () => {
+    const before = structuredClone(configs.get(s.state))
+    const originalGet = sidecar.responderFor('config.get')
+    configs.set(s.state, { ...before, security: { redact_secrets: true } })
+    s.deps.agentConfig.invalidate(s.state)
+    sidecar.respond('config.declares_key', (params) => ({ declared: params.key === 'security.require_https_downloads', default: false }))
+    try {
+      expect((await json(await s.get('/api/settings'))).require_https_downloads).toBe(false)
+      for (const value of [true, false]) {
+        const saved = await post(s, '/api/settings', { require_https_downloads: value })
+        expect(saved.status).toBe(200)
+        expect((await json(saved)).require_https_downloads).toBe(value)
+        expect(configs.get(s.state)?.security).toEqual({ redact_secrets: true, require_https_downloads: value })
+      }
+      expect(await s.deps.settings.readRaw()).not.toHaveProperty('require_https_downloads')
+      expect((await post(s, '/api/settings', { require_https_downloads: 'true' })).status).toBe(400)
+      // The Agent turns it on only for a YAML `true`.
+      configs.set(s.state, { ...before, security: { require_https_downloads: 'yes' } })
+      s.deps.agentConfig.invalidate(s.state)
+      expect((await json(await s.get('/api/settings'))).require_https_downloads).toBe(false)
+      // An administrator pin shows as the effective value, and a conflicting write is refused.
+      sidecar.respond('config.get', async (params, emit, opts) => ({ ...(await originalGet!(params, emit, opts)), managed: { security: { require_https_downloads: true } } }))
+      const managed = await json(await s.get('/api/settings'))
+      expect(managed.require_https_downloads).toBe(true)
+      expect(managed.managed_fields).toMatchObject({ require_https_downloads: { managed: true } })
+      expect(await json(await post(s, '/api/settings', { require_https_downloads: false }))).toMatchObject({ condition: 'config_key_managed' })
+      sidecar.respond('config.get', originalGet)
+      s.deps.agentConfig.invalidate(s.state)
+      sidecar.respond('config.declares_key', () => ({ declared: false }))
+      expect((await json(await s.get('/api/settings'))).require_https_downloads).toBeNull()
+      const refused = await post(s, '/api/settings', { require_https_downloads: true, bot_name: 'Refused' })
+      expect(refused.status).toBe(409)
+      expect(await json(refused)).toMatchObject({ condition: 'setting_unavailable' })
+      expect(configs.get(s.state)?.security).toEqual({ require_https_downloads: 'yes' })
+      expect((await json(await s.get('/api/settings'))).bot_name).not.toBe('Refused')
+    } finally {
+      sidecar.respond('config.declares_key', undefined)
+      sidecar.respond('config.get', originalGet)
+      configs.set(s.state, before ?? {})
+      s.deps.agentConfig.invalidate(s.state)
+    }
+  })
+
   it('round-trips talaria.agent_approvals through the profile config, off by default, keeping the section\'s other keys (TAL-1169)', async () => {
     const before = structuredClone(configs.get(s.state))
     configs.set(s.state, { ...before, talaria: { other: 1 } })

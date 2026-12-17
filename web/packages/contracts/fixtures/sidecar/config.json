@@ -44,6 +44,15 @@
     },
     {
       "params": {
+        "key": "security.require_https_downloads"
+      },
+      "result": {
+        "declared": true,
+        "default": false
+      }
+    },
+    {
+      "params": {
         "key": "x_search.provider"
       },
       "result": {

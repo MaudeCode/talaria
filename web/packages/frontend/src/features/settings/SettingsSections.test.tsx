@@ -308,6 +308,33 @@ describe('settings pages', () => {
     expect(screen.queryByRole('switch', { name: 'Mask phone numbers in assistant replies' })).toBeNull()
   })
 
+  it('shows the profile\'s HTTPS-only package downloads only when offered, toggles it optimistically and rolls back on refusal (TAL-3226)', async () => {
+    let https: boolean | null = false
+    const originalFetch = vi.mocked(fetchSettings).getMockImplementation()
+    vi.mocked(fetchSettings).mockImplementation(() => Promise.resolve({ default_model: 'claude-sonnet-4-6', require_https_downloads: https }))
+    try {
+      const offered = await renderSection(<PrivacySettings />)
+      const row = await screen.findByRole('switch', { name: 'Require HTTPS for Agent package downloads' })
+      expect(row).not.toBeChecked()
+      let rejectSave!: (error: unknown) => void
+      vi.mocked(saveSettings).mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject }))
+      await userEvent.click(row)
+      expect(saveSettings).toHaveBeenLastCalledWith({ require_https_downloads: true })
+      expect(row).toBeChecked()
+      const message = 'security.require_https_downloads is administrator-managed'
+      act(() => { rejectSave(new ApiError({ kind: 'http', status: 409, path: 'api/settings', message, body: { error: message, condition: 'config_key_managed' } })) })
+      await waitFor(() => expect(row).not.toBeChecked())
+      expect(showToast).toHaveBeenCalledWith(message, 4000, 'error')
+      offered.unmount()
+      https = null
+      await renderSection(<PrivacySettings />)
+      expect(await screen.findByRole('switch', { name: 'Redact sensitive data in API responses' })).toBeInTheDocument()
+      expect(screen.queryByRole('switch', { name: 'Require HTTPS for Agent package downloads' })).toBeNull()
+    } finally {
+      if (originalFetch) vi.mocked(fetchSettings).mockImplementation(originalFetch)
+    }
+  })
+
   it('lets only a server owner change link safety and redaction (TAL-279, TAL-1880, TAL-2651)', async () => {
     vi.mocked(fetchSettings).mockResolvedValueOnce({ default_model: 'claude-sonnet-4-6', redact_phone_numbers: false })
     await renderSection(<PrivacySettings />, false)

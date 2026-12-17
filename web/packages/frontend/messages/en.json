@@ -3024,6 +3024,7 @@
 	"settings_label_raw_audio": "Send raw audio instead of transcribing",
 	"settings_label_redact_phone_numbers": "Mask phone numbers in assistant replies",
 	"settings_label_render_user_markdown": "Format Markdown in my messages",
+	"settings_label_require_https_downloads": "Require HTTPS for Agent package downloads",
 	"settings_label_rtl": "Right-to-left chat layout",
 	"settings_label_send_key": "Send with",
 	"settings_label_session_endless_scroll": "Load earlier messages while scrolling",

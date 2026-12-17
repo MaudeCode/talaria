@@ -1122,6 +1122,17 @@
                               ],
                               "description": "TAL-2651: the active profile's `security.redact_phone_numbers` (default true): false keeps phone numbers readable in assistant replies, while tool calls, exports and every other secret stay masked. Null when the Agent does not offer it or the config cannot be read. Changing it needs an owner session."
                             },
+                            "require_https_downloads": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-3226: the active profile's `security.require_https_downloads` (default false): true makes the Agent's package manager refuse a plain-http npm mirror, even for pinned downloads. Null when the Agent does not offer it or the config cannot be read. Changing it needs an owner session."
+                            },
                             "group_discussion_max_rounds": {
                               "anyOf": [
                                 {
@@ -133227,6 +133238,17 @@
                       ],
                       "description": "TAL-2651: the active profile's `security.redact_phone_numbers` (default true): false keeps phone numbers readable in assistant replies, while tool calls, exports and every other secret stay masked. Null when the Agent does not offer it or the config cannot be read. Changing it needs an owner session."
                     },
+                    "require_https_downloads": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-3226: the active profile's `security.require_https_downloads` (default false): true makes the Agent's package manager refuse a plain-http npm mirror, even for pinned downloads. Null when the Agent does not offer it or the config cannot be read. Changing it needs an owner session."
+                    },
                     "group_discussion_max_rounds": {
                       "anyOf": [
                         {
@@ -133981,6 +134003,17 @@
                         }
                       ],
                       "description": "TAL-2651: the active profile's `security.redact_phone_numbers` (default true): false keeps phone numbers readable in assistant replies, while tool calls, exports and every other secret stay masked. Null when the Agent does not offer it or the config cannot be read. Changing it needs an owner session."
+                    },
+                    "require_https_downloads": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-3226: the active profile's `security.require_https_downloads` (default false): true makes the Agent's package manager refuse a plain-http npm mirror, even for pinned downloads. Null when the Agent does not offer it or the config cannot be read. Changing it needs an owner session."
                     },
                     "group_discussion_max_rounds": {
                       "anyOf": [
