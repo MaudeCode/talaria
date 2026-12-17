@@ -9,8 +9,9 @@ type Raw = NonNullable<GatewaySessionResult['completion']>['items'][number]
 
 // The native TUI's completion trigger (ui-tui useCompletion TAB_PATH_RE): a word at the caret that starts like a path or `@`.
 const PATH_WORD = /((?:["']?(?:[A-Za-z]:[\\/]|\.{1,2}\/|~\/|\/|@|[^"'`\s]+\/))[^\s]*)$/
-// The Agent's `format_reference_value`: a reference value with any of these is read back whole only when quoted.
-const NEEDS_QUOTING = /[\s()[\]{}<>"'`]/
+// The Agent's v1.0.4 attachment quoting (tui_gateway/prompt_attachments.py): a value with any of these, a trailing `:N`/`:N-M`
+// (read as a line range) or trailing `,.;!?` (trimmed) is read back whole only when quoted.
+const NEEDS_QUOTING = /[\s()[\]{}<>"'`]|:\d+(?:-\d+)?$|[,.;!?]$/
 
 // An `@file:`/`@folder:` value whose quote is still open at the caret: its spaces belong to the path.
 const OPEN_REFERENCE = /@(file|folder):([`"'])((?:(?!\2)[^\n])*)$/

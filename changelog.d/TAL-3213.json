@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Picking a file named like notes:1, v2:10-20 or done! from path completion now attaches that file, not a line range of another file.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
