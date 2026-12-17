@@ -107,7 +107,8 @@ function AttachmentList({ message, sessionId }: { message: Message; sessionId: s
 }
 
 export const UserMessageRow = memo(function UserMessageRow({ row, renderMarkdown, sessionId, actions, pending = false, arrive = false }: { row: VisibleMessage; renderMarkdown: boolean; sessionId: string | undefined; actions: RowActions; pending?: boolean; /** The user just sent it: it lands from below as it mounts (TAL-1753). */ arrive?: boolean }) {
-  const text = rowText(row.message)
+  // TAL-2682: the server's typed text when the row's text carries the Agent's image notes, whose photos are attachments.
+  const text = row.message._display_content ?? rowText(row.message)
   // Decided at mount: the same row staying on screen as the stream takes it over never lands twice.
   const [lands] = useState(arrive)
   const rowRef = useRef<HTMLDivElement>(null)
@@ -115,15 +116,17 @@ export const UserMessageRow = memo(function UserMessageRow({ row, renderMarkdown
   const items: MessageAction[] = pending ? [] : [
     ...replyActions(row, actions),
     { label: m.copy(), Icon: Copy, run: () => copyWithToast(text) },
-    ...(actions.onEdit ? [{ label: m.edit_message(), Icon: Pencil, run: () => actions.onEdit?.(row, text) }] : []),
+    // The stored text, image notes included: the cut restores only stored attachments, so the notes keep the photos (TAL-2682).
+    ...(actions.onEdit ? [{ label: m.edit_message(), Icon: Pencil, run: () => actions.onEdit?.(row, rowText(row.message)) }] : []),
     ...(actions.onBranch ? [{ label: m.branch_from_here(), Icon: GitBranch, run: () => actions.onBranch?.(row) }] : []),
   ]
   return <MessageMenu items={items} row={
     <div ref={rowRef} className="msg-row" data-role="user" data-msg-idx={pending ? undefined : row.index} data-message-key={row.key} data-live-user={pending ? "1" : undefined} aria-busy={pending || undefined}>
       <AttachmentList message={row.message} sessionId={sessionId} />
-      <CollapsedBody excerpt={row.message._display_truncated ? row.message._display_excerpt : undefined}>
+      {/* A photo sent without words has no bubble under it. */}
+      {text && <CollapsedBody excerpt={row.message._display_truncated ? row.message._display_excerpt : undefined}>
         {(excerpt) => <div className="msg-body">{renderMarkdown ? <Markdown text={excerpt ?? text} /> : <div className="whitespace-pre-wrap">{excerpt ?? text}</div>}</div>}
-      </CollapsedBody>
+      </CollapsedBody>}
       {!pending && <div className="msg-foot">
         <MessageReactions row={row} actions={actions} />
         {row.message.timestamp ? <span className="msg-time">{formatDate(row.message.timestamp)}</span> : null}

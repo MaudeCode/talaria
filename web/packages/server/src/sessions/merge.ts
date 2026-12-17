@@ -1,5 +1,6 @@
 import { ApprovalAnsweredBySchema, codeRanges, inCode, stripToolCallXml, DecisionReviewRefSchema, DisplayMediaSchema, FileExcerptSchema, OutboundDraftRefSchema, ProposalRefSchema, ResultLinksSchema, ResultPageSchema, SearchMatchesSchema, ShowBlockRefSchema, TerminalRefSchema, ToolFieldSchema, ToolOutcomeSchema, ToolRowsSchema, type ApprovalAnsweredBy, type FileExcerpt, type ResultLinks, type ResultPage, type SearchMatches, type ToolField, type ToolResultView, type ToolRows } from '@maudecode/talaria-web-contracts'
 import { randomUUID } from 'node:crypto'
+import { isAbsolute } from 'node:path'
 /**
  * Transcript settlement after an Agent turn (the core of Python
  * `_merge_display_messages_after_agent_result`, `_message_identity`,
@@ -10,10 +11,10 @@ import { selectAuthoritativeTerminalEvent, type JournalEvent } from './journal.j
 import { isDict, oneLine, sortKeys, str } from '../util.js'
 import { stateDbMessageBucket, stateDbMessageKey, stateDbKeyFingerprint, stateDbRowId, stateDbIdentityKeys, stateDbMessageRepresented } from './state-db-identity.js'
 import type { Message } from './session.js'
-import { escapeWorkspacePrefixPath, stripWorkspacePrefix, userPromptText } from './prompt-text.js'
+import { escapeWorkspacePrefixPath, splitImageNotes, stripWorkspacePrefix, userPromptText } from './prompt-text.js'
 
 export { escapeWorkspacePrefixPath, WORKSPACE_PREFIX_RE, stripWorkspacePrefix } from './prompt-text.js'
-import { toolResultMedia, toolScreenshotMedia, type MediaProjection } from '../workspace/media-refs.js'
+import { toolResultMedia, toolScreenshotMedia, type MediaProjection, type MediaRefResolver } from '../workspace/media-refs.js'
 import { attachmentKind } from '../workspace/upload.js'
 import { codeExcerpt, DATA_URL_RE, decidedEditDiff, decisionReviewRef, humanControlRows, outboundDraftRef, outcomeValue, pageExcerpt, proposalRef, readFileView, resultAnalysisView, resultLinksView, resultPagesView, searchFilesView, showBlockRef, terminalRef, toolArgs, toolCallOutcome, toolEditDiff, toolName, toolPresentation, toolRowsView, toolTextRows } from './tool-display.js'
 import { sourceKind } from './source-kind.js'
@@ -1615,12 +1616,37 @@ export function withSceneRowMedia(rows: unknown, project: (text: string) => Medi
 }
 
 /**
+ * TAL-2682: a user row whose text carries the Agent's image notes shows only its typed text as `_display_content`, and
+ * each photo the notes name as an image attachment, with `download_url` when `/api/media` serves its path here.
+ */
+function withLiftedImageNotes(m: Record<string, unknown>, mediaUrl: MediaRefResolver['localMedia']): Record<string, unknown> {
+  // Already projected: a second pass would add each photo again.
+  if (typeof m._display_content === 'string') return m
+  const notes = splitImageNotes(messageText(m.content))
+  if (!notes.paths.length) return m
+  const lifted = notes.paths.map((path) => {
+    // A path this host cannot read as absolute, such as a Windows host's on POSIX, would resolve against the cwd.
+    const served = isAbsolute(path) ? mediaUrl(path) : null
+    return { name: path.split(/[\\/]/).pop() || path, kind: 'image', ...(served ? { download_url: served.url, ...(served.size === null ? {} : { size: served.size }) } : {}) }
+  })
+  return { ...m, _display_content: notes.text.trim(), attachments: [...(Array.isArray(m.attachments) ? (m.attachments as unknown[]) : []), ...lifted] }
+}
+
+/** TAL-2682: `withLiftedImageNotes` over every user row, for the pages that skip `withDisplayMedia` (state.db and owner chats). */
+export function withUserImageNotes<T>(messages: T[], mediaUrl: MediaRefResolver['localMedia']): T[] {
+  return messages.map((m) => (isDict(m) && m.role === 'user' ? withLiftedImageNotes(m, mediaUrl) as T : m))
+}
+
+/**
  * TAL-186: assistant rows with `_display_content` and `_media`, and their scenes with `final_answer_display` /
  * `final_answer_media` and prose rows' `display_text` / `media`, wherever `project` rewrites media references in the
  * text. Runs after scene hydration and before body excerpts, which are cut from the display text. Returns copies.
+ * TAL-2682: user rows lift the Agent's image notes (`withLiftedImageNotes`), served through `project.localMedia`.
  */
-export function withDisplayMedia<T>(messages: T[], project: (text: string) => MediaProjection | null): T[] {
+export function withDisplayMedia<T>(messages: T[], project: ((text: string) => MediaProjection | null) & { localMedia?: MediaRefResolver['localMedia'] }): T[] {
+  const mediaUrl = project.localMedia ?? (() => null)
   return messages.map((m) => {
+    if (isDict(m) && m.role === 'user') return withLiftedImageNotes(m, mediaUrl) as T
     if (!isDict(m) || m.role !== 'assistant') return m
     let out: Record<string, unknown> = m
     const projected = project(messageText(m.content))

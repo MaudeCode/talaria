@@ -346,6 +346,27 @@ describe('webhook and cron deliveries (TAL-816)', () => {
   })
 })
 
+describe('the Agent\'s image notes on user rows (TAL-2682)', () => {
+  it('shows each prompt\'s typed text and its photos, never the notes', () => {
+    const messages = sessionFixture('image_notes_session')
+    const onEdit = vi.fn()
+    const view = renderTranscript(messages, { onEdit })
+    const users = [...view.container.querySelectorAll('[data-role="user"]')] as HTMLElement[]
+    // A photo sent without words shows no bubble.
+    expect(users.map((row) => row.querySelector('.msg-body')?.textContent)).toEqual([undefined, 'Explain the chart', 'What breed is this?'])
+    for (const row of users) expect(row.textContent).not.toMatch(/Image attached|user sent an image|\[screenshot\]/)
+    const chart = within(users[1]!).getByRole('img', { name: 'chart.png' })
+    expect(chart.getAttribute('src')).toBe(new URL('./api/media?path=%2Ftalaria-contract%2Fchart.png&session_id=contract-image-notes-session', document.baseURI).href)
+    expect(within(users[0]!).getByRole('img', { name: 'cat.png' })).toBeInTheDocument()
+    // A photo this server cannot serve keeps its name.
+    expect(within(users[2]!).queryByRole('img')).toBeNull()
+    expect(within(users[2]!).getByText('dog.jpg')).toBeInTheDocument()
+    // Edit takes the stored prompt, notes included, so the photo it names goes back with it.
+    fireEvent.click(within(users[1]!).getByRole('button', { name: 'Edit message' }))
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ key: expect.any(String) }), messages.find((m) => m.message_id === 'text-mode')!.content)
+  })
+})
+
 describe('server media references (TAL-186)', () => {
   const messages = sessionFixture('media_session')
 

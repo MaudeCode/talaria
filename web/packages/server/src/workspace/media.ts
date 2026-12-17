@@ -415,15 +415,18 @@ function scanMediaRefs(rows: Session['messages']): Set<string> {
   return refs
 }
 
+/** What a session-token media grant reads of a session: its transcript and that transcript's revision. */
+export type MediaGrantSession = Pick<Session, 'session_id' | 'messages' | 'sidecarLoadedSignature'>
+
 interface SessionMediaRefs { rows: Session['messages']; length: number; revision: string | null; refs: Set<string>; resolved: Set<string> | null }
 
-const scannedMediaRefs = new WeakMap<Session, SessionMediaRefs>()
+const scannedMediaRefs = new WeakMap<MediaGrantSession, SessionMediaRefs>()
 
 /**
  * A session's references, scanned once for its saved revision. A row a running turn appended grows the scan; a session
  * that has no revision yet is never kept.
  */
-function sessionMediaRefs(session: Session): SessionMediaRefs {
+function sessionMediaRefs(session: MediaGrantSession): SessionMediaRefs {
   const rows = session.messages
   const revision = session.sidecarLoadedSignature
   const scanned = scannedMediaRefs.get(session)
@@ -437,7 +440,7 @@ function sessionMediaRefs(session: Session): SessionMediaRefs {
  * Allow exact safe `MEDIA:` paths the assistant/tool emitted in the requested session. The transcript is read at most
  * once per grant, and its references resolved at most once: a reference written as the target's own path needs neither.
  */
-function sessionMediaGrant(session: Session | null): (target: string, real: string) => boolean {
+function sessionMediaGrant(session: MediaGrantSession | null): (target: string, real: string) => boolean {
   let scanned: SessionMediaRefs | null = null
   return (target, real) => {
     if (!session) return false
@@ -723,7 +726,7 @@ function mediaRootDecider(deps: MediaAccessDeps<string | null>): (target: string
  * `mediaRootDecider`, then the file's own directory for a session-token grant. `real` defaults to the target for a
  * caller holding `mediaRefTarget`'s result.
  */
-export function mediaAccessResolver(session: Session | null, deps: MediaAccessDeps<string | null>): (target: string, real?: string, allowSessionToken?: boolean) => { root: string; size: number | null } | null {
+export function mediaAccessResolver(session: MediaGrantSession | null, deps: MediaAccessDeps<string | null>): (target: string, real?: string, allowSessionToken?: boolean) => { root: string; size: number | null } | null {
   const decide = mediaRootDecider(deps)
   const sessionGrants = sessionMediaGrant(session)
   return (target, real = target, allowSessionToken = true) => {

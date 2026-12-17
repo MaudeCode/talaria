@@ -1,7 +1,7 @@
 import { OUTSIDE_SOURCE_SETTING_KEYS } from '@maudecode/talaria-web-contracts'
 import { sessionPath, useJsonStorage } from '../test/storage.js'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { DatabaseSync } from 'node:sqlite'
@@ -177,6 +177,25 @@ describe('absorbed durable identity (TAL-1019)', () => {
         expect((detail.messages as Json[]).map((m) => m.content)).toEqual(expected)
       }
     } finally { await s.close() }
+  })
+})
+
+describe('state.db-only session detail (TAL-2682)', () => {
+  it('shows a CLI prompt\'s photo notes as typed text and served photos', async () => {
+    const s = await bootTestServer()
+    onTestFinished(() => s.close())
+    const notes = (JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/web-session.json', import.meta.url), 'utf8')) as { image_notes_session: { workspace: string; stored: { role: string; content: string; timestamp: number }[] } }).image_notes_session
+    const ws = realpathSync(s.workspace)
+    writeFileSync(join(ws, 'chart.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    const db = createStateDb(join(s.state, 'state.db'))
+    const sid = 'cli-photo-notes'
+    insertSession(db, { id: sid, source: 'cli', started_at: 100 })
+    for (const row of notes.stored) db.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, row.role, row.content.replaceAll(notes.workspace, ws), row.timestamp)
+    db.close()
+    const users = (((await json(await s.get(`/api/session?session_id=${sid}`))).session as { messages: Record<string, unknown>[] }).messages).filter((m) => m.role === 'user')
+    expect(users.map((m) => m._display_content)).toEqual(['', 'Explain the chart', 'What breed is this?'])
+    expect(users[1]!.attachments).toEqual([{ name: 'chart.png', kind: 'image', size: 8, download_url: `./api/media?${new URLSearchParams({ path: join(ws, 'chart.png'), session_id: sid }).toString()}` }])
+    expect(users[2]!.attachments).toEqual([{ name: 'dog.jpg', kind: 'image' }])
   })
 })
 

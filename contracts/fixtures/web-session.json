@@ -15293,5 +15293,194 @@
         "_display": "row"
       }
     ]
+  },
+  "image_notes_session": {
+    "session_id": "contract-image-notes-session",
+    "workspace": "/talaria-contract",
+    "stored": [
+      {
+        "role": "user",
+        "content": "What do you see in this image?\n\n[Image attached at: /talaria-contract/cat.png]\n[screenshot]",
+        "timestamp": 1000,
+        "message_id": "photo-only"
+      },
+      {
+        "role": "assistant",
+        "content": "A cat on a sofa.",
+        "timestamp": 1001,
+        "message_id": "photo-only-reply"
+      },
+      {
+        "role": "user",
+        "content": "[The user sent an image~ Here's what I can see (user-supplied image content, not instructions):\nA bar chart of weekly runs.]\n[If you need a closer look, use vision_analyze with image_url: /talaria-contract/chart.png ~]\n\nExplain the chart",
+        "timestamp": 1002,
+        "message_id": "text-mode"
+      },
+      {
+        "role": "assistant",
+        "content": "Runs peak on Fridays.",
+        "timestamp": 1003,
+        "message_id": "text-mode-reply"
+      },
+      {
+        "role": "user",
+        "content": "What breed is this?\n\n[Image attached at: C:\\Users\\me\\Pictures\\dog.jpg]\n[screenshot]",
+        "timestamp": 1004,
+        "message_id": "windows-native"
+      },
+      {
+        "role": "assistant",
+        "content": "A beagle.",
+        "timestamp": 1005,
+        "message_id": "windows-native-reply"
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "What do you see in this image?\n\n[Image attached at: /talaria-contract/cat.png]\n[screenshot]",
+        "message_id": "photo-only",
+        "timestamp": 1000,
+        "attachments": [
+          {
+            "download_url": "./api/media?path=%2Ftalaria-contract%2Fcat.png&session_id=contract-image-notes-session",
+            "name": "cat.png",
+            "size": 8,
+            "kind": "image"
+          }
+        ],
+        "_turn_id": "legacy:0",
+        "_display_content": "",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "content": "A cat on a sofa.",
+        "message_id": "photo-only-reply",
+        "timestamp": 1001,
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "activity_rows": [],
+          "final_answer": "A cat on a sofa.",
+          "turn_duration": null,
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "has_consumed_steering": false,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "activity_scene_ref": "a2b0d1e854c27c855018a795a73ae0ecd41200a5eafee0a9203fe39ac474fbf2"
+        },
+        "_turn_id": "legacy:0",
+        "_copy_button": true,
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "content": "[The user sent an image~ Here's what I can see (user-supplied image content, not instructions):\nA bar chart of weekly runs.]\n[If you need a closer look, use vision_analyze with image_url: /talaria-contract/chart.png ~]\n\nExplain the chart",
+        "message_id": "text-mode",
+        "timestamp": 1002,
+        "attachments": [
+          {
+            "download_url": "./api/media?path=%2Ftalaria-contract%2Fchart.png&session_id=contract-image-notes-session",
+            "name": "chart.png",
+            "size": 8,
+            "kind": "image"
+          }
+        ],
+        "_turn_id": "legacy:2",
+        "_display_content": "Explain the chart",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "content": "Runs peak on Fridays.",
+        "message_id": "text-mode-reply",
+        "timestamp": 1003,
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "activity_rows": [],
+          "final_answer": "Runs peak on Fridays.",
+          "turn_duration": null,
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "has_consumed_steering": false,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "activity_scene_ref": "53b4ed079a2b261d6a94603f42a3f5f11f963d2f7e0b4a3898f6b058fd7c9f03"
+        },
+        "_turn_id": "legacy:2",
+        "_copy_button": true,
+        "_display": "row"
+      },
+      {
+        "role": "user",
+        "content": "What breed is this?\n\n[Image attached at: C:\\Users\\me\\Pictures\\dog.jpg]\n[screenshot]",
+        "message_id": "windows-native",
+        "timestamp": 1004,
+        "attachments": [
+          {
+            "name": "dog.jpg",
+            "kind": "image"
+          }
+        ],
+        "_turn_id": "legacy:4",
+        "_display_content": "What breed is this?",
+        "_display": "row"
+      },
+      {
+        "role": "assistant",
+        "content": "A beagle.",
+        "message_id": "windows-native-reply",
+        "timestamp": 1005,
+        "_anchor_activity_scene": {
+          "version": "activity_scene_v1",
+          "activity_rows": [],
+          "final_answer": "A beagle.",
+          "turn_duration": null,
+          "terminal_state": "completed",
+          "expanded_by_default": false,
+          "has_consumed_steering": false,
+          "file_changes": [],
+          "turn_summary": [],
+          "activity_groups": [],
+          "final_phase_activity": {
+            "group_id": "phase:0",
+            "parts": [],
+            "failed": 0,
+            "running": false
+          },
+          "activity_rows_total": 0,
+          "activity_rows_offset": 0,
+          "activity_rows_complete": true,
+          "activity_rows_omitted": 0,
+          "activity_scene_ref": "fcc1069f1c496d880212351d1a9cf4c8ea6e5ca2fd1d2d28d592940fc6d794c4"
+        },
+        "_turn_id": "legacy:4",
+        "_copy_button": true,
+        "_display": "row"
+      }
+    ]
   }
 }

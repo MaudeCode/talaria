@@ -1,7 +1,7 @@
 import { sessionDirectory, sessionIndexPath, sessionPath, useJsonStorage, useSelectedStorage } from '../test/storage.js'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { readMetadataJsonPrefixWithSignature, statSignature } from './storage/json-files.js'
-import { Session } from './session.js'
+import { Session, titleFrom } from './session.js'
 import { compactionRow } from './merge.js'
 import { allSessions } from './list.js'
 import { stampCompressionExhaustedRecovery } from './turn.js'
@@ -2966,6 +2966,39 @@ describe('session detail rewrites media references for display (TAL-186)', () =>
     for (const query of ['', '&msg_limit=50']) {
       const served = ((await json(await s.get(`/api/session?session_id=${sid}&messages=1${query}`))).session as Json).messages
       const shared = JSON.parse(JSON.stringify(served).replaceAll(sid, String(fixture.session_id))) as Json[]
+      expect(shared, query).toEqual(fixture.messages)
+    }
+  })
+})
+
+describe('session detail lifts the Agent\'s image notes out of user rows (TAL-2682)', () => {
+  let s: TestServer
+  beforeAll(async () => { s = await bootTestServer() })
+  afterAll(() => s.close())
+
+  it('shows each prompt\'s typed text and its photos as served attachments, and titles from the typed text', async () => {
+    const fixture = (JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/web-session.json'), 'utf8')) as Json).image_notes_session as Json
+    // The fixture's photos sit under a synthetic root: here they are real files in the server's workspace, so `/api/media` serves them.
+    const root = String(fixture.workspace)
+    const ws = realpathSync(s.workspace)
+    for (const name of ['cat.png', 'chart.png']) writeFileSync(join(ws, name), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    const encoded = (path: string): string => new URLSearchParams({ path }).toString().slice('path='.length)
+    const sid = String((await newSession(s)).session_id)
+    const session = (await s.deps.sessionStore.get(sid))
+    const stored = JSON.parse(JSON.stringify(fixture.stored).replaceAll(root, ws)) as Json[]
+    session.messages = stored
+    await s.deps.sessionStore.save(session)
+    expect(titleFrom(stored)).toBe('Explain the chart')
+    for (const query of ['', '&msg_limit=50']) {
+      const served = ((await json(await s.get(`/api/session?session_id=${sid}&messages=1${query}`))).session as Json).messages as Json[]
+      const users = served.filter((m) => m.role === 'user')
+      expect(users.map((m) => m._display_content), query).toEqual(['', 'Explain the chart', 'What breed is this?'])
+      const [cat, chart] = users.slice(0, 2).map((m) => (m.attachments as Json[])[0]!.download_url as string)
+      expect([cat, chart], query).toEqual(['cat.png', 'chart.png'].map((name) => `./api/media?${new URLSearchParams({ path: join(ws, name), session_id: sid }).toString()}`))
+      for (const url of [cat!, chart!]) expect((await s.get(`/${url.slice(2)}`)).status, query).toBe(200)
+      // A Windows host's path is lifted too, as a named photo this server cannot serve.
+      expect(users[2]!.attachments, query).toEqual([{ name: 'dog.jpg', kind: 'image' }])
+      const shared = JSON.parse(JSON.stringify(served).replaceAll(sid, String(fixture.session_id)).replaceAll(encoded(ws), encoded(root)).replaceAll(ws, root)) as Json[]
       expect(shared, query).toEqual(fixture.messages)
     }
   })

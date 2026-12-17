@@ -1,6 +1,6 @@
 /** Session title generation after the first exchange (Python `api/streaming.py` title helpers). */
 import { messageText, stripWorkspacePrefix, withheldPromptText } from './merge.js'
-import { attachedFilesNamed, userPromptText } from './prompt-text.js'
+import { attachedFilesNamed, splitImageNotes, userPromptText } from './prompt-text.js'
 import { attachmentPrefix, blobKeyForPath, type BlobStore } from './storage/blobs.js'
 import { guessMime } from '../workspace/upload.js'
 import { resolvePathLikePython } from '../workspace/paths.js'
@@ -131,7 +131,7 @@ export function attachedTextPath(row: Row): string | null {
   return files.find((f) => (f.mime || guessMime(f.path)).startsWith('text/'))?.path ?? null
 }
 
-const titleUserText = (row: Row): string => stripThinkingMarkup(userPromptText(messageText(row.content)))
+const titleUserText = (row: Row): string => stripThinkingMarkup(userPromptText(splitImageNotes(messageText(row.content)).text))
 
 /** TAL-3130: a message just sent, before any reply, as the exchange the on-send title reads. */
 export function sentMessageSnippets(row: Row): ExchangeSnippets {

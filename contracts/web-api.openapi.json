@@ -10245,7 +10245,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -15023,7 +15024,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -19116,7 +19118,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -23894,7 +23897,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -26064,7 +26068,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -30842,7 +30847,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -37540,7 +37546,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -42318,7 +42325,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -45215,7 +45223,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -46873,7 +46882,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -47939,7 +47949,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -52717,7 +52728,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -58892,7 +58904,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -63670,7 +63683,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -65784,7 +65798,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -70562,7 +70577,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -72738,7 +72754,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -77516,7 +77533,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -79690,7 +79708,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -84468,7 +84487,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -101565,7 +101585,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -106343,7 +106364,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -108632,7 +108654,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -113410,7 +113433,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -114807,7 +114831,8 @@
                           "properties": {
                             "download_url": {
                               "type": "string",
-                              "pattern": "^\\/api\\/groups\\/file\\?.*"
+                              "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                              "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                             },
                             "filename": {
                               "type": "string"
@@ -116395,7 +116420,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"
@@ -121173,7 +121199,8 @@
                             "properties": {
                               "download_url": {
                                 "type": "string",
-                                "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                               },
                               "filename": {
                                 "type": "string"
@@ -124016,7 +124043,8 @@
                                       "properties": {
                                         "download_url": {
                                           "type": "string",
-                                          "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                         },
                                         "filename": {
                                           "type": "string"
@@ -128370,7 +128398,8 @@
                                 "properties": {
                                   "download_url": {
                                     "type": "string",
-                                    "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                    "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                    "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                   },
                                   "filename": {
                                     "type": "string"
@@ -189230,7 +189259,8 @@
                                   "properties": {
                                     "download_url": {
                                       "type": "string",
-                                      "pattern": "^\\/api\\/groups\\/file\\?.*"
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
                                     },
                                     "filename": {
                                       "type": "string"

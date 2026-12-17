@@ -1039,6 +1039,8 @@ describe('redactSessionData', () => {
     const attached = `\n\n[Attached files: ${Array.from({ length: 40 }, (_, i) => `/workspace/uploads/${'deep/'.repeat(10)}file-${i}.png`).join(', ')}]`
     expect(collapsible({ role: 'user', content: `Look at these${attached}` })).toBeUndefined()
     expect(collapsible({ role: 'user', content: `${lines(21)}${attached}` })).toBe(true)
+    // TAL-2682: measured without the image notes the Agent saved, here a long vision description before a short prompt.
+    expect(collapsible({ role: 'user', content: `[The user sent an image~ Here's what I can see:\n${lines(30)}]\n[If you need a closer look, use vision_analyze with image_url: /tmp/a.png ~]\n\nWhat is this?` })).toBeUndefined()
     // The server's decision replaces any `_collapsible` a stored or imported row carries.
     expect(collapsible({ role: 'user', content: 'short', _collapsible: true })).toBeUndefined()
     expect(collapsible({ role: 'user', content: lines(40), _steer: { steer_id: 's2' }, _collapsible: true })).toBeUndefined()
