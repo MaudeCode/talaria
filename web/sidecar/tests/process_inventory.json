@@ -1526,6 +1526,13 @@
         ""
       ]
     },
+    "tests/test_env_write.py::test_env_write_clears_and_rotates_whole_dotenv_assignments": {
+      "layer": "compatibility",
+      "reason": "TAL-2794: config.env_write must remove whole dotenv assignments (a single-quoted name, quoted values over several lines) as the installed Agent's python-dotenv parser reads them, checked on the bytes and through the release's own parse_dotenv_file on a real sidecar.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_env_write.py::test_env_write_never_publishes_into_the_process_environment": {
       "layer": "compatibility",
       "reason": "In the Agent interpreter, config.env_write must never place a key in os.environ at any point of the write, observed through the release's own invalidate_env_cache; a fake config module cannot show what the real writer publishes.",

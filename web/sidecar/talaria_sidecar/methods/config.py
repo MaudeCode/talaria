@@ -555,9 +555,54 @@ def env_catalog(home: Path) -> dict:
         }
 
 
+def _edit_env_assignments(path: Path, raw: bytes, changes: dict[str, str | None], defines) -> tuple[str, set[str]]:
+    """``raw`` with every whole assignment of each key in ``changes`` removed as python-dotenv reads it (a quoted
+    name, a quoted value over several lines; names matched by the Agent's ``defines``), and a set key written once
+    where its first assignment stood, else at the end. Every other byte stays. Returns the text and the removed keys
+    that had an assignment. Refuses a file that is not UTF-8, an assignment to a key that dotenv cannot read, and a
+    result that still parses another value for a key."""
+    from hermes_cli.dotenv_parser import parse_dotenv_bindings_text, parse_dotenv_text
+
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise RpcError(f"{path} is not UTF-8 text, so it cannot be edited safely: change it by hand",
+                       condition="env_write_refused") from None
+    bom = "\ufeff" if text.startswith("\ufeff") else ""
+    kept, found = [bom], set()
+    for binding in parse_dotenv_bindings_text(text[len(bom):]):
+        source = binding.original.string
+        key = None if binding.key is None else next((k for k in changes if defines(f"{binding.key}=", k)), None)
+        if binding.error:
+            line = source.strip().split("\n", 1)[0]
+            if malformed := next((k for k in changes if defines(line, k)), None):
+                raise RpcError(f"{path} assigns {malformed} in a form dotenv cannot read: change it by hand",
+                               condition="env_write_refused")
+        if key is not None and not binding.error:
+            lead = source[:len(source) - len(source.lstrip())]
+            kept.append(lead[:lead.rfind("\n") + 1])  # the blank lines before it stay
+            if changes[key] is not None and key not in found:
+                kept.append(f"{key}={changes[key]}\n")
+            found.add(key)
+        else:
+            kept.append(source)
+    edited = "".join(kept)
+    added = "".join(f"{key}={value}\n" for key, value in changes.items() if value is not None and key not in found)
+    if added and edited.strip("\ufeff") and not edited.endswith(("\n", "\r")):
+        edited += "\n"
+    edited += added
+    assigned = parse_dotenv_text(edited[len(bom):])
+    for key, value in changes.items():
+        if [v for name, v in assigned if defines(f"{name}=", key)] != ([] if value is None else [value]):
+            raise RpcError(f"{path} could not be edited reliably for {key}: change it by hand",
+                           condition="env_write_refused")
+    return edited, found & {key for key, value in changes.items() if value is None}
+
+
 def env_write(home: Path, updates, *, dry_run: bool = False, lifecycle: bool = False) -> dict:
-    """Upsert ``updates`` into ``home``'s ``.env`` (``None`` removes a key) with the Agent's own line helpers, under
-    the lock its ``save_env_value`` / ``remove_env_value`` take, in one atomic replace.
+    """Upsert ``updates`` into ``home``'s ``.env`` (``None`` removes a key) as whole dotenv assignments
+    (``_edit_env_assignments``), under the lock the Agent's ``save_env_value`` / ``remove_env_value`` take, in one
+    atomic replace.
 
     Unlike those two, nothing is published into ``os.environ``: other threads (a gateway spawn snapshotting the
     environment) must never see another profile's key, and ``runtime.env`` alone owns this process's environment.
@@ -621,28 +666,11 @@ def env_write(home: Path, updates, *, dry_run: bool = False, lifecycle: bool = F
                     for key in changes:
                         if key in current_env:
                             old_values[key] = current_env[key]
-                lines = agent_config._read_env_lines(path) if existed else []
-                before = list(lines)
-                for key, value in changes.items():
-                    defines = agent_config._env_line_defines_key
-                    if value is None:
-                        filtered = [line for line in lines if not defines(line, key)]
-                        if len(filtered) != len(lines):
-                            removed_from_env.add(key)
-                        lines = filtered
-                        continue
-                    agent_config.validate_env_var_name_for_write(key)
-                    entry = f"{key}={value}\n"
-                    at = next((i for i, line in enumerate(lines) if defines(line, key)), None)
-                    if at is not None:
-                        lines[at] = entry
-                    else:
-                        if lines and not lines[-1].endswith("\n"):
-                            lines[-1] += "\n"
-                        lines.append(entry)
-                file_changed = lines != before
+                raw = path.read_bytes() if existed else b""
+                text, removed_from_env = _edit_env_assignments(path, raw, changes, agent_config._env_line_defines_key)
+                file_changed = text.encode("utf-8") != raw
                 if file_changed:
-                    agent_config._write_env_lines(path, lines, preserve_mode=existed)
+                    agent_config._write_env_lines(path, [text], preserve_mode=existed, newline="")
         except TimeoutError as exc:
             raise RpcError(str(exc), condition="env_locked") from exc
         except ValueError as exc:
