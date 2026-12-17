@@ -249,6 +249,9 @@ stale config and preserve transport, trust and unrelated settings. Saving does n
 reload a runtime or change another owner's frozen policy. Use the existing
 **Reload MCP** command explicitly for the profile; the inspector does not claim that
 saved policy is active. The Agent owns budget enforcement and approvals.
+Reload MCP reconciles the profile's servers with its config through the Agent's reconciler: an
+unchanged server keeps its connection, a tool filter or other view setting applies to the live
+session, and only edited, removed, failed or parked servers restart. Other profiles are untouched.
 
 The first MCP discovery for a profile waits for its tools before chat starts. Later turns wait at most
 two seconds for discovery, then use the registered tools while connections finish in the background.

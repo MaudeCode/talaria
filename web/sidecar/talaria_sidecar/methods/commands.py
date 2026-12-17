@@ -269,25 +269,42 @@ def _reload_mcp(*, log_errors=True) -> str:
 
             from ..runtime import agent_mcp, agent_mcp_state
             from .chat import refresh_profile_agents_mcp_tools
+            from .mcp import registry_tools
 
             _server_visible_in_scope = agent_mcp("client")._server_visible_in_scope
             lock, tool_server_names, servers = agent_mcp_state("lock", "tool_server_names", "servers")
             reprobe_tool_availability = agent_mcp("tool_snapshot").reprobe_tool_availability
             shutdown_mcp_servers = agent_mcp("lifecycle").shutdown_mcp_servers
+            discovery = agent_mcp("discovery")
+            retry_mcp_connections_now = discovery.retry_mcp_connections_now
+            mcp_servers_not_connected = discovery.mcp_servers_not_connected
+            reconcile_mcp_servers_with_config = discovery.reconcile_mcp_servers_with_config
             _key_name = agent_mcp("scope")._key_name
         except Exception as exc:  # noqa: BLE001
             raise RpcError("MCP runtime unavailable", condition="mcp_unavailable") from exc
-        # Like the gateway's ``_execute_mcp_reload``: under multiplexing only this profile's connections go down and
-        # come back. The bare shutdown is the process-wide wildcard, which would drop every other profile's servers.
+        # Under multiplexing only this profile's connections are touched: the Agent's reconciler and the scoped
+        # shutdown both select this scope, where the bare shutdown would drop every other profile's servers.
         scope = registry.current_scope_key() if is_multiplex_active() else None
 
         def server_names() -> set[str]:
             with lock:
                 return {_key_name(key) for key in servers if _server_visible_in_scope(key, scope)}
 
+        def server_tools() -> set[tuple[str, str]]:
+            return {(tool["name"], tool["server"]) for tool in registry_tools()}
+
         try:
-            old = server_names() | retire_unscoped_launch_mcp_servers()
-            shutdown_mcp_servers(scope=scope)
+            retired = retire_unscoped_launch_mcp_servers()
+            old, old_tools = server_names() | retired, server_tools()
+            # TAL-2931: reconcile against the config instead of replacing every session. A healthy server whose
+            # transport is unchanged stays connected, a tool filter or other view policy is applied to it in place,
+            # and only removed or edited servers go down. A failed or parked server is restarted, as the full reload
+            # used to, and the explicit reload clears its connect backoff as the gateway's does.
+            retry_mcp_connections_now()
+            unhealthy = set(mcp_servers_not_connected())
+            if unhealthy:
+                shutdown_mcp_servers(scope=scope, names=unhealthy)
+            replaced = set(reconcile_mcp_servers_with_config().get("removed") or ()) | unhealthy | retired
             # As the gateway does: drop the cached tool availability verdicts, then hand the profile's open chats the
             # rediscovered tools.
             reprobe_tool_availability()
@@ -297,11 +314,13 @@ def _reload_mcp(*, log_errors=True) -> str:
             if scope is not None:
                 with lock:
                     tools = [name for name in tools if tool_server_names.get(name) in connected]
+            retooled = {server for _name, server in old_tools ^ server_tools()}
         except Exception as exc:  # noqa: BLE001
             if log_errors:
                 log.warning("Failed to reload MCP servers", exc_info=True)
             raise RpcError("Failed to reload MCP servers", condition="mcp_reload_failed") from exc
-    added, removed, reconnected = connected - old, old - connected, connected & old
+    added, removed, reconnected = connected - old, old - connected, connected & old & replaced
+    updated = (connected & old & retooled) - reconnected
     lines = ["Reloaded MCP servers from configuration."]
     if reconnected:
         lines.append(f"Reconnected: {', '.join(sorted(reconnected))}")
@@ -309,8 +328,10 @@ def _reload_mcp(*, log_errors=True) -> str:
         lines.append(f"Added: {', '.join(sorted(added))}")
     if removed:
         lines.append(f"Removed: {', '.join(sorted(removed))}")
+    if updated:
+        lines.append(f"Updated tools: {', '.join(sorted(updated))}")
     lines.append(f"{len(tools)} tool(s) available across {len(connected)} server(s)" if connected else "No MCP servers connected")
-    if not reconnected and not added and not removed:
+    if not reconnected and not added and not removed and not updated:
         lines.append("Tooling state was already current")
     return "\n".join(lines)
 

@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Reloading MCP servers in Talaria Web keeps unchanged servers connected, applies tool filter edits without restarting them, and restarts only servers whose connection settings changed.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

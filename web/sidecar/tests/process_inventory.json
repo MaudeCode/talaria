@@ -1891,6 +1891,13 @@
         ""
       ]
     },
+    "tests/test_mcp_discovery.py::test_reload_mcp_keeps_unchanged_sessions_and_reconciles_only_edited_servers": {
+      "layer": "compatibility",
+      "reason": "Only real stdio MCP processes under the release's reconciler show whether /reload-mcp kept an unchanged session, hot-applied a tool filter, replaced an edited transport and left another profile's session alone.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_mcp_discovery.py::test_launch_reload_after_multiplexing_starts_replaces_its_earlier_unscoped_connections": {
       "layer": "compatibility",
       "reason": "Unscoped connections the release opened at launch must be retired by the first scoped reload once multiplexing starts.",

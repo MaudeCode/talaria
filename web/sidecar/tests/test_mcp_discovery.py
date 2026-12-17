@@ -11,15 +11,23 @@ import subprocess
 from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
 
 STUB_SERVER = """
-import sys
+import os, sys
 from mcp.server.mcpserver import MCPServer
 
 server = MCPServer(sys.argv[1])
+if len(sys.argv) > 2:  # a start log: one line per process, so a test sees whether a reload replaced the session
+    with open(sys.argv[2], "a") as log:
+        log.write(f"{os.getpid()}\\n")
 
 
 @server.tool()
 def ping() -> str:
     return "pong"
+
+
+@server.tool()
+def echo(text: str) -> str:
+    return text
 
 
 server.run()
@@ -121,9 +129,10 @@ print(json.dumps({"output": output, "seen": seen, "cached": sorted(chat._AGENT_C
 """
 
 
-def _configure_stub(home: pathlib.Path, name: str, script: pathlib.Path) -> None:
+def _configure_stub(home: pathlib.Path, name: str, script: pathlib.Path, *args: str, extra: str = "") -> None:
     home.mkdir(parents=True, exist_ok=True)
-    (home / "config.yaml").write_text(f"mcp_servers:\n  {name}:\n    command: {json.dumps(AGENT_PYTHON)}\n    args: [{json.dumps(str(script))}, {name}]\n")
+    argv = ", ".join(json.dumps(str(arg)) for arg in (script, name, *args))
+    (home / "config.yaml").write_text(f"mcp_servers:\n  {name}:\n    command: {json.dumps(AGENT_PYTHON)}\n    args: [{argv}]\n{extra}")
 
 
 def _probe(tmp_path: pathlib.Path, root: pathlib.Path, script: str):
@@ -175,6 +184,63 @@ def test_reload_mcp_in_one_profile_leaves_another_profiles_servers_connected(tmp
         # Each reload reports only its own profile's servers.
         assert "Added: stub_b" in b_reply["result"]["output"], b_reply
         assert "Added: stub_a" in a_reply["result"]["output"] and "stub_b" not in a_reply["result"]["output"], a_reply
+    finally:
+        sidecar.close()
+
+
+@requires_agent
+def test_reload_mcp_keeps_unchanged_sessions_and_reconciles_only_edited_servers(tmp_path) -> None:
+    script = _stub_script(tmp_path)
+    launch = tmp_path / "home" / ".hermes"
+    named = launch / "profiles" / "b"
+    starts_a, starts_b = tmp_path / "starts_a.log", tmp_path / "starts_b.log"
+    _configure_stub(launch, "stub_a", script, starts_a)
+    _configure_stub(named, "stub_b", script, starts_b)
+    sidecar = SidecarProcess(launch)
+    try:
+        def reload(home: pathlib.Path) -> str:
+            return sidecar.result("commands.exec", {"command": "/reload-mcp", "profile_home": str(home)}, timeout=120)["output"]
+
+        def tools(home: pathlib.Path) -> set[str]:
+            return {tool["name"] for tool in sidecar.result("mcp.registry_tools", {"profile_home": str(home)})["tools"]}
+
+        def started(log: pathlib.Path) -> int:
+            return len(log.read_text().splitlines()) if log.exists() else 0
+
+        reload(named)  # multiplexing starts, so each profile's connections are scoped from here on
+        reload(launch)
+        assert (started(starts_a), started(starts_b)) == (1, 1)
+        assert _status(sidecar, launch) == {"stub_a": "connected"}
+
+        # An unchanged config keeps the healthy session.
+        output = reload(launch)
+        assert started(starts_a) == 1, output
+        assert "Tooling state was already current" in output and "Reconnected" not in output, output
+
+        # A tool filter is a view-only change: applied to the live session without a new process.
+        _configure_stub(launch, "stub_a", script, starts_a, extra="    tools:\n      include: [ping]\n")
+        output = reload(launch)
+        assert started(starts_a) == 1, output
+        assert {"mcp__stub_a__ping", "mcp__stub_a__echo"} & tools(launch) == {"mcp__stub_a__ping"}, output
+        assert "Updated tools: stub_a" in output and "Reconnected" not in output, output
+
+        # A transport edit replaces the session.
+        _configure_stub(launch, "stub_a", script, starts_a, "v2")
+        output = reload(launch)
+        assert started(starts_a) == 2, output
+        assert "Reconnected: stub_a" in output, output
+        assert _status(sidecar, launch) == {"stub_a": "connected"}
+
+        # A removed server is disconnected.
+        (launch / "config.yaml").write_text("mcp_servers: {}\n")
+        output = reload(launch)
+        assert "Removed: stub_a" in output, output
+        assert _status(sidecar, launch) == {}
+
+        # None of profile A's reloads touched profile B's session or tools.
+        assert started(starts_b) == 1
+        assert _status(sidecar, named) == {"stub_b": "connected"}
+        assert {"mcp__stub_b__ping", "mcp__stub_b__echo"} <= tools(named)
     finally:
         sidecar.close()
 
