@@ -9,7 +9,7 @@ import { browserUtterance, speechRate, spokenText } from './tts'
 import { classifyDictationError, createRecognition, type DictationErrorKind } from './dictation'
 import { dictateLive, liveDictationErrorKind, openMicrophone, openPcmTap, type PcmCapture, type PcmTap } from './liveDictation'
 import { playPcmSpeech } from './speechPcm'
-import { VOICED, type BargeInMic, type SpeechPlaybackEvent, type TalkDeps } from './talk'
+import { LISTEN_SAMPLE_MS, VOICED, type BargeInMic, type SpeechPlaybackEvent, type TalkDeps } from './talk'
 
 export interface TalkMediaOptions {
   /** Live dictation over the server stream; browser recognition otherwise. */
@@ -34,8 +34,6 @@ export type TalkMedia = Omit<TalkDeps, 'send' | 'timer' | 'stopTurn' | 'now' | '
 const PREROLL_KEEP_MS = 1000
 /** Pre-roll from this long before the interrupting input crossed the threshold, so its first sound is kept. */
 const PREROLL_LEAD_MS = 100
-/** How often a lost stream's silence watch reads the microphone, so the turn ends within this of the pause (TAL-3138). */
-const SILENCE_TICK_MS = 25
 /** The recording fallback's pre-roll restarts while the room is quiet once it is this old, as the Agent's desktop does. */
 const RECORDING_RESTART_MS = 5000
 
@@ -206,7 +204,7 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     return mic
   }
 
-  const listen: TalkDeps['listen'] = (onText, onEnd, handoff) => {
+  const listen: TalkDeps['listen'] = (onText, onEnd, handoff, activity) => {
     wake()
     let heard = ''
     let over = false
@@ -219,15 +217,15 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     if (options.live) {
       let handle: ReturnType<typeof dictateLive> | null = null
       let cancelled = false
-      // A stream lost before any words leaves only the recording: the microphone's own silence then ends the turn.
+      // A stream lost before any words leaves only the recording: the listen's voice activity, including what it heard
+      // before the loss, then ends the turn (TAL-3163).
       const endOnSilence = () => {
         if (heard) return
-        let voiced = false
-        let quiet = Date.now()
         const watch = setInterval(() => {
           if (over) { clearInterval(watch); return }
-          if (level() > VOICED) { voiced = true; quiet = Date.now() } else if (voiced && Date.now() - quiet >= options.endOfSpeechMs) { clearInterval(watch); handle?.stop() }
-        }, SILENCE_TICK_MS)
+          const quiet = activity.quietMs()
+          if (quiet !== null && quiet >= options.endOfSpeechMs) { clearInterval(watch); handle?.stop() }
+        }, LISTEN_SAMPLE_MS)
       }
       const dictate = (stream: MediaStream, capture?: PcmCapture) => {
         handle = dictateLive((text, endOfSpeechMs) => { heard = text; if (!over) onText(text, endOfSpeechMs) }, (error) => {
