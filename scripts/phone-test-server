@@ -3,9 +3,11 @@
 
   scripts/phone-test-server start [--scenario FILE] [--name TEXT] [--no-build] [--host IP] [--tailscale CLI]
       Builds contracts and server from this checkout, boots the replay-sidecar server under `env -i` with a temp
-      HOME on the Mac's Tailscale IPv4, port 8790 when free (else any free port) and a random password, waits for
-      /health and a password login, and prints {url, password, addServerLink, pid, stateDir, log} as one JSON object
-      on stdout. addServerLink opens Talaria Dev's Add Server prefilled with the URL and password (TAL-2623); --name
+      HOME on 127.0.0.1, port 8790 when free (else any free port) and a random password, and publishes it to the
+      tailnet only with `tailscale serve --bg --https=<p>` on the first port from 8791 that `tailscale serve status`
+      does not list, so the phone reaches it at https://<the Mac's MagicDNS name>:<p> (TAL-2869). It waits for /health
+      and a password login at that URL, and prints {url, password, addServerLink, pid, stateDir, log} as one JSON
+      object on stdout. addServerLink opens Talaria Dev's Add Server prefilled with the URL and password (TAL-2623); --name
       adds the name the server switcher shows, such as the ticket key. Archived into a Talaria Dev build as
       APP_PRELOADED_SERVER_LINK, the build signs in to it at launch (TAL-2867).
       --scenario seeds the server from a JSON file (TAL-2622; scripts/phone-test-scenarios/example.json shows every
@@ -18,15 +20,18 @@
       not Talaria Dev (TalariaAcceptsAddServerLinks is not YES), the link does not parse or the server refuses
       (TAL-2867).
   scripts/phone-test-server stop STATE_DIR
-      Signals only the PID recorded in STATE_DIR/server.json, waits for it to exit and deletes STATE_DIR.
+      Removes only the serve entry STATE_DIR/server.json records (`tailscale serve --https=<p> off`), signals only the
+      PID it records, waits for it to exit and deletes STATE_DIR.
 
-Talaria Dev allows plain HTTP only to 100.64.0.0/10, so the server binds the Tailscale address, never 0.0.0.0 or a
-LAN address. `--host` takes a loopback address for this script's own test.
+iOS App Transport Security refuses plain HTTP to a tailnet address, so the phone gets the HTTPS URL; other serve and
+Funnel entries are never touched. `--host` takes a loopback address for this script's own test: the server answers at
+http://<host>:<port> and no serve entry is added.
 """
 
 import argparse
 import http.cookiejar
 import ipaddress
+import itertools
 import json
 import os
 import plistlib
@@ -49,12 +54,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 STATE_PREFIX = "talaria-phone-server-"
-TAILNET = ipaddress.ip_network("100.64.0.0/10")
 READY_SECONDS = 60
 RESTATE_ERROR = "changing settings via 'tailscale up' requires mentioning all"
 SETTLE_SECONDS = 30
 # A fixed port keeps repeated servers at one URL, which Talaria Dev then signs in to again rather than adding (TAL-2623).
 PREFERRED_PORT = 8790
+PREFERRED_HTTPS_PORT = 8791
 DEV_URL_SCHEME = "talaria-branch"  # app/Config/Dev.xcconfig APP_URL_SCHEME_SUFFIX
 
 
@@ -72,17 +77,23 @@ def run(argv, timeout=60):
         return 124, ((expired.stdout or b"") + (expired.stderr or b"")).decode(errors="replace")
 
 
-def backend_state(cli):
-    _, output = run([cli, "status", "--json"])
+def cli_json(argv):
+    """A CLI's JSON reply, or {} when it printed none."""
+    _, output = run(argv)
     try:
-        status = json.loads(output[output.index("{"):])
+        return json.loads(output[output.index("{"):])
     except ValueError:
-        return "", ""
+        return {}
+
+
+def backend_state(cli):
+    status = cli_json([cli, "status", "--json"])
     return status.get("BackendState", ""), status.get("AuthURL", "")
 
 
-def tailscale_ipv4(cli):
-    """Brings Tailscale up without a human and returns its IPv4. Raises Failure with the login URL when a login is due."""
+def tailscale_dns_name(cli):
+    """Brings Tailscale up without a human and returns the Mac's MagicDNS name. Raises Failure with the login URL when a
+    login is due."""
     state, _ = backend_state(cli)
     outputs = []
     if state != "Running":
@@ -103,21 +114,33 @@ def tailscale_ipv4(cli):
             if url:
                 raise Failure(f"Tailscale needs an interactive login: {url}")
             raise Failure(f"Tailscale is {state or 'unavailable'} after tailscale up:\n" + "\n".join(outputs))
-    _, output = run([cli, "ip", "-4"])
-    address = output.strip().splitlines()[0] if output.strip() else ""
-    try:
-        if ipaddress.ip_address(address) in TAILNET:
-            return address
-    except ValueError:
-        pass
-    raise Failure(f"tailscale ip -4 returned no 100.64.0.0/10 address: {output.strip()!r}")
+    name = (cli_json([cli, "status", "--json"]).get("Self") or {}).get("DNSName", "").rstrip(".")
+    if not name:
+        raise Failure("tailscale status names no MagicDNS name for this Mac; turn MagicDNS on for the tailnet")
+    return name
+
+
+def serve(cli, port):
+    """Publishes 127.0.0.1:PORT to the tailnet over HTTPS on the first port from PREFERRED_HTTPS_PORT that no serve or
+    Funnel entry holds, and returns that port. Existing entries are left alone."""
+    code, output = run([cli, "serve", "status", "--json"])
+    if code != 0:
+        # Without the current entries, a chosen port could replace one of them.
+        raise Failure(f"tailscale serve status failed:\n{output}")
+    # Every serve and Funnel listener, Web handlers included, has its port in TCP.
+    held = {int(held) for held in (json.loads(output[output.index("{"):]) if "{" in output else {}).get("TCP") or {}}
+    https = next(candidate for candidate in itertools.count(PREFERRED_HTTPS_PORT) if candidate not in held)
+    code, output = run([cli, "serve", "--bg", f"--https={https}", f"http://127.0.0.1:{port}"])
+    if code != 0:
+        raise Failure(f"tailscale serve --https={https} failed:\n{output}")
+    return https
 
 
 def checked_host(host):
-    """Accepts loopback (the script's own test) or a tailnet address; never 0.0.0.0 or a LAN address."""
+    """Accepts IPv4 loopback only (the script's own test); never 0.0.0.0, a LAN or a tailnet address."""
     address = ipaddress.ip_address(host)
-    if address.version != 4 or not (address.is_loopback or address in TAILNET):
-        raise Failure(f"--host must be IPv4 loopback or 100.64.0.0/10, not {host}")
+    if address.version != 4 or not address.is_loopback:
+        raise Failure(f"--host must be IPv4 loopback, not {host}")
     return host
 
 
@@ -358,7 +381,8 @@ def transcript_mismatches(api, session_id, turns):
 
 def start(args):
     scenario = load_scenario(args.scenario) if args.scenario else None
-    host = checked_host(args.host) if args.host else tailscale_ipv4(args.tailscale)
+    host = checked_host(args.host) if args.host else "127.0.0.1"
+    dns_name = None if args.host else tailscale_dns_name(args.tailscale)
     if not args.no_build:
         build()
     state_dir = Path(tempfile.mkdtemp(prefix=STATE_PREFIX)).resolve()
@@ -370,12 +394,19 @@ def start(args):
             target = state_dir / "workspace" / entry["path"]
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(entry["content"])
-    record = {"port": server_port(host), "host": host, "password": secrets.token_urlsafe(18)}
-    (state_dir / "server.json").write_text(json.dumps(record))
+    port = server_port(host)
+    record = {"port": port, "host": host, "password": secrets.token_urlsafe(18), "url": f"http://{host}:{port}"}
     try:
+        if dns_name:
+            https = serve(args.tailscale, port)
+            record |= {"url": f"https://{dns_name}:{https}", "httpsPort": https, "tailscale": args.tailscale}
+        (state_dir / "server.json").write_text(json.dumps(record))
         url = launch(state_dir)
     except Exception:
-        shutil.rmtree(state_dir, ignore_errors=True)  # a boot that never started a server leaves no state behind
+        # A boot that never started a server leaves no state and no serve entry behind.
+        if (state_dir / "server.json").is_file():
+            stop(state_dir)
+        shutil.rmtree(state_dir, ignore_errors=True)
         raise
     if scenario is not None:
         try:
@@ -393,17 +424,17 @@ def start(args):
 
 
 def launch(state_dir):
-    """Boots the server on STATE_DIR's recorded host, port and password, records its PID and returns its URL once it
-    serves a login. A scenario.json in STATE_DIR scripts the replay sidecar. A failed boot stops it and raises."""
+    """Boots the server on STATE_DIR's recorded host, port and password, records its PID and returns its recorded URL
+    once a login there succeeds. A scenario.json in STATE_DIR scripts the replay sidecar. A failed boot stops it and
+    raises."""
     record = json.loads((state_dir / "server.json").read_text())
-    host, port, password = record["host"], record["port"], record["password"]
+    host, port, password, url = record["host"], record["port"], record["password"], record["url"]
     node = interpreter(["node", "-p", "process.execPath"])
     python = interpreter([sys.executable, "-c", "import sys; print(sys.executable)"])
     dist = WEB / "packages/server/dist/bin/talaria-web.js"
     if not dist.is_file():
         raise Failure(f"{dist} is missing; run without --no-build")
     log = state_dir / "server.log"
-    url = f"http://{host}:{port}"
     env = {
         "PATH": f"{Path(node).parent}:{Path(python).parent}:/usr/bin:/bin",
         "HOME": str(state_dir / "home"),
@@ -412,6 +443,8 @@ def launch(state_dir):
         "TALARIA_WEB_DEFAULT_WORKSPACE": str(state_dir / "workspace"),
         "TALARIA_WEB_HOST": host,
         "TALARIA_WEB_PORT": str(port),
+        # tailscale serve keeps the phone's Host header, the MagicDNS name, which the host check refuses otherwise.
+        "TALARIA_WEB_ALLOWED_HOSTS": urllib.parse.urlsplit(url).hostname,
         "TALARIA_WEB_PASSWORD": password,
         "TALARIA_WEB_SKIP_ONBOARDING": "1",
         "TALARIA_WEB_TEST_NETWORK_BLOCK": "1",
@@ -442,6 +475,11 @@ def stop(state_dir):
     record = state_dir / "server.json"
     if not state_dir.name.startswith(STATE_PREFIX) or not record.is_file():
         raise Failure(f"{state_dir} is not a phone test server state directory")
+    recorded = json.loads(record.read_text())
+    if "httpsPort" in recorded:
+        code, output = run([recorded["tailscale"], "serve", f"--https={recorded['httpsPort']}", "off"])
+        if code != 0:
+            raise Failure(f"tailscale serve --https={recorded['httpsPort']} off failed; {state_dir} kept:\n{output}")
     terminate(state_dir)
     shutil.rmtree(state_dir)
 
@@ -496,7 +534,7 @@ def main():
     start_parser.add_argument("--scenario", help="seed chats, projects and files from this JSON scenario")
     start_parser.add_argument("--name", help="the name Talaria Dev shows for the server, such as the ticket key")
     start_parser.add_argument("--no-build", action="store_true", help="skip npm ci and the builds (caller just built)")
-    start_parser.add_argument("--host", help="bind this address instead of the Tailscale IPv4 (loopback for tests)")
+    start_parser.add_argument("--host", help="serve plain HTTP on this loopback address, without tailscale serve (tests)")
     start_parser.add_argument("--tailscale", default=shutil.which("tailscale") or "tailscale", help="tailscale CLI path")
     verify_parser = commands.add_parser("verify-build")
     verify_parser.add_argument("ipa")

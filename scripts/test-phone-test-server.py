@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Tests for scripts/phone-test-server (TAL-2621, TAL-2622 scenarios, TAL-2623 add-server link, TAL-2867 verify-build).
+"""Tests for scripts/phone-test-server (TAL-2621, TAL-2622 scenarios, TAL-2623 add-server link, TAL-2867 verify-build,
+TAL-2869 tailnet HTTPS).
 
 Run: python3 scripts/test-phone-test-server.py
 """
+import argparse
+import contextlib
 import http.cookiejar
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import plistlib
 import shutil
+import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -19,6 +25,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).with_name("phone-test-server")
 _loader = importlib.machinery.SourceFileLoader("phone_test_server", str(SCRIPT))
@@ -26,10 +33,14 @@ _spec = importlib.util.spec_from_loader("phone_test_server", _loader)
 pts = importlib.util.module_from_spec(_spec)
 _loader.exec_module(pts)
 
+DNS_NAME = "phone.tailnet.test"
+
 # Mirrors the real CLI: `up` refuses with the restate-settings error and prints the command to run, or waits for a
-# login and prints its URL. Each call is logged; `up --accept-routes` brings the backend to Running.
+# login and prints its URL. Each call is logged; `up --accept-routes` brings the backend to Running. `serve status`
+# prints the test's serve-status file; `serve --bg` starts proxy.py, a TLS proxy for DNS_NAME on a free loopback port
+# it writes to proxy-port, and `serve ... off` stops it.
 FAKE_TAILSCALE = """#!{python}
-import json, sys
+import json, os, signal, subprocess, sys
 from pathlib import Path
 here = Path(__file__).parent
 scenario = (here / "scenario").read_text()
@@ -38,9 +49,18 @@ args = sys.argv[1:]
 with (here / "calls").open("a") as calls:
     calls.write(" ".join(args) + "\\n")
 if args == ["status", "--json"]:
-    print(json.dumps({{"BackendState": state.read_text() if state.exists() else "Stopped", "AuthURL": ""}}))
-elif args == ["ip", "-4"]:
-    print("100.101.102.103")
+    print(json.dumps({{"BackendState": state.read_text() if state.exists() else "Stopped", "AuthURL": "",
+                      "Self": {{"DNSName": "{dns}."}}}}))
+elif args == ["serve", "status", "--json"]:
+    status = (here / "serve-status").read_text()
+    sys.exit(status) if status == "unavailable" else print(status)
+elif args[:2] == ["serve", "--bg"]:
+    backend = args[3].rsplit(":", 1)[1]
+    proxy = subprocess.Popen([sys.executable, str(here / "proxy.py"), str(here), backend], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    (here / "proxy.pid").write_text(str(proxy.pid))
+elif args[0] == "serve" and args[-1] == "off":
+    os.kill(int((here / "proxy.pid").read_text()), signal.SIGTERM)
 elif args[0] == "up" and scenario == "login":
     sys.stderr.write("\\nTo authenticate, visit:\\n\\n\\thttps://login.tailscale.com/a/fake123\\n\\n")
     sys.stderr.write("timeout waiting for Tailscale service to enter a Running state; last state: NeedsLogin\\n")
@@ -58,20 +78,60 @@ else:
 """
 
 
+PROXY = """import socket, ssl, sys, threading
+from pathlib import Path
+here, backend = Path(sys.argv[1]), int(sys.argv[2])
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(here / "cert.pem", here / "key.pem")
+listener = socket.create_server(("127.0.0.1", 0))
+(here / "proxy-port").write_text(str(listener.getsockname()[1]))
+
+def pipe(source, target):
+    try:
+        while data := source.recv(65536):
+            target.sendall(data)
+    except OSError:
+        pass
+    for end in (source, target):
+        try:
+            end.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+def forward(client):
+    try:
+        client = context.wrap_socket(client, server_side=True)
+        upstream = socket.create_connection(("127.0.0.1", backend))
+    except OSError:
+        return client.close()
+    threading.Thread(target=pipe, args=(upstream, client), daemon=True).start()
+    pipe(client, upstream)
+
+while True:
+    threading.Thread(target=forward, args=(listener.accept()[0],), daemon=True).start()
+"""
+
+
 def fake_tailscale(test, scenario):
     directory = Path(os.path.realpath(tempfile.mkdtemp()))
     test.addCleanup(shutil.rmtree, directory)
     cli = directory / "tailscale"
-    cli.write_text(FAKE_TAILSCALE.format(python=sys.executable))
+    cli.write_text(FAKE_TAILSCALE.format(python=sys.executable, dns=DNS_NAME))
     cli.chmod(0o755)
     (directory / "scenario").write_text(scenario)
+    (directory / "serve-status").write_text("{}")
+    (directory / "proxy.py").write_text(PROXY)
     return cli, directory / "calls"
+
+
+def call_lines(calls):
+    return calls.read_text().splitlines() if calls.exists() else []
 
 
 class TailscaleTests(unittest.TestCase):
     def test_a_stopped_backend_comes_up_through_the_suggested_command(self):
         cli, calls = fake_tailscale(self, "restate")
-        self.assertEqual(pts.tailscale_ipv4(str(cli)), "100.101.102.103")
+        self.assertEqual(pts.tailscale_dns_name(str(cli)), DNS_NAME)
         ups = [line for line in calls.read_text().splitlines() if line.startswith("up")]
         self.assertEqual(ups, ["up --timeout=20s", "up --accept-routes --timeout=20s"])
 
@@ -83,7 +143,14 @@ class TailscaleTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("https://login.tailscale.com/a/fake123", result.stderr)
         self.assertEqual(result.stdout, "")
-        self.assertNotIn("ip -4", calls.read_text())
+        self.assertEqual([line for line in call_lines(calls) if line.startswith("serve")], [])
+
+    def test_an_unreadable_serve_status_adds_no_serve(self):
+        cli, calls = fake_tailscale(self, "restate")
+        (cli.parent / "serve-status").write_text("unavailable")
+        with self.assertRaisesRegex(pts.Failure, "tailscale serve status failed"):
+            pts.serve(str(cli), 8790)
+        self.assertEqual(call_lines(calls), ["serve status --json"])
 
     def test_host_override_refuses_wildcard_and_lan_addresses(self):
         for host in ("0.0.0.0", "192.168.1.20", "::1"):
@@ -151,8 +218,10 @@ class ServerTests(unittest.TestCase):
 
     def test_start_serves_a_password_login_and_stop_removes_the_server(self):
         script = disposable_checkout(self)
+        cli, calls = fake_tailscale(self, "restate")
         started = subprocess.run(
-            [sys.executable, str(script), "start", "--no-build", "--host", "127.0.0.1", "--name", "TAL-1 test"],
+            [sys.executable, str(script), "start", "--no-build", "--host", "127.0.0.1", "--name", "TAL-1 test",
+             "--tailscale", str(cli)],
             capture_output=True, text=True
         )
         self.assertEqual(started.returncode, 0, started.stderr[-4000:])
@@ -178,6 +247,67 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(server["pid"], 0)
         self.assertFalse(Path(server["stateDir"]).exists())
+        # --host is the loopback test mode: the server answers at its plain loopback URL and no tailnet serve is added.
+        self.assertRegex(server["url"], r"^http://127\.0\.0\.1:\d+$")
+        self.assertEqual([line for line in call_lines(calls) if line.startswith("serve")], [])
+
+    def test_start_serves_over_tailnet_https_and_stop_removes_only_its_own_serve(self):
+        cli, calls = fake_tailscale(self, "restate")
+        fake = cli.parent
+        (fake / "state").write_text("Running")
+        # The Mac's deployer (8443) and an earlier server (8791) already hold tailnet HTTPS ports.
+        held = {"8443", "8791"}
+        (fake / "serve-status").write_text(json.dumps({
+            "TCP": {port: {"HTTPS": True} for port in held},
+            "Web": {f"{DNS_NAME}:8443": {"Handlers": {"/deployer": {"Proxy": "http://127.0.0.1:8794"}}},
+                    f"{DNS_NAME}:8791": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8790"}}}},
+            "AllowFunnel": {f"{DNS_NAME}:8443": True},
+        }))
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                        "-keyout", "key.pem", "-out", "cert.pem", "-days", "1", "-subj", f"/CN={DNS_NAME}",
+                        "-addext", f"subjectAltName=DNS:{DNS_NAME}"], cwd=fake, check=True, capture_output=True)
+        self.addCleanup(lambda: (fake / "proxy.pid").exists() and subprocess.run(["kill", (fake / "proxy.pid").read_text()], capture_output=True))
+        resolve = socket.getaddrinfo
+
+        def tailnet(host, port, *rest, **options):
+            # The phone resolves the MagicDNS name to the Mac; here it reaches the fake serve's TLS proxy.
+            if host == DNS_NAME:
+                if not (fake / "proxy-port").exists():
+                    raise socket.gaierror(f"{DNS_NAME} has no serve yet")
+                return resolve("127.0.0.1", int((fake / "proxy-port").read_text()), *rest, **options)
+            return resolve(host, port, *rest, **options)
+
+        # urlopen's opener, which the script uses, trusts the fake serve's certificate as the phone trusts Tailscale's.
+        trusting = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=fake / "cert.pem")))
+        with mock.patch.object(socket, "getaddrinfo", tailnet), mock.patch.object(urllib.request, "_opener", trusting):
+            out, error = io.StringIO(), None
+            with contextlib.redirect_stdout(out):
+                try:
+                    pts.start(argparse.Namespace(scenario=None, name=None, no_build=True, host=None, tailscale=str(cli)))
+                except pts.Failure as failure:
+                    error = failure
+            serves = [line for line in call_lines(calls) if line.startswith("serve --bg")]
+            self.assertEqual(len(serves), 1, f"serve calls {serves}; start failed with {error}")
+            self.assertIsNone(error)
+            server = json.loads(out.getvalue())
+            state_dir = Path(server["stateDir"])
+            self.addCleanup(lambda: state_dir.exists() and pts.stop(state_dir))
+            backend = json.loads((state_dir / "server.json").read_text())["port"]
+            https = urllib.parse.urlsplit(server["url"]).port
+            self.assertNotIn(str(https), held)
+            self.assertEqual(serves, [f"serve --bg --https={https} http://127.0.0.1:{backend}"])
+            self.assertEqual(server["url"], f"https://{DNS_NAME}:{https}")
+            self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(server["addServerLink"]).query)["url"], [server["url"]])
+            # The proxy keeps the Host header, so the server answers only because start allowed DNS_NAME.
+            with urllib.request.urlopen(f"{server['url']}/health", timeout=10) as response:
+                self.assertEqual(response.status, 200)
+            pts.stop(state_dir)
+        # Besides the status reads, the only calls add and remove this server's own port: the held entries stay.
+        self.assertEqual([line for line in call_lines(calls) if line not in ("status --json", "serve status --json")],
+                         [serves[0], f"serve --https={https} off"])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(server["pid"], 0)
+        self.assertFalse(state_dir.exists())
 
     def test_verify_build_accepts_a_build_baked_with_the_live_server_and_names_a_refused_password(self):
         started = subprocess.run([sys.executable, str(SCRIPT), "start", "--no-build", "--host", "127.0.0.1"],
