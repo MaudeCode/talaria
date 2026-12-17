@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In Talk mode on the web, you can interrupt a fast reply by speaking even when the microphone opens after the reply starts playing.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
