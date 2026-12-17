@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A prompt queue paused while a step was starting now stops as refused when that step is refused, instead of offering a Resume that never runs.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
