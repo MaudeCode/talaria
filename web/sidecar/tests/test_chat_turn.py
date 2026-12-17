@@ -256,6 +256,65 @@ def test_the_real_agent_keeps_the_sent_history_as_its_transcript_prefix(tmp_path
     assert [(row["role"], row["content"]) for row in reply["messages"]] == [("user", "next"), ("assistant", "fresh answer")]
 
 
+# TAL-2694: the pinned Agent's tool round with only the provider stubbed; each frame records the session's state.db rows.
+SAVED_ROW_PROBE = r'''
+import json, os, sqlite3, sys
+from types import SimpleNamespace as NS
+sys.path.append(sys.argv[1])
+from run_agent import AIAgent
+from talaria_sidecar.methods import chat
+
+calls = []
+def response():
+    first = not calls
+    calls.append(1)
+    todo = NS(id="c1", type="function", function=NS(name="todo", arguments=json.dumps({"todos": [{"id": "1", "content": "x", "status": "pending"}]})))
+    message = NS(role="assistant", content="Let me plan" if first else "done", tool_calls=[todo] if first else None, reasoning=None, reasoning_content=None, reasoning_details=None, refusal=None)
+    usage = NS(prompt_tokens=1, completion_tokens=1, total_tokens=2, prompt_tokens_details=None, completion_tokens_details=None)
+    return NS(id="r", model="m", choices=[NS(index=0, message=message, finish_reason="tool_calls" if first else "stop")], usage=usage)
+
+class StubbedProvider(AIAgent):
+    def _interruptible_api_call(self, kwargs):
+        return response()
+    def _interruptible_streaming_api_call(self, kwargs, **_):
+        return response()
+
+frames = []
+class Ctx:
+    cancelled = False
+    def emit(self, event, data=None):
+        db = sqlite3.connect(os.path.join(os.environ["HERMES_HOME"], "state.db"))
+        try:
+            rows = db.execute("select role, content, tool_calls is not null from messages where session_id = 's-saved' order by id").fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        frames.append([event, rows])
+
+chat._agent_class = lambda: StubbedProvider
+chat._resolve_runtime = lambda provider, model: {"model": "fixture-model", "provider": "openrouter", "api_key": "synthetic_key", "base_url": "http://127.0.0.1:9/v1"}
+chat._discover_mcp_tools = lambda run: None
+result = chat.start(Ctx(), {"profile_home": os.environ["HERMES_HOME"], "session_id": "s-saved", "stream_id": "st-saved", "user_message": "go",
+                            "model": "fixture-model", "model_provider": "openrouter", "enabled_toolsets": ["todo"], "conversation_history": []})
+print(json.dumps({"status": result["status"], "frames": frames}))
+'''
+
+
+@requires_agent
+def test_the_real_agent_saves_an_assistant_row_before_its_tool_frame(tmp_path) -> None:
+    """TAL-2694: a live-tail attach sends only the output streamed since the last tool frame, because the session's rows
+    already hold the assistant row that called the tool; the interim commentary before the tool is saved too."""
+    home = tmp_path / "hermes"
+    home.mkdir()
+    run = subprocess.run([AGENT_PYTHON, "-c", SAVED_ROW_PROBE, str(AGENT_DIR)], env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    assert run.returncode == 0, run.stderr[-4000:]
+    reply = json.loads(run.stdout.strip().splitlines()[-1])
+    assert reply["status"] == "completed"
+    boundaries = [(event, rows) for event, rows in reply["frames"] if event in ("interim_assistant", "tool")]
+    assert [event for event, _ in boundaries] == ["interim_assistant", "tool"]
+    for _, rows in boundaries:
+        assert ["assistant", "Let me plan", 1] in rows
+
+
 def test_each_turn_reports_its_cached_agents_counters_when_it_began(monkeypatch) -> None:
     """TAL-1076: ``usage_start`` is the bound agent's counters at the turn's start, so the server can stamp the turn's own
     usage; a cached agent's second turn begins from the first turn's totals."""

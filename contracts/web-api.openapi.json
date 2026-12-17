@@ -198969,7 +198969,7 @@
             "name": "tail",
             "in": "query",
             "required": false,
-            "description": "`1` attaches a live run at its live tail: frames the run buffered while no client was attached are skipped (the session detail's persisted rows hold them when `transcript_seq` is null). A finished run replays its journal as without it; a `Last-Event-ID` resume outranks it.",
+            "description": "`1` attaches a live run at its live tail: the output frames the run buffered while no client was attached are skipped (the session detail's persisted rows hold them when `transcript_seq` is null), and its prompts, status and outcome still arrive. The output streamed since the last `tool` frame, which those rows may not hold yet, arrives first, each run of `reasoning` or `token` deltas merged into one frame. A finished run replays its journal as without it; a `Last-Event-ID` resume outranks it.",
             "schema": {
               "type": "string"
             }

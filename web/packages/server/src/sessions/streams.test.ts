@@ -116,6 +116,23 @@ it('a live-tail attach skips the buffered output and consumes it, keeping the pr
   }
 })
 
+// TAL-2694: the unsaved row's output and the live frames come from one synchronous snapshot, so a delta put right after
+// the attach arrives once, after the prefix. The merged reasoning frame keeps the newest titles, disclosure key and group.
+it('a live-tail attach starts with the unsaved row\'s output, merged, ahead of the live frames', () => {
+  const channel = new StreamChannel()
+  channel.put(['reasoning', { text: '**Plan**', titles: ['Plan'], disclosure_key: 'k0', group_id: 'g1' }, null])
+  channel.put(['reasoning', { text: ' more', disclosure_key: 'k0', group_id: 'g1' }, null])
+  channel.put(['reasoning', { text: '', titles: ['Plan', 'Next'], disclosure_key: 'k0' }, null])
+  channel.put(['token', { text: 'Hel' }, null])
+  const [sub] = channel.subscribeWithSnapshot({ tail: true })
+  channel.put(['token', { text: 'lo' }, null])
+  expect(sub.queue).toEqual([
+    ['reasoning', { text: '**Plan** more', titles: ['Plan', 'Next'], disclosure_key: 'k0', group_id: 'g1' }, null],
+    ['token', { text: 'Hel' }, null],
+    ['token', { text: 'lo' }, null],
+  ])
+})
+
 describe('ephemeral MCP progress snapshots', () => {
   it('broadcasts a cleared progress value without retaining it for the next attach', () => {
     const channel = new StreamChannel()
