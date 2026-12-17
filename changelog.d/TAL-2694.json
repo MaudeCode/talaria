@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Reopening a chat while its reply is still streaming in Talaria Web now shows the whole reply when the run has no replay journal, not only the part streamed after you reopened it.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { TALK_SESSION_STREAM_EVENTS } from '@maudecode/talaria-web-contracts'
 import type { TurnOrigin } from './background-updates.js'
 import type { PlanProgress } from './todo.js'
+import { str } from '../util.js'
 
 /** A live frame; `redacted` records whether a tool frame was redacted when produced, so delivery can apply the current policy. */
 export type StreamItem = [event: string, data: unknown, eventId: string | null, redacted?: boolean | undefined]
@@ -40,6 +41,9 @@ export interface SubscribeSnapshot {
  */
 export const CONTENT_EVENTS = new Set(['token', 'reasoning', 'interim_assistant', 'tool', 'tool_complete'])
 
+/** Frames after which the session's persisted rows hold the run's output so far: the outcome, and the end of the stream. */
+const SETTLED_EVENTS = new Set(['done', 'cancel', 'apperror', 'error', 'stream_end'])
+
 const OFFLINE_BUFFER_MAXLEN = 8192
 const SUBSCRIBER_QUEUE_MAXSIZE = OFFLINE_BUFFER_MAXLEN
 
@@ -48,15 +52,23 @@ export class StreamChannel {
   private readonly subscribers = new Set<StreamSubscriber>()
   private readonly offline: StreamItem[] = []
   private offlineDropped = 0
+  /**
+   * TAL-2694: the streamed output the persisted rows may not hold yet, each run of reasoning or token deltas merged into
+   * one frame. The Agent saves an assistant row before its tools run, so a tool frame starts a new segment; a reasoning or
+   * interim boundary does not, because a continuation's row can be saved later (a repeat is preferable to a loss).
+   */
+  private inFlight: StreamItem[] = []
   lastEventId: string | null = null
 
   /**
    * `tail` (TAL-2644): start at the live tail. The subscriber skips the output buffered while no subscriber was attached
    * and removes it from the buffer, so a later attach cannot deliver it either; prompts, status and outcome stay for every attach.
+   * It starts with the output the persisted rows may not hold yet (TAL-2694), taken in this same step, so none is lost or repeated.
    */
   subscribeWithSnapshot(opts: { tail?: boolean } = {}): [StreamSubscriber, SubscribeSnapshot] {
     const offline = opts.tail ? this.offline.filter(([event]) => !CONTENT_EVENTS.has(event)) : this.offline
-    const sub: StreamSubscriber = { queue: [...offline, ...this.toolProgress.values()], wake: null, closed: false, gap: null }
+    const inFlight = opts.tail ? this.inFlight.filter(([, data]) => (data as { text: string }).text) : []
+    const sub: StreamSubscriber = { queue: [...inFlight, ...offline, ...this.toolProgress.values()], wake: null, closed: false, gap: null }
     const first = offline[0]
     const snapshot: SubscribeSnapshot = { offline_buffered_events: offline.length, offline_dropped_events: opts.tail ? 0 : this.offlineDropped, offline_first_event_id: first?.[2] ?? null, last_event_id: this.lastEventId }
     if (opts.tail) { this.offline.splice(0, this.offline.length, ...offline); this.offlineDropped = 0 }
@@ -73,8 +85,23 @@ export class StreamChannel {
     return this.subscribers.size
   }
 
+  private trackInFlight([event, data]: StreamItem): void {
+    const frame = (data ?? {}) as Record<string, unknown>
+    if (event === 'tool' || SETTLED_EVENTS.has(event)) { this.inFlight = []; return }
+    if ((event !== 'token' && event !== 'reasoning') || frame.already_streamed) return
+    const last = this.inFlight.at(-1)
+    const run = last?.[0] === event ? last[1] as Record<string, unknown> : null
+    const text = str(run?.text) + str(frame.text)
+    // A reasoning delta's titles, disclosure key and group supersede the earlier ones; a frame without titles keeps them.
+    // A new tuple each time: a subscriber's queue may hold the previous one.
+    const merged: StreamItem = [event, event === 'reasoning' ? { ...run, ...frame, text } : { text }, null]
+    if (run) this.inFlight[this.inFlight.length - 1] = merged
+    else this.inFlight.push(merged)
+  }
+
   /** A complete snapshot supersedes every queued frame, including a stalled reader's gap. */
   replace(item: StreamItem): void {
+    this.inFlight = []
     this.offline.length = 0
     this.offlineDropped = 0
     this.toolProgress.clear()
@@ -90,7 +117,8 @@ export class StreamChannel {
       else this.toolProgress.set(data.id, item)
     }
     else if (item[0] === 'tool_complete' && data?.id) this.toolProgress.delete(data.id)
-    else if (['done', 'cancel', 'apperror', 'error', 'stream_end'].includes(item[0])) this.toolProgress.clear()
+    else if (SETTLED_EVENTS.has(item[0])) this.toolProgress.clear()
+    this.trackInFlight(item)
     if (item[2]) this.lastEventId = item[2]
     if (!this.subscribers.size) {
       if (item[0] === 'tool_progress') return

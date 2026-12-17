@@ -360,23 +360,30 @@ it.each(['chat', 'session'])('%s stream backfill of dropped frames omits a settl
   expect(frames.filter((f) => f.id).map((f) => [f.event, f.id])).toEqual([['tool', 'live:1'], ['tool_complete', 'live:3'], ['approval', 'live:4'], ['token', 'live:5']])
 })
 
-// TAL-2644: a run without a usable journal buffers its frames while no tab is attached; a reload already shows them as
-// persisted rows, so a `tail=1` attach starts at the live tail and a plain attach still receives the buffer.
-it.each([['tail=1', ['after']], ['', ['before', 'after']]] as const)('chat attach with "%s" delivers %j', async (query, texts) => {
+// TAL-2644, TAL-2694: a run without a usable journal buffers its frames while no tab is attached. The Agent saves an
+// assistant row before its tools run, so a reload's persisted rows hold the output before the last tool frame: a `tail=1`
+// attach skips it and receives the unsaved row's buffered prefix once, as one reasoning and one token frame, ahead of the
+// buffered prompts. A plain attach still receives the whole buffer.
+it.each([
+  ['tail=1', [['reasoning', 'plan'], ['token', 'pre'], ['approval', ''], ['clarify', ''], ['token', 'post'], ['done', ''], ['stream_end', '']]],
+  ['', [['token', 'saved'], ['tool', ''], ['approval', ''], ['tool_complete', ''], ['clarify', ''], ['reasoning', 'pl'], ['reasoning', 'an'], ['token', 'p'], ['token', 're'], ['token', 'post'], ['done', ''], ['stream_end', '']]],
+] as const)('chat attach with "%s" delivers %j', async (query, expected) => {
   const s = server = await bootTestServer()
   const sid = (await s.deps.sessionStore.newSession()).session_id
   const channel = liveRun(s, sid, 'live')
-  channel.put(['token', { text: 'before' }, null])
+  const buffered = [['token', { text: 'saved' }], ['tool', { id: 't', name: 'terminal' }], ['approval', { approval_id: 'a1' }], ['tool_complete', { id: 't', name: 'terminal' }], ['clarify', { clarify_id: 'q1' }], ['reasoning', { text: 'pl' }], ['reasoning', { text: 'an' }], ['token', { text: 'p' }], ['token', { text: 're' }]] as const
+  for (const [event, data] of buffered) channel.put([event, data, null])
   let subscribed!: () => void
   const attached = new Promise<void>((resolve) => { subscribed = resolve })
   const subscribe = channel.subscribeWithSnapshot.bind(channel)
   vi.spyOn(channel, 'subscribeWithSnapshot').mockImplementation((...args) => { const result = subscribe(...args); subscribed(); return result })
   const received = s.sse(`/api/chat/stream?stream_id=live&${query}`, (f) => f.event === 'stream_end', { timeoutMs: 2000 })
   await attached
-  channel.put(['token', { text: 'after' }, null])
+  channel.put(['token', { text: 'post' }, null])
+  channel.put(['done', {}, null])
   channel.put(['stream_end', {}, null])
-  const frames = await received
-  expect(frames.filter((f) => f.event === 'token').map((f) => (f.data as { text: string }).text)).toEqual(texts)
+  const frames = (await received).filter((f) => f.event !== 'run_status')
+  expect(frames.map((f) => [f.event, f.event === 'token' || f.event === 'reasoning' ? (f.data as { text: string }).text : ''])).toEqual(expected)
 })
 
 it.each(['after_seq=0', 'after_event_id=live:1', 'replay=1'])('chat attach rejects tail=1 with the cursor %s', async (cursor) => {
