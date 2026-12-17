@@ -9,7 +9,7 @@
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import type { SidecarResult, DelegationSettings, DelegationWrite, TalkTiming, XSearchProvider } from '@maudecode/talaria-web-contracts'
-import type { SidecarLike } from '../sidecar/client.js'
+import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { LOCAL_RUNTIME_PROVIDER, OAUTH_PROVIDERS, PORTAL_PROVIDERS, PROVIDER_ALIASES, PROVIDER_DISPLAY, PROVIDER_ENV_VAR, PROVIDER_MODELS, VALID_REASONING_EFFORTS, AUXILIARY_TASK_CATALOG, RETIRED_AUX_TASK_SLOTS } from '../providers/tables.js'
 import { isDict, str } from '../util.js'
 import { fileStatKey } from '../fs/stat.js'
@@ -59,7 +59,7 @@ export interface ConfigFileOptions { profileFile?: boolean }
 
 export class AgentConfig {
   /** `resolved` is per home: homes sharing an `HERMES_CONFIG_PATH` override expand it under their own secret scopes, and `.env` is an input. */
-  private readonly cache = new Map<string, { key: string; config: Config; resolved: Map<string, { env: string; config: Config }>; managed: Config | null }>()
+  private readonly cache = new Map<string, { key: string; config: Config; version: string | undefined; resolved: Map<string, { env: string; config: Config }>; managed: Config | null }>()
   private readonly locks = new Map<string, Promise<unknown>>()
 
   constructor(private readonly deps: { sidecar: () => SidecarLike | null; env: Record<string, string | undefined> }) {}
@@ -93,11 +93,17 @@ export class AgentConfig {
 
   /** Parsed config.yaml (empty object when the file is missing). */
   async read(profileHome: string, opts: ConfigFileOptions = {}): Promise<Config> {
+    return (await this.snapshot(profileHome, opts, true)).config
+  }
+
+  /** The parsed config and the sidecar's `version` token for it (TAL-3209); `missingIsEmpty` answers a missing file without a token. */
+  private async snapshot(profileHome: string, opts: ConfigFileOptions, missingIsEmpty = false): Promise<{ config: Config; version?: string | undefined }> {
     const key = this.statKey(profileHome, opts)
     const hit = this.cache.get(this.path(profileHome, opts))
-    if (hit?.key === key) return structuredClone(hit.config)
-    if (key === 'missing') return {}
-    return structuredClone((await this.load(profileHome, opts)).config)
+    if (hit?.key === key) return { config: structuredClone(hit.config), version: hit.version }
+    if (key === 'missing' && missingIsEmpty) return { config: {} }
+    const { config, version } = await this.load(profileHome, opts)
+    return { config: structuredClone(config), version }
   }
 
   /**
@@ -134,7 +140,7 @@ export class AgentConfig {
     return { config: snapshot.config, managed: snapshot.managed }
   }
 
-  private async load(profileHome: string, opts: ConfigFileOptions = {}): Promise<{ config: Config; resolved: Config; managed: Config | null }> {
+  private async load(profileHome: string, opts: ConfigFileOptions = {}): Promise<{ config: Config; version: string | undefined; resolved: Config; managed: Config | null }> {
     const file = this.path(profileHome, opts)
     const sidecar = this.deps.sidecar()
     if (!sidecar) throw new ConfigUnavailable('Hermes Agent sidecar is not running; config.yaml is unavailable')
@@ -151,8 +157,8 @@ export class AgentConfig {
         const resolved = resolvedView(isDict(result.resolved) ? result.resolved : config)
         homes.set(profileHome, { env, config: resolved })
         const managed = result.managed === null ? null : dict(result.managed)
-        this.cache.set(file, { key: before, config, resolved: homes, managed })
-        return { config, resolved, managed }
+        this.cache.set(file, { key: before, config, version: result.version, resolved: homes, managed })
+        return { config, version: result.version, resolved, managed }
       }
     }
     throw new ConfigUnavailable('config.yaml changed while it was being read; retry')
@@ -180,23 +186,35 @@ export class AgentConfig {
     return null
   }
 
-  /** Read-modify-write under a per-file lock (homes sharing an `HERMES_CONFIG_PATH` override serialise); `mutate` returns false to skip the write. `afterWrite` runs once the file holds the write, still under the lock. */
+  /**
+   * Read-modify-write under a per-file lock (homes sharing an `HERMES_CONFIG_PATH` override serialise); `mutate` returns false to skip the write. `afterWrite` runs once the file holds the write, still under the lock.
+   * TAL-3209: Agent writers (plugin toggles, gateway `/model`, `hermes config set`, `migrate_config`) run outside that lock, so the write carries the read's
+   * `version` and the sidecar refuses it with `config_changed` if the file moved; `mutate` is then re-applied to a fresh read once.
+   */
   async update(profileHome: string, mutate: (config: Config) => unknown, opts: ConfigFileOptions & { afterWrite?: () => Promise<void> } = {}): Promise<Config> {
     const file = this.path(profileHome, opts)
     const prev = this.locks.get(file) ?? Promise.resolve()
     const run = prev.catch(() => undefined).then(async () => {
-      const config = await this.read(profileHome, opts)
-      const before = resolvedReaderFields(config)
-      if (await mutate(config) === false) return config
-      for (const [field, value] of Object.entries(resolvedReaderFields(config))) {
-        if (isReference(value) && value !== before[field]) throw new Error(`${field} cannot contain a \${...} reference`)
+      for (let attempt = 0; ; attempt += 1) {
+        const { config, version } = await this.snapshot(profileHome, opts)
+        const before = resolvedReaderFields(config)
+        if (await mutate(config) === false) return config
+        for (const [field, value] of Object.entries(resolvedReaderFields(config))) {
+          if (isReference(value) && value !== before[field]) throw new Error(`${field} cannot contain a \${...} reference`)
+        }
+        const sidecar = this.deps.sidecar()
+        if (!sidecar) throw new ConfigUnavailable('Hermes Agent sidecar is not running; config.yaml cannot be written')
+        try {
+          await sidecar.call('config.set', { profile_home: profileHome, config_path: file, config, ...(version === undefined ? {} : { expected_version: version }) })
+        } catch (error) {
+          this.cache.delete(file)
+          if (attempt === 0 && error instanceof SidecarError && error.condition === 'config_changed') continue
+          throw error
+        }
+        this.cache.delete(file)
+        await opts.afterWrite?.()
+        return config
       }
-      const sidecar = this.deps.sidecar()
-      if (!sidecar) throw new ConfigUnavailable('Hermes Agent sidecar is not running; config.yaml cannot be written')
-      await sidecar.call('config.set', { profile_home: profileHome, config_path: file, config })
-      this.cache.delete(file)
-      await opts.afterWrite?.()
-      return config
     })
     this.locks.set(file, run)
     return run

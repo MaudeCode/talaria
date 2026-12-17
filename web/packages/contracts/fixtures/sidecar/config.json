@@ -9,6 +9,7 @@
         "path": "<home>/config.yaml",
         "exists": false,
         "config": {},
+        "version": "cas:null",
         "resolved": {},
         "managed": {}
       }

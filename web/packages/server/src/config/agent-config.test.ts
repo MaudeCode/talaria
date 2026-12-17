@@ -3,6 +3,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
+import { SidecarError } from '../sidecar/client.js'
 import { AgentConfig, ConfigUnavailable } from './agent-config.js'
 import { tempDir } from '../test/temp-dir.js'
 
@@ -96,5 +97,40 @@ describe('config snapshot fingerprint (review round 15)', () => {
     config.invalidate()
     await expect(config.read(home)).rejects.toThrow(/changed while it was being read/)
     expect(config.peek(home)).toBeNull()
+  })
+})
+
+describe('a config.yaml an Agent writer changed since the read (TAL-3209)', () => {
+  /** A sidecar whose `config.set` refuses a stale `expected_version`, as the real one does, and an Agent writer outside the server's queue. */
+  function agentRace() {
+    const home = tempDir('talaria-cfg-')
+    writeFileSync(join(home, 'config.yaml'), '# synthetic\n')
+    const state: { stored: Json; version: number } = { stored: { model: 'original' }, version: 0 }
+    const sidecar = new FakeSidecar()
+    sidecar.respond('config.get', (params) => ({ path: params.config_path, exists: true, config: structuredClone(state.stored), version: String(state.version) }))
+    sidecar.respond('config.set', (params) => {
+      if (params.expected_version !== String(state.version)) throw new SidecarError('config.yaml changed since it was read; reload and retry', { condition: 'config_changed' })
+      state.stored = params.config
+      state.version += 1
+      return { ok: true as const, path: params.config_path }
+    })
+    const pluginToggle = () => { state.stored = { ...state.stored, plugins: { enabled: ['synthetic-plugin'] } }; state.version += 1 }
+    return { home, state, pluginToggle, config: new AgentConfig({ sidecar: () => sidecar, env: {} }) }
+  }
+
+  it('re-reads and re-applies the change once, keeping both writes', async () => {
+    const { home, state, pluginToggle, config } = agentRace()
+    let applied = 0
+    await expect(config.update(home, (c) => { applied += 1; if (applied === 1) pluginToggle(); c.model = 'changed' })).resolves.toBeDefined()
+    expect(state.stored).toEqual({ model: 'changed', plugins: { enabled: ['synthetic-plugin'] } })
+    expect(applied).toBe(2)
+  })
+
+  it('surfaces a second refusal instead of retrying again', async () => {
+    const { home, state, pluginToggle, config } = agentRace()
+    let applied = 0
+    await expect(config.update(home, (c) => { applied += 1; pluginToggle(); c.model = 'changed' })).rejects.toMatchObject({ condition: 'config_changed' })
+    expect(applied).toBe(2)
+    expect(state.stored).toEqual({ model: 'original', plugins: { enabled: ['synthetic-plugin'] } })
   })
 })

@@ -280,6 +280,16 @@ unsealed git checkouts sync `update.installs.<sha16>.channel` in root
 (bumping `SIDECAR_RPC_VERSION` to 119), falling back cleanly on older Agents
 without `update_channel`.
 
+Config writes against Agent writers (TAL-3209): sidecar RPC `config.get`
+returns a `version` token for the file it read (the Agent's
+`ConfigStore.cas_version`, or a SHA-256 of the bytes on Agents before v1.0.4),
+and `config.set` accepts it as `expected_version` (bumping `SIDECAR_RPC_VERSION`
+to 123). `config.set` holds the Agent's `config.yaml.lock` in its lock order on
+v1.0.4 and later (shim `config-write-lock` below that) and refuses a changed
+file with condition `config_changed`; a lock still held after the Agent's 15 s
+wait refuses with `config_locked`. `AgentConfig.update` re-reads and re-applies
+its change once on `config_changed`, then surfaces the error.
+
 Persistent reasoning effort (TAL-3247): `persistent` is in the shared effort
 vocabulary (`ReasoningEffortSchema`, `VALID_REASONING_EFFORTS`) as a route-gated
 level, never on the coercion ladder. Sidecar RPC `models.reasoning_efforts`

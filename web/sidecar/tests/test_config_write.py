@@ -577,3 +577,96 @@ with patch.object(config.importlib, "import_module", side_effect=import_module):
 assert path.read_bytes() == before
 assert not env.exists()
 ''')
+
+
+# TAL-3209: a config.set must never write back a document an Agent writer changed after the server read it.
+CONFIG_RACE_HOME = r'''
+import os, threading
+from pathlib import Path
+from talaria_sidecar.errors import RpcError
+from talaria_sidecar.methods import Registry, config
+
+home = Path(os.environ["HERMES_HOME"])
+path = home / "config.yaml"
+path.write_text("model: original\n")
+registry = Registry(None)
+config.register(registry)
+params = {"profile_home": str(home), "config_path": str(path)}
+'''
+
+
+@requires_agent
+def test_config_set_refuses_a_document_an_agent_write_changed_since_its_read(hermes_home: pathlib.Path) -> None:
+    agent_script(hermes_home, CONFIG_RACE_HOME + r'''
+from hermes_cli.config_store import ConfigStore
+
+read = registry.methods["config.get"](None, params)
+ConfigStore.for_path(path).patch_keys(set_keys={"plugins.enabled": ["synthetic-plugin"]})
+try:
+    registry.methods["config.set"](None, {**params, "config": {**read["config"], "model": "changed"}, "expected_version": read.get("version")})
+except RpcError as error:
+    assert error.data["condition"] == "config_changed", error.data
+else:
+    raise AssertionError("config.set wrote back a document the Agent changed after it was read")
+assert config.read_config(path)["config"] == {"model": "original", "plugins": {"enabled": ["synthetic-plugin"]}}
+fresh = registry.methods["config.get"](None, params)
+registry.methods["config.set"](None, {**params, "config": {**fresh["config"], "model": "changed"}, "expected_version": fresh["version"]})
+assert config.read_config(path)["config"] == {"model": "changed", "plugins": {"enabled": ["synthetic-plugin"]}}
+''')
+
+
+@requires_agent
+def test_config_set_waits_for_the_agents_config_lock(hermes_home: pathlib.Path) -> None:
+    agent_script(hermes_home, CONFIG_RACE_HOME + r'''
+from hermes_cli import auth
+from hermes_cli.config import _path_write_lock
+
+contended, failures = threading.Event(), []
+kernel_lock = auth._kernel_lock
+def observed(handle, acquire):
+    try:
+        return kernel_lock(handle, acquire)
+    except OSError:
+        contended.set()
+        raise
+auth._kernel_lock = observed
+
+def save():
+    try:
+        registry.methods["config.set"](None, {**params, "config": {"model": "changed"}})
+    except BaseException as exc:  # noqa: BLE001 - reported by the main thread
+        failures.append(exc)
+
+with _path_write_lock(path, "config"):
+    writer = threading.Thread(target=save)
+    writer.start()
+    assert contended.wait(10), "config.set did not wait for the Agent's config.yaml lock"
+    assert path.read_text() == "model: original\n"
+writer.join(10)
+assert not writer.is_alive() and not failures, failures
+assert config.read_config(path)["config"] == {"model": "changed"}
+''')
+
+
+# agent-shim: config-write-lock
+def test_config_set_on_an_agent_without_the_config_lock_still_refuses_a_stale_document(tmp_path: pathlib.Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from talaria_sidecar.errors import RpcError
+    from talaria_sidecar.methods import config
+
+    path = tmp_path / "config.yaml"
+    path.write_text('{"model": "original"}')
+    # Agent v1.0.3 and older: hermes_cli.config has no _path_write_lock and ConfigStore no cas_version.
+    agent = SimpleNamespace(get_managed_system=lambda home: None, _container_or_chmod_skipped=lambda: True)
+    monkeypatch.setattr(config.importlib, "import_module", lambda name: agent)
+    monkeypatch.setattr(config, "managed_config", dict)
+    monkeypatch.setattr(config, "yaml_parser", lambda: SimpleNamespace(safe_load=json.loads, safe_dump=lambda value, **kw: json.dumps(value)))
+    token = config.config_version(path)
+    path.write_text('{"model": "original", "plugins": {"enabled": ["synthetic-plugin"]}}')
+    with pytest.raises(RpcError) as error:
+        config.write_config(path, {"model": "changed"}, expected_version=token)
+    assert error.value.data["condition"] == "config_changed"
+    assert json.loads(path.read_text())["plugins"] == {"enabled": ["synthetic-plugin"]}
+    config.write_config(path, {"model": "changed", "plugins": {"enabled": ["synthetic-plugin"]}}, expected_version=config.config_version(path))
+    assert json.loads(path.read_text()) == {"model": "changed", "plugins": {"enabled": ["synthetic-plugin"]}}
