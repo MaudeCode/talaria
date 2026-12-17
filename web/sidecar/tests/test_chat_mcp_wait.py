@@ -542,6 +542,9 @@ def test_reload_mcp_forces_discovery_when_the_config_is_unchanged(settled, monke
     for name, attrs in fakes.items():
         fake_module(monkeypatch, name, **attrs)
     fake_module(monkeypatch, "tools.registry", registry=None)
+    for name, value in (("retry_mcp_connections_now", lambda: None), ("mcp_servers_not_connected", lambda: []),
+                        ("reconcile_mcp_servers_with_config", lambda: {"removed": [], "added": [], "pending": []})):
+        monkeypatch.setattr(agent_mcp("discovery"), name, value, raising=False)
     commands._reload_mcp()
     assert len(settled.calls) == 2
     assert settled.refreshed == [settled.home, settled.home]
