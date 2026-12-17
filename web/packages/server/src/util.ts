@@ -63,11 +63,15 @@ const PY_STRERROR: Record<string, string> = {
 /** TAL-2716: the answer, HTTP 507, to a write that failed because the server's disk or quota is full. */
 export const STORAGE_FULL = { error: 'Storage on the server is full. Free up space on the server, then try again.', condition: 'storage_full' } as const
 
-/** True when the error, or any error in its `cause` chain, is `ENOSPC` or `EDQUOT`. */
+/**
+ * True when the error, or any error in its `cause` chain, is `ENOSPC` or `EDQUOT`, a `node:sqlite` `SQLITE_FULL` (result
+ * code 13, extended codes included), or Postgres SQLSTATE `53100` (`disk_full`) (TAL-3249).
+ */
 export function storageFull(error: unknown): boolean {
   for (let e = error, depth = 0; e && typeof e === 'object' && depth < 16; e = (e as { cause?: unknown }).cause, depth += 1) {
-    const code = (e as { code?: unknown }).code
-    if (code === 'ENOSPC' || code === 'EDQUOT') return true
+    const { code, errcode } = e as { code?: unknown; errcode?: unknown }
+    if (code === 'ENOSPC' || code === 'EDQUOT' || code === '53100') return true
+    if (code === 'ERR_SQLITE_ERROR' && typeof errcode === 'number' && (errcode & 0xff) === 13) return true
   }
   return false
 }
