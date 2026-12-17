@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "/compress in Talaria Web uses the summary the Agent already prepared in the background for that chat, so it finishes sooner and does not pay for a second summary.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}
