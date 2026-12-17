@@ -395,6 +395,32 @@ export const acceptSnapshot = internalMutation({
   },
 });
 
+const VIEWED_BATCH = 500;
+/** One call's write bound; a larger viewed set continues in follow-up batches (TAL-3159). */
+const VIEWED_CALL_LIMIT = 4_000;
+
+/** Acknowledge up to `limit` of a grant's pending runs in a session that ended by `through`; returns how many. */
+async function acknowledgeViewedGrant(
+  ctx: MutationCtx, grant: Doc<"publisherGrants">, sessionId: string, through: number, limit: number,
+): Promise<number> {
+  let acknowledged = 0;
+  // Each acknowledged row leaves the indexed range, so the next batch starts at the first one still pending.
+  for (let size = Math.min(VIEWED_BATCH, limit); size > 0; size = Math.min(VIEWED_BATCH, limit - acknowledged)) {
+    const batch = await ctx.db.query("completions")
+      .withIndex("by_grant_id_and_session_id_and_acknowledged_and_updated_at", (query) =>
+        query.eq("grantId", grant._id).eq("row.sessionId", sessionId).eq("acknowledged", false).lte("row.updatedAt", through))
+      .take(size);
+    for (const completion of batch) await ctx.db.patch(completion._id, { acknowledged: true });
+    acknowledged += batch.length;
+    if (batch.length < size) break;
+  }
+  if (acknowledged > 0) await ctx.scheduler.runAfter(0, internal.delivery.recompute, { userId: grant.userId });
+  if (acknowledged === limit) {
+    await ctx.scheduler.runAfter(0, internal.publishers.continueViewedAcknowledgement, { grantId: grant._id, sessionId, through });
+  }
+  return acknowledged;
+}
+
 export const acknowledgeViewedSession = internalMutation({
   args: { ...publisherRequestArgs, sessionId: v.string(), through: v.number() },
   returns: v.object({
@@ -408,16 +434,19 @@ export const acknowledgeViewedSession = internalMutation({
     // `through` and each row's `updatedAt` share the publisher's clock, so relay time never bounds them.
     let acknowledged = 0;
     for (const grant of await grantsForProfile(ctx, args.publisherOwnerUserId, args.publisherId, args.profileId)) {
-      // ponytail: one session holds far fewer than 500 pending runs; page here if that changes.
-      const viewed = (await ctx.db.query("completions")
-        .withIndex("by_grant_id_and_session_id_and_acknowledged", (query) =>
-          query.eq("grantId", grant._id).eq("row.sessionId", args.sessionId).eq("acknowledged", false))
-        .take(500)).filter((completion) => completion.row.updatedAt <= args.through);
-      for (const completion of viewed) await ctx.db.patch(completion._id, { acknowledged: true });
-      if (viewed.length > 0) await ctx.scheduler.runAfter(0, internal.delivery.recompute, { userId: grant.userId });
-      acknowledged += viewed.length;
+      acknowledged += await acknowledgeViewedGrant(ctx, grant, args.sessionId, args.through, VIEWED_CALL_LIMIT - acknowledged);
     }
     return { status: "accepted" as const, acknowledged };
+  },
+});
+
+export const continueViewedAcknowledgement = internalMutation({
+  args: { grantId: v.id("publisherGrants"), sessionId: v.string(), through: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const grant = await ctx.db.get(args.grantId);
+    if (grant && grant.retiredAt === undefined) await acknowledgeViewedGrant(ctx, grant, args.sessionId, args.through, VIEWED_CALL_LIMIT);
+    return null;
   },
 });
 

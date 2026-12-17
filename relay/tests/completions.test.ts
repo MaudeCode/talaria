@@ -372,6 +372,86 @@ it("acknowledges a session's completions when its signed publisher reports it vi
   expect((await backend.run((ctx) => ctx.db.query("deliveryJobs").collect())).at(-1)?.kind).toBe("live_activity_end");
 });
 
+// TAL-3159: seed completions straight into the table, as many runs of one session as the boundary needs.
+async function viewedFixture() {
+  const { backend, list, publish, now } = await fixture();
+  const grantId = await backend.run(async (ctx) => {
+    await ctx.db.insert("publisherGrants", { userId: "user", publisherOwnerUserId: "owner", publisherId: "https://hermes.example", profileId: "other-profile", scopeId: "other-scope", createdAt: now, updatedAt: now });
+    return (await ctx.db.query("publisherGrants").first())!._id;
+  });
+  const seed = (count: number, sessionId: string, updatedAt: number, { grant = grantId as typeof grantId | "other", acknowledged = false } = {}) =>
+    backend.run(async (ctx) => {
+      const target = grant === "other" ? (await ctx.db.query("publisherGrants").collect()).find((g) => g.profileId === "other-profile")! : (await ctx.db.get(grant))!;
+      for (let index = 0; index < count; index++) {
+        const streamId = `${sessionId}-${updatedAt}-${acknowledged}-${index}`;
+        await ctx.db.insert("completions", {
+          userId: "user", grantId: target._id, publisherOwnerUserId: "owner", profileId: target.profileId, acknowledged,
+          runKey: JSON.stringify(["owner", target.profileId, sessionId, streamId]), revision: 1,
+          row: { publisherId: "https://hermes.example", publisherLabel: "Test", sessionId, streamId, title: "Synthetic task", phase: "completed", status: "Done", updatedAt, deepLink: `/sessions/${sessionId}` },
+        });
+      }
+    });
+  const view = (sessionId: string, through: number, nonce: string) => backend.mutation(internal.publishers.acknowledgeViewedSession, {
+    publisherOwnerUserId: "owner", publisherId: "https://hermes.example", profileId: "profile", keyId: "key",
+    nonce, nonceExpiresAt: Date.now() + 60_000, receivedAt: Date.now(), sessionId, through,
+  });
+  const pending = async () => {
+    const rows = await backend.run((ctx) => ctx.db.query("completions").collect());
+    const counts: Record<string, number> = {};
+    for (const row of rows.filter((c) => !c.acknowledged)) {
+      const key = `${row.profileId}:${row.row.sessionId}:${row.row.updatedAt}`;
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return counts;
+  };
+  return { backend, list, publish, now, seed, view, pending };
+}
+
+it("acknowledges every eligible run of a viewed session past one 500-row batch (TAL-3159)", async () => {
+  vi.setSystemTime(new Date(1_800_000_000_000));
+  const { backend, list, publish, now, seed, view, pending } = await viewedFixture();
+  await publish("running", "active-run", "active-session");
+  // Later runs come first in the session's pending rows, ahead of every eligible one.
+  await seed(3, "mixed", now + 1);
+  await seed(501, "mixed", now);
+  await seed(500, "exact", now);
+  await seed(2, "other-session", now);
+  await seed(2, "mixed", now, { grant: "other" });
+  await seed(4, "mixed", now, { acknowledged: true });
+
+  expect(await view("exact", now, "exact-view")).toEqual({ status: "accepted", acknowledged: 500 });
+  expect(await view("mixed", now, "mixed-view")).toEqual({ status: "accepted", acknowledged: 501 });
+  expect(await view("mixed", now, "mixed-again")).toEqual({ status: "accepted", acknowledged: 0 });
+  expect(await pending()).toEqual({
+    [`profile:mixed:${now + 1}`]: 3,
+    [`profile:other-session:${now}`]: 2,
+    [`other-profile:mixed:${now}`]: 2,
+  });
+  const acknowledged = await backend.run(async (ctx) => (await ctx.db.query("completions").collect()).filter((c) => c.acknowledged).length);
+  expect(acknowledged).toBe(500 + 501 + 4);
+
+  const running = await backend.query(internal.publishers.listCurrentStates, { userId: "user", now: Date.now() });
+  expect(running.some((state) => state.sessionId === "active-session" && state.phase === "running")).toBe(true);
+
+  // The inbox and the activity recompute from what is left: later runs, the other session and active work.
+  await backend.mutation(internal.delivery.recompute, { userId: "user" });
+  const inbox = (await list())!.completions.map((c) => `${c.row.sessionId}:${c.row.updatedAt}`);
+  expect(inbox.sort()).toEqual([...Array(3).fill(`mixed:${now + 1}`), ...Array(2).fill(`other-session:${now}`)].sort());
+  const jobs = await backend.run((ctx) => ctx.db.query("deliveryJobs").collect());
+  const aggregate = JSON.parse(jobs.at(-1)!.request.payloadJson).aps["content-state"];
+  expect(aggregate.rows.map((row: { sessionId: string }) => row.sessionId).sort()).toEqual(["active-session", "mixed", "other-session"]);
+});
+
+it("acknowledges a viewed set larger than one call's bound in follow-up batches (TAL-3159)", async () => {
+  vi.setSystemTime(new Date(1_800_000_000_000));
+  const { backend, now, seed, view, pending } = await viewedFixture();
+  // One request acknowledges at most 4,000 (docs/http-api.md); the relay finishes the rest without a resent view.
+  await seed(4_001, "large", now);
+  expect(await view("large", now, "large-view")).toEqual({ status: "accepted", acknowledged: 4_000 });
+  await backend.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await pending()).toEqual({});
+});
+
 it("prunes acknowledged completions after seven days and keeps pending ones", async () => {
   vi.setSystemTime(new Date(1_800_000_000_000));
   const { backend, publish, list, now } = await fixture();

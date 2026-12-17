@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Viewing a chat in Talaria Web clears all of its finished runs from your Live Activity and inbox, even when it has more than 500.",
+      "highlight": false,
+      "components": [
+        "relay"
+      ]
+    }
+  ]
+}

@@ -403,7 +403,10 @@ A publisher reports that a session was viewed in its own client with the signed
 and body `{ "through": 1787845600000 }` (Unix milliseconds). The relay acknowledges
 every pending completion of that profile's grants for the session whose `updatedAt`
 is at or before `through` (both on the publisher's clock), and returns
-`{status:"accepted",acknowledged:N}`. Running work and later runs are untouched.
+`{status:"accepted",acknowledged:N}` with the number it acknowledged. One request
+acknowledges up to 4,000 completions; the relay acknowledges the rest right after
+the response, without counting them in `N`, so the publisher never resends the view.
+Running work and later runs are untouched.
 A replayed nonce returns 409 and changes nothing.
 
 A completion uses the publisher's stream ID as its durable run identity. Legacy
