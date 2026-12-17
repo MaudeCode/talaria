@@ -432,6 +432,32 @@ describe('state.db projection', () => {
     expect(projectAgentSessionRows([{ id: 'a', source: 'cli', started_at: 1, end_reason: 'compression', ended_at: 2, actual_message_count: 0 }, { id: 'b', source: 'cli', started_at: 2, parent_session_id: 'a', actual_message_count: 0 }])).toEqual([])
   })
 
+  it('titles an untitled compression tip after the nearest titled segment on its own path, on old and current schemas (TAL-2791)', async () => {
+    // Untitled root and tip; the title sits on the middle segment. A later titled continuation sibling and a titled fork never lend theirs.
+    const chain = (target: DatabaseSync): void => {
+      insertSession(target, { id: 'nt-root', source: 'cli', started_at: 1400, messages: [['user', 1401], ['assistant', 1402]], ended_at: 1410, end_reason: 'compression' })
+      insertSession(target, { id: 'nt-mid', source: 'cli', started_at: 1410.2, parent: 'nt-root', title: 'Named middle', messages: [['user', 1411]], ended_at: 1420, end_reason: 'compression' })
+      insertSession(target, { id: 'nt-side', source: 'cli', started_at: 1410.5, parent: 'nt-root', title: 'Side branch', messages: [['user', 1412]] })
+      insertSession(target, { id: 'nt-fork', source: 'cli', started_at: 1415, parent: 'nt-mid', title: 'Spawned fork', messages: [['user', 1416]] })
+      insertSession(target, { id: 'nt-tip', source: 'cli', started_at: 1420.3, parent: 'nt-mid', messages: [['user', 1421], ['assistant', 1430]] })
+    }
+    const currentPath = join(tempDir('tal-2791-'), 'state.db')
+    const current = openStateDb(currentPath)
+    current.exec(agentSchema.schema.join('\n'))
+    chain(current)
+    current.close()
+    chain(db)
+    for (const path of [dbPath, currentPath]) {
+      const rows = readImportableAgentSessionRows(path)
+      expect(rows.find((r) => r._lineage_root_id === 'nt-root'), path).toMatchObject({ id: 'nt-tip', _lineage_tip_id: 'nt-tip', title: 'Named middle' })
+      expect(rows.find((r) => r.id === 'nt-fork'), path).toMatchObject({ title: 'Spawned fork', relationship_type: 'child_session' })
+    }
+    await s.deps.settings.save({ show_cli_sessions: true })
+    s.deps.cliSessions.invalidate()
+    const listed = (await json(await s.get('/api/sessions'))).sessions as Json[]
+    expect(listed.find((r) => r.session_id === 'nt-tip')).toMatchObject({ title: 'Named middle', is_cli_session: true })
+  })
+
   it('exposes state.db rows through /api/sessions when non-WebUI sessions are shown, deduped against WebUI sidecars', async () => {
     await s.deps.settings.save({ show_cli_sessions: true })
     s.deps.cliSessions.invalidate()
