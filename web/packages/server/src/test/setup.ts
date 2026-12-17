@@ -7,5 +7,7 @@ import { removeFileTempDirs } from './temp-dir.js'
 const waitFor = vi.waitFor
 vi.waitFor = (callback, options) => waitFor(callback, typeof options === 'number' ? options : { timeout: 15_000, ...options })
 
-// Directories `tempDir` made outside a test outlive every test of the file.
-afterAll(removeFileTempDirs)
+// Directories `tempDir` made outside a test outlive every test of the file. Their deletion grows with what the file
+// made (worktrees.test.ts builds dozens of repositories) and outruns the 10 s hook default on a loaded runner, failing a
+// file whose tests all passed (TAL-3227), so it gets its own two-minute ceiling.
+afterAll(removeFileTempDirs, 120_000)
