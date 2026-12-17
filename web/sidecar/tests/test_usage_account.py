@@ -175,7 +175,7 @@ for name, credential_id in (("pool", "work"), ("own", None)):
     # The provider's deadline passes: the next read asks again.
     with account_usage_cache._lock:
         for key in getattr(account_usage_cache, "_rate_limited_until", {}):
-            account_usage_cache._rate_limited_until[key] = time.monotonic() - 1
+            account_usage_cache._rate_limited_until[key] = 0.0  # a monotonic deadline long past
     reads.append(usage.account("anthropic", base_url=None, api_key=None, credential_id=credential_id))
     seen[name] = {"reads": reads, "requests": requests[before:]}
 print(json.dumps({"now": time.time(), "gated": hasattr(account_usage_cache, "_rate_limited_until"), **seen}))
