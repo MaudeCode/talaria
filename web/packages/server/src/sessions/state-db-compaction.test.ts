@@ -5,7 +5,9 @@ import fixture from '../test/fixtures/compaction-replay.json' with { type: 'json
 import carrier from '../test/fixtures/compaction-carrier.json' with { type: 'json' }
 import toolStub from '../test/fixtures/compaction-tool-stub.json' with { type: 'json' }
 import restatement from '../test/fixtures/compaction-restatement.json' with { type: 'json' }
-import { bootTestServer, openStateDb } from '../test/harness.js'
+import steerSidecar from '../test/fixtures/steer-sidecar.json' with { type: 'json' }
+import { WEB_ROOT, bootTestServer, openStateDb } from '../test/harness.js'
+import { supportedAgents } from '../release.js'
 import { Session } from './session.js'
 import { markerKind, mergeSessionMessagesAppendOnly, stateDbSeenId } from './merge.js'
 import { stateDbSessionRead, stateDbSessionTailRead } from './state-db.js'
@@ -450,5 +452,44 @@ describe('a re-stated in-flight request reads once, as typed, on a detached impo
   ])('shows the re-statement as stored when %s', (_, change) => {
     db.exec(change)
     expect(display('plain').filter((m) => m.role === 'user').at(-1)?.content).toBe(`${header}\n${restatement.request.trim()}`)
+  })
+})
+
+// TAL-2947: a steer written while the turn's anchor sat on it holds the opening prompt in `content` and its words only in
+// the `api_content` marker; an older build also stored it in the prompt's display slot (`legacy`).
+describe('a steer stored with the turn\'s prompt reads as its own words after the prompt', () => {
+  const sessions = ['current', 'compacted', 'legacy'] as const
+  const text = (m: Record<string, unknown>): string => JSON.stringify(m.content)
+
+  it('was recorded by a supported Agent release', () => {
+    expect(supportedAgents(WEB_ROOT)).toContainEqual(expect.objectContaining({ releaseTag: steerSidecar.agentRelease, sourceRevision: steerSidecar.agentRevision }))
+  })
+
+  it('shows the prompt and the steer once each, in order, on the API', async () => {
+    const server = await bootTestServer()
+    const store = openStateDb(join(server.state, 'state.db'))
+    try {
+      store.exec([...steerSidecar.schema, ...steerSidecar.inserts].join('\n'))
+      for (const sid of sessions) {
+        const res = await server.get(`/api/session?session_id=${sid}`)
+        expect(res.status).toBe(200)
+        const messages = ((await res.json()) as { session: { messages: Record<string, unknown>[] } }).session.messages
+        expect(messages.filter((m) => m.role === 'user').map((m) => m.content), sid).toEqual([steerSidecar.prompt, steerSidecar.steer])
+        expect(messages.filter((m) => text(m).includes('OUT-OF-BAND')), sid).toEqual([])
+      }
+    } finally { store.close(); await server.close() }
+  })
+
+  it.each(sessions)('keeps the %s steer row distinct from the prompt and its replay sidecar as stored', (sid) => {
+    const dir = tempDir('steer-sidecar-'), path = join(dir, 'state.db'), db = openStateDb(path)
+    try {
+      db.exec([...steerSidecar.schema, ...steerSidecar.inserts].join('\n'))
+      const rows = stateDbSessionRead(path, sid).rows.filter((m) => m.role === 'user')
+      // A compaction copy takes its own original's id, never the prompt's.
+      const stored = db.prepare(`SELECT (SELECT MIN(o.id) FROM messages AS o WHERE o.session_id = r.session_id AND o.role = 'user' AND o.api_content IS r.api_content) AS id,
+        content, api_content FROM messages AS r WHERE session_id = ? AND role = 'user' AND active = 1 ORDER BY id`).all(sid)
+      expect(stored).toHaveLength(sid === 'compacted' ? 1 : 2)
+      expect(rows.map((m) => [m._state_db_row_id, m.content, m.api_content ?? null])).toEqual(stored.map((r) => [r.id, r.content, r.api_content]))
+    } finally { db.close() }
   })
 })

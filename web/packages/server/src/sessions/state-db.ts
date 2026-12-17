@@ -1761,10 +1761,21 @@ const notALaterToolCopySql = (row: string, originalVisible: string): string => `
   SELECT 1 FROM messages AS original WHERE original.session_id = ${row}.session_id AND original.timestamp = ${row}.timestamp AND original.message_uid = ${row}.message_uid
     AND original.role = 'tool' AND original.active = 0 AND original.compacted = 1 AND +original.display_order < ${row}.display_order${originalVisible}))`
 
+// Agent v1.0.0 `sidecar_steer_text`: a steer row whose content holds the turn's prompt (its marker only in the
+// `api_content` sidecar) is its own message, keyed on that sidecar; every other row has no key (TAL-2947). The marker's
+// lead is ASCII, so it reads the same in a JSON-encoded parts list.
+const STEER_MARKER_LEAD = '[OUT-OF-BAND USER MESSAGE'
+const sidecarSteerSql = (available: Set<string>, row: string): string => available.has('display_kind') && available.has('api_content')
+  ? `(CASE WHEN ${row}.role = 'user' AND ${row}.display_kind = 'steer' AND instr(COALESCE(${row}.content, ''), '${STEER_MARKER_LEAD}') = 0
+      AND instr(COALESCE(${row}.api_content, ''), '${STEER_MARKER_LEAD}') > 0 THEN ${row}.api_content END)` : 'NULL'
+
 /**
  * TAL-825: the Agent's `_display_rows_from_conn` on each segment, root to tip: one row per Agent-maintained `display_order`
  * group, its live copy first. Null when the schema predates the display index or a visible row is still unindexed (the
- * Agent backfills those on its next write; a read-only reader cannot).
+ * Agent backfills those on its next write; a read-only reader cannot). TAL-2947: a sidecar steer row never stands for
+ * another row of its group (Agent `display_copy_order_sql`); one an older build stored in its prompt's group shows as
+ * its own row after the prompt, until the Agent's next compaction re-keys it into a group of its own (last written by
+ * Agent v0.23.6).
  */
 function displayRows(db: DatabaseSync, available: Set<string>, selected: string[], chain: string[]): Dict[] | null {
   if (!['id', 'active', 'compacted', 'display_order', 'display_identity'].every((c) => available.has(c))) return null
@@ -1774,11 +1785,13 @@ function displayRows(db: DatabaseSync, available: Set<string>, selected: string[
   // Unqualified on purpose, as in the Agent: inside the correlated subquery it binds to `candidate`.
   const visible = hasMetadata ? displayVisibleSql('display_metadata') : ''
   const notACopy = (row: string): string => available.has('message_uid') ? notALaterToolCopySql(row, hasMetadata ? displayVisibleSql('original.display_metadata') : '') : ''
-  const page = db.prepare(`WITH page AS (SELECT display_order FROM messages WHERE session_id = ? AND ${DISPLAY_ACTIVE_SQL}${visible}${notACopy('messages')} GROUP BY display_order)
+  const steer = (row: string): string => sidecarSteerSql(available, row)
+  const steerLast = available.has('display_kind') ? `CASE WHEN candidate.display_kind = 'steer' THEN instr(COALESCE(candidate.content, ''), '${STEER_MARKER_LEAD}') = 0 ELSE 0 END, ` : ''
+  const page = db.prepare(`WITH page AS (SELECT display_order, ${steer('messages')} AS steer, MIN(id) AS first FROM messages WHERE session_id = ? AND ${DISPLAY_ACTIVE_SQL}${visible}${notACopy('messages')} GROUP BY display_order, steer)
     SELECT ${selected.map((c) => `chosen.${c}`).join(', ')}, chosen.session_id FROM page JOIN messages AS chosen ON chosen.id = (
-      SELECT candidate.id FROM messages AS candidate WHERE candidate.session_id = ? AND candidate.display_order = page.display_order
-        AND (candidate.active = 1 OR candidate.compacted = 1)${visible}${notACopy('candidate')} ORDER BY candidate.active DESC, candidate.id DESC LIMIT 1)
-    ORDER BY page.display_order ASC`)
+      SELECT candidate.id FROM messages AS candidate WHERE candidate.session_id = ? AND candidate.display_order = page.display_order AND ${steer('candidate')} IS page.steer
+        AND (candidate.active = 1 OR candidate.compacted = 1)${visible}${notACopy('candidate')} ORDER BY ${steerLast}candidate.active DESC, candidate.id DESC LIMIT 1)
+    ORDER BY page.display_order ASC, page.first ASC`)
   return chain.flatMap((segment) => page.all(segment, segment) as Dict[])
 }
 
@@ -1946,7 +1959,9 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
       const sameCall = available.has('tool_call_id') ? " AND COALESCE(a.tool_call_id, '') = COALESCE(m.tool_call_id, '')" : ''
       const vouched = [available.has('compacted') ? 'a.compacted = 1' : '', available.has('tool_call_id') ? 'm.tool_call_id IS NOT NULL' : '', 'a.content = m.content'].filter(Boolean).join(' OR ')
       const twinUid = available.has('message_uid') ? 'a.message_uid' : 'NULL'
-      const pairs = db.prepare(`SELECT m.id AS id, a.id AS twin, ${twinUid} AS twin_uid, CASE WHEN ${vouched} THEN 1 ELSE 0 END AS vouched, CASE WHEN m.role = 'user' THEN m.content END AS copy, CASE WHEN m.role = 'user' THEN a.content END AS original FROM messages m JOIN messages a ON a.session_id = m.session_id AND a.role = m.role AND a.timestamp = m.timestamp AND a.id < m.id${sameCall} WHERE m.session_id IN (${chain.map(() => '?').join(', ')}) AND (m.active IS NULL OR m.active != 0) AND (${vouched} OR m.role = 'user')${opts.afterId === undefined ? '' : ' AND m.id > ?'} ORDER BY a.id`).all(...chain, ...rangeArgs) as Dict[]
+      // TAL-2947: a sidecar steer row shares its prompt's role, content and timestamp; it copies only its own steer.
+      const sameSteer = ` AND ${sidecarSteerSql(available, 'a')} IS ${sidecarSteerSql(available, 'm')}`
+      const pairs = db.prepare(`SELECT m.id AS id, a.id AS twin, ${twinUid} AS twin_uid, CASE WHEN ${vouched} THEN 1 ELSE 0 END AS vouched, CASE WHEN m.role = 'user' THEN m.content END AS copy, CASE WHEN m.role = 'user' THEN a.content END AS original FROM messages m JOIN messages a ON a.session_id = m.session_id AND a.role = m.role AND a.timestamp = m.timestamp AND a.id < m.id${sameCall}${sameSteer} WHERE m.session_id IN (${chain.map(() => '?').join(', ')}) AND (m.active IS NULL OR m.active != 0) AND (${vouched} OR m.role = 'user')${opts.afterId === undefined ? '' : ' AND m.id > ?'} ORDER BY a.id`).all(...chain, ...rangeArgs) as Dict[]
       const carriedPrompt = (pair: Dict): boolean => str(pair.copy).trim() === '' || userPromptText(str(pair.copy)) === userPromptText(str(pair.original))
       for (const pair of pairs) if (!twinOf.has(pair.id) && (pair.vouched === 1 || carriedPrompt(pair))) twinOf.set(pair.id, pair)
     }
