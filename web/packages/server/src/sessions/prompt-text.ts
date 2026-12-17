@@ -17,7 +17,8 @@ export function stripAttachedFilesMarker(text: string): string {
 // The Agent's image notes (`split_image_notes` in its `agent/image_routing.py`): text-mode descriptions before the typed
 // text, one per photo, each naming its file as `image_url: <path>]`; or the native form's trailing hints, one
 // `[Image attached at: <absolute path>]` line per photo, here followed by the `[screenshot]` lines its store saves.
-const IMAGE_NOTE_RE = /^\[The user (?:sent|attached) an image[\s\S]*?image_url: ([^\n]+?)(?: ~)?\](?:\n\n|$)/
+const IMAGE_NOTE_HEADS = ['[The user sent an image', '[The user attached an image']
+const IMAGE_URL_KEY = 'image_url: '
 const IMAGE_HINT_RE = /^\[Image attached(?: at)?: ((?:\/|[A-Za-z]:[\\/])[^\n]*)\]$/
 const DEFAULT_IMAGE_CAPTIONS = new Set(['What do you see in this image?', "What's in this attachment?"])
 
@@ -28,12 +29,12 @@ const DEFAULT_IMAGE_CAPTIONS = new Set(['What do you see in this image?', "What'
  */
 export function splitImageNotes(text: string): { text: string; paths: string[] } {
   const paths: string[] = []
-  let rest = text
-  for (let note = IMAGE_NOTE_RE.exec(rest); note; note = IMAGE_NOTE_RE.exec(rest)) {
-    paths.push(note[1]!.trim())
-    rest = rest.slice(note[0].length)
+  let at = 0
+  for (let note = imageNoteAt(text, at); note; note = imageNoteAt(text, at)) {
+    paths.push(note.path)
+    at = note.end
   }
-  if (paths.length) return { text: rest, paths }
+  if (paths.length) return { text: text.slice(at), paths }
   const gap = text.lastIndexOf('\n\n')
   if (gap < 0) return { text, paths }
   const lines = text.slice(gap + 2).trim().split('\n')
@@ -42,6 +43,29 @@ export function splitImageNotes(text: string): { text: string; paths: string[] }
   if (!count || lines.slice(count).some((line) => line !== '[screenshot]')) return { text, paths }
   const caption = text.slice(0, gap)
   return { text: DEFAULT_IMAGE_CAPTIONS.has(caption.trim()) ? '' : caption, paths: lines.slice(0, count).map((line) => IMAGE_HINT_RE.exec(line)![1]!) }
+}
+
+/**
+ * The text-mode note starting at `start`: its path and where the text after it begins. The note ends on the first line
+ * holding `image_url: <path>]` (or `<path> ~]`) that is followed by a blank line or the end. A scan, not a regex: a lazy
+ * pattern backtracks over every `image_url: ` on a line that never closes, which a crafted prompt makes quadratic.
+ */
+function imageNoteAt(text: string, start: number): { path: string; end: number } | null {
+  const head = IMAGE_NOTE_HEADS.find((h) => text.startsWith(h, start))
+  if (!head) return null
+  for (let from = start + head.length; ;) {
+    const key = text.indexOf(IMAGE_URL_KEY, from)
+    if (key < 0) return null
+    const newline = text.indexOf('\n', key)
+    const lineEnd = newline < 0 ? text.length : newline
+    const body = text.slice(key + IMAGE_URL_KEY.length, lineEnd - 1)
+    if (body && text[lineEnd - 1] === ']' && (newline < 0 || text.startsWith('\n\n', newline))) {
+      const path = body.length > 2 && body.endsWith(' ~') ? body.slice(0, -2) : body
+      return { path: path.trim(), end: newline < 0 ? lineEnd : newline + 2 }
+    }
+    if (newline < 0) return null
+    from = newline + 1
+  }
 }
 
 /** A user prompt's typed text for titles and measures: without the Agent's image notes and the attached-files line. */
