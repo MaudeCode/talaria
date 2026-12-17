@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Replies in a chat started from the Hermes CLI or TUI now use Talaria's formatting and show files as attachments when you answer from Talaria Web, on Hermes Agent 1.0.5 or later.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
