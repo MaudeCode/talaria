@@ -192,3 +192,40 @@ assert "ROOT_WRITTEN_KEY=root-value" in (Path(os.environ["HERMES_HOME"]) / ".env
 """
     result = subprocess.run([AGENT_PYTHON, "-c", script, str(AGENT_DIR)], env=isolated_env(hermes_home), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# The Agent's own dotenv reader on ``.env``: what every Agent load sees.
+PARSED_ENV = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from hermes_cli.dotenv_parser import parse_dotenv_file
+from pathlib import Path
+print(json.dumps(dict(parse_dotenv_file(Path(sys.argv[2])))))
+"""
+
+
+def parsed_env(home: pathlib.Path) -> dict:
+    import json
+
+    result = subprocess.run([AGENT_PYTHON, "-c", PARSED_ENV, str(AGENT_DIR), str(home / ".env")], env=isolated_env(home), capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(result.stdout)
+
+
+@requires_agent
+def test_env_write_clears_and_rotates_whole_dotenv_assignments(handshaken: SidecarProcess, hermes_home: pathlib.Path) -> None:
+    # A single-quoted name and quoted values over several lines are one assignment each to dotenv (TAL-2794).
+    path = hermes_home / ".env"
+    path.write_text("# keep me\nA=1\n'QUOTED_KEY'=sk-quoted-old\nMULTI=\"multi-one\nmulti-old\"\n\n"
+                    "ROTATE=\"rotate-one\nrotate-old\"\nB=\"b-one\n  b-two\"\nROTATE=rotate-dup-old\n")
+    handshaken.result("config.env_write", {"profile_home": str(hermes_home),
+                                           "updates": {"QUOTED_KEY": None, "MULTI": None, "ROTATE": "sk-rotated"}})
+    assert path.read_text() == "# keep me\nA=1\n\nROTATE=sk-rotated\nB=\"b-one\n  b-two\"\n"
+    assert parsed_env(hermes_home) == {"A": "1", "ROTATE": "sk-rotated", "B": "b-one\n  b-two"}
+    assert path.stat().st_mode & 0o777 == 0o600
+    # An assignment dotenv cannot read is refused, not edited around: its bytes would outlive the clear.
+    malformed = b"B=\"b-one\n  b-two\"\nBROKEN=\"unterminated\nleft-over\n"
+    path.write_bytes(malformed)
+    message, _ = handshaken.call("config.env_write", {"profile_home": str(hermes_home), "updates": {"BROKEN": None}})
+    assert message["error"]["data"]["condition"] == "env_write_refused", message
+    assert path.read_bytes() == malformed
