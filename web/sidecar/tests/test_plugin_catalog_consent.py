@@ -54,7 +54,7 @@ def catalog(monkeypatch, tmp_path):
         _read_install_metadata=lambda: state['metadata'], _plugins_dir=lambda: state['home'] / 'plugins',
         _sanitize_plugin_name=lambda name, root: root / name)
     native = SimpleNamespace(raise_if_removed=removed, _refuse_unsupported_catalog_platform=lambda _: None, install_catalog_entry=transaction,
-        at_catalog_pin=lambda block, sha: sha in (block.get('sha'), block.get('pin')))
+        at_catalog_pin=lambda block, sha: sha in (block.get('sha'), block.get('pin')), stale_catalog_pin=lambda plugin_dir, entry: None)
     source = SimpleNamespace(load_catalog_live=lambda: state['entries'])
     monkeypatch.setattr(subject, '_agent', lambda: (source, pc, native))
     monkeypatch.setattr(subject, '_receipts', {})
