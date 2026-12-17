@@ -13,7 +13,7 @@ import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, stat, symlink, writ
 import { devNull, homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { expandHome, isWithin, resolvePathLikePython } from './paths.js'
-import { gitNotFound, usableGit, type GitHost } from './git-executable.js'
+import { gitNotFound, usableGitAsync, type GitHost } from './git-executable.js'
 import { decodeText, FileTooLargeError, isBinary, readFileUpToAsync, rmtreeAnchored, safeResolveWs, unlinkAnchored } from './fs.js'
 import { str } from '../util.js'
 import { diffHunks, hunkTotals } from '../text/diff.js'
@@ -214,10 +214,10 @@ function gitSubcommand(argv: string[]): string | undefined {
  * plus the `error` that prevented a normal run (`ETIMEDOUT` when the timeout killed it, `ENOENT` when no usable Git is on
  * PATH). Without `env` the child inherits the server's environment.
  */
-export function spawnGit(cwd: string, argv: string[], timeoutMs: number, env?: Record<string, string>, host?: GitHost): Promise<GitSpawn> {
-  const git = usableGit(env, cwd, host)
-  if (!git) return Promise.resolve({ status: null, stdout: '', stderr: '', error: gitNotFound() })
-  return new Promise((done) => {
+export async function spawnGit(cwd: string, argv: string[], timeoutMs: number, env?: Record<string, string>, host?: GitHost): Promise<GitSpawn> {
+  const git = await usableGitAsync(env, cwd, host)
+  if (!git) return { status: null, stdout: '', stderr: '', error: gitNotFound() }
+  return await new Promise((done) => {
     execFile(git, argv, { cwd, ...(env ? { env } : {}), encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
       if (!error) done({ status: 0, stdout, stderr })
       else if (typeof error.code === 'number') done({ status: error.code, stdout, stderr })

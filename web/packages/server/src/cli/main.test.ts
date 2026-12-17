@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import type { RuntimeDescribe } from '@maudecode/talaria-web-contracts'
 import type { AppDeps } from '../http/context.js'
@@ -39,10 +39,12 @@ vi.mock('node:child_process', async (original) => {
   const answers: Record<string, string> = { 'rev-parse': '', describe: 'web-v0.0.0-test', diff: '' }
   return { ...cp, execFileSync: (...args: Parameters<typeof cp.execFileSync>) => {
     const name = ['rev-parse', 'describe', 'diff-index', 'diff'].find((n) => args[1]?.includes(n)) ?? ''
-    const command = `${args[0]} ${name}`
+    // A Mac runs the Git `usableGit` resolved, by its full path (TAL-2793).
+    const file = basename(args[0])
+    const command = `${file} ${name}`
     trial.mark(`${command} started`)
     try {
-      if (args[0] !== 'git') return cp.execFileSync(...args)
+      if (file !== 'git') return cp.execFileSync(...args)
       if (name in answers && !args[1]?.includes('--binary')) return answers[name]!
       trial.unanswered.push(args[1]?.join(' ') ?? '')
       throw new Error(`unanswered git call: ${args[1]?.join(' ')}`)

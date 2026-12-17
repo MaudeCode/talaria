@@ -22,10 +22,10 @@ def _ships_git(developer: str) -> bool:
 
 
 def _xcode_select(env) -> str:
-    """``xcode-select -p``, held while the directory it named still ships Git and for 5 s while it does not, so
-    installing, moving or removing the tools takes effect promptly."""
+    """``xcode-select -p``, held for a minute, or 5 s while it names nothing, so installing or moving the tools takes
+    effect promptly."""
     global _selected
-    if _selected and time.monotonic() < _selected[1] and (_selected[1] != float("inf") or _ships_git(_selected[0])):
+    if _selected and time.monotonic() < _selected[1]:
         return _selected[0]
     try:
         found = subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
@@ -33,7 +33,7 @@ def _xcode_select(env) -> str:
         developer = found.stdout.strip() if found.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         developer = ""
-    _selected = (developer, float("inf") if developer and _ships_git(developer) else time.monotonic() + 5)
+    _selected = (developer, time.monotonic() + (60 if developer else 5))
     return developer
 
 
