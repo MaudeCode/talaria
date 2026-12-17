@@ -310,6 +310,7 @@
 	"cron_run_now_refused_disabled": "Aus. Zum Ausführen fortsetzen.",
 	"cron_run_now_refused_paused": "Pausiert. Zum Ausführen fortsetzen.",
 	"cron_run_now_refused_terminal": "Beendet. Keine Ausführungen mehr.",
+	"cron_save_paused": "Pausiert speichern",
 	"cron_schedule_conj_at": "at",
 	"cron_schedule_conj_at_minute": "at minute",
 	"cron_schedule_conj_on": "on",

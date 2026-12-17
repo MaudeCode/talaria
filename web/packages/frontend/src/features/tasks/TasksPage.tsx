@@ -30,7 +30,7 @@ import { resetTime } from '../../i18n/units'
 import { showToast } from '../toast/toast'
 import { showErrorToast } from '../toast/errorToast'
 import { cn } from '../../ui/cn'
-import { contextFromList, cronResource, jobId, runningIds, usageStrip } from './cronJob'
+import { contextFromList, cronResource, jobId, pausedJobFields, runningIds, usageStrip } from './cronJob'
 import { Markdown } from '../chat/render/Markdown'
 import { runNowRefusal, statusLabel } from './automationStatus'
 import { usePromptQueues, queueSelection } from './PromptQueue'
@@ -51,7 +51,7 @@ function cronEffect(action: CronWrite): ResourceEffect {
   if (action === 'delete') return { remove: true }
   if (action === 'stop') return { fields: { stopping: true, shown_state: 'stopping', can_stop: false } }
   return { fields: action === 'pause'
-    ? { derived_state: 'paused', shown_state: 'paused', resumable: true, can_run_now: false, run_now_refusal: 'paused' }
+    ? pausedJobFields
     : { derived_state: 'active', shown_state: 'active', resumable: false, needs_attention: false, paused_reason: null, can_run_now: true, run_now_refusal: null } }
 }
 interface Editor { mode: EditorMode; job: CronJob | null; execution: string | undefined }

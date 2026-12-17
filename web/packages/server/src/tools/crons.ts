@@ -667,6 +667,7 @@ export class CronService {
     if (body.toast_notifications === false) job.toast_notifications = false
     if (body.notify_on_success === false) job.notify_on_success = false
     if (body.notify_on_failure === false) job.notify_on_failure = false
+    if (body.paused === true) job.paused = true
     job.owner_profile = active
     refuseScriptOnlyMonitor(job)
     await this.requireOwnerFields(body, job)

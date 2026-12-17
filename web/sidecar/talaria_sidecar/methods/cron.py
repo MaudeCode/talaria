@@ -50,7 +50,7 @@ _UPDATE_FIELDS = frozenset({
 })
 _CREATE_FIELDS = frozenset({
     "prompt", "schedule", "name", "deliver", "skills", "model", "provider", "repeat", "profile", "toast_notifications",
-    "notify_on_success", "notify_on_failure", "owner_profile", "monitor", "continuity", *_PASSTHROUGH_FIELDS, *_SCHEDULE_POLICY_FIELDS,
+    "notify_on_success", "notify_on_failure", "owner_profile", "monitor", "continuity", "paused", *_PASSTHROUGH_FIELDS, *_SCHEDULE_POLICY_FIELDS,
 })
 _RUNNING: dict[str, float] = {}
 _RUNNING_LOCK = threading.Lock()
@@ -900,6 +900,11 @@ def register(registry) -> None:
         kwargs = _field_updates(body)
         if body.get("repeat") is not None:
             kwargs["repeat"] = body["repeat"]
+        # TAL-3241: Save paused. create_job stores the pause in its first write, so the scheduler never sees it active.
+        if "paused" in body:
+            if not isinstance(body["paused"], bool):
+                raise InvalidParams("paused must be true or false")
+            kwargs["paused"] = body["paused"]
         post: dict = {}
         if body.get("profile"):
             post["profile"] = str(body["profile"]).strip()

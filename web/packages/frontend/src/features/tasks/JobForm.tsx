@@ -9,7 +9,8 @@ import type { CronBlueprint } from '@maudecode/talaria-web-contracts'
 import { getStreamContext } from '../../stream/connection'
 import type { CronJob } from '@maudecode/talaria-web-contracts'
 import { HubPage } from '../../shell/AppShell'
-import { Button } from '../../ui/Button'
+import { Pause } from 'lucide-react'
+import { Button, IconButton } from '../../ui/Button'
 import { Switch, FieldRow, TextInput } from '../../ui/Field'
 import { Select } from '../../ui/Select'
 import { ErrorState, LoadingState } from '../../ui/States'
@@ -19,7 +20,7 @@ import { isApiError } from '../../schemas/common'
 import { cn } from '../../ui/cn'
 import { useBootstrap } from '../../app/bootstrap'
 import { useModelsQuery, useProfilesQuery } from '../../app/queries'
-import { contextFromList, cronResource, jobId } from './cronJob'
+import { contextFromList, cronResource, jobId, pausedJobFields } from './cronJob'
 import { newResource, useResourceMutation } from '../sessions/useResourceMutation'
 import { catalogEntryById } from '../../lib/modelEntry'
 import { catalogModelOptgroups } from '../../lib/modelOptgroups'
@@ -37,7 +38,7 @@ interface FormValues {
   timezone: string; catch_up: string; grace_minutes: string; wrap_response: string
 }
 
-interface JobWrite { resource: string; body: Record<string, unknown>; shown: Record<string, unknown> }
+interface JobWrite { resource: string; body: Record<string, unknown>; shown: Record<string, unknown>; paused?: boolean }
 const cronReads = () => [keys.crons.list(false), keys.crons.list(true), keys.crons.status, keys.updateNotifications]
 // docs/scheduled-jobs.md: the server refuses a script-only job with a monitor; the toast names it in the user's language.
 const showError = (e: unknown) => { if (isApiError(e) && e.code === 'cron_monitor_no_agent') showToast(m.cron_monitor_no_agent_conflict(), 4000, 'error'); else showErrorToast(e) }
@@ -53,7 +54,7 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, reasoningEffor
   })
   const create = useResourceMutation({
     resource: ({ resource }: JobWrite) => resource, queryKey: keys.crons.all, readKeys: cronReads, exclusive: true,
-    effect: ({ resource, shown }) => ({ fields: { ...shown, id: resource, derived_state: 'active', shown_state: 'active', resumable: false } }),
+    effect: ({ resource, shown, paused }) => ({ fields: { ...shown, id: resource, ...(paused ? pausedJobFields : { derived_state: 'active', shown_state: 'active', resumable: false }) } }),
     mutationFn: ({ body }) => api.cronAction('create', body),
     onSuccess: (res) => { showToast(m.cron_job_created()); onCreated(res.job ? jobId(res.job) : res.job_id) },
     onError: showError,
@@ -108,7 +109,9 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, reasoningEffor
       grace_minutes: job?.grace_minutes == null ? '' : String(job.grace_minutes),
       wrap_response: job?.wrap_response == null ? '' : String(job.wrap_response),
     } satisfies FormValues,
-    onSubmit: ({ value }) => {
+    // TAL-3241: Save paused submits with `paused`, so the server stores the new task paused before it can fire.
+    onSubmitMeta: { paused: false },
+    onSubmit: ({ value, meta }) => {
       setError(null)
       const v = { ...value, name: value.name.trim(), schedule: value.schedule.trim(), prompt: value.prompt.trim(), script: value.script.trim(), monitor: value.monitor.trim(), repeat: value.repeat.trim() }
       if (!v.schedule) { setError(m.cron_schedule_required_example()); return }
@@ -155,7 +158,8 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, reasoningEffor
         if (v.reasoning_effort) body.reasoning_effort = v.reasoning_effort
         if (v.repeat) body.repeat = Number(v.repeat)
         if (model) { body.model = model; body.provider = provider }
-        create.mutate({ resource: newResource('cron'), body, shown })
+        if (meta.paused) body.paused = true
+        create.mutate({ resource: newResource('cron'), body, shown, paused: meta.paused })
         onSubmitted()
       }
     },
@@ -183,11 +187,13 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, reasoningEffor
   const platforms = (delivery.data?.platforms ?? []) as { value?: string; label?: string }[]
   const textarea = 'w-full rounded-md border border-border bg-input px-3 py-2 text-sm text-text'
   const group = 'flex flex-col divide-y divide-border-subtle'
+  // TAL-3241: a new task can be stored paused, so it cannot fire before the user resumes it.
+  const savePaused = !isEdit && <IconButton variant="default" label={m.cron_save_paused()} disabled={choosingBlueprint} onClick={() => { void form.handleSubmit({ paused: true }) }}><Pause aria-hidden="true" /></IconButton>
   return (
     <HubPage
       title={title}
       id="taskEditor"
-      actions={<><Button onClick={onCancel}>{m.cancel()}</Button><Button variant="primary" type="submit" form={FORM_ID} disabled={choosingBlueprint}>{m.save()}</Button></>}
+      actions={<><Button onClick={onCancel}>{m.cancel()}</Button>{savePaused}<Button variant="primary" type="submit" form={FORM_ID} disabled={choosingBlueprint}>{m.save()}</Button></>}
     >
       <form id={FORM_ID} onSubmit={(e) => { e.preventDefault(); if (choosingBlueprint) { if (blueprint && !fillBlueprint.isPending) fillBlueprint.mutate() } else void form.handleSubmit() }} className="mx-auto max-w-2xl" aria-label={title}>
         {mode === 'create' && (choosingBlueprint || (blueprints.data?.blueprints.length ?? 0) > 0) && (
@@ -333,6 +339,7 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, reasoningEffor
           {error && <div role="alert" className="mt-4 text-sm text-error">{error}</div>}
           <div className="mt-6 flex justify-end gap-2">
             <Button onClick={onCancel}>{m.cancel()}</Button>
+            {savePaused}
             <Button variant="primary" type="submit">{m.save()}</Button>
           </div>
         </fieldset>

@@ -9,6 +9,9 @@ export function jobId(job: CronJob): string {
   return job.id ?? job.job_id ?? ''
 }
 
+/** A paused job's state fields, shown from a pause or a Save paused create until the server's next read. */
+export const pausedJobFields = { derived_state: 'paused', shown_state: 'paused', resumable: true, can_run_now: false, run_now_refusal: 'paused' } as const
+
 /** One write owner per job; server/profile replacement is fenced by the shared connection context. */
 export const cronResource = (job: CronJob) => JSON.stringify(['cron', job.owner_profile ?? job.profile ?? '', jobId(job)])
 

@@ -333,6 +333,7 @@
 	"cron_run_now_refused_disabled": "Kapalı. Şimdi çalıştırmak için sürdürün.",
 	"cron_run_now_refused_paused": "Duraklatıldı. Şimdi çalıştırmak için sürdürün.",
 	"cron_run_now_refused_terminal": "Bitti. Kalan çalıştırma yok.",
+	"cron_save_paused": "Duraklatılmış kaydet",
 	"cron_schedule_conj_at": "at",
 	"cron_schedule_conj_at_minute": "at minute",
 	"cron_schedule_conj_on": "on",

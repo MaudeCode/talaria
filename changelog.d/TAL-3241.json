@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Talaria Web can save a new scheduled task paused, so it never runs before you resume it.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announcement": {
+        "title": "Save tasks paused",
+        "description": "Create a scheduled task without letting it run, then resume it when it is ready.",
+        "icon": "automation"
+      }
+    }
+  ]
+}

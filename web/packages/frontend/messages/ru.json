@@ -352,6 +352,7 @@
 	"cron_run_now_refused_disabled": "Выключено. Возобновите, чтобы запустить.",
 	"cron_run_now_refused_paused": "Приостановлено. Возобновите, чтобы запустить.",
 	"cron_run_now_refused_terminal": "Завершено. Запусков больше нет.",
+	"cron_save_paused": "Сохранить на паузе",
 	"cron_schedule_conj_at": "в",
 	"cron_schedule_conj_at_minute": "на минуте",
 	"cron_schedule_conj_on": "в",

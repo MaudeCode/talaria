@@ -21,7 +21,8 @@ const cronFields = (keys: readonly string[]) => z.strictObject(Object.fromEntrie
   notify_on_failure: z.boolean().optional(),
 })
 const CRON_FIELDS = ['name', 'prompt', 'schedule', 'deliver', 'skills', 'model', 'provider', 'profile', 'toast_notifications', 'monitor', 'continuity', 'script', 'no_agent', 'context_from', 'reasoning_effort', 'timezone', 'catch_up', 'grace_minutes', 'wrap_response'] as const
-export const CronCreateInputSchema = cronFields([...CRON_FIELDS, 'repeat'])
+/** TAL-3241: `paused: true` stores the task paused in its first write, so it cannot fire before the user resumes it. */
+export const CronCreateInputSchema = cronFields([...CRON_FIELDS, 'repeat']).extend({ paused: z.boolean().optional() })
 /** The Agent dashboard's editable set (`_DASHBOARD_UPDATABLE_FIELDS`) without `repeat`, which a task keeps from its create. */
 export const CronUpdateInputSchema = cronFields([...CRON_FIELDS, 'job_id', 'failure_deliver', 'skill', 'enabled', 'base_url', 'pinned', 'monitor_script', 'monitor_url', 'interpreter', 'enabled_toolsets', 'attach_to_session', 'workdir'])
 // The Agent move table a task arrives with stays on the server; clients get `available_actions` (TAL-796).
