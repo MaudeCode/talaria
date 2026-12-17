@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { CRON_REASONING_EFFORT_OPTIONS, CronRunNowRefusalSchema, stripToolCallXml } from '@maudecode/talaria-web-contracts'
 import type { CronRecentCompletion, CronContextSources, CronDerivedState, CronJob, CronStoreHealth, GroupCatalog, SidecarMethodName, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
 import type { SidecarLike } from '../sidecar/client.js'
-import { parseProviderQualifiedModel, type Dict } from '../config/agent-config.js'
+import { parseProviderQualifiedModel, pickerEfforts, type Dict } from '../config/agent-config.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SidecarError } from '../sidecar/client.js'
 import { stateDbSessionReadAsync } from '../sessions/state-db.js'
@@ -109,6 +109,8 @@ export function jobForApi(job: Dict, running = false): Dict {
   // TAL-2634: the sidecar reports whether the Agent reads a task's own wrapping; a stored null or an unread key is no override.
   payload.wrap_response_supported = job.wrap_response_supported === true
   payload.wrap_response = payload.wrap_response_supported && typeof job.wrap_response === 'boolean' ? job.wrap_response : null
+  // TAL-3247: server-owned effort choices for this job, including any unlisted saved effort.
+  payload.reasoning_effort_options = pickerEfforts([...CRON_REASONING_EFFORT_OPTIONS], str(job.reasoning_effort).trim() || null)
   Object.assign(payload, scheduleText(job))
   // TAL-2479: the status a row shows, with a live run or a stop on its way over the stored state.
   payload.shown_state = payload.stopping ? 'stopping' : payload.running ? 'running' : state

@@ -176499,6 +176499,12 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "reasoning_effort_options": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
@@ -177541,6 +177547,12 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "reasoning_effort_options": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -178491,6 +178503,12 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "reasoning_effort_options": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -179179,6 +179197,12 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "reasoning_effort_options": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -179832,6 +179856,12 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "reasoning_effort_options": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -180486,6 +180516,12 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "reasoning_effort_options": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -181154,6 +181190,12 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "reasoning_effort_options": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -181812,6 +181854,12 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "reasoning_effort_options": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [

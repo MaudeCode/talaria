@@ -49,6 +49,7 @@ describe('per-job schedule policy (TAL-1820)', () => {
     const listed = await service.list('default', 'none')
     expect(listed.wrap_response_supported).toBe(true)
     expect(listed.reasoning_effort_options).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
+    expect(jobForApi({ ...recurring, reasoning_effort: 'custom-future' }).reasoning_effort_options).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent', 'custom-future'])
   })
 
   it('keeps the wrap capability on the raw record pause answers with (TAL-2634)', async () => {

@@ -179,8 +179,7 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, reasoningEffor
     },
   })
   const title = isEdit ? m.cron_edit_job() : mode === 'duplicate' ? m.cron_duplicate_job() : m.cron_new_job()
-  const baseEfforts = reasoningEffortOptions ?? []
-  const effortOptions = job?.reasoning_effort && !baseEfforts.includes(job.reasoning_effort) ? [...baseEfforts, job.reasoning_effort] : baseEfforts
+  const effortOptions = job?.reasoning_effort_options ?? reasoningEffortOptions ?? []
   const platforms = (delivery.data?.platforms ?? []) as { value?: string; label?: string }[]
   const textarea = 'w-full rounded-md border border-border bg-input px-3 py-2 text-sm text-text'
   const group = 'flex flex-col divide-y divide-border-subtle'

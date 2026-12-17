@@ -120,7 +120,18 @@
         "catch_up": null,
         "grace_minutes": null,
         "wrap_response_supported": false,
-        "wrap_response": null
+        "wrap_response": null,
+        "reasoning_effort_options": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra",
+          "persistent"
+        ]
       },
       {
         "read_only": false,
@@ -172,7 +183,18 @@
         "catch_up": null,
         "grace_minutes": null,
         "wrap_response_supported": false,
-        "wrap_response": null
+        "wrap_response": null,
+        "reasoning_effort_options": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra",
+          "persistent"
+        ]
       }
     ],
     "ordered": true,
@@ -181,6 +203,17 @@
     "other_profile_count": 0,
     "unwritable_stores": [],
     "wrap_response_supported": false,
-    "notification_controls_supported": true
+    "notification_controls_supported": true,
+    "reasoning_effort_options": [
+      "none",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra",
+      "persistent"
+    ]
   }
 }

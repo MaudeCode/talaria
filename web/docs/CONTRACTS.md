@@ -290,9 +290,11 @@ profile, owner, and auxiliary reasoning writes accept `persistent` only where
 the route's `supported_efforts` include it and otherwise answer 400 with the
 Agent's `persistent_rejection` text (or an equivalent server fallback on older
 Agents); a saved `persistent` on an incapable route resolves to `''` (provider
-default). `GET /api/crons` exposes server-owned `reasoning_effort_options` for
-the scheduled-task editor (absent on older servers). Shared example:
-`contracts/fixtures/reasoning-scope.json`.
+default). `GET /api/crons` and each job view expose server-owned
+`reasoning_effort_options` for the scheduled-task editor (absent on older
+servers; per-job options include any unlisted saved effort via `pickerEfforts`).
+Shared examples: `contracts/fixtures/reasoning-scope.json` and
+`contracts/fixtures/cron-jobs.json`.
 
 ## PR checklist
 

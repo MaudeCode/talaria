@@ -49,7 +49,7 @@ function Workbench() {
 
 function cronList(jobs: CronJob[], unwritable_stores: CronStoreHealth[] = []): Awaited<ReturnType<typeof api.fetchCrons>> {
   // One Agent serves every store, so the list reports what its jobs report.
-  return { jobs, active_profile: 'work', all_profiles: false, other_profile_count: 0, unwritable_stores, wrap_response_supported: jobs.some((job) => job.wrap_response_supported) }
+  return { jobs, active_profile: 'work', all_profiles: false, other_profile_count: 0, unwritable_stores, wrap_response_supported: jobs.some((job) => job.wrap_response_supported), reasoning_effort_options: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] }
 }
 
 let qc: QueryClient

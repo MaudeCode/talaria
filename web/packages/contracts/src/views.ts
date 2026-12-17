@@ -2460,6 +2460,8 @@ export const CronJobViewSchema = z.looseObject({
   timezone: z.string().nullable(), catch_up: z.boolean().nullable(), grace_minutes: z.number().nullable(),
   /** Server-normalized (TAL-2634): whether the installed Agent reads a task's own output wrapping (0.23.2 and later), and the task's override: true wraps delivered output in the task header and footer, false delivers it as written, null follows the profile's `cron.wrap_response`. Always null where unsupported; clients offer the control only when supported. */
   wrap_response_supported: z.boolean(), wrap_response: z.boolean().nullable(),
+  /** TAL-3247: server-computed reasoning effort choices for editing this task, including any unlisted saved effort via `pickerEfforts`. Absent on older servers. */
+  reasoning_effort_options: z.array(z.string()).optional(),
 })
 export type CronJob = z.infer<typeof CronJobViewSchema>
 /** TAL-810: a listed profile's cron store whose writes fail (full disk, read-only mount, permissions), so its scheduler skips every run. `error` and `fix` are the Agent's text; `since` is the last write that landed (epoch seconds), null when unknown. */
