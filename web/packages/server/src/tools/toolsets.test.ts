@@ -54,6 +54,8 @@ it('searches and orders the rows for the menu, and reports the profile defaults 
       [['file', 'web'], 'browser', { browser: false }],
       // TAL-2282: a chosen toolset that is unavailable now can still be dropped.
       [['file', 'browser'], 'browser', { browser: true }],
+      // TAL-3183: a selected toolset with no switch, such as the Agent's unlisted `context_engine`, keeps no row on.
+      [['file', 'context_engine'], 'file', { file: false }],
     ] as const) {
       expect((await read({ toolsets, q })).canDeselect).toEqual(expected)
     }

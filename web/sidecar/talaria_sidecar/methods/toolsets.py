@@ -17,6 +17,13 @@ def disabled_toolsets(cfg: dict | None = None) -> list[str]:
     return [name.strip() for name in parse_config_string_list(section.get('disabled_toolsets')) if name.strip()]
 
 
+def unlisted_toolsets() -> frozenset[str]:
+    """The Agent's toolsets no switch offers (``context_engine`` comes with a plugin engine); none before Agent v1.0.3."""
+    from ..runtime import agent_module
+
+    return getattr(agent_module("tools.toolsets", "toolsets"), "UNLISTED_TOOLSETS", frozenset())
+
+
 def catalog(override) -> dict:
     from hermes_cli import tools_config
     from hermes_cli.plugins import discover_plugins
@@ -25,7 +32,7 @@ def catalog(override) -> dict:
 
     toolsets = agent_module("tools.toolsets", "toolsets")
     get_all_toolsets, resolve_toolset = toolsets.get_all_toolsets, toolsets.resolve_toolset
-    from .chat import _profile_toolsets
+    from .chat import _profile_toolsets, _turn_toolsets
     from .commands import discover_profile_mcp_tools
 
     discover_plugins()
@@ -34,13 +41,14 @@ def catalog(override) -> dict:
     disabled = disabled_toolsets()
     effective_disabled = toolsets.session_disabled_toolsets(disabled, "webui")
     defaults = _profile_toolsets()
-    selected = defaults if override is None else list(dict.fromkeys(override))
+    # The toolsets the turn runs with, which the server's delegation check reads (TAL-1165).
+    selected = defaults if override is None else _turn_toolsets(list(dict.fromkeys(override)))
     # Resolve once through the same Agent filter used at execution, before deferred-tool assembly.
     tools = {item['function']['name'] for item in get_tool_definitions(
         enabled_toolsets=list(definitions), disabled_toolsets=effective_disabled,
         quiet_mode=True, skip_tool_search_assembly=True,
     )}
-    names = set(definitions) | set(selected)
+    names = (set(definitions) | set(selected)) - unlisted_toolsets()
     # The configured entries only: platform gating is not a setting the operator can repair.
     stripped = tools_config.toolsets_partially_stripped({'agent': {'disabled_toolsets': disabled}}, names)
     rows = []

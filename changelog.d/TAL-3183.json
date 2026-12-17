@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A chat's own toolset choice in Talaria Web keeps the tools of the profile's context engine plugin, and the chat's toolset list no longer offers the context engine and Discord toolsets as switches.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

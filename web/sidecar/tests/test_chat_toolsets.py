@@ -1,5 +1,6 @@
 """``chat.start`` without a session override builds the Agent with the profile's ``platform_toolsets.cli``, resolved by
-the pinned Agent's own ``_get_platform_tools`` under the turn's profile home; an override still replaces it."""
+the pinned Agent's own ``_get_platform_tools`` under the turn's profile home; an override still replaces it, keeping the
+defaults' unlisted toolsets (TAL-3183)."""
 
 from __future__ import annotations
 
@@ -36,7 +37,7 @@ class Ctx:
 chat._agent_class = lambda: FakeAgent
 chat._resolve_runtime = lambda provider, model: {"model": "m", "provider": "p"}
 root = Path(os.environ["HERMES_HOME"])
-cases = [("custom", None), ("plain", None), ("legacy", None), ("custom", ["memory"])]
+cases = [("custom", None), ("plain", None), ("legacy", None), ("custom", ["memory"]), ("engine", ["memory"])]
 for i, (profile, override) in enumerate(cases):
     home = root if profile == "custom" else root / "profiles" / profile
     params = {"profile_home": str(home), "session_id": f"s{i}", "stream_id": f"st{i}", "user_message": "hi", "model": "m", "model_provider": "p", "enabled_toolsets": override}
@@ -55,10 +56,12 @@ def test_turn_toolsets_follow_the_profile_config_unless_overridden(tmp_path) -> 
     (root / "profiles" / "plain").mkdir(parents=True)
     (root / "profiles" / "legacy").mkdir(parents=True)
     (root / "profiles" / "legacy" / "config.yaml").write_text("platform_toolsets:\n  cli: [hermes]\n")
+    (root / "profiles" / "engine").mkdir(parents=True)
+    (root / "profiles" / "engine" / "config.yaml").write_text("context:\n  engine: lcm\nplatform_toolsets:\n  cli: [file, memory]\n")
     env = isolated_env(root)
     run = subprocess.run([AGENT_PYTHON, "-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
-    (custom, plain, legacy, override), (_, plain_tools, legacy_tools, _) = json.loads(run.stdout.strip().splitlines()[-1])
+    (custom, plain, legacy, override, engine), (_, plain_tools, legacy_tools, _, _) = json.loads(run.stdout.strip().splitlines()[-1])
     # The profile's saved CLI list, nothing it omitted.
     assert isinstance(custom, list) and {"web", "file", "memory"} <= set(custom), custom
     assert "terminal" not in custom and "browser" not in custom, custom
@@ -67,8 +70,10 @@ def test_turn_toolsets_follow_the_profile_config_unless_overridden(tmp_path) -> 
     assert not {"homeassistant", "discord_admin", "kanban", "spotify"} & set(plain), plain
     # The legacy ``hermes`` name is never passed through and still grants every tool of the CLI default.
     assert isinstance(legacy, list) and "hermes" not in legacy and set(plain_tools) <= set(legacy_tools), legacy
-    # A session-level override replaces the profile default.
+    # A session-level override replaces the profile default, and gains no unlisted toolset the default lacks.
     assert override == ["memory"]
+    # TAL-3183: no switch offers ``context_engine``, so an override keeps the plugin engine's tools the default carries.
+    assert engine == ["memory", "context_engine"], engine
 
 
 POLICY_PROBE = r'''
@@ -168,6 +173,20 @@ def test_catalog_reports_profile_policy_and_preserves_unknown_selection(handshak
     (named / 'config.yaml').write_text('platform_toolsets:\n  cli: [todo]\n')
     clean = handshaken.result('toolsets.catalog', {'profile_home': str(named), 'enabled_toolsets': None})
     assert next(r for r in clean['toolsets'] if r['name'] == 'todo')['available'] is True
+
+
+@requires_agent
+def test_catalog_offers_no_switch_for_the_agents_unlisted_toolsets(handshaken, hermes_home) -> None:
+    """TAL-3183: the Agent never offers ``UNLISTED_TOOLSETS`` as a switch, even while a plugin engine puts one in the defaults."""
+    (hermes_home / 'config.yaml').write_text('context:\n  engine: lcm\nplatform_toolsets:\n  cli: [file]\n')
+    unlisted = {'context_engine', 'discord', 'discord_admin'}
+    for selection in (None, ['file', 'discord']):
+        result = handshaken.result('toolsets.catalog', {'profile_home': str(hermes_home), 'enabled_toolsets': selection})
+        assert not unlisted & {row['name'] for row in result['toolsets']}, selection
+        assert 'context_engine' in result['default_toolsets'] and 'file' in {row['name'] for row in result['toolsets']}
+    # The selection a turn runs with, which the server's delegation check reads (TAL-1165).
+    override = handshaken.result('toolsets.catalog', {'profile_home': str(hermes_home), 'enabled_toolsets': ['file']})
+    assert override['selected_toolsets'] == ['file', 'context_engine'], override['selected_toolsets']
 
 
 @requires_agent

@@ -847,7 +847,7 @@
     },
     "tests/test_chat_toolsets.py::test_turn_toolsets_follow_the_profile_config_unless_overridden": {
       "layer": "compatibility",
-      "reason": "chat.start must build the turn's Agent from platform_toolsets.cli through the supported Agent's own _get_platform_tools and resolve_toolset (empty list gives CLI defaults with default-off toolsets off, legacy hermes expands, an override replaces it); the fast tests fake that resolver. Probe on the Agent interpreter in a disposable home; no provider calls.",
+      "reason": "chat.start must build the turn's Agent from platform_toolsets.cli through the supported Agent's own _get_platform_tools and resolve_toolset (empty list gives CLI defaults with default-off toolsets off, legacy hermes expands, an override replaces it but keeps the defaults' UNLISTED_TOOLSETS such as a plugin engine's context_engine); the fast tests fake that resolver. Probe on the Agent interpreter in a disposable home; no provider calls.",
       "cases": [
         ""
       ]
@@ -862,6 +862,13 @@
     "tests/test_chat_toolsets.py::test_catalog_reports_profile_policy_and_preserves_unknown_selection": {
       "layer": "compatibility",
       "reason": "toolsets.catalog groups and explains each toolset from the supported Agent's toolset registry and config resolution, keeps an unknown selection, reports default_toolsets under an explicit selection (TAL-2144) and isolates named profiles. Real sidecar on disposable homes.",
+      "cases": [
+        ""
+      ]
+    },
+    "tests/test_chat_toolsets.py::test_catalog_offers_no_switch_for_the_agents_unlisted_toolsets": {
+      "layer": "compatibility",
+      "reason": "toolsets.catalog must leave out the supported Agent's tools.toolsets.UNLISTED_TOOLSETS while its own _get_platform_tools puts context_engine in a plugin-engine profile's defaults; only the real toolset registry and resolver show both. Sidecar process in a disposable home; no provider calls.",
       "cases": [
         ""
       ]
