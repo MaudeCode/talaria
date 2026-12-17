@@ -2684,6 +2684,15 @@
         "[-None]"
       ]
     },
+    "tests/test_stt_capability.py::test_capability_reports_the_provider_the_action_runs": {
+      "layer": "compatibility",
+      "reason": "TAL-3208: stt.capability must report the provider the installed Agent's _action_provider and auto_stt_provider resolve (Local Whisper still to install, the managed Nous route, an explicit pick) without installing; synthetic keys and stubbed passive probes on the Agent's interpreter, no network.",
+      "cases": [
+        "[unset-local]",
+        "[unset-nous]",
+        "[explicit-groq]"
+      ]
+    },
     "tests/test_stt_stream.py::test_capability_reports_streaming_only_when_enabled": {
       "layer": "compatibility",
       "reason": "A synthetic streaming STT plugin registered with the installed Agent must make stt.capability report streaming exactly while stt.streaming is on, through the release's streaming_available; real sidecar.",

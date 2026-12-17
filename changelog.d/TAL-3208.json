@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talaria Web's dictation capability names Nous as the speech-to-text provider for a profile signed in to Nous, instead of OpenAI.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
