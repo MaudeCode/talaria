@@ -1046,6 +1046,12 @@ describe('the outcome a collapsed tool row shows (TAL-2335)', () => {
     expect(outcome('terminal', { output: 'clean', exit_code: 0, error: null })).toBeUndefined()
   })
 
+  it('shows a call the Agent refused before running as failed with its reason, not as an exit', () => {
+    const error = 'workdir /x does not exist or is not accessible; the command did not run. Create it first or pass an existing directory.'
+    expect(outcome('terminal', { output: '', exit_code: 126, status: 'error', executed: false, error })).toEqual({ key: 'failed', tone: 'error', value: error })
+    expect(outcome('terminal', { output: 'permission denied', exit_code: 126, error: null })).toEqual({ key: 'exit', tone: 'error', count: 126 })
+  })
+
   it('says a search found nothing only when it did', () => {
     expect(outcome('search_files', { total_count: 0, matches: [] }, { pattern: 'TODO(auth)' })).toEqual({ key: 'no_matches', tone: 'neutral' })
     expect(outcome('search_files', { total_count: 1, matches: [{ path: 'a.ts', line: 1, content: 'TODO(auth)' }] })).toBeUndefined()
