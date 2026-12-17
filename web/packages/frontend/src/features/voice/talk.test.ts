@@ -54,7 +54,7 @@ function harness(timing: Partial<TalkTiming> = {}) {
       calls.push('bargeInMic')
       return { level: () => mic.input, take: mic.take, close: mic.close }
     },
-    stopTurn: (sessionId) => calls.push(`stopTurn:${sessionId}`),
+    stopTurn: (sessionId, streamId) => calls.push(`stopTurn:${sessionId}:${streamId}`),
     now: () => clock.now,
   }
   const session = new TalkSession(deps, { endOfSpeechMs: 3000, thinkingSound: true, ...timing }, 'full', 's1', () => undefined)
@@ -72,7 +72,7 @@ function harness(timing: Partial<TalkTiming> = {}) {
     await flush()
   }
   /** The current barge-in microphone hears `input` for `ms`, one reading every SAMPLE_MS. */
-  const hear = (input: number, ms: number) => {
+  const hear = (input: number | null, ms: number) => {
     for (let t = 0; t < ms; t += SAMPLE_MS) {
       const mic = mics.at(-1)
       if (mic) mic.input = input
@@ -522,16 +522,33 @@ describe('barge-in detection (TAL-2856)', () => {
     detector.start(1000)
     expect(feed(detector, 1000, 1300, 0.2)).toEqual([[1200, 1000]])
   })
+
+  it('calibrates from the first 300 ms of readings when playback started before any (TAL-3164)', () => {
+    const detector = new BargeInDetector({ graceMs: 500, multiplier: 3 })
+    detector.start(1000)
+    // The microphone opens 400 ms into playback: its first 300 ms set the floor, 0.05 × 3.
+    expect(feed(detector, 1400, 1720, 0.05)).toEqual([])
+    expect(feed(detector, 1720, 3000, 0.15)).toEqual([])
+    expect(feed(detector, 3000, 3220, 0.16)).toEqual([[3200, 3000]])
+  })
+
+  it('neither calibrates nor triggers on missing readings', () => {
+    const detector = new BargeInDetector({ graceMs: 0, multiplier: 3 })
+    detector.start(0)
+    expect(feed(detector, 0, 2000, null as unknown as number)).toEqual([])
+    expect(feed(detector, 2000, 2300, 0.9)).toEqual([])
+  })
 })
 
 describe('barge-in (TAL-2856)', () => {
   const bargeIn = { graceMs: 500, multiplier: 3 }
   /** A spoken question whose reply has started playing, after 400 ms of a quiet room. */
-  const speaking = async (timing: Partial<TalkTiming> = { bargeIn }) => {
+  const speaking = async (timing: Partial<TalkTiming> = { bargeIn }, play = true) => {
     const h = harness(timing)
     await h.ask('Plan my week')
     h.hear(0.02, 400)
     h.turn({ text: 'Monday you' })
+    if (play) h.playback[0]!('playing')
     expect(h.session.state.phase).toBe('speaking')
     return h
   }
@@ -541,7 +558,7 @@ describe('barge-in (TAL-2856)', () => {
     const playback = clock.now
     hear(0.02, 600)
     hear(0.5, 260)
-    expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio', 'stopTurn:s1'])
+    expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio', 'stopTurn:s1:run-1'])
     expect(session.state).toMatchObject({ phase: 'listening', question: '' })
     // The microphone that heard the interruption is the next turn's, with its audio from the first loud reading.
     expect(mics[0]!.take).toHaveBeenCalledExactlyOnceWith(playback + 620)
@@ -578,7 +595,7 @@ describe('barge-in (TAL-2856)', () => {
   })
 
   it('calibrates a new floor for each reply', async () => {
-    const { mics, turn, streams, flush, ask, hear } = await speaking()
+    const { mics, turn, streams, flush, ask, hear, playback } = await speaking()
     turn({ text: 'Monday you have standup.', done: true })
     streams[0]!.resolve()
     await flush()
@@ -587,6 +604,7 @@ describe('barge-in (TAL-2856)', () => {
     // A louder room before the second reply: input that would have cut off the first does not cut off this one.
     hear(0.15, 400)
     turn({ streamId: 'run-1', text: 'Tuesday is' })
+    playback[1]!('playing')
     hear(0.3, 1000)
     expect(mics).toHaveLength(2)
     expect(mics[1]!.take).not.toHaveBeenCalled()
@@ -657,12 +675,12 @@ describe('barge-in (TAL-2856)', () => {
     hear(0.02, 300)
     fire(300)
     hear(0.5, 800)
-    expect(calls).toContain('stopTurn:s1')
+    expect(calls).toContain('stopTurn:s1:run-1')
     expect(mics[1]!.take).toHaveBeenCalledOnce()
   })
 
   it('drops the fallback speech of a reply it interrupted', async () => {
-    const { calls, streams, tts, turn, flush, hear } = await speaking()
+    const { calls, streams, tts, turn, flush, hear } = await speaking({ bargeIn }, false)
     streams[0]!.reject(new Error('409 speech_stream_unsupported'))
     await flush()
     turn({ text: 'Monday you have standup.', done: true })
@@ -671,6 +689,71 @@ describe('barge-in (TAL-2856)', () => {
     tts[0]!.reject(new Error('503 tts_unconfigured'))
     await flush()
     expect(calls.some((c) => c.startsWith('browser:'))).toBe(false)
+  })
+
+  /** A reply whose text arrives before its audio, while the barge-in microphone has not opened yet (TAL-3164). */
+  const lateMic = async () => {
+    const h = harness({ bargeIn })
+    await h.ask('Plan my week')
+    h.turn({ text: 'Monday you' })
+    h.hear(null, 1000)
+    expect(h.session.state.phase).toBe('speaking')
+    return h
+  }
+
+  it('interrupts a streamed reply once after calibration, grace and hold when the microphone opens after playback starts', async () => {
+    const { calls, listens, mics, clock, hear, playback } = await lateMic()
+    playback[0]!('playing')
+    const onset = clock.now
+    hear(null, 100)
+    hear(0.02, 320)
+    hear(0.5, 1200)
+    // Grace runs from the audio's start, not the text's: the interruption begins where it ends.
+    expect(mics[0]!.take).toHaveBeenCalledExactlyOnceWith(onset + 500)
+    expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio', 'stopTurn:s1:run-1'])
+    expect(listens.at(-1)!.heard).toBe(mics[0]!.heard)
+  })
+
+  it('interrupts fallback speech that starts before the microphone opens', async () => {
+    const { calls, mics, clock, hear, streams, turn, flush } = await lateMic()
+    streams[0]!.reject(new Error('409 speech_stream_unsupported'))
+    await flush()
+    turn({ text: 'Monday you have standup.', done: true })
+    expect(calls).toContain('tts:Monday you have standup.')
+    const onset = clock.now
+    hear(0.02, 300)
+    hear(0.5, 800)
+    expect(mics[0]!.take).toHaveBeenCalledExactlyOnceWith(onset + 500)
+    // The turn already finished: only its speech stops.
+    expect(calls.filter((c) => c.startsWith('stopTurn') || c === 'stopAudio')).toEqual(['stopAudio'])
+  })
+
+  it('never interrupts when the microphone never opens, and listens again after the reply', async () => {
+    const { session, mics, listens, streams, turn, flush, hear, playback } = await lateMic()
+    playback[0]!('playing')
+    hear(null, 2000)
+    turn({ text: 'Monday you have standup.', done: true })
+    streams[0]!.resolve()
+    await flush()
+    expect(mics[0]!.take).not.toHaveBeenCalled()
+    expect(mics[0]!.close).toHaveBeenCalledOnce()
+    expect(session.state.phase).toBe('listening')
+    expect(listens).toHaveLength(2)
+  })
+
+  it('releases a calibrating detector on mute and on End', async () => {
+    const { session, calls, mics, timers, hear, playback } = await lateMic()
+    playback[0]!('playing')
+    hear(0.02, 100)
+    session.mute()
+    expect(mics[0]!.close).toHaveBeenCalledOnce()
+    expect(timers.some((t) => !t.cleared && t.ms === SAMPLE_MS)).toBe(false)
+    session.toggleMute()
+    hear(0.02, 100)
+    session.end()
+    expect(mics[1]!.close).toHaveBeenCalledOnce()
+    expect(timers.some((t) => !t.cleared && t.ms === SAMPLE_MS)).toBe(false)
+    expect(calls).toContain('release')
   })
 
   it('never opens the microphone while speaking when talk.barge_in is off', async () => {

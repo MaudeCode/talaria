@@ -104,7 +104,8 @@ export interface TalkTiming { endOfSpeechMs: number; thinkingSound: boolean; bar
 
 type Audio = 'idle' | 'stream' | 'failed' | 'fallback' | 'ended'
 /** `cutOff`: the server's voice failed after the stream's first audio, so the browser voice finishes the reply (TAL-3086). */
-interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; done: boolean; audio: Audio; streamGap?: boolean; turnId?: string; startedAt?: number | null | undefined; cutOff?: TtsFailureCondition }
+/** `started`: the reply's text shows; `playing`: its audio has started, which starts the barge-in grace (TAL-3164). */
+interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; playing?: boolean; done: boolean; audio: Audio; streamGap?: boolean; turnId?: string; startedAt?: number | null | undefined; cutOff?: TtsFailureCondition }
 
 /** TAL-3085: the condition a failed `POST /api/tts` names, or null from a server that names none. */
 const ttsFailure = (error: unknown): TtsFailureCondition | null => {
@@ -128,12 +129,16 @@ export const SAMPLE_MS = 20
 
 /**
  * TAL-2856: the Agent's barge-in rule over level readings. Readings before `start` calibrate the floor; after the grace
- * window, input above floor × multiplier (and at least a voice's level) for `HOLD_MS` triggers once.
+ * window, input above floor × multiplier (and at least a voice's level) for `HOLD_MS` triggers once. Playback that starts
+ * before any reading, a fast reply's or one whose microphone opens late, takes its floor from the first `CALIBRATE_MS`
+ * of readings instead (TAL-3164), as the App's `TalkBargeInDetector` does.
  */
 export class BargeInDetector {
   private calibration: { at: number; level: number }[] = []
   private threshold: number | null = null
-  private onset = 0
+  private onset: number | null = null
+  /** The first reading after a `start` that had none: the floor is measured from here. */
+  private opening: number | null = null
   private above: number | null = null
   private fired = false
 
@@ -144,20 +149,30 @@ export class BargeInDetector {
     if (level === null || this.fired) return null
     this.calibration.push({ at, level })
     while (this.calibration[0] && this.calibration[0].at < at - CALIBRATE_MS) this.calibration.shift()
-    if (this.threshold === null) return null
-    if (at < this.onset + this.timing.graceMs || level <= this.threshold) { this.above = null; return null }
+    if (this.onset === null) return null
+    if (this.threshold === null) {
+      this.opening ??= at
+      if (at - this.opening < CALIBRATE_MS) return null
+      this.threshold = this.floor(this.opening)
+    }
+    if (at < this.onset + this.timing.graceMs || level <= (this.threshold ?? Infinity)) { this.above = null; return null }
     this.above ??= at
     if (at - this.above < HOLD_MS) return null
     this.fired = true
     return this.above
   }
 
-  /** Playback starts: the floor is the readings of the last `CALIBRATE_MS`; with none, nothing triggers. */
+  /** Playback starts: the floor is the readings of the last `CALIBRATE_MS`, else the first `CALIBRATE_MS` to come. */
   start(at: number): void {
-    const recent = this.calibration.filter((s) => s.at >= at - CALIBRATE_MS)
-    this.threshold = recent.length ? Math.max(VOICED, recent.reduce((sum, s) => sum + s.level, 0) / recent.length * this.timing.multiplier) : Infinity
+    this.threshold = this.floor(at - CALIBRATE_MS)
     this.onset = at
+    this.opening = null
     this.above = null
+  }
+
+  private floor(since: number): number | null {
+    const recent = this.calibration.filter((s) => s.at >= since)
+    return recent.length ? Math.max(VOICED, recent.reduce((sum, s) => sum + s.level, 0) / recent.length * this.timing.multiplier) : null
   }
 }
 
@@ -413,6 +428,13 @@ export class TalkSession {
     reply.started = true
     this.deps.tone(false)
     this.set({ phase: 'speaking' })
+  }
+
+  /** The reply's audio started: barge-in's floor and grace count from here, not from its first text (TAL-3164). */
+  private beginPlayback(reply: Reply): void {
+    this.beginSpeaking(reply)
+    if (reply.playing) return
+    reply.playing = true
     this.barge?.detector.start(this.deps.now())
   }
 
@@ -504,7 +526,7 @@ export class TalkSession {
       if (event === 'waiting') { reply.streamGap = heardAudio; return }
       reply.streamGap = false
       this.stopCheckin()
-      if (event === 'playing') { heardAudio = true; this.beginSpeaking(reply) }
+      if (event === 'playing') { heardAudio = true; this.beginPlayback(reply) }
     }
     const playing = sessionId ? this.deps.playStream(sessionId, reply.turnId, activity) : Promise.reject(new Error('no session'))
     // A stream that fails after its first audio was cut off mid-reply, with `speech_failed`'s condition when it came.
@@ -526,8 +548,10 @@ export class TalkSession {
       if (text.trim()) {
         reply.audio = 'fallback'
         this.beginSpeaking(reply)
-        const finished = () => { if (this.live(generation) && this.reply === reply) { reply.audio = 'ended'; this.afterReply(reply) } }
-        void this.readAloud(text, () => this.live(generation), undefined, undefined, !reply.cutOff).then(finished)
+        const owns = () => this.live(generation) && this.reply === reply
+        const finished = () => { if (owns()) { reply.audio = 'ended'; this.afterReply(reply) } }
+        const ready = () => { if (owns()) this.beginPlayback(reply); return true }
+        void this.readAloud(text, () => this.live(generation), ready, undefined, !reply.cutOff).then(finished)
         return
       }
     }
