@@ -158,6 +158,18 @@ with scoped_home(home):
     from hermes_cli.plugins import discover_plugins
     discover_plugins(force=True)
 
+    # TAL-3210: with the live catalog unreadable only the shipped copy answers, and its pin may predate the install.
+    def shipped_only(catalog_time):
+        return patch.multiple(plugin_catalog, fetch_live_catalog=lambda **_: None, load_catalog=lambda catalog_dir=None: [entry],
+                              in_tree_catalog_time=lambda: catalog_time)
+    installed_at = catalog_target.stat().st_mtime
+    for catalog_time, offered in [(installed_at - 3600, False), (installed_at + 3600, True)]:
+        with shipped_only(catalog_time), patch.object(native, 'raise_if_removed'), patch.object(native, 'refuse_if_installed_removed'):
+            row = next(row for row in call('plugins.list')['plugins'] if row['key'] == 'catalog-probe')
+            assert row['update_available'] is offered, (catalog_time, row)
+            listed = call('plugins.catalog', query='catalog-probe', offset=0, limit=20)['entries'][0]
+            assert listed['can_update'] is offered, (catalog_time, listed)
+
     with reviewed_catalog({'catalog-probe': entry}):
         row = next(row for row in call('plugins.list')['plugins'] if row['key'] == 'catalog-probe')
         assert row['update_available'] is True and row['latest_revision'] == catalog_new, row

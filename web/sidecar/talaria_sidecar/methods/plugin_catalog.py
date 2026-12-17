@@ -66,10 +66,11 @@ def _held(record):
     return held_with_ref(record)
 
 
-def _can_update(entry, record, pc, native):
+def _can_update(entry, key, record, pc, native):
+    # TAL-3210: a shipped-catalog pin that may predate the install is never offered; the Agent refuses it.
     block = record.get('catalog')
     return (isinstance(block, dict) and not _held(record) and not native.at_catalog_pin(block, entry.sha)
-            and _refusal(entry, pc, native) is None)
+            and native.stale_catalog_pin(pc._plugins_dir() / key, entry) is None and _refusal(entry, pc, native) is None)
 
 
 def catalog_updates(records):
@@ -83,7 +84,7 @@ def catalog_updates(records):
     try:
         entries = {entry.name: entry for entry in source.load_catalog_live()}
         return {key: entries[name].sha for key, name in names.items()
-                if name in entries and _can_update(entries[name], records[key], pc, native)}
+                if name in entries and _can_update(entries[name], key, records[key], pc, native)}
     except Exception:  # noqa: BLE001  # A catalog failure offers no update; it must not hide the installed list.
         return {}
 
@@ -111,7 +112,7 @@ def catalog(query='', offset=0, limit=20):
                      'requirements': _requirements(entry), 'installed_key': key,
                      'installed_sha': str(record.get('revision') or '') or None,
                      'can_install': not matches and refusal is None, 'refusal': refusal,
-                     'can_update': key is not None and refusal is None and _can_update(entry, record, pc, native)})
+                     'can_update': key is not None and refusal is None and _can_update(entry, key, record, pc, native)})
     end = offset + limit
     return {'supported': True, 'entries': rows[offset:end], 'total': len(rows), 'next_offset': end if end < len(rows) else None}
 
