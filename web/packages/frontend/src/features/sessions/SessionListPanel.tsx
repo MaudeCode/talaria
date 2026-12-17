@@ -282,8 +282,10 @@ export function SessionListPanel() {
     if (!showArchived && pending.archived === true) return true
     return projectParam !== undefined && 'project_id' in pending && (projectParam === 'none' ? !!pending.project_id : pending.project_id !== projectParam)
   }
-  // TAL-3252: a chat an Undo restores shows at once, at its place in the server's newest-first order, until the list holds it.
-  const rows = shown(withRestored(data?.sessions ?? [], (r) => `session:${r.session_id}`, effects, (restored, listed) => listed.sort_ts < restored.sort_ts)).filter((r) => !leavesView(r))
+  // TAL-3252: a chat an Undo restores shows at once, at its place in the server's newest-first order, until the list holds
+  // it; only a list of its own source tab and project takes it.
+  const listsRow = (r: SessionRow) => (r.sidebar_source ?? 'webui') === source && (projectParam === undefined || (projectParam === 'none' ? !r.project_id : r.project_id === projectParam))
+  const rows = shown(withRestored(data?.sessions ?? [], (r) => `session:${r.session_id}`, effects, listsRow, (restored, listed) => listed.sort_ts < restored.sort_ts)).filter((r) => !leavesView(r))
   const tree = sidebarTree(rows)
   // The server counts each tab (a nested row in its parent's); an optimistic write that hides a row takes it and its nested rows off at once.
   const shownIds = new Set(rows.map((r) => r.session_id))

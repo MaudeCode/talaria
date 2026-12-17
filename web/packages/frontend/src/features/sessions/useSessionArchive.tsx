@@ -5,14 +5,23 @@ import { m } from '../../paraglide/messages.js'
 import { dismissToast, showRichToast } from '../toast/toast'
 import { showErrorToast } from '../toast/errorToast'
 import { useResourceMutation } from './useResourceMutation'
+import { getStreamContext, subscribeStreamContext } from '../../stream/connection'
 
 const ARCHIVE_TOAST = 'session-archive'
 /** The App's window (`SessionListViewModel.archiveUndo`, TAL-443). */
 export const ARCHIVE_UNDO_MS = 5000
 let offers = 0
+let retire: (() => void) | undefined
 
-/** The archive toast for `rows`; its Undo (or ⌘Z / Ctrl+Z) dismisses it and runs `undo` while it shows. */
+/**
+ * The archive toast for `rows`; its Undo (or ⌘Z / Ctrl+Z) dismisses it and runs `undo` while it shows. A profile, auth
+ * or server switch retires the offer, so an Undo never writes the previous context's chats into the new one.
+ */
 function showArchiveToast(rows: readonly SessionRow[], undo: () => void) {
+  retire?.()
+  const context = getStreamContext()
+  const stop = subscribeStreamContext(() => { if (getStreamContext() !== context) { stop(); dismissToast(ARCHIVE_TOAST) } })
+  retire = stop
   showRichToast({
     id: ARCHIVE_TOAST,
     revision: String(++offers),
@@ -20,7 +29,7 @@ function showArchiveToast(rows: readonly SessionRow[], undo: () => void) {
     ttl: ARCHIVE_UNDO_MS,
     kind: 'info',
     dismissible: false,
-    actions: [{ id: 'undo', label: m.session_archive_undo(), style: 'default', icon: <Undo2 aria-hidden="true" />, shortcut: 'z', onSelect: () => { dismissToast(ARCHIVE_TOAST); undo() } }],
+    actions: [{ id: 'undo', label: m.session_archive_undo(), style: 'default', icon: <Undo2 aria-hidden="true" />, shortcut: 'z', onSelect: () => { stop(); dismissToast(ARCHIVE_TOAST); if (getStreamContext() === context) undo() } }],
   })
 }
 

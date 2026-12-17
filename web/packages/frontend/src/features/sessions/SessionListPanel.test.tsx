@@ -925,12 +925,12 @@ describe('archive undo (TAL-3252)', () => {
     render(<QueryClientProvider client={testQueryClient()}><SessionListPanel /><Toaster /></QueryClientProvider>)
     await screen.findByText('Older chat')
   }
-  /** Archives the newer chat from its row and waits until the server's list has dropped it. */
-  const archiveNewer = async () => {
-    listed = [older]
+  /** Archives the newer chat from its row and waits until the server's list, now `rest`, has dropped it. */
+  const archiveNewer = async (rest = [older]) => {
+    listed = rest
     await userEvent.click(within(document.querySelector<HTMLElement>('[data-sid="newer"]')!).getByRole('button', { name: 'Archive' }))
     await waitFor(() => expect(vi.mocked(api.fetchSessions).mock.calls.length).toBeGreaterThan(1))
-    await waitFor(() => expect(shown()).toEqual(['older']))
+    await waitFor(() => expect(shown()).toEqual(rest.map((r) => r.session_id)))
   }
 
   it('brings an archived chat back at its place from the toast\'s Undo, before the server answers', async () => {
@@ -953,6 +953,21 @@ describe('archive undo (TAL-3252)', () => {
     await act(async () => { refuse(new ApiError({ kind: 'http', status: 409, path: '/archive', message: 'refused' })); await Promise.resolve() })
     await waitFor(() => expect(shown()).toEqual(['older']))
     expect(toast).toHaveBeenCalledWith('Archive failed: refused', 4000, 'error')
+  })
+
+  it('leaves a restored chat out of a project list it does not belong to', async () => {
+    const filed = row('filed', 'Filed chat', { project_id: 'p1', sort_ts: now - 30 })
+    listed = [newer, filed, older]
+    answer((params) => listed.filter((r) => params.project_id !== 'p1' || r.project_id === 'p1'))
+    await mount()
+    await screen.findByText('Filed chat')
+    await archiveNewer([filed, older])
+    await pick('Proj')
+    await waitFor(() => expect(shown()).toEqual(['filed']))
+    vi.mocked(api.archiveSession).mockReturnValue(new Promise<never>(() => undefined))
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(api.archiveSession).toHaveBeenLastCalledWith('newer', false)
+    expect(shown()).toEqual(['filed'])
   })
 
   it('restores every chat a bulk archive took away from one toast, with ⌘Z', async () => {

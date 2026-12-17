@@ -55,12 +55,15 @@ export function withCreated<R extends object>(rows: readonly R[], kind: string, 
   return [...rows, ...Object.entries(effects).flatMap(([id, effect]) => id.startsWith(prefix) && effect.fields ? [effect.fields as R] : [])]
 }
 
-/** Server rows plus the rows pending writes bring back (`row`) and the snapshot lacks, each placed before the first row `precedes` names. */
-export function withRestored<R extends object>(rows: readonly R[], resource: (row: R) => string, effects: Record<string, ResourceEffect>, precedes: (restored: R, listed: R) => boolean): R[] {
+/**
+ * Server rows plus the rows pending writes bring back (`row`) that the snapshot lacks and that `belongs` admits to this
+ * list, each placed before the first row `precedes` names.
+ */
+export function withRestored<R extends object>(rows: readonly R[], resource: (row: R) => string, effects: Record<string, ResourceEffect>, belongs: (restored: R) => boolean, precedes: (restored: R, listed: R) => boolean): R[] {
   const listed = new Set(rows.map(resource))
   const out = [...rows]
   for (const [id, effect] of Object.entries(effects)) {
-    if (!effect.row || listed.has(id)) continue
+    if (!effect.row || listed.has(id) || !belongs(effect.row as R)) continue
     const row = effect.row as R
     const at = out.findIndex((r) => precedes(row, r))
     out.splice(at < 0 ? out.length : at, 0, row)
