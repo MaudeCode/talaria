@@ -7,7 +7,7 @@ import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { redactString } from '../redact.js'
-import { connectorOperation } from '../tools/connectors.js'
+import { connectorOperation, connectorsPage } from '../tools/connectors.js'
 import { str } from '../util.js'
 
 useJsonStorage()
@@ -43,6 +43,22 @@ describe('TAL-1907: an MCP target\'s launch line', () => {
 
   it('leaves an older Agent\'s pending target with no line and the same moves', () => {
     expect(row('pending', false, null)).toEqual({ ...row('pending'), launch: null })
+  })
+})
+
+describe('TAL-3236: accounts that share a name', () => {
+  it('numbers a shared name in list order, skipping a numbered form another account uses, and leaves unique names alone', () => {
+    const account = (connection_id: string, label: string, alias: string | null, created_at: string): SidecarResult<'connectors.accounts'>['accounts'][number] =>
+      ({ connection_id, connector: 'gmail', status: 'active', status_reason: null, label, alias, active: false, disabled: false, created_at })
+    const page = connectorsPage([], [
+      account('first', 'Gmail', null, '2026-10-04T00:00:00Z'),
+      account('second', 'Gmail', null, '2026-10-03T00:00:00Z'),
+      account('aliased', 'me@example.test', 'Gmail (2)', '2026-10-02T00:00:00Z'),
+      account('unique', 'Work', null, '2026-10-01T00:00:00Z'),
+    ], null)
+    expect(page.connectors[0]!.accounts.map((a) => [a.connection_id, a.name])).toEqual([
+      ['first', 'Gmail (1)'], ['second', 'Gmail (3)'], ['aliased', 'Gmail (2)'], ['unique', 'Work'],
+    ])
   })
 })
 

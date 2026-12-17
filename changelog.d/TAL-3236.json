@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Two connected-app accounts with the same name now show as \"Gmail (1)\" and \"Gmail (2)\", so Disconnect says which one it removes.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

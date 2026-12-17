@@ -84,6 +84,13 @@ describe('ConnectorsSection (TAL-818)', () => {
     expect(api.setConnectorRule).toHaveBeenCalledWith('notion', 'rev-7', { enabled: true })
   })
 
+  it('asks to disconnect the account by the name the server gave its row (TAL-3236)', async () => {
+    renderWith(<ConnectorsSection />)
+    const rows = within(await screen.findByRole('list', { name: 'Notion accounts' })).getAllByRole('listitem')
+    await userEvent.click(within(rows[1]!).getByRole('button', { name: 'Disconnect' }))
+    expect(await screen.findByRole('alertdialog', { name: 'Disconnect old@example.test?' })).toBeInTheDocument()
+  })
+
 })
 
 describe('ConnectCard (TAL-818)', () => {
