@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Chat history shows a mid-turn steer in its own words after the prompt it followed, instead of repeating the prompt.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

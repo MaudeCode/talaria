@@ -1954,13 +1954,21 @@ const PROVIDER_ISSUED_REASONING_KEYS = new Set(['reasoning_details', 'codex_reas
 const OOB_USER_MESSAGE_BLOCK_RE = /\[OUT-OF-BAND\s+USER\s+MESSAGE(?:\s*(?:—|-)\s*[\s\S]*?)?\]\s*?[\s\S]*?\[\/OUT-OF-BAND\s+USER\s+MESSAGE\]/gi
 const OOB_DELIVERY_RE = /^\s*\[OUT-OF-BAND\s+USER\s+MESSAGE[^\]]*\]\s*([\s\S]*?)\s*\[\/OUT-OF-BAND\s+USER\s+MESSAGE\]\s*$/i
 
-/** The Agent's own record of a steer it delivered (`display_kind: 'steer'`, an out-of-band block): its text, else null. */
+const OOB_MARKER_RE = /\[OUT-OF-BAND\s+USER\s+MESSAGE[^\]]*\]\s*([\s\S]*?)\s*\[\/OUT-OF-BAND\s+USER\s+MESSAGE\]/i
+
+/**
+ * The Agent's own record of a steer it delivered (`display_kind: 'steer'`, an out-of-band block): its text, else null.
+ * Agent `steer_display_text`: a steer row's marker words from its content, else from its `api_content` sidecar (a steer
+ * written while the turn's anchor sat on it holds the opening prompt in `content`, TAL-2947), else its content.
+ */
 export function agentSteerText(m: Message): string | null {
   if (m.role !== 'user' || isDict(m._steer)) return null
   const content = messageText(m.content)
   const inner = OOB_DELIVERY_RE.exec(content)?.[1]
   if (inner !== undefined) return inner.trim()
-  return m.display_kind === 'steer' ? content.trim() : null
+  if (m.display_kind !== 'steer') return null
+  const marked = (text: unknown): string | null => typeof text === 'string' ? OOB_MARKER_RE.exec(text)?.[1]?.trim() || null : null
+  return marked(content) ?? marked(m.api_content) ?? content.trim()
 }
 
 /** The Agent's `api_content` replay sidecar: the exact bytes a user/assistant row was sent as, else undefined. */
