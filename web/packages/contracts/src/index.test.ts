@@ -1,4 +1,4 @@
-import { AcceptedSourceReferenceSchema, ApprovalPendingSchema, CommandDecisionSchema, CommandRowSchema, SessionNoticeSchema, BackgroundLinkSchema, ApprovalRespondRequestSchema, ApprovalRespondResponseSchema, AuxiliaryReasoningSchema, SessionNewRequestSchema } from './views.js'
+import { AcceptedSourceReferenceSchema, ApprovalPendingSchema, CommandDecisionSchema, CommandRowSchema, SessionNoticeSchema, BackgroundLinkSchema, ApprovalRespondRequestSchema, ApprovalRespondResponseSchema, AuxiliaryReasoningSchema, CRON_REASONING_EFFORT_OPTIONS, ReasoningEffortSchema, SessionNewRequestSchema } from './views.js'
 import { settingsContract, ReasoningUnsupportedSchema } from './routes/settings.js'
 import { toolsContract } from './routes/tools.js'
 import { SessionStreamEventSchema } from './sse.js'
@@ -167,6 +167,14 @@ describe('contracts package', () => {
     expect(settingsContract.reasoning.set['~orpc'].inputSchema!.safeParse({ session_id: 'direct-chat', service_tier: 'fast' }).success).toBe(false)
     for (const status of [speed.status, speed.unavailable]) expect(settingsContract.reasoning.get['~orpc'].outputSchema!.parse(status)).toEqual(status)
     expect(ReasoningUnsupportedSchema.parse(speed.refusal)).toEqual(speed.refusal)
+  })
+  it('includes persistent in the shared reasoning effort enum and fixture (TAL-3247)', () => {
+    expect(ReasoningEffortSchema.parse('persistent')).toBe('persistent')
+    expect(CRON_REASONING_EFFORT_OPTIONS).toContain('persistent')
+    const { persistent } = shared('fixtures/reasoning-scope.json') as { persistent: { write: unknown; status: unknown; refusal: unknown } }
+    expect(settingsContract.reasoning.set['~orpc'].inputSchema!.parse(persistent.write)).toEqual(persistent.write)
+    expect(settingsContract.reasoning.get['~orpc'].outputSchema!.parse(persistent.status)).toEqual(persistent.status)
+    expect(ErrorBodySchema.parse(persistent.refusal)).toEqual(persistent.refusal)
   })
   it('pins every auxiliary reasoning state and the effort write for every consumer (TAL-1285)', () => {
     const fixture = shared('fixtures/auxiliary-reasoning.json') as Record<string, unknown>

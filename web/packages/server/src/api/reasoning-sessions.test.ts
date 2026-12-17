@@ -182,4 +182,91 @@ describe('per-chat reasoning effort', () => {
     expect(doc.share_token).toBeTruthy()
     expect((await json(await s.get(`/api/session/draft?session_id=${sid}`))).draft).toMatchObject({ text: 'draft text' })
   })
+
+  it('accepts, stores, and runs persistent reasoning on a route that offers it (TAL-3247)', async () => {
+    const astraEfforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+    const defaultResponder = (params: { model: string }) => ({ efforts: params.model.startsWith('claude') ? ['low', 'medium', 'high'] : [], supports_reasoning: params.model.startsWith('claude') })
+    sidecar.respond('models.reasoning_efforts', (params) => (
+      params.model === 'gpt-6.3-astra' && params.provider === 'openai-codex' && !params.base_url
+        ? { efforts: astraEfforts, supports_reasoning: true, persistent_rejection: null }
+        : { efforts: ['low', 'medium', 'high'], supports_reasoning: true, persistent_rejection: `Persistent reasoning is only available for GPT-6.3 Astra on OpenAI or ChatGPT/Codex routes (current model: ${params.model || 'unknown'}).` }
+    ))
+    try {
+      // Saved in config.yaml externally (Hermes CLI/TUI) must read back as persistent, not unset.
+      setConfig(s.state, { model: { default: 'gpt-6.3-astra', provider: 'openai-codex' }, agent: { reasoning_effort: 'persistent' } })
+      expect(await json(await s.get('/api/reasoning'))).toMatchObject({ reasoning_effort: 'persistent', supported_efforts: astraEfforts, effort_options: astraEfforts })
+      const inherited = await newChat()
+      expect((await s.deps.sessionStore.get(inherited)).reasoning_effort).toBe('persistent')
+      expect(await turnReasoning(inherited)).toEqual({ enabled: true, effort: 'persistent' })
+
+      // Settings pick accepts persistent and stores it in config.yaml.
+      setConfig(s.state, { model: { default: 'gpt-6.3-astra', provider: 'openai-codex' }, agent: { reasoning_effort: 'high' } })
+      const settingsPick = await post(s, '/api/reasoning', { effort: 'persistent' })
+      expect(settingsPick.status, await settingsPick.clone().text()).toBe(200)
+      expect(await json(settingsPick)).toMatchObject({ reasoning_effort: 'persistent', supported_efforts: astraEfforts })
+      expect(configs.get(s.state)?.agent).toEqual({ reasoning_effort: 'persistent' })
+
+      // Direct chat pick accepts persistent, stores it on the chat, and builds reasoning_config for the turn.
+      setConfig(s.state, { model: { default: 'gpt-6.3-astra', provider: 'openai-codex' }, agent: { reasoning_effort: 'high' } })
+      const sid = await newChat()
+      const chatPick = await post(s, '/api/reasoning', { session_id: sid, effort: 'persistent' })
+      expect(chatPick.status, await chatPick.clone().text()).toBe(200)
+      expect(await json(chatPick)).toMatchObject({ reasoning_effort: 'persistent', supported_efforts: astraEfforts })
+      expect((await persisted(sid)).reasoning_effort).toBe('persistent')
+      expect(await turnReasoning(sid)).toEqual({ enabled: true, effort: 'persistent' })
+
+      // Auxiliary slot pick accepts persistent and stores it on the slot.
+      const auxPick = await post(s, '/api/model/set', { scope: 'auxiliary', task: 'compression', provider: 'openai-codex', model: 'gpt-6.3-astra', reasoning_effort: 'persistent' })
+      expect(auxPick.status, await auxPick.clone().text()).toBe(200)
+      expect((configs.get(s.state)?.auxiliary as Json)?.compression).toMatchObject({ provider: 'openai-codex', model: 'gpt-6.3-astra', reasoning_effort: 'persistent' })
+    } finally {
+      sidecar.respond('models.reasoning_efforts', defaultResponder)
+    }
+  })
+
+  it('refuses persistent on routes that do not offer it and resolves saved persistent to provider default (TAL-3247)', async () => {
+    const defaultResponder = (params: { model: string }) => ({ efforts: params.model.startsWith('claude') ? ['low', 'medium', 'high'] : [], supports_reasoning: params.model.startsWith('claude') })
+    const rejection = 'Persistent reasoning is only available for GPT-6.3 Astra on OpenAI or ChatGPT/Codex routes (current model: claude-sonnet-4-6).'
+    sidecar.respond('models.reasoning_efforts', (params) => ({
+      efforts: params.model === 'claude-sonnet-4-6' ? ['low', 'medium', 'high'] : [],
+      supports_reasoning: params.model === 'claude-sonnet-4-6',
+      persistent_rejection: params.model === 'claude-sonnet-4-6' ? rejection : null,
+    }))
+    try {
+      // Saved persistent on an incapable route resolves to provider default (''), never xhigh/high.
+      setConfig(s.state, { model: { default: 'claude-sonnet-4-6', provider: 'anthropic' }, agent: { reasoning_effort: 'persistent' } })
+      expect(await json(await s.get('/api/reasoning'))).toMatchObject({ reasoning_effort: '', supported_efforts: ['low', 'medium', 'high'] })
+      const sid = await newChat()
+      expect((await effortOf(sid)).reasoning_effort).toBe('')
+      expect(await turnReasoning(sid)).toBeNull()
+
+      // Settings, chat and auxiliary writes all answer 400 with the Agent's persistent_rejection text and write nothing.
+      setConfig(s.state, { model: { default: 'claude-sonnet-4-6', provider: 'anthropic' }, agent: { reasoning_effort: 'high' } })
+      const before = JSON.stringify(configs.get(s.state))
+      const settingsRefusal = await post(s, '/api/reasoning', { effort: 'persistent' })
+      expect(settingsRefusal.status).toBe(400)
+      expect(await settingsRefusal.text()).toContain(rejection)
+      expect(JSON.stringify(configs.get(s.state))).toBe(before)
+
+      const chat = await newChat()
+      const chatRefusal = await post(s, '/api/reasoning', { session_id: chat, effort: 'persistent' })
+      expect(chatRefusal.status).toBe(400)
+      expect(await chatRefusal.text()).toContain(rejection)
+      expect((await s.deps.sessionStore.get(chat)).reasoning_effort).toBe('high')
+
+      const auxRefusal = await post(s, '/api/model/set', { scope: 'auxiliary', task: 'compression', provider: 'anthropic', model: 'claude-sonnet-4-6', reasoning_effort: 'persistent' })
+      expect(auxRefusal.status).toBe(400)
+      expect(await auxRefusal.text()).toContain(rejection)
+      expect(JSON.stringify(configs.get(s.state))).toBe(before)
+
+      // Older Agent without persistent_rejection still refuses with an equivalent server message and forwards base_url.
+      setConfig(s.state, { model: { default: 'gpt-6.3-astra', provider: 'openai', base_url: 'https://proxy.example/v1' }, agent: { reasoning_effort: 'high' } })
+      const olderRefusal = await post(s, '/api/reasoning', { effort: 'persistent' })
+      expect(olderRefusal.status).toBe(400)
+      expect(await olderRefusal.text()).toContain('Persistent reasoning is only available for GPT-6.3 Astra')
+      expect(sidecar.calls.at(-1)).toMatchObject({ method: 'models.reasoning_efforts', params: { model: 'gpt-6.3-astra', provider: 'openai', base_url: 'https://proxy.example/v1' } })
+    } finally {
+      sidecar.respond('models.reasoning_efforts', defaultResponder)
+    }
+  })
 })

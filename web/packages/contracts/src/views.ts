@@ -1440,6 +1440,13 @@ export const AuxiliaryReasoningSchema = z.looseObject({
   options: z.array(z.string()).describe("Efforts the slot may save, in order (`none` last). Empty when `unavailable` is set."),
   unavailable: z.enum(['slot', 'model', 'agent']).nullable().describe("Why no effort can be saved: the slot ignores one, its route's model has no reasoning control, or the Agent did not say. Null when `options` apply."),
 })
+/** TAL-3247: canonical Hermes Agent reasoning effort vocabulary (`hermes_constants.VALID_REASONING_EFFORTS`). `persistent` is route-gated and never stepped onto or off the coercion ladder. */
+export const REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as const
+export const ReasoningEffortSchema = z.enum(REASONING_EFFORTS)
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>
+/** TAL-3247: reasoning effort choices offered in the scheduled-task editor, in server order. */
+export const CRON_REASONING_EFFORT_OPTIONS = ['none', ...REASONING_EFFORTS] as const
+
 /** `/api/reasoning`: config.yaml agent.reasoning_effort / display.show_reasoning, resolved for a model. */
 export const ReasoningStatusSchema = z.looseObject({ auxiliary_reasoning: AuxiliaryReasoningSchema.optional().describe("Read-only auxiliary_task preview: current saved/effective fields and the proposed route's task-specific options."), show_reasoning: z.boolean().optional(), reasoning_effort: z.string().nullable().optional(), supported_efforts: z.array(z.string()).optional().describe("TAL-2506: the route's levels, trimmed, lowercased, non-empty and unique, in the Agent's order; render them as shipped. Absent only on the `auxiliary_task` preview."), effort_options: z.array(z.string()).optional().describe("TAL-2529: the efforts a picker offers, in order: `supported_efforts`, then the current `reasoning_effort` when it is non-empty and not listed (a saved `none`). The provider default (`''`) is not included; clients add their localized Default row. Absent only on the `auxiliary_task` preview."), supports_reasoning_effort: z.boolean().optional(), supports_thinking_toggle: z.boolean().optional(), supports_session_scope: z.boolean().optional(),
   service_tier: z.enum(['default', 'priority', 'ultrafast']).optional().describe("TAL-1423, with session_id only: the speed this chat's turns run at now. Its own pick when its route offers it, else the profile's main-model tier when the chat runs on that model and route, else `default`."),
@@ -2453,6 +2460,8 @@ export const CronJobViewSchema = z.looseObject({
   timezone: z.string().nullable(), catch_up: z.boolean().nullable(), grace_minutes: z.number().nullable(),
   /** Server-normalized (TAL-2634): whether the installed Agent reads a task's own output wrapping (0.23.2 and later), and the task's override: true wraps delivered output in the task header and footer, false delivers it as written, null follows the profile's `cron.wrap_response`. Always null where unsupported; clients offer the control only when supported. */
   wrap_response_supported: z.boolean(), wrap_response: z.boolean().nullable(),
+  /** TAL-3247: server-computed reasoning effort choices for editing this task, including any unlisted saved effort via `pickerEfforts`. Absent on older servers. */
+  reasoning_effort_options: z.array(z.string()).optional(),
 })
 export type CronJob = z.infer<typeof CronJobViewSchema>
 /** TAL-810: a listed profile's cron store whose writes fail (full disk, read-only mount, permissions), so its scheduler skips every run. `error` and `fix` are the Agent's text; `since` is the last write that landed (epoch seconds), null when unknown. */
@@ -2468,6 +2477,8 @@ export const CronsSchema = z.looseObject({
   wrap_response_supported: z.boolean(),
   /** TAL-3064: server accepts per-task `notify_on_success` and `notify_on_failure` fields. Absent from older servers. */
   notification_controls_supported: z.boolean().optional(),
+  /** TAL-3247: reasoning effort levels the scheduled-task editor offers, in server order. Absent from older servers. */
+  reasoning_effort_options: z.array(z.string()).optional(),
 })
 export type Crons = z.infer<typeof CronsSchema>
 export const CronContextSourcesSchema = z.object({ profile: z.string(), sources: z.array(z.object({ job_id: z.string(), label: z.string(), selectable: z.boolean() })) })

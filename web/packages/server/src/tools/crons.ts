@@ -1,9 +1,9 @@
 /** Cron jobs across profiles through the sidecar `cron.*` namespace (Python `api/routes.py` cron section). */
 import { join } from 'node:path'
-import { CronRunNowRefusalSchema, stripToolCallXml } from '@maudecode/talaria-web-contracts'
+import { CRON_REASONING_EFFORT_OPTIONS, CronRunNowRefusalSchema, stripToolCallXml } from '@maudecode/talaria-web-contracts'
 import type { CronRecentCompletion, CronContextSources, CronDerivedState, CronJob, CronStoreHealth, GroupCatalog, SidecarMethodName, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
 import type { SidecarLike } from '../sidecar/client.js'
-import { parseProviderQualifiedModel, type Dict } from '../config/agent-config.js'
+import { parseProviderQualifiedModel, pickerEfforts, type Dict } from '../config/agent-config.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SidecarError } from '../sidecar/client.js'
 import { stateDbSessionReadAsync } from '../sessions/state-db.js'
@@ -109,6 +109,8 @@ export function jobForApi(job: Dict, running = false): Dict {
   // TAL-2634: the sidecar reports whether the Agent reads a task's own wrapping; a stored null or an unread key is no override.
   payload.wrap_response_supported = job.wrap_response_supported === true
   payload.wrap_response = payload.wrap_response_supported && typeof job.wrap_response === 'boolean' ? job.wrap_response : null
+  // TAL-3247: server-owned effort choices for this job, including any unlisted saved effort.
+  payload.reasoning_effort_options = pickerEfforts([...CRON_REASONING_EFFORT_OPTIONS], str(job.reasoning_effort).trim() || null)
   Object.assign(payload, scheduleText(job))
   // TAL-2479: the status a row shows, with a live run or a stop on its way over the stored state.
   payload.shown_state = payload.stopping ? 'stopping' : payload.running ? 'running' : state
@@ -550,7 +552,7 @@ export class CronService {
     const probe: StoreProbe = { unwritable: [] }
     const all = reach === 'all'
     let rows: StoredJob[]
-    try { rows = await this.storedJobs(active, probe) } catch (error) { if (error instanceof SidecarError && error.condition === 'cron_unavailable') return { jobs: [], cron_unavailable: true, unwritable_stores: [], wrap_response_supported: false, notification_controls_supported: true }; throw error }
+    try { rows = await this.storedJobs(active, probe) } catch (error) { if (error instanceof SidecarError && error.condition === 'cron_unavailable') return { jobs: [], cron_unavailable: true, unwritable_stores: [], wrap_response_supported: false, notification_controls_supported: true, reasoning_effort_options: [...CRON_REASONING_EFFORT_OPTIONS] }; throw error }
     // TAL-1381: hidden foreign rows are only counted, so they cost no projection.
     const managed = rows.filter((row) => row.managed)
     const others = rows.filter((row) => !row.managed)
@@ -566,7 +568,7 @@ export class CronService {
     }
     // TAL-810: a failing store is reported for the active profile and for every store whose jobs this list shows.
     const shownStores = new Set([active, ...shown.map((row) => row.profile)])
-    return { jobs: jobs.sort(compareListedJobs), ordered: true, all_profiles: all, active_profile: active, other_profile_count: reach === 'counted' ? others.length : 0, unwritable_stores: probe.unwritable.filter((store) => shownStores.has(store.profile)), wrap_response_supported: (await this.listStore(pickerHome)).wrap_response_supported === true, notification_controls_supported: true }
+    return { jobs: jobs.sort(compareListedJobs), ordered: true, all_profiles: all, active_profile: active, other_profile_count: reach === 'counted' ? others.length : 0, unwritable_stores: probe.unwritable.filter((store) => shownStores.has(store.profile)), wrap_response_supported: (await this.listStore(pickerHome)).wrap_response_supported === true, notification_controls_supported: true, reasoning_effort_options: [...CRON_REASONING_EFFORT_OPTIONS] }
   }
 
   /** Both Tasks and the inbox reconcile the same store listing. No session, output-file or display timestamp is an execution ID. */

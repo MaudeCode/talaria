@@ -702,8 +702,8 @@ export const CONFIG_METHODS = {
       removed_keys: z.array(z.string()).optional(),
     }),
   },
-  /** TAL-2506: `efforts` are the Agent's levels trimmed, lowercased, non-empty and unique, in its order; every caller ships them as is. */
-  'models.reasoning_efforts': { params: ProfileHomeParams.extend({ model: z.string(), provider: z.string() }), result: z.object({ efforts: z.array(z.string()), supports_reasoning: z.boolean().nullable() }) },
+  /** TAL-2506 / TAL-3247: `efforts` are the Agent's levels trimmed, lowercased, non-empty and unique, narrowed for `base_url` via `filter_persistent` when available; `persistent_rejection` carries the Agent's refusal text when the route cannot take `persistent`. */
+  'models.reasoning_efforts': { params: ProfileHomeParams.extend({ model: z.string(), provider: z.string(), base_url: z.string().optional() }), result: z.object({ efforts: z.array(z.string()), supports_reasoning: z.boolean().nullable(), persistent_rejection: z.string().nullable().optional() }) },
   /**
    * TAL-901: the Agent's personalities for `config` (its built-ins, then the top-level `personalities:` block, then
    * `agent.personalities`), by case-folded name in the Agent's order; `prompt` is the rendered overlay text.

@@ -429,15 +429,15 @@ describe('the profile reasoning defaults (TAL-2078)', () => {
   })
 
   it('offers more than three server efforts in a select (TAL-2137)', async () => {
-    vi.mocked(fetchReasoning).mockResolvedValue({ ...status, effort_options: ['minimal', 'low', 'medium', 'high'] })
-    vi.mocked(setReasoningEffort).mockResolvedValue({ ...status, reasoning_effort: 'minimal' })
+    vi.mocked(fetchReasoning).mockResolvedValue({ ...status, effort_options: ['minimal', 'low', 'medium', 'high', 'persistent'] })
+    vi.mocked(setReasoningEffort).mockResolvedValue({ ...status, reasoning_effort: 'persistent' })
     await renderSection(<ModelsSection />)
     const select = await screen.findByRole('combobox', { name: 'Reasoning effort' })
     expect(screen.queryByRole('radiogroup', { name: 'Reasoning effort' })).not.toBeInTheDocument()
     await userEvent.click(select)
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Default', 'Minimal', 'Low', 'Medium', 'High'])
-    await userEvent.click(screen.getByRole('option', { name: 'Minimal' }))
-    expect(setReasoningEffort).toHaveBeenCalledWith('minimal', null, null, undefined)
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Default', 'Minimal', 'Low', 'Medium', 'High', 'Persistent'])
+    await userEvent.click(screen.getByRole('option', { name: 'Persistent' }))
+    expect(setReasoningEffort).toHaveBeenCalledWith('persistent', null, null, undefined)
   })
 
   it('renders the server\'s effort options, including a saved effort the model does not list, and lets Default clear it (TAL-2529)', async () => {

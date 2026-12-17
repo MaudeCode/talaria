@@ -227,6 +227,7 @@ const EFFORTS = ['default', 'minimal', 'low', 'medium', 'high', 'xhigh'] as cons
 const REASONING_LEVEL_LABEL = new Map<string, () => string>([
   ['none', m.reasoning_level_none], ['minimal', m.reasoning_level_minimal], ['low', m.reasoning_level_low], ['medium', m.reasoning_level_medium],
   ['high', m.reasoning_level_high], ['xhigh', m.reasoning_level_xhigh], ['max', m.reasoning_level_max], ['ultra', m.reasoning_level_ultra],
+  ['persistent', m.reasoning_level_persistent],
 ])
 /** TAL-2097: a server effort id in words; an id without a message shows as sent. The id itself is what is sent back. */
 export const reasoningLevelLabel = (level: string) => REASONING_LEVEL_LABEL.get(level)?.() ?? level

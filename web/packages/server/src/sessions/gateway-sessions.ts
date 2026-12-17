@@ -1,4 +1,4 @@
-import { pickerEfforts, validReasoningEffort } from '../config/agent-config.js'
+import { PERSISTENT_REASONING_EFFORT, persistentRejectionMessage, pickerEfforts, validReasoningEffort } from '../config/agent-config.js'
 import { applyPlanGauge } from './session.js'
 import { reasoningProjection } from './reasoning-display.js'
 import { CHECKPOINT_DIFF_MAX_BYTES, HandoffRefusalSchema, stripToolCallXml, PromptCacheDeadlineSchema, ReactionEmojiSchema, unavailableContextDetail, type ReactionState, type MessageReactionView, type CheckpointDiff, type SessionActivityPhase, type ContextDetail, type ApprovalInstructionOutcome } from '@maudecode/talaria-web-contracts'
@@ -310,7 +310,7 @@ export class GatewaySessions {
   private readonly modelMutations = new Map<string, number>()
   private readonly modelChanges = new Map<string, { epoch: number; replay: string; change: ModelChange }>()
   private readonly deferredReasoning = new Map<string, { epoch: number; replay: string; effort: string | null }>()
-  private readonly effortLists = new Map<string, { at: number; efforts: string[] }>()
+  private readonly effortLists = new Map<string, { at: number; efforts: string[]; persistent_rejection: string | null }>()
   private readonly quickLists = new Map<string, { at: number; commands: NonNullable<GatewaySessionResult['quick_commands']> }>()
   /** TAL-2072: each chat's stored rows before its attach rows, for the attach identity they were read against. */
   private readonly olderRows = new Map<string, { key: string; rows: Row[]; bytes: number }>()
@@ -1020,16 +1020,26 @@ export class GatewaySessions {
   }
 
   /** The route's levels, kept as long as a direct chat's read (every session view asks). A failed read is not kept. */
-  private async routeEfforts(target: Target, model: string, provider: string): Promise<string[]> {
-    const key = JSON.stringify([target.home, model, provider])
+  private async routeEffortDetails(target: Target, model: string, provider: string, baseUrl = ''): Promise<{ efforts: string[]; persistent_rejection: string | null }> {
+    const key = JSON.stringify([target.home, model, provider, baseUrl])
     const held = this.effortLists.get(key)
-    if (held && this.deps.now() - held.at < EFFORT_LIST_SECONDS) return held.efforts
+    if (held && this.deps.now() - held.at < EFFORT_LIST_SECONDS) return { efforts: held.efforts, persistent_rejection: held.persistent_rejection }
     try {
-      const efforts = (await this.deps.sidecar()?.call('models.reasoning_efforts', { profile_home: target.home, model, provider }))?.efforts
-      if (!efforts) return []
-      this.effortLists.set(key, { at: this.deps.now(), efforts })
-      return efforts
-    } catch { return [] }
+      const result = await this.deps.sidecar()?.call('models.reasoning_efforts', {
+        profile_home: target.home,
+        model,
+        provider,
+        ...(baseUrl ? { base_url: baseUrl } : {}),
+      })
+      if (!result?.efforts) return { efforts: [], persistent_rejection: null }
+      const entry = { efforts: result.efforts, persistent_rejection: result.persistent_rejection ?? null }
+      this.effortLists.set(key, { at: this.deps.now(), ...entry })
+      return entry
+    } catch { return { efforts: [], persistent_rejection: null } }
+  }
+
+  private async routeEfforts(target: Target, model: string, provider: string, baseUrl = ''): Promise<string[]> {
+    return (await this.routeEffortDetails(target, model, provider, baseUrl)).efforts
   }
 
   /** A held pick lands at the owner's next idle boundary, and only on the owner that took it. */
@@ -1045,7 +1055,7 @@ export class GatewaySessions {
   private async reasoningControl(target: Target, result: GatewaySessionResult): Promise<OwnerReasoning | undefined> {
     const snapshot = result.snapshot
     if (!snapshot || !Object.hasOwn(snapshot.info, 'reasoning_effort')) return undefined
-    const supported = await this.routeEfforts(target, str(snapshot.info.model), str(snapshot.info.provider))
+    const supported = await this.routeEfforts(target, str(snapshot.info.model), str(snapshot.info.provider), str(snapshot.info.base_url).trim())
     const effort = str(snapshot.info.reasoning_effort_wire) || str(snapshot.info.reasoning_effort) || null
     const canChange = this.attachment(result).can_submit
     return {
@@ -1359,6 +1369,16 @@ export class GatewaySessions {
     const reasoningPick = params.action === 'mutate' && params.operation === 'reasoning'
     const effort = params.payload?.effort
     if (reasoningPick && effort !== null && (typeof effort !== 'string' || !effort || !validReasoningEffort(effort))) throw new HttpFailure(400, `Unknown reasoning effort '${str(effort)}'`)
+    if (reasoningPick && typeof effort === 'string' && effort.trim().toLowerCase() === PERSISTENT_REASONING_EFFORT) {
+      const snap = this.observations.get(target.key)?.snapshot ?? (await this.call(target, { action: 'snapshot' })).snapshot
+      const model = str(snap?.info.model).trim()
+      const provider = str(snap?.info.provider).trim()
+      const baseUrl = str(snap?.info.base_url).trim()
+      const details = model ? await this.routeEffortDetails(target, model, provider, baseUrl) : { efforts: [], persistent_rejection: null }
+      if (!details.efforts.includes(PERSISTENT_REASONING_EFFORT)) {
+        throw new HttpFailure(400, persistentRejectionMessage(model, details.persistent_rejection))
+      }
+    }
     if (params.action === 'react') {
       const current = await this.call(target, { action: 'snapshot' })
       const row = current.snapshot?.messages.find((row) => row.row_id === params.row_id)

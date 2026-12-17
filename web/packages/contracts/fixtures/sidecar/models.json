@@ -16,7 +16,8 @@
           "max",
           "ultra"
         ],
-        "supports_reasoning": null
+        "supports_reasoning": null,
+        "persistent_rejection": null
       }
     }
   ],

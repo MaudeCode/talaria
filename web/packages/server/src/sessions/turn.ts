@@ -36,7 +36,7 @@ import { COMPRESSION_RECOVERY_ACTION_START_FOCUSED, COMPRESSION_RECOVERY_TERMINA
 import { anchorMessageKey, markerSummary, insertCompactionRow, visibleMessagesForAnchor } from './compress.js'
 import { LiveActivityGroups } from './activity-groups.js'
 import { activityTool, approvalTool, buildActiveTurnToken, completedToolIndex, heldActivityTool, isApprovalTool, publicToolFrame, redactNestedMessageContainers, redactString, withToolId } from '../redact.js'
-import { dict, findPersonality, type Config, type PersonalityRow } from '../config/agent-config.js'
+import { dict, effectiveReasoningEffort, findPersonality, PERSISTENT_REASONING_EFFORT, resolvedReasoningRoute, type Config, type PersonalityRow } from '../config/agent-config.js'
 import { ReasoningTitleTracker, reasoningDisclosureKey, reasoningEventPayload } from './reasoning-titles.js'
 import { UNSETTLED_TODO_KEY, parseTodoToolResult, type PlanProgress } from './todo.js'
 import type { UpdateNotificationStore } from '../tools/update-notifications.js'
@@ -1184,10 +1184,11 @@ export class TurnRunner {
         await put(...(await this.stopFrame(sessionId, streamId)))
         return
       }
+      const supportedEfforts = await this.turnSupportedEfforts(sidecar, deps.profileHome(s.profile), cfg, opts.model ?? null, opts.modelProvider ?? s.model_provider ?? null, s.reasoning_effort)
       const turnContext = {
         system_message: workspaceSystemMessage(str(s.created_workspace) || str(s.workspace)),
         ephemeral_system_prompt: webuiEphemeralSystemPrompt({ config: cfg, personalityPrompt: findPersonality(personalities, personality)?.prompt ?? null, sessionId, profile: s.profile ?? null, workspace: opts.workspace, hermesHome: deps.profileHome(s.profile), homeDisplay: deps.homeDisplay?.() ?? '~/.hermes', background: turnOrigin(opts.source) === 'background', voiceTurn: opts.voiceTurn === true }),
-        ...agentBuildParams(cfg, opts.source ?? 'webui', opts.model ?? null, opts.modelProvider ?? s.model_provider ?? null, deps.env ?? {}, s),
+        ...agentBuildParams(cfg, opts.source ?? 'webui', opts.model ?? null, opts.modelProvider ?? s.model_provider ?? null, deps.env ?? {}, s, supportedEfforts),
       }
       // Python `_public_prefill_context_status`: the session-recall prefill hook was dropped with TAL-245, so the
       // context frame always reports the not-configured shape.
@@ -2251,11 +2252,27 @@ export class TurnRunner {
     const [model, provider] = this.deps.service().turnModel(s)
     const cfg = (await this.deps.profileConfig?.(s.profile ?? null)) ?? {}
     await this.deps.service().assertWritable(s)
+    const supportedEfforts = await this.turnSupportedEfforts(sidecar, this.deps.profileHome(s.profile), cfg, model, provider, s.reasoning_effort)
     return (await sidecar.call('chat.refine', {
       profile_home: this.deps.profileHome(s.profile), session_id: s.session_id, messages, focus, model: model ?? '', model_provider: provider,
-      enabled_toolsets: this.deps.toolsetsFor(s), ...agentBuildParams(cfg, 'webui', model, provider, this.deps.env ?? {}, s),
+      enabled_toolsets: this.deps.toolsetsFor(s), ...agentBuildParams(cfg, 'webui', model, provider, this.deps.env ?? {}, s, supportedEfforts),
       ...this.agentWorkspace(s, (await this.deps.service().turnWorkspace(s))),
     }, { timeoutMs: 120_000 })).output
+  }
+
+  /** TAL-3247: `persistent` is route-gated; confirm the turn's route offers it before sending `reasoning_config`, failing closed otherwise. */
+  private async turnSupportedEfforts(sidecar: SidecarLike, profileHome: string, cfg: Config, model: string | null, provider: string | null, chosen: string | null): Promise<string[]> {
+    if (effectiveReasoningEffort(cfg, chosen).trim().toLowerCase() !== PERSISTENT_REASONING_EFFORT) return []
+    const route = resolvedReasoningRoute(cfg, { model, provider })
+    if (!route.model) return []
+    try {
+      return (await sidecar.call('models.reasoning_efforts', {
+        profile_home: profileHome,
+        model: route.model,
+        provider: route.provider,
+        ...(route.baseUrl ? { base_url: route.baseUrl } : {}),
+      })).efforts
+    } catch { return [] }
   }
 
   /**

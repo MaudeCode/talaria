@@ -155,3 +155,55 @@ def test_reasoning_efforts_ships_the_agent_levels_trimmed_lowercased_and_unique(
     """TAL-2506: the sidecar normalizes the Agent's levels once, so no client has to."""
     fake_module(monkeypatch, 'hermes_cli.main_provider_setup', _main_model_reasoning_efforts=lambda model, provider: [' High', 'high', '', 'LOW'])
     assert config_methods.reasoning_efforts('m', 'p')['efforts'] == ['high', 'low']
+
+
+def _reasoning_efforts_rpc(monkeypatch, tmp_path, params):
+    import contextlib
+
+    from talaria_sidecar import home as home_mod
+    from talaria_sidecar.methods import Registry
+
+    monkeypatch.setattr(home_mod, 'scoped_home', lambda path, **kwargs: contextlib.nullcontext(path))
+    registry = Registry(runtime=types.SimpleNamespace(load=lambda: None, ensure_current=lambda: None))
+    config_methods.register(registry)
+    return registry.methods['models.reasoning_efforts'](Ctx(), {'profile_home': str(tmp_path), **params})
+
+
+def test_reasoning_efforts_filters_persistent_with_base_url_and_reports_rejection(monkeypatch, tmp_path):
+    """TAL-3247: pass base_url into filter_persistent so custom proxies drop persistent and return the Agent refusal."""
+    seen: list[tuple[tuple[str, ...], str, str, str | None]] = []
+
+    def filter_persistent(levels, provider, model, base_url=None, api_mode=None):
+        seen.append((tuple(levels), provider, model, base_url))
+        if provider in ('openai', 'openai-codex') and model == 'gpt-6.3-astra' and not base_url:
+            return tuple(levels)
+        return tuple(lv for lv in levels if lv != 'persistent')
+
+    def persistent_rejection(effort, provider, model, base_url=None, api_mode=None):
+        if provider in ('openai', 'openai-codex') and model == 'gpt-6.3-astra' and not base_url:
+            return None
+        return f'Persistent reasoning is only available for GPT-6.3 Astra on OpenAI or ChatGPT/Codex routes (current model: {model or "unknown"}).'
+
+    fake_module(monkeypatch, 'hermes_cli.main_provider_setup', _main_model_reasoning_efforts=lambda model, provider: ['low', 'high', 'persistent'])
+    fake_module(monkeypatch, 'hermes_cli.reasoning_persistent', filter_persistent=filter_persistent, persistent_rejection=persistent_rejection)
+
+    custom = _reasoning_efforts_rpc(monkeypatch, tmp_path, {'model': 'gpt-6.3-astra', 'provider': 'openai', 'base_url': 'https://proxy.example/v1'})
+    assert custom['efforts'] == ['low', 'high']
+    assert custom['persistent_rejection'] == 'Persistent reasoning is only available for GPT-6.3 Astra on OpenAI or ChatGPT/Codex routes (current model: gpt-6.3-astra).'
+    assert seen[-1] == (('low', 'high', 'persistent'), 'openai', 'gpt-6.3-astra', 'https://proxy.example/v1')
+
+    official = _reasoning_efforts_rpc(monkeypatch, tmp_path, {'model': 'gpt-6.3-astra', 'provider': 'openai'})
+    assert official['efforts'] == ['low', 'high', 'persistent']
+    assert official['persistent_rejection'] is None
+    assert seen[-1] == (('low', 'high', 'persistent'), 'openai', 'gpt-6.3-astra', None)
+
+
+def test_reasoning_efforts_leaves_list_unchanged_without_reasoning_persistent_module(monkeypatch, tmp_path):
+    """TAL-3247: older Agents without hermes_cli.reasoning_persistent keep the Agent's list as is."""
+    import sys
+
+    fake_module(monkeypatch, 'hermes_cli.main_provider_setup', _main_model_reasoning_efforts=lambda model, provider: ['low', 'medium', 'high'])
+    monkeypatch.setitem(sys.modules, 'hermes_cli.reasoning_persistent', None)
+    result = _reasoning_efforts_rpc(monkeypatch, tmp_path, {'model': 'gpt-6.3-astra', 'provider': 'openai', 'base_url': 'https://proxy.example/v1'})
+    assert result['efforts'] == ['low', 'medium', 'high']
+    assert result['persistent_rejection'] is None

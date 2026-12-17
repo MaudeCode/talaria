@@ -46,7 +46,10 @@ describe('per-job schedule policy (TAL-1820)', () => {
     expect(calls[0]).toMatchObject({ timezone: 'America/New_York', catch_up: true, grace_minutes: 30, wrap_response: false })
     await service.update(home, { job_id: recurring.id, timezone: null, catch_up: null, grace_minutes: null, wrap_response: null })
     expect(calls[1]).toMatchObject({ timezone: null, catch_up: null, grace_minutes: null, wrap_response: null })
-    expect((await service.list('default', 'none')).wrap_response_supported).toBe(true)
+    const listed = await service.list('default', 'none')
+    expect(listed.wrap_response_supported).toBe(true)
+    expect(listed.reasoning_effort_options).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
+    expect(jobForApi({ ...recurring, reasoning_effort: 'custom-future' }).reasoning_effort_options).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent', 'custom-future'])
   })
 
   it('keeps the wrap capability on the raw record pause answers with (TAL-2634)', async () => {

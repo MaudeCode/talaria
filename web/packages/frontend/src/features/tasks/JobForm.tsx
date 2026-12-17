@@ -23,11 +23,10 @@ import { contextFromList, cronResource, jobId } from './cronJob'
 import { newResource, useResourceMutation } from '../sessions/useResourceMutation'
 import { catalogEntryById } from '../../lib/modelEntry'
 import { catalogModelOptgroups } from '../../lib/modelOptgroups'
+import { reasoningLevelLabel } from '../composer/chips'
 
 export type EditorMode = 'create' | 'edit' | 'duplicate'
 
-// Canonical Hermes reasoning levels; cron.jobs validates the same grammar.
-const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
 const FORM_ID = 'cronJobForm'
 // Suggestions only: the Agent validates the zone, and its refusal reaches the user.
 const TIME_ZONES = Intl.supportedValuesOf('timeZone')
@@ -43,8 +42,8 @@ const cronReads = () => [keys.crons.list(false), keys.crons.list(true), keys.cro
 // docs/scheduled-jobs.md: the server refuses a script-only job with a monitor; the toast names it in the user's language.
 const showError = (e: unknown) => { if (isApiError(e) && e.code === 'cron_monitor_no_agent') showToast(m.cron_monitor_no_agent_conflict(), 4000, 'error'); else showErrorToast(e) }
 
-/** `onSubmitted` closes the editor on submit; `onCreated` names the job the server created. `wrapResponseSupported` is the task list's server field, for a new task. */
-export function JobForm({ mode, job, jobs, wrapResponseSupported, onCancel, onSubmitted, onCreated }: { mode: EditorMode; job: CronJob | null; jobs: CronJob[]; wrapResponseSupported: boolean; onCancel: () => void; onSubmitted: (id?: string) => void; onCreated: (id?: string) => void }) {
+/** `onSubmitted` closes the editor on submit; `onCreated` names the job the server created. `wrapResponseSupported` and `reasoningEffortOptions` are the task list's server fields. */
+export function JobForm({ mode, job, jobs, wrapResponseSupported, reasoningEffortOptions, onCancel, onSubmitted, onCreated }: { mode: EditorMode; job: CronJob | null; jobs: CronJob[]; wrapResponseSupported: boolean; reasoningEffortOptions?: string[] | undefined; onCancel: () => void; onSubmitted: (id?: string) => void; onCreated: (id?: string) => void }) {
   // The list shows the submitted job at once and adopts the server's normalized schedule and next run on its reread.
   const update = useResourceMutation({
     resource: ({ resource }: JobWrite) => resource, queryKey: keys.crons.all, readKeys: cronReads,
@@ -180,6 +179,7 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, onCancel, onSu
     },
   })
   const title = isEdit ? m.cron_edit_job() : mode === 'duplicate' ? m.cron_duplicate_job() : m.cron_new_job()
+  const effortOptions = job?.reasoning_effort_options ?? reasoningEffortOptions ?? []
   const platforms = (delivery.data?.platforms ?? []) as { value?: string; label?: string }[]
   const textarea = 'w-full rounded-md border border-border bg-input px-3 py-2 text-sm text-text'
   const group = 'flex flex-col divide-y divide-border-subtle'
@@ -321,7 +321,7 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, onCancel, onSu
                     <FieldRow label={m.cron_reasoning_effort_label()} hint={noAgent ? m.cron_reasoning_effort_no_agent_hint() : m.cron_reasoning_effort_hint()} htmlFor="cronEffort" inline>
                       <Select id="cronEffort" value={f.state.value} onValueChange={(v) => f.handleChange(v)} className="w-56 max-w-full" disabled={noAgent}>
                         <option value="">{m.cron_reasoning_effort_default()}</option>
-                        {REASONING_EFFORTS.map((level) => <option key={level} value={level}>{level}</option>)}
+                        {effortOptions.map((level) => <option key={level} value={level}>{reasoningLevelLabel(level)}</option>)}
                       </Select>
                     </FieldRow>
                   )}</form.Field>

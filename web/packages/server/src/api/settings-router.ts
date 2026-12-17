@@ -16,12 +16,12 @@ import { isPrivateLan } from '../http/addresses.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { ModelFavorite, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
-import { agentApprovals, configBoolean, managedAgentApprovals, managedPhoneRedaction, managedXSearchProvider, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, setXSearchProvider, X_SEARCH_PROVIDER_KEY, xSearchProvider, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PREPARE_AHEAD_KEY, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
+import { agentApprovals, configBoolean, managedAgentApprovals, managedPhoneRedaction, managedXSearchProvider, phoneRedaction, REDACT_PHONE_NUMBERS_KEY, setPhoneRedaction, setXSearchProvider, X_SEARCH_PROVIDER_KEY, xSearchProvider, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PERSISTENT_REASONING_EFFORT, persistentRejectionMessage, PREPARE_AHEAD_KEY, resolvedReasoningRoute, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
 import { validateProfileName } from '../profiles/profiles.js'
 import { EnvWriteError } from '../providers/env-file.js'
 import { deleteEnvKey, listEnvKeys, setEnvKey } from '../providers/env-keys.js'
 import { composerQuota, displayName, labelForModel, providerEnvVar, providerListing, searchedCatalog, stampAuxiliarySelections, type QuotaSourceRow } from '../providers/catalog.js'
-import { OAUTH_PROVIDERS, SUPPORTED_PROVIDER_SETUPS } from '../providers/tables.js'
+import { OAUTH_PROVIDERS, SUPPORTED_PROVIDER_SETUPS, VALID_REASONING_EFFORTS } from '../providers/tables.js'
 import { buildSidebarSources, displayBotName, KANBAN_PINS_BY_PROFILE_KEY, PINNED_SESSIONS_LIMIT_RANGE, MODEL_FAVORITES_BY_PROFILE_KEY, HIDDEN_MODELS_BY_PROFILE_KEY, QUOTA_THRESHOLDS_BY_PROFILE_KEY, SIDEBAR_SOURCE_PRIOR_MODE_KEY, TTS_VOICE_NAMES_KEY, SETTINGS_SPEECH_KEYS, pyBool, resolveSidebarSourceDisplay, sidebarQuotaProjection, composerControlCount, navigationCounts } from '../settings.js'
 import { isDict, str } from '../util.js'
 import { checkExternalLink, linkPreferences } from '../links.js'
@@ -474,16 +474,30 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
 }
 
 /** The Agent's reasoning levels for a model; null when the sidecar cannot answer (TAL-1285 fails closed on that). */
-const auxEfforts = (ctx: RequestContext): AuxEfforts => async (model, provider) => {
+const auxEfforts = (ctx: RequestContext): AuxEfforts => async (model, provider, baseUrl) => {
   const sidecar = ctx.deps.sidecar()
   if (!sidecar) return null
   try {
-    return (await sidecar.call('models.reasoning_efforts', { profile_home: home(ctx), model, provider })).efforts
+    const result = await sidecar.call('models.reasoning_efforts', {
+      profile_home: home(ctx),
+      model,
+      provider,
+      ...(baseUrl ? { base_url: baseUrl } : {}),
+    })
+    return { efforts: result.efforts, persistent_rejection: result.persistent_rejection ?? null }
   } catch {
     return null
   }
 }
-const effortsResolver = (ctx: RequestContext) => async (model: string, provider: string): Promise<string[]> => (await auxEfforts(ctx)(model, provider, '')) ?? []
+const effortsResolver = (ctx: RequestContext) => async (model: string, provider: string, baseUrl: string): Promise<string[]> => (await auxEfforts(ctx)(model, provider, baseUrl))?.efforts ?? []
+/** TAL-3247: `persistent` is accepted only where the route's own `supported_efforts` include it. */
+const assertPersistentOffered = async (ctx: RequestContext, config: Dict, opts: { model?: string | null; provider?: string | null; baseUrl?: string | null }): Promise<void> => {
+  const route = resolvedReasoningRoute(config, opts)
+  const result = route.model ? await auxEfforts(ctx)(route.model, route.provider, route.baseUrl) : null
+  if (!result || !result.efforts.includes(PERSISTENT_REASONING_EFFORT)) {
+    throw new HttpError(400, persistentRejectionMessage(route.model, result?.persistent_rejection))
+  }
+}
 /** TAL-2078: the model a status is read for, with a picked catalog id (`@provider:model`) split as a turn splits it. */
 const requestedModel = (ctx: RequestContext, input: { model?: string | null | undefined; provider?: string | null | undefined }) => {
   const [model, provider] = ctx.deps.sessions.deps.modelStateFromRequest(input.model ?? null, input.provider ?? null, null)
@@ -845,18 +859,25 @@ export const settingsRouter = os.router({
       }
       if (input.effort !== undefined && input.effort !== null) {
         const raw = str(input.effort).trim().toLowerCase()
-        if (!validReasoningEffort(raw)) throw new HttpError(400, `Unknown reasoning effort '${str(input.effort)}'. Valid: none, minimal, low, medium, high, xhigh, max, ultra.`)
+        if (!validReasoningEffort(raw)) throw new HttpError(400, `Unknown reasoning effort '${str(input.effort)}'. Valid: none, ${VALID_REASONING_EFFORTS.join(', ')}.`)
         if (input.session_id !== undefined) {
           // TAL-1647: a chat's change is that chat's alone; the profile default stays as it was.
-          return chatReasoningStatus(ctx, await ctx.deps.agentConfig.read(h), await setChatTraits(ctx, input.session_id, { reasoning_effort: raw }))
+          const config = await ctx.deps.agentConfig.read(h)
+          const chat = await setChatTraits(ctx, input.session_id, { reasoning_effort: raw }, raw === PERSISTENT_REASONING_EFFORT ? async (target) => {
+            const [model, provider] = ctx.deps.sessions.turnModel(target)
+            await assertPersistentOffered(ctx, config, { model, provider })
+          } : undefined)
+          return chatReasoningStatus(ctx, config, chat)
         }
-        const config = await ctx.deps.agentConfig.update(h, (c) => {
+        const routeOpts = { ...requestedModel(ctx, input), baseUrl: input.base_url ?? null }
+        const config = await ctx.deps.agentConfig.update(h, async (c) => {
+          if (raw === PERSISTENT_REASONING_EFFORT) await assertPersistentOffered(ctx, c, routeOpts)
           const agent = c.agent && typeof c.agent === 'object' && !Array.isArray(c.agent) ? (c.agent as Dict) : {}
           if (raw) agent.reasoning_effort = raw
           else Reflect.deleteProperty(agent, 'reasoning_effort')
           c.agent = agent
         })
-        return reasoningStatus(config, effortsResolver(ctx), { ...requestedModel(ctx, input), baseUrl: input.base_url ?? null }) as never
+        return reasoningStatus(config, effortsResolver(ctx), routeOpts) as never
       }
       throw new HttpError(400, "reasoning: must supply 'display', 'effort' or 'service_tier'")
     }),

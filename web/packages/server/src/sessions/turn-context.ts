@@ -82,10 +82,10 @@ export function reasoningConfigFromConfig(config: Config, provider: string | nul
  * The config-decided `AIAgent` budgets a turn builds its agent with; `/refine` builds the same agent (TAL-902). `chat` is the
  * chat's own effort (TAL-1647) and speed (TAL-1423), each `null` to inherit the profile's.
  */
-export function agentBuildParams(config: Config, source: string, model: string | null, provider: string | null, env: Record<string, string | undefined>, chat: Pick<Session, 'reasoning_effort' | 'service_tier'>): { max_iterations: number | null; max_tokens: number | null; reasoning_config: { enabled: boolean; effort?: string } | null; service_tier: ServiceTier } {
+export function agentBuildParams(config: Config, source: string, model: string | null, provider: string | null, env: Record<string, string | undefined>, chat: Pick<Session, 'reasoning_effort' | 'service_tier'>, supported: string[] = []): { max_iterations: number | null; max_tokens: number | null; reasoning_config: { enabled: boolean; effort?: string } | null; service_tier: ServiceTier } {
   return {
     max_iterations: processWakeupMaxIterations(maxIterationsFromConfig(config), source, env), max_tokens: maxTokensFromConfig(config),
-    reasoning_config: reasoningConfigFromConfig(config, provider, [], chat.reasoning_effort), service_tier: chatServiceTier(config, chat.service_tier, model, provider),
+    reasoning_config: reasoningConfigFromConfig(config, provider, supported, chat.reasoning_effort), service_tier: chatServiceTier(config, chat.service_tier, model, provider),
   }
 }
 
