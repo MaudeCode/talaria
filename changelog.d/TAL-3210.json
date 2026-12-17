@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Plugins no longer offer an Update that could move a plugin back to an older version while the live plugin catalog is unreachable.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
