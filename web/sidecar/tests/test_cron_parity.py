@@ -113,6 +113,31 @@ tick(verbose=False)
 
 
 @requires_agent
+def test_create_paused_stores_the_job_paused_and_the_scheduler_skips_it_when_due(handshaken: SidecarProcess, hermes_home: pathlib.Path) -> None:
+    # TAL-3241: Save paused. The profile field takes create's second write, which must keep the first write's pause.
+    home = str(hermes_home)
+    job = {"schedule": "every 1h", "prompt": "say hi", "model": "test-model", "provider": "test-provider", "profile": "research"}
+    paused = handshaken.result("cron.create", {"profile_home": home, "execution_home": home, "job": {**job, "paused": True}})["job"]
+    active = handshaken.result("cron.create", {"profile_home": home, "execution_home": home, "job": job})["job"]
+    assert (paused["state"], paused["enabled"], paused["profile"]) == ("paused", False, "research")
+    assert (active["state"], active["enabled"]) == ("scheduled", True)
+    refused, _ = handshaken.call("cron.create", {"profile_home": home, "job": {**job, "paused": "yes"}})
+    assert "paused" in refused["error"]["message"]
+    # Both are made due; the scheduler's own due scan fires only the active one.
+    agent_script(hermes_home, f"""
+from datetime import timedelta
+from cron import jobs
+from hermes_time import now
+records = jobs.load_jobs()
+for record in records:
+    record["next_run_at"] = (now() - timedelta(minutes=1)).isoformat()
+jobs.save_jobs(records)
+due = {{job["id"] for job in jobs.get_due_jobs()}}
+assert due == {{{active["id"]!r}}}, due
+""")
+
+
+@requires_agent
 def test_a_failed_profile_snapshot_leaves_no_orphan_job(handshaken: SidecarProcess, hermes_home: pathlib.Path, tmp_path: pathlib.Path) -> None:
     home = str(hermes_home)
     execution_home = tmp_path / "profiles" / "broken"

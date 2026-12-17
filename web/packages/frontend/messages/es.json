@@ -332,6 +332,7 @@
 	"cron_run_now_refused_disabled": "Desactivada. Reanúdala para ejecutarla.",
 	"cron_run_now_refused_paused": "En pausa. Reanúdala para ejecutarla.",
 	"cron_run_now_refused_terminal": "Terminada. No le quedan ejecuciones.",
+	"cron_save_paused": "Guardar en pausa",
 	"cron_schedule_conj_at": "at",
 	"cron_schedule_conj_at_minute": "at minute",
 	"cron_schedule_conj_on": "on",

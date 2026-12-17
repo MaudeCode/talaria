@@ -346,6 +346,7 @@
 	"cron_run_now_refused_disabled": "Wyłączone. Wznów, aby uruchomić.",
 	"cron_run_now_refused_paused": "Wstrzymane. Wznów, aby uruchomić.",
 	"cron_run_now_refused_terminal": "Zakończone. Brak kolejnych uruchomień.",
+	"cron_save_paused": "Zapisz wstrzymane",
 	"cron_schedule_conj_at": "at",
 	"cron_schedule_conj_at_minute": "at minute",
 	"cron_schedule_conj_on": "on",

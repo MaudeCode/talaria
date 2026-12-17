@@ -177908,6 +177908,9 @@
                   },
                   "notify_on_failure": {
                     "type": "boolean"
+                  },
+                  "paused": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false

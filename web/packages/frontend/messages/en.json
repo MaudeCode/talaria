@@ -597,6 +597,7 @@
 	"cron_run_now_refused_terminal": "Finished. It has no runs left.",
 	"cron_runs_showing": "latest {shown} of {total}",
 	"cron_runs_title": "Runs",
+	"cron_save_paused": "Save paused",
 	"cron_saved_output": "Saved output",
 	"cron_schedule_conj_at": "at",
 	"cron_schedule_conj_at_minute": "at minute",

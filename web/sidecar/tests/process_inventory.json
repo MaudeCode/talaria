@@ -1359,6 +1359,13 @@
         ""
       ]
     },
+    "tests/test_cron_parity.py::test_create_paused_stores_the_job_paused_and_the_scheduler_skips_it_when_due": {
+      "layer": "compatibility",
+      "reason": "TAL-3241: the Agent's cron.jobs create_job stores a job paused in its first write, update_job's profile write keeps it paused, and the Agent's own get_due_jobs skips it while an active twin with the same past next_run_at fires. Disposable store; no run.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_cron_parity.py::test_schedule_policy_round_trips_clears_and_returns_the_agents_refusal": {
       "layer": "compatibility",
       "reason": "The Agent's cron.jobs create_job and update_job accept, clear and refuse per-job timezone, catch_up and grace_minutes; the Agent's refusals pass through unchanged. Disposable store.",

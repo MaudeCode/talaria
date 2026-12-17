@@ -517,6 +517,38 @@ describe('TasksPage', () => {
     expect(list.getAllByRole('button', { name: /Weekly report/ })).toHaveLength(1)
   })
 
+  /** Fills a new task and presses Save paused, leaving the server's answer to `reply`. */
+  async function savePaused(reply: Promise<Awaited<ReturnType<typeof api.cronAction>>>) {
+    vi.mocked(api.cronAction).mockImplementation(() => reply)
+    renderPage([full])
+    await userEvent.click(await within(screen.getByTestId('main')).findByRole('button', { name: /new job/i }))
+    const form = await screen.findByRole('form', { name: /new job/i })
+    await userEvent.type(within(form).getByLabelText(/^name$/i), 'Weekly report')
+    await userEvent.type(within(form).getByLabelText(/^schedule$/i), '0 8 * * 1')
+    await userEvent.type(within(form).getByLabelText(/^prompt$/i), 'Write the report')
+    await userEvent.click(within(form).getByRole('button', { name: /^save paused$/i }))
+    expect(api.cronAction).toHaveBeenCalledWith('create', expect.objectContaining({ paused: true }))
+    return within(screen.getByTestId('main'))
+  }
+
+  it('shows a task saved paused as paused at once and removes it on a refusal (TAL-3241)', async () => {
+    const held = deferred<Awaited<ReturnType<typeof api.cronAction>>>()
+    const list = await savePaused(held.promise)
+    expect(list.getByRole('button', { name: /Weekly report/ })).toHaveAttribute('data-state', 'paused')
+    await act(async () => { held.reject(new ApiError({ kind: 'http', status: 400, path: '/api/crons/create', message: 'refused' })); await held.promise.catch(() => undefined) })
+    await waitFor(() => expect(list.queryByRole('button', { name: /Weekly report/ })).toBeNull())
+  })
+
+  it('opens a task saved paused in the server\'s paused state, offering Resume (TAL-3241)', async () => {
+    const created: CronJob = { ...feed, id: 'week0000week', name: 'Weekly report', enabled: false, state: 'paused', derived_state: 'paused', shown_state: 'paused', resumable: true, can_run_now: false, run_now_refusal: 'paused' }
+    const held = deferred<Awaited<ReturnType<typeof api.cronAction>>>()
+    await savePaused(held.promise)
+    vi.mocked(api.fetchCrons).mockResolvedValue(cronList([full, created]))
+    await act(async () => { held.resolve({ ok: true, job: created }); await held.promise })
+    await waitFor(() => expect(screen.getByTestId('cron-detail')).toHaveAttribute('data-state', 'paused'))
+    expect(within(screen.getByTestId('main')).getByRole('button', { name: /^resume$/i })).toBeEnabled()
+  })
+
   it('shows a changed model in the task at once after Save (TAL-1383)', async () => {
     vi.mocked(api.cronAction).mockImplementation(() => new Promise(() => undefined))
     vi.mocked(api.fetchModels).mockResolvedValue({ groups: [{ provider: 'OpenAI Codex', provider_id: 'openai-codex', models: [{ id: '@openai-codex:gpt-5.6-sol', label: 'Sol', provider_id: 'openai-codex', bare_id: 'gpt-5.6-sol' }, { id: '@openai-codex:gpt-6-astra', label: 'Astra', provider_id: 'openai-codex', bare_id: 'gpt-6-astra' }] }] })
