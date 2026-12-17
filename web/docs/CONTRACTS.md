@@ -454,7 +454,8 @@ worker release. Native steps use the canonical owner submit path and its exact
 admission receipt, fenced by authority epoch. A lost acknowledgement without a
 receipt remains unknown across reload/restart and is never resubmitted. A later
 confirmed completion after uncertainty leaves remaining steps paused for an
-explicit Resume. Failed or refused steps stop the run. No schedule or recurring
+explicit Resume. Failed or refused steps stop the run, including when Pause
+arrived during their dispatch; only Cancel keeps its phase. No schedule or recurring
 execution is created. App adoption is tracked separately in TAL-1356.
 
 

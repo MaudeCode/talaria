@@ -18,10 +18,14 @@ const namespace = 'prompt-queues'
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 const terminal = new Set(['completed', 'failed', 'refused'])
 
+/** Every read, action guard and write goes through here. A failed or refused current step stops the run whatever
+ * Pause raced it, and settles queues saved that way before TAL-3156; Cancel stays final. */
 function view(run: PromptQueueRun): PromptQueueRun {
-  const actions: PromptQueueAction[] = run.phase === 'draft' ? ['start', 'cancel'] : run.phase === 'running' ? ['pause', 'cancel']
-    : run.phase === 'paused' ? ['resume', 'cancel'] : run.phase === 'unknown' ? ['reconcile', 'cancel'] : []
-  return { ...run, title: run.cards[0]?.text.split('\n')[0]?.slice(0, 80) || 'Prompt queue', actions, editable: run.phase === 'draft' }
+  const step = run.cards[run.current_step]?.status
+  const phase = (step === 'failed' || step === 'refused') && run.phase !== 'cancelled' ? step : run.phase
+  const actions: PromptQueueAction[] = phase === 'draft' ? ['start', 'cancel'] : phase === 'running' ? ['pause', 'cancel']
+    : phase === 'paused' ? ['resume', 'cancel'] : phase === 'unknown' ? ['reconcile', 'cancel'] : []
+  return { ...run, phase, title: run.cards[0]?.text.split('\n')[0]?.slice(0, 80) || 'Prompt queue', actions, editable: phase === 'draft' }
 }
 
 export class PromptQueues {
@@ -155,7 +159,7 @@ export class PromptQueues {
   async initialize(): Promise<void> {
     for (const { key } of await this.documents.list(namespace)) {
       const { run } = await this.load(key)
-      if (run.phase === 'running' || run.cards.some((c) => ['dispatching', 'running', 'unknown'].includes(c.status))) this.active.add(key)
+      if (run.phase === 'running' || view(run).phase !== run.phase || run.cards.some((c) => ['dispatching', 'running', 'unknown'].includes(c.status))) this.active.add(key)
     }
     this.timer = setInterval(() => { for (const id of this.active) this.wake(id) }, 2000)
     this.timer.unref()
@@ -187,7 +191,11 @@ export class PromptQueues {
         const card = run.cards[run.current_step]
         if (!card) { this.active.delete(id); return }
         if (card.status !== 'waiting') {
-          if (terminal.has(card.status)) { this.active.delete(id); return }
+          if (terminal.has(card.status)) {
+            // Persist the settled phase of a queue saved inconsistent, which also retires its stale controls.
+            if (view(run).phase !== run.phase) await this.edit(id, (saved) => { saved.run = view(saved.run) })
+            this.active.delete(id); return
+          }
           const status = await this.receipt(card).catch(() => ({ status: 'unknown' as const, outcome: null }))
           await this.edit(id, ({ run: latest }) => {
             const current = latest.cards[latest.current_step]!
@@ -200,7 +208,6 @@ export class PromptQueues {
               if (latest.phase !== 'cancelled' && latest.current_step === latest.cards.length) latest.phase = 'completed'
               else if (latest.phase === 'unknown') latest.phase = 'paused'
             } else if (current.status === 'unknown' && latest.phase === 'running') latest.phase = 'unknown'
-            else if (current.status === 'failed' && latest.phase !== 'cancelled') latest.phase = 'failed'
           })
           if (status.status === 'completed') continue
           return
@@ -220,7 +227,6 @@ export class PromptQueues {
           await this.edit(id, ({ run: latest }) => {
             if (latest.revision !== run.revision) return
             latest.cards[latest.current_step]!.status = 'refused'
-            latest.phase = 'refused'
             latest.error = error instanceof HttpFailure ? error.message : 'Queue target could not be verified'
           })
           return
@@ -252,7 +258,7 @@ export class PromptQueues {
             // Admission errors after a side effect can be ambiguous; only typed definite refusals are terminal.
             const refused = error instanceof HttpFailure && error.status < 500 && error.extra.outcome_unknown !== true
             current.status = refused ? 'refused' : 'unknown'
-            if (latest.phase !== 'cancelled' && latest.phase !== 'paused') latest.phase = current.status
+            if (!refused && latest.phase === 'running') latest.phase = 'unknown'
             latest.error = refused ? (error as Error).message : 'Admission outcome is unknown; reconcile before continuing'
           })
           return

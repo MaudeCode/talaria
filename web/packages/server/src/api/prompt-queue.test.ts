@@ -33,6 +33,8 @@ import { useJsonStorage } from '../test/storage.js'
 import { JsonDocuments } from '../sessions/storage/json-documents.js'
 import { PromptQueues } from '../sessions/prompt-queues.js'
 import { tempDir } from '../test/temp-dir.js'
+import { HttpFailure } from '../sessions/service.js'
+import { updateDocument } from '../sessions/storage/document.js'
 
 const completed = (params: SidecarParams<'chat.start'>): SidecarResultInput<'chat.start'> => chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'answer' }], { agent_session_id: 'synthetic' })
 const post = (path: string, body: unknown) => server!.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -90,14 +92,21 @@ it('admits two direct chats exactly once, in order, only after their authoritati
   expect(started).toHaveLength(2)
 })
 
-it.each(['pause', 'cancel'])('holds successors when %s arrives during dispatch', async (action) => {
+const heldOutcomes = (['pause', 'cancel'] as const).flatMap((action) => (['completed', 'refused', 'unknown'] as const).map((outcome) => [action, outcome] as const))
+it.each(heldOutcomes)('holds successors when %s arrives during a dispatch that ends %s', async (action, outcome) => {
   const { run } = await setup()
   let release!: () => void
   let entered!: () => void
   const gate = new Promise<void>((resolve) => { release = resolve })
   const entry = new Promise<void>((resolve) => { entered = resolve })
   const original = server!.deps.turns.start.bind(server!.deps.turns)
-  vi.spyOn(server!.deps.turns, 'start').mockImplementation(async (...args) => { entered(); await gate; return original(...args) })
+  const dispatch = vi.spyOn(server!.deps.turns, 'start').mockImplementation(async (...args) => {
+    entered(); await gate
+    // TAL-3156: a definite refusal is a typed 4xx; any other admission error leaves the outcome unknown.
+    if (outcome === 'refused') throw new HttpFailure(409, 'Synthetic admission refusal')
+    if (outcome === 'unknown') throw new Error('synthetic lost ACK')
+    return original(...args)
+  })
   const response = await post(`/api/prompt-queues/${run.id}/action`, { revision: run.revision, action: 'start' })
   expect(response.status).toBe(200)
   await entry
@@ -108,13 +117,40 @@ it.each(['pause', 'cancel'])('holds successors when %s arrives during dispatch',
   release()
   await server!.deps.promptQueues.settled()
   let current = await advance(await read())
-  expect(current.phase).toBe(action === 'pause' ? 'paused' : 'cancelled')
-  expect(current.cards.map((c) => c.status)).toEqual(['completed', 'waiting'])
-  if (action === 'pause') {
+  expect(current.cards.map((c) => c.status)).toEqual([outcome, 'waiting'])
+  if (action === 'cancel') expect(current.phase).toBe('cancelled')
+  else if (outcome === 'refused') expect(current).toMatchObject({ phase: 'refused', actions: [], error: 'Synthetic admission refusal' })
+  else expect(current).toMatchObject({ phase: 'paused', actions: ['resume', 'cancel'] })
+  expect(dispatch).toHaveBeenCalledTimes(1)
+  if (action === 'pause' && outcome === 'completed') {
     current = await act(current, 'resume')
     current = await advance(current)
     expect(current.phase).toBe('completed')
   }
+})
+
+it.each(['paused', 'running'] as const)('settles a persisted %s queue whose current step was refused, without replaying it', async (phase) => {
+  const { run } = await setup()
+  const dispatch = vi.spyOn(server!.deps.turns, 'start')
+  // A server before TAL-3156 kept Pause over a refusal, so the step's refusal and a live phase were saved together.
+  await updateDocument(server!.deps.sessionStore.deps.storage.documents, 'prompt-queues', run.id, (raw) => {
+    const saved = raw as { run: PromptQueueRun }
+    saved.run.cards[0]!.status = 'refused'
+    saved.run = { ...saved.run, phase, error: 'Synthetic admission refusal' }
+    return { value: saved, result: null }
+  })
+  await server!.deps.promptQueues.close()
+  const restarted = new PromptQueues(server!.deps.sessionStore.deps.storage.documents, () => server!.deps)
+  server!.deps.promptQueues = restarted
+  await restarted.initialize(); await restarted.settled()
+  const settled = await read()
+  expect(settled).toMatchObject({ phase: 'refused', actions: [], error: 'Synthetic admission refusal' })
+  expect(settled.revision).toBeGreaterThan(run.revision)
+  expect((await post(`/api/prompt-queues/${run.id}/action`, { revision: run.revision, action: 'resume' })).status).toBe(409)
+  expect((await post(`/api/prompt-queues/${run.id}/action`, { revision: settled.revision, action: 'resume' })).status).toBe(409)
+  await restarted.settled()
+  expect(await read()).toMatchObject({ phase: 'refused', cards: [{ status: 'refused' }, { status: 'waiting' }] })
+  expect(dispatch).not.toHaveBeenCalled()
 })
 
 it('rejects stale actions and draft edits after start without another admission', async () => {
