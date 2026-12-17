@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../../ui/Dialog'
 import { showErrorToast } from '../toast/errorToast'
 import { forgetDeletedSessions } from './SessionContextMenu'
 import { useResourceMutation } from './useResourceMutation'
+import { useSessionArchive } from './useSessionArchive'
 
 type BulkAction = 'archive' | 'unarchive' | 'delete'
 
@@ -36,6 +37,7 @@ export function SessionSelectionBar({ session, rows, selectable, onSelected, onR
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [confirming, setConfirming] = useState(false)
+  const { offerUndo } = useSessionArchive()
   const bulk = useResourceMutation({
     resource: ({ ids }: { action: BulkAction; ids: string[]; session: string }) => ids.map((id) => `session:${id}`),
     effect: ({ action }) => action === 'delete' ? { remove: true } : { fields: { archived: action === 'archive' } },
@@ -44,6 +46,10 @@ export function SessionSelectionBar({ session, rows, selectable, onSelected, onR
     refused: ({ results }) => results.flatMap((r) => (!r.ok && r.status !== undefined && r.status >= 400 && r.status < 500 && r.status !== 408 ? [`session:${r.session_id}`] : [])),
     onSuccess: ({ results }, { action, ids, session }) => {
       if (action === 'delete') forgetDeletedSessions(qc, results.flatMap((r) => (r.ok ? [r.session_id] : [])))
+      if (action === 'archive') {
+        const archived = new Set(results.flatMap((r) => (r.ok ? [r.session_id] : [])))
+        if (archived.size) offerUndo(rows.filter((r) => archived.has(r.session_id)))
+      }
       const failed = results.filter((r) => !r.ok)
       onResult(session, ids, failed.map((r) => r.session_id))
       if (failed.length) showErrorToast(new Error(failed[0]?.error ?? m.error_generic()), action === 'delete' ? m.delete_failed() : m.session_archive_failed())

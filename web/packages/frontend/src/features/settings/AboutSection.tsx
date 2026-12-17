@@ -1,4 +1,4 @@
-import { BookOpen, LifeBuoy, MessageSquareText, PanelLeft, Settings, Sparkles, SquarePen, TextCursorInput } from 'lucide-react'
+import { BookOpen, LifeBuoy, MessageSquareText, PanelLeft, Settings, Sparkles, SquarePen, TextCursorInput, Undo2 } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import { useSetting } from '../../app/queries'
 import { Keys, modifierKey } from '../../ui/Keys'
@@ -11,6 +11,7 @@ const SHORTCUTS = [
   { label: m.help_shortcut_sidebar, icon: PanelLeft, key: 'B' },
   { label: m.help_shortcut_composer, icon: TextCursorInput, key: '/' },
   { label: m.help_shortcut_settings, icon: Settings, key: ',' },
+  { label: m.help_shortcut_undo_archive, icon: Undo2, key: 'Z' },
 ] as const
 
 /** TAL-1691, TAL-2081, TAL-2146: Settings > About, the installed versions as figures, help links and shortcuts as keycaps. */

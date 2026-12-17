@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Undo archiving chats on Web from the archive notice's Undo button or with ⌘Z / Ctrl+Z while it shows, for a single chat or a bulk archive.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announcement": {
+        "title": "Undo archive",
+        "description": "Bring back a chat you just archived.",
+        "icon": "chat"
+      }
+    }
+  ]
+}

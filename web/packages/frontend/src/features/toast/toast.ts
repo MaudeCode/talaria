@@ -1,7 +1,16 @@
 /** Minimal toast store (legacy `showToast`). Rendered by <Toaster /> into a polite live region. */
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 
-export interface ToastAction { id: string; label: string; style: 'default' | 'primary' | 'destructive'; onSelect: () => void | Promise<void> }
+export interface ToastAction {
+  id: string
+  label: string
+  style: 'default' | 'primary' | 'destructive'
+  onSelect: () => void | Promise<void>
+  /** Shows the action as an icon button whose tooltip and accessible name are `label`. */
+  icon?: ReactNode
+  /** ⌘ or Ctrl plus this key runs the action while its toast shows, unless focus is in a text field. */
+  shortcut?: string
+}
 export interface Toast {
   id: string
   revision?: string | undefined
