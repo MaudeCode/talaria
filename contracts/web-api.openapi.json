@@ -155396,7 +155396,7 @@
     "/api/commands/exec": {
       "post": {
         "operationId": "commands.exec",
-        "summary": "Runs an `exec` command and returns its output. TAL-1338: with `session_id` of a chat its native owner holds, that owner runs the command under its own policy and workspace; `/refine`'s summary arrives later as a session notice. 409 when the owner refused it or its outcome is unknown, which is never retried.",
+        "summary": "Runs an `exec` command and returns its output. TAL-1338: with `session_id` of a chat its native owner holds, that owner runs the command under its own policy and workspace; `/refine`'s summary arrives later as a session notice. 409 when the owner refused it or its outcome is unknown, which is never retried. 409 `codex_runtime_managed` when `/codex-runtime` would switch a package-managed Agent install (TAL-3250).",
         "tags": [
           "tools"
         ],
@@ -187078,7 +187078,7 @@
     "/api/extensions/toggle": {
       "post": {
         "operationId": "extensions.toggle",
-        "summary": "409 `plugin_toggle_refused` with the Agent's reason when it refuses to enable an Agent dashboard plugin (recalled by the catalog, or refused admission); nothing is written (TAL-2055).",
+        "summary": "409 `plugin_toggle_refused` with the Agent's reason when it refuses to enable an Agent dashboard plugin (recalled by the catalog, or refused admission); nothing is written (TAL-2055). 409 `plugin_toggle_managed` on a package-managed Agent install (TAL-3250).",
         "tags": [
           "automation"
         ],

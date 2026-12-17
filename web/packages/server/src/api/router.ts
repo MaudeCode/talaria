@@ -45,7 +45,7 @@ export class HttpError extends ORPCError<string, Record<string, unknown>> {
 }
 
 /** Sidecar refusals answered with their own status; any other sidecar failure is a 500 naming its condition. */
-const SIDECAR_STATUS = new Map([['sidecar_unavailable', 503], ['plugin_toggle_refused', 409], ['config_write_refused', 409], ['config_key_managed', 409], ['config_policy_unavailable', 503]])
+const SIDECAR_STATUS = new Map([['sidecar_unavailable', 503], ['plugin_toggle_refused', 409], ['plugin_toggle_managed', 409], ['codex_runtime_managed', 409], ['config_write_refused', 409], ['config_key_managed', 409], ['config_policy_unavailable', 503]])
 
 /**
  * TAL-2971: the one mapping from a typed failure to the HTTP error every procedure (through the oRPC handler's

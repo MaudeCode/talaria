@@ -11,7 +11,7 @@ import pytest
 
 from conftest import fake_module
 from talaria_sidecar.methods import build_methods
-from talaria_sidecar.errors import INTERNAL_ERROR, Cancelled
+from talaria_sidecar.errors import INTERNAL_ERROR, Cancelled, RpcError
 from talaria_sidecar.rpc import RpcServer
 
 
@@ -36,6 +36,7 @@ def dashboards(tmp_path, monkeypatch):
             (root / 'dist' / 'index.html').write_text(f'<p>{home.name}:{name}</p>')
             plugins[str(home)].append({'name': name, 'label': f'{home.name}:{name}', '_dir': str(root), '_api_file': 'api.py', 'source': 'user'})
     consent = {str(homes[0]): {'board'}, str(homes[1]): set()}
+    managed = NS(on=False)
     @contextlib.contextmanager
     def scope(home, **kwargs):
         assert kwargs == {'load_plugins': False}, 'dashboard reads must not import user plugin code in the sidecar'
@@ -57,8 +58,9 @@ def dashboards(tmp_path, monkeypatch):
     fake_module(monkeypatch, 'hermes_cli.plugins_cmd',
         _resolve_plugin_key=lambda name: name,
         _activate_key=lambda key, enable: consent[current.get()].add(key) if enable else consent[current.get()].discard(key))
+    fake_module(monkeypatch, 'hermes_cli.config', is_managed=lambda: managed.on, format_managed_message=lambda action: f'Managed install: cannot {action}.')
     try:
-        yield NS(homes=homes, plugins=plugins, consent=consent, call=call, ctx=ctx, methods=methods, current=current)
+        yield NS(homes=homes, plugins=plugins, consent=consent, managed=managed, call=call, ctx=ctx, methods=methods, current=current)
     finally:
         dashboard_plugins.close_dashboard_sources()
 
@@ -97,6 +99,15 @@ def test_native_consent_is_profile_owned_and_only_explicit_toggles_write(dashboa
     assert d.call('list', d.homes[1])['plugins'][0]['enabled'] is True
 
 
+
+def test_a_managed_install_refuses_a_toggle_before_the_agent_writes(dashboards):
+    """TAL-3250: the Agent's managed config writer only prints its refusal, which would read as a successful toggle."""
+    d = dashboards
+    d.managed.on = True
+    with pytest.raises(RpcError) as refused:
+        d.call('toggle', d.homes[0], name='board', enabled=False)
+    assert (refused.value.data, str(refused.value)) == ({'condition': 'plugin_toggle_managed'}, 'Managed install: cannot change plugins.')
+    assert d.consent == {str(d.homes[0]): {'board'}, str(d.homes[1]): set()}
 
 @pytest.mark.parametrize('refusal', ['PluginOperationError', 'AdmissionRefused'])
 def test_agent_refusing_an_enable_is_a_typed_refusal_that_writes_nothing(dashboards, monkeypatch, caplog, refusal):

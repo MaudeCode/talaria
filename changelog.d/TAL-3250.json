@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "On a package-managed Agent, /codex-runtime and the Web dashboard plugin switch now say the install is managed instead of reporting a change that was never saved.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
