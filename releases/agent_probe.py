@@ -153,8 +153,8 @@ def compression_backoff():
             agent = SimpleNamespace(
                 context_compressor=compressor, compression_enabled=True, compression_idle_compact_after_seconds=0,
                 model="synthetic/model", api_mode="chat_completions", session_id=None, max_compression_attempts=1,
-                _request_pressure_anchored=True, _compress_context=compress, _emit_status=lambda message: None,
-                _clear_context_overflow_warn=lambda: None,
+                _request_pressure_anchored=True, _interrupt_requested=False, _compress_context=compress,
+                _emit_status=lambda message: None, _clear_context_overflow_warn=lambda: None,
                 _warn_context_overflow_blocked=lambda reason, *args: warnings.append(reason),
             )
             run_turn_start_compaction(
