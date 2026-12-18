@@ -2,6 +2,7 @@ import { expect, test } from './fixtures'
 
 test('toolset rows apply at once, group by availability and search by description (TAL-2096, TAL-2144)', async ({ page }) => {
   // The server's answer for the choice and search it is read with, available rows first: `file` is the profile default.
+  // Each row carries the switch state the server decides (`can_deselect`, TAL-3183): the menu renders it as sent.
   const toolsets = [
     { name: 'file', description: 'Read and write files', available: true, unavailable_reason: null, group: 'available' },
     { name: 'web', description: 'Search the web', available: true, unavailable_reason: null, group: 'available' },
@@ -14,7 +15,7 @@ test('toolset rows apply at once, group by availability and search by descriptio
     searches.push(q)
     const selected = choice ?? ['file']
     const rows = toolsets.filter((row) => `${row.name} ${row.description}`.toLowerCase().includes(q.toLowerCase()))
-    return route.fulfill({ json: { toolsets: rows.map((row) => ({ ...row, selected: selected.includes(row.name) })), selected_toolsets: selected, using_defaults: choice === null, default_toolsets: ['file'] } })
+    return route.fulfill({ json: { toolsets: rows.map((row) => ({ ...row, selected: selected.includes(row.name), can_deselect: selected.includes(row.name) ? selected.length > 1 : row.available })), selected_toolsets: selected, using_defaults: choice === null, default_toolsets: ['file'] } })
   })
   await page.goto('/')
   await page.locator('#msg').fill('Plan a small project')
