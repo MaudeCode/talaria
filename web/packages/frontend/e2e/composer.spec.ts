@@ -675,8 +675,8 @@ test('an empty phone composer keeps its strip while each chip opens and applies,
   test.skip(testInfo.project.name !== 'mobile', 'Only phones fold the strip under an empty draft.')
   await page.route('**/api/workspaces', (route) => route.fulfill({ json: { workspaces: [{ name: 'alpha', path: '/tmp/tal698-alpha' }, { name: 'beta', path: '/tmp/tal698-beta' }] } }))
   await page.route('**/api/toolsets', (route) => route.fulfill({ json: { selected_toolsets: ['web'], using_defaults: true, default_toolsets: ['web'], toolsets: [
-    { name: 'web', description: '', available: true, selected: true, unavailable_reason: null, group: 'available' },
-    { name: 'terminal', description: '', available: true, selected: false, unavailable_reason: null, group: 'available' },
+    { name: 'web', description: '', available: true, selected: true, unavailable_reason: null, group: 'available', can_deselect: false },
+    { name: 'terminal', description: '', available: true, selected: false, unavailable_reason: null, group: 'available', can_deselect: true },
   ] } }))
   await page.route('**/api/session/execution-modes', (route) => route.fulfill({ json: { modes: [
     { mode: 'normal', available: true, reason: null, can_attach: true, can_reference: true },
