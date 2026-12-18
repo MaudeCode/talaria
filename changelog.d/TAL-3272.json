@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "The Agent compatibility check passes on Agent v1.0.7, which batches a late steer with the next queued prompt.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

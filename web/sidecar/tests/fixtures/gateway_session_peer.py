@@ -397,10 +397,12 @@ async def probe_queued_controls(home, peer, desc):
             peer.release.set()
             final = await drained(call)
             contexts = [body["messages"] for body in peer.requests]
-            # Steering reaches the original execution before the edited queued turn starts.
+            # Steering reaches the provider no later than the edited queued prompt, and ahead of it
+            # when one batched turn carries both (v1.0.7 joins waiting prompts at a turn boundary).
             corrected = next(i for i, rows in enumerate(contexts) if "QUEUE_CORRECTION" in json.dumps(rows))
             edited = next(i for i, rows in enumerate(contexts) if "REPLACED_QUEUED" in json.dumps(rows))
-            assert corrected < edited, contexts
+            shared = json.dumps(contexts[edited])
+            assert corrected < edited or (corrected == edited and shared.index("QUEUE_CORRECTION") < shared.index("REPLACED_QUEUED")), contexts
             assert "NEVER_RUN_ORIGINAL" not in json.dumps(contexts), contexts
             assert "REPLACED_QUEUED" in json.dumps(final["snapshot"]["messages"]), final
             # TAL-3237: this CLI-launched chat answers in Talaria's format once an owner takes the reply surface (v1.0.5).
