@@ -225,7 +225,10 @@ the `experimental` and `nightly` targets. CI calls the `web-experimental.yml` wo
 the Web artifact's jobs pass (`changed-components.py --check-results=web`: path detection, release metadata, the Web
 suites, Agent image, Docker smoke and contract probe), without waiting on the App or Relay jobs (TAL-2848). It runs
 them when the diff from `experimental.py base` (the revision `experimental` names, or the push's base while the tag
-is missing) changes the Web artifact, so a Web change whose own checks failed ships with the next green commit.
+is missing) changes the Web artifact, so a Web change whose own checks failed ships with the next green commit. A
+`main` run tests only the changes since the last run that completed, so the check also takes that base and requires
+the run to have selected every Web artifact suite the unpublished range reaches, all of them for an unknown base: a
+docs-only push after a failed Web change publishes nothing until a run passes those checks (TAL-3161).
 `changed-components.py --web-artifact` decides: any Web suite (`web_server`, `web_frontend`, or `web_sidecar`, which
 shared contract changes also select), a release fragment with a `web` entry, or a What's New stamp input. Only
 `advance` is serialized.

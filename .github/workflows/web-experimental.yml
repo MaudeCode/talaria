@@ -1,5 +1,5 @@
-# Publishes every main commit that changes the Web artifact and passes the Web checks as the
-# Experimental Web OCI artifact (TAL-343): ghcr.io/maudecode/talaria-web-experimental
+# Publishes every main commit that changes the Web artifact, and whose run passed the Web checks every unpublished
+# change reaches (TAL-3161), as the Experimental Web OCI artifact (TAL-343): ghcr.io/maudecode/talaria-web-experimental
 # gets an immutable sha-<commit> tag, and the forward-only `experimental` tag moves
 # to it only when it descends from the commit `experimental` names.
 #
@@ -50,20 +50,22 @@ jobs:
           CI_NEEDS: ${{ inputs.needs }}
         run: |
           set -euo pipefail
-          # Status 3 is the checks' own verdict; any other failure is the checker's and fails this job.
-          status=0
-          python3 scripts/changed-components.py --check-results=web || status=$?
-          if [[ "$status" == 3 ]]; then
-            echo "::notice::The Web checks did not pass; the next green Web change publishes instead."
-            exit 0
-          fi
-          [[ "$status" == 0 ]] || exit "$status"
           printf '%s' "$REGISTRY_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # Diff from the commit `experimental` names, so a Web change whose own checks failed ships with the next
           # green commit (TAL-1986). Only a missing tag falls back to the push's base. An unknown base counts as a Web
           # change, which publishes.
           base=$("$RELEASE_PYTHON" releases/experimental.py base --fallback "$PUSH_BASE")
           echo "Diffing ${base:-an unknown base}..${HEAD_SHA}."
+          # This run tested only the changes since the last main run that completed, so its checks must also cover
+          # every unpublished change since the base; an unknown base needs every Web suite (TAL-3161). Status 3 is the
+          # checks' own verdict; any other failure is the checker's and fails this job.
+          status=0
+          python3 scripts/changed-components.py --check-results=web --base="$base" --head="$HEAD_SHA" || status=$?
+          if [[ "$status" == 3 ]]; then
+            echo "::notice::The Web checks did not pass or skipped unpublished changes; a Web change whose run passes them publishes instead."
+            exit 0
+          fi
+          [[ "$status" == 0 ]] || exit "$status"
           # Release fragments and the What's New stamp change the artifact without selecting a web_* suite.
           artifact=$(python3 scripts/changed-components.py --web-artifact --base="$base" --head="$HEAD_SHA")
           echo "$artifact"

@@ -536,16 +536,32 @@ def web_check_fingerprint():
     return digest.hexdigest()
 
 
-def check_results(needs, jobs=tuple(JOBS)):
+def unpublished_suites(base, head):
+    """The suites the unpublished range base..head reaches (TAL-3161): none when it is empty, every one when it cannot
+    be read, such as an unknown base."""
+    try:
+        base, head = diff_refs(base, head)
+        paths = changed_paths(base, head)
+        return affected(paths, git_deleted_workflows(base, head), workflow_overrides(base, head, paths)) if paths else set()
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return set(SUITES)
+
+
+def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset()):
+    """Each job passed when its run selected one of its suites. A main run tests only the changes since the last run
+    that completed, so Experimental Web also names the suites its unpublished range reaches: the run must have selected
+    each, or a docs-only push after a failed Web change would publish that change untested (TAL-3161)."""
     if needs["changes"]["result"] != "success" or needs["tooling"]["result"] != "success":
         raise ValueError("Path detection and release metadata validation must succeed")
     outputs = needs["changes"].get("outputs", {})
     for job in jobs:
         suites = JOBS[job]
-        required = any(outputs.get(suite) != "false" for suite in suites)
-        allowed = {"success"} if required else {"success", "skipped"}
+        selected = {suite for suite in suites if outputs.get(suite) != "false"}
+        allowed = {"success"} if selected else {"success", "skipped"}
         if needs[job]["result"] not in allowed:
             raise ValueError(f"Required check {job} did not pass")
+        if unchecked := sorted(suites & set(unpublished) - selected):
+            raise ValueError(f"Check {job} did not run {', '.join(unchecked)}, which the unpublished changes reach")
 
 
 def main():
@@ -554,7 +570,8 @@ def main():
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--merge-base", action="store_true")
     parser.add_argument("--check-results", nargs="?", const="all", choices=tuple(RESULT_CHECKS),
-                        help="Check CI_NEEDS: every job (the CI Gate) or only the Experimental Web artifact's.")
+                        help="Check CI_NEEDS: every job (the CI Gate) or only the Experimental Web artifact's. With "
+                             "--base, the run must also have selected every suite the diff from it reaches.")
     parser.add_argument("--check-diff", action="store_true")
     parser.add_argument("--web-artifact", action="store_true", help="Print whether the diff changes the packed Web artifact.")
     parser.add_argument("--web-check-fingerprint", action="store_true",
@@ -588,8 +605,10 @@ def main():
         return
     if args.check_results:
         jobs, passed = RESULT_CHECKS[args.check_results]
+        # --base names the published revision: the run's checks must cover every change since it.
+        unpublished = set() if args.base is None else unpublished_suites(args.base, args.head)
         try:
-            check_results(json.loads(os.environ["CI_NEEDS"]), jobs)
+            check_results(json.loads(os.environ["CI_NEEDS"]), jobs, unpublished)
         except ValueError as error:
             print(error, file=sys.stderr)
             sys.exit(CHECKS_FAILED)

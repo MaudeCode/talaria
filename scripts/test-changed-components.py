@@ -379,6 +379,12 @@ class RoutingTests(unittest.TestCase):
         ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
         needs_line = re.search(r"needs: \[(.*)\]", routing.workflow_parts(ci)[("job", "experimental")])
         self.assertEqual(set(needs_line[1].split(", ")), {"changes", "tooling", *routing.WEB_ARTIFACT_JOBS})
+        # The called workflow checks them against the range since the published revision, once it knows that revision
+        # (TAL-3161): without --base the run's own range would decide.
+        publish = (SCRIPT.parents[1] / ".github/workflows/web-experimental.yml").read_text()
+        resolved = publish.index('base=$("$RELEASE_PYTHON" releases/experimental.py base')
+        checked = publish.index('changed-components.py --check-results=web --base="$base" --head="$HEAD_SHA"')
+        self.assertLess(resolved, checked)
         # The publish step skips on status 3, the checks' verdict, and fails on any other status, the checker's own error.
         failed = deepcopy(needs)
         failed["web"]["result"] = "failure"
