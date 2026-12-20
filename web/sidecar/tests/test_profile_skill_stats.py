@@ -85,7 +85,8 @@ def agent(monkeypatch: pytest.MonkeyPatch) -> _Agent:
             get_disabled_skill_names=fake.get_disabled_skill_names, iter_skill_index_files=fake.iter_skill_index_files,
             parse_frontmatter=fake.parse_frontmatter, skill_matches_platform=fake.skill_matches_platform)),
             ("hermes_constants", dict(set_hermes_home_override=lambda home: setattr(fake, "home", home),
-                                      reset_hermes_home_override=lambda token: setattr(fake, "home", None))),
+                                      reset_hermes_home_override=lambda token: setattr(fake, "home", None),
+                                      named_profile_is_live=Path.is_dir)),
             ("hermes_cli", {}), ("hermes_cli.profiles", dict(_read_config_model=lambda home: (None, None),
                                                              _PROFILE_ID_RE=re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$"))),
             ("hermes_yaml", dict(safe_load=json.loads))):  # the synthetic config.yaml files are JSON, which is YAML

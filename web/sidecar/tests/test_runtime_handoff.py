@@ -216,7 +216,7 @@ def test_profile_tick_drains_each_named_profile_owning_an_active_record(tmp_path
         drained.append(scope[-1])
 
     fake_module(monkeypatch, "hermes_cli.profiles", _PROFILE_ID_RE=re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$"))
-    fake_module(monkeypatch, "hermes_constants", hermes_home_key=lambda path: str(Path(path).resolve()))
+    fake_module(monkeypatch, "hermes_constants", hermes_home_key=lambda path: str(Path(path).resolve()), named_profile_is_live=Path.is_dir)
     monkeypatch.setattr(home, "_PROCESS_HOME", base)
     monkeypatch.setattr(home, "scoped_home", scoped_home)
     native = SimpleNamespace(_load=lambda path: {"records": records}, _records_path=lambda: tmp_path / "records", drain=drain)

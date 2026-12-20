@@ -2409,7 +2409,21 @@
     },
     "tests/test_profile_containment.py::test_profile_scans_skip_entries_that_escape_the_profiles_root": {
       "layer": "compatibility",
-      "reason": "profiles.list and process.recover must skip symlinked profile entries that escape the profiles root, over the release's profile discovery.",
+      "reason": "profiles.list and process.recover must skip symlinked profile entries that escape the profiles root, over the release's profile discovery, and check a contained symlink's liveness under its own name with the release's tombstone rule.",
+      "cases": [
+        ""
+      ]
+    },
+    "tests/test_profile_liveness.py::test_profile_list_shows_only_live_profiles": {
+      "layer": "compatibility",
+      "reason": "TAL-2740: only the supported Agent's named_profile_is_live (identity markers and the profiles/.deleted tombstone record) decides which profiles/* homes profiles.list shows; a markerless home and a tombstoned one with identity stay hidden in a disposable root.",
+      "cases": [
+        ""
+      ]
+    },
+    "tests/test_profile_liveness.py::test_cron_list_reads_no_store_of_a_dead_profile": {
+      "layer": "compatibility",
+      "reason": "TAL-2740: the release's real cron store must return saved jobs for a custom default home and a live named profile, while cron.list for a tombstoned or removed named home reads no jobs and leaves no cron state; only the installed cron store shows what a read would create. All homes are disposable.",
       "cases": [
         ""
       ]

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A deleted profile no longer appears in Talaria Web's profile list or Automations, and listing its jobs no longer recreates its folder.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
