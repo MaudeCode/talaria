@@ -73,7 +73,8 @@ def _gateway_module():
 
 def _gateway_rows() -> list[dict]:
     """Managed ``gateway:<slug>`` guides for the served profile. The gateway checks every call, so Talaria cannot turn
-    one off; an unreachable gateway or a refused account lists none."""
+    one off: a row carries no ``disabled``, because a client that predates ``toggleable`` shows a switch for every row
+    that has one. An unreachable gateway or a refused account lists none."""
     if (module := _gateway_module()) is None:
         return []
     try:
@@ -81,7 +82,7 @@ def _gateway_rows() -> list[dict]:
     except Exception:  # noqa: BLE001
         return []
     return [{"name": row["name"], "description": row.get("description") or "", "category": row.get("category"),
-             "disabled": False, "locked": None, "source": "gateway", "toggleable": False} for row in rows]
+             "locked": None, "source": "gateway", "toggleable": False} for row in rows]
 
 
 def _gateway_view(name: str, file_path: str | None) -> dict | None:

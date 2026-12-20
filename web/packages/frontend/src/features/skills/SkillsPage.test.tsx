@@ -63,7 +63,7 @@ it('shows the lock at once, then rolls it back and reports a refusal', async () 
 // TAL-3253: the connector gateway's guides are managed: marked, opened read-only, and never toggled, locked or deleted here.
 it('lists a gateway guide as managed, without a switch or lock, and opens it read-only', async () => {
   vi.mocked(api.fetchSkills).mockResolvedValue({ skills: [
-    { name: 'gateway:demo', description: 'Demo guide', category: 'gateway', disabled: false, locked: null, source: 'gateway', toggleable: false },
+    { name: 'gateway:demo', description: 'Demo guide', category: 'gateway', locked: null, source: 'gateway', toggleable: false },
     { name: 'demo', description: '', category: null, disabled: false, locked: false, source: 'local', toggleable: true },
   ], total: 2, categories: ['gateway'], profile: 'default' })
   vi.mocked(api.fetchSkillContent).mockResolvedValue({ success: true, name: 'gateway:demo', content: '# Demo', path: 'gateway:demo', linked_files: { references: ['references/setup.md'] }, editable: false })

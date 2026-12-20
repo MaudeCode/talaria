@@ -1799,8 +1799,9 @@ export const GitInfoSchema = z.looseObject({ git: GitBadgeSchema.nullable().opti
 
 /**
  * TAL-3253: `source` says where the row comes from, and `toggleable` whether its enable switch and lock apply: false for the
- * connector gateway's `gateway:` guides, which the gateway checks on every call. A server before both omits them; a client
- * then treats the row as local and toggleable.
+ * connector gateway's `gateway:` guides, which the gateway checks on every call, and such a row carries no `disabled`, so a
+ * client that predates `toggleable` shows it no switch. A server before both omits them; a client then treats the row as
+ * local and toggleable.
  */
 export const SkillSchema = z.looseObject({ ...SkillCatalogIdentitySchema.shape, name: z.string(), description: NullableString.optional(), category: NullableString.optional(), disabled: z.boolean().optional(), locked: z.boolean().nullable().optional(), source: SkillSourceSchema.optional(), toggleable: z.boolean().optional() })
 /** TAL-2480: `skills` are the rows `q` and `category` matched; `total` counts every row and `categories` lists every row's category, sorted. */

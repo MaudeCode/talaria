@@ -92,7 +92,7 @@ test('skill names stay readable beside long categories', async ({ page }, testIn
 // TAL-3253: a connector-gateway guide is marked Managed (a phone leads its description line with the word), has no switch
 // or lock, and opens read-only with its linked files.
 test('a gateway guide shows as managed and opens read-only', async ({ page }, testInfo) => {
-  const guide = { name: 'gateway:demo', description: 'Set up the demo connector', category: 'gateway', disabled: false, locked: null, source: 'gateway', toggleable: false }
+  const guide = { name: 'gateway:demo', description: 'Set up the demo connector', category: 'gateway', locked: null, source: 'gateway', toggleable: false }
   await page.route('**/api/skills', (route) => route.fulfill({ json: { skills: [guide, { ...catalog.skills[0], source: 'local', toggleable: true }] } }))
   await page.route('**/api/skills/usage', (route) => route.fulfill({ json: { usage: {} } }))
   await page.route('**/api/skills/content?**', (route) => route.fulfill({ json: new URL(route.request().url()).searchParams.get('file')

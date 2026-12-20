@@ -274,7 +274,8 @@ export const PROFILES_METHODS = {
 } as const
 
 // ── skills ─────────────────────────────────────────────────────────────
-export const SkillRowSchema = SkillCatalogIdentitySchema.extend({ name: z.string(), description: z.string(), category: z.string().nullable(), disabled: z.boolean(), locked: z.boolean().nullable(), source: SkillSourceSchema, toggleable: z.boolean() })
+/** `disabled` is absent on a row Talaria cannot toggle (`toggleable: false`), so a client that predates `toggleable` shows it no switch. */
+export const SkillRowSchema = SkillCatalogIdentitySchema.extend({ name: z.string(), description: z.string(), category: z.string().nullable(), disabled: z.boolean().optional(), locked: z.boolean().nullable(), source: SkillSourceSchema, toggleable: z.boolean() })
 export const SkillReplayCaseParamsSchema = z.object({
   profile_home: z.string().min(1), name: z.string().min(1).max(256), baseline: SkillRevisionIdSchema, candidate: SkillRevisionIdSchema, revision: SkillRevisionIdSchema, sha256: SkillRevisionIdSchema,
   fixture: SkillRevisionIdSchema, route: SkillReplayRouteSchema, max_input_tokens: z.number().int().positive(), max_output_tokens: z.number().int().positive(), max_price_per_million: z.number().positive(),

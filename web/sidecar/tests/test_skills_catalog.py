@@ -250,6 +250,8 @@ def test_gateway_guides_list_as_managed_rows(tmp_path, gateway):
     assert validate(result, load_schema("skills.list")) == []
     assert [row["name"] for row in result["skills"]] == ["gateway:demo", "local-one"]
     assert [(row["source"], row["toggleable"]) for row in result["skills"]] == [("gateway", False), ("local", True)]
+    # A client that predates `toggleable` shows a switch for every row carrying `disabled`, so a guide carries none.
+    assert ["disabled" in row for row in result["skills"]] == [False, True]
     assert result["categories"] == ["gateway"]
 
 
