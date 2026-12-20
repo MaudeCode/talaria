@@ -68,6 +68,17 @@ def test_a_web_turn_writes_its_session_and_messages_to_state_db(home) -> None:
         assert first["agent_session_id"] == "web-1"
         assert _session(home, "web-1") == ("webui", None)
         assert _rows(home, "web-1") == [("user", "ping"), ("assistant", "pong")]
+        assert [row["role"] for row in first["messages"]] == ["user", "assistant"]
+        with closing(sqlite3.connect(home / "state.db")) as db:
+            db.row_factory = sqlite3.Row
+            stored = [dict(row) for row in db.execute("SELECT * FROM messages WHERE session_id = ?", ("web-1",))]
+        assert len(stored) == 2
+        live_keys = {"_turn_token", "_merged_turn_spans"}
+        for row in first["messages"]:
+            assert not live_keys.intersection(row)
+        persisted = json.dumps(stored, default=str)
+        for key in live_keys:
+            assert key not in persisted
         # The next turn carries the earlier one as history: only its own rows are appended.
         _turn(proc, home, "web-1", "again", [{"role": "user", "content": "ping"}, {"role": "assistant", "content": "pong"}])
         assert _rows(home, "web-1") == [("user", "ping"), ("assistant", "pong"), ("user", "again"), ("assistant", "pong")]
