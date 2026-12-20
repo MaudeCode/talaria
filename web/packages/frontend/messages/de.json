@@ -2250,6 +2250,8 @@
 	"workspace_worktree_failed": "Worktree-Erstellung fehlgeschlagen: ",
 	"workspaces_empty_sub": "Richten Sie Arbeitsbereiche ein.",
 	"workspaces_empty_title": "Keine Arbeitsbereiche",
+	"worktree_missing_chip": "Worktree {name} fehlt",
+	"worktree_missing_help": "Im Repository wiederherstellen mit: {command}",
 	"ws_no_results": "Keine Arbeitsbereiche gefunden",
 	"ws_panel_download_file": "{name} herunterladen",
 	"ws_panel_load_more": "Weitere Dateien laden",

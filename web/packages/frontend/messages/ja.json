@@ -2100,6 +2100,8 @@
 	"workspace_worktree_failed": "worktree の作成に失敗しました: ",
 	"workspaces_empty_sub": "サイドバーからスペースを選んでファイルと設定を表示するか、新しく追加してください。",
 	"workspaces_empty_title": "スペースを選択",
+	"worktree_missing_chip": "ワークツリー {name} がありません",
+	"worktree_missing_help": "リポジトリで次のコマンドを実行して復元: {command}",
 	"ws_no_results": "ワークスペースが見つかりません",
 	"ws_panel_download_file": "{name} をダウンロード",
 	"ws_panel_load_more": "さらにファイルを読み込む",

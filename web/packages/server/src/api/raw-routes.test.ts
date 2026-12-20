@@ -5,7 +5,7 @@ import { loopTurnsDuring } from '../test/sync-fs.js'
 import { homedir } from 'node:os'
 import { readdirSync, rmSync } from 'node:fs'
 import { appendFileSync, chmodSync, closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
@@ -776,6 +776,33 @@ describe('TAL-1254: a restarted sidecar retains the worktree chats before it is 
     await sidecar.restart()
     expect(retained).toEqual([{ status: 'ready', paths: [String(archived.worktree_path)] }, { status: 'starting', paths: [String(kept.worktree_path), String(gone.worktree_path), String(archived.worktree_path)].sort() }])
     expect((await detail(gone.session_id)).worktree_retained).toBeUndefined()
+  })
+
+  it('TAL-2677: refuses a turn for a worktree chat whose worktree is gone, keeping its workspace', async () => {
+    const gone = await create()
+    const path = String(gone.worktree_path)
+    const command = `hermes worktree restore ${basename(path)}`
+    rmSync(path, { recursive: true })
+    // The Web client sends the session's workspace; native and automatic turns send none.
+    for (const request of [{}, { workspace: path }]) {
+      const res = await post(s, '/api/chat/start', { session_id: gone.session_id, message: 'go', ...request })
+      const body = await json(res)
+      expect(res.status, JSON.stringify(body)).toBe(409)
+      expect(body).toMatchObject({ condition: 'worktree_missing', worktree_path: path, worktree_retained: true, worktree_restore_command: command })
+    }
+    await vi.waitFor(async () => { expect(await detail(gone.session_id)).toMatchObject({ workspace: path, worktree_retained: true, worktree_restore_command: command }) })
+  })
+
+  it('TAL-2677: a restored worktree admits the turn in it and clears the flag', async () => {
+    const restored = await create()
+    const path = String(restored.worktree_path)
+    const sid = String(restored.session_id)
+    rmSync(path, { recursive: true })
+    await expect(s.deps.sessions.turnWorkspace(await s.deps.sessionStore.get(sid))).rejects.toMatchObject({ status: 409 })
+    await vi.waitFor(async () => { expect((await detail(sid)).worktree_retained).toBe(true) })
+    mkdirSync(path)
+    expect(await s.deps.sessions.turnWorkspace(await s.deps.sessionStore.get(sid))).toBe(path)
+    await vi.waitFor(async () => { expect((await detail(sid)).worktree_retained).toBeUndefined() })
   })
 
   it('retains a worktree chat the session index lost or still lists as archived', async () => {

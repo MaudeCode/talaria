@@ -46,6 +46,7 @@ import { ChatTaskList } from '../todos/TodosPage'
 import { setSidePanelOpen, toggleSidePanel, useShellState } from '../../shell/useShellState'
 import { useRuntimeNotices } from '../notices/useRuntimeNotices'
 import { decisionReviewNotice } from '../decisions/reviewStatus'
+import { worktreeNotice } from './worktreeNotice'
 import { dismissToast, showRichToast, showToast } from '../toast/toast'
 import { requestOpenCheckpoints } from '../workspace/openCheckpointsRequest'
 import { requestOpenFile } from '../workspace/openFileRequest'
@@ -509,11 +510,13 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
 
   const onRetry = () => { void onRegenerate() }
   const runtime = useRuntimeNotices({ live, onRetry, compressingSince, agentNotices: session?.notices, goal: session?.goal })
+  const missingWorktree = worktreeNotice(session)
   const notices = [
     ...runtime.notices,
     ...(withdrawalText && !live?.approval && !clarify && !vaultPrompt ? [{ id: 'prompt-withdrawal', content: <span role="status">{withdrawalText}</span> }] : []),
     ...(modelNotice ? [modelNotice] : []),
     ...(operation ? [{ id: 'history', content: <span role="status">{operation}</span> }] : []),
+    ...(missingWorktree ? [missingWorktree] : []),
     ...(session?.owner_attachment?.restarting ? [{ id: 'owner-restarting', content: <span role="status">{m.owner_restarting()}</span> }] : []),
     // TAL-1964: the session's open decision review until it is submitted or cancelled.
     ...(session?.decision_review ? [decisionReviewNotice(session.decision_review, (reviewId) => { void navigate({ to: '/decisions/$reviewId', params: { reviewId } }) })] : []),

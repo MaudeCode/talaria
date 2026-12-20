@@ -4087,6 +4087,8 @@
 	"workspace_worktree_failed": "Worktree creation failed: ",
 	"workspaces_empty_sub": "Pick a space from the sidebar to view its files and settings, or add a new one.",
 	"workspaces_empty_title": "Select a space",
+	"worktree_missing_chip": "Worktree {name} is gone",
+	"worktree_missing_help": "Restore it in its repository with: {command}",
 	"ws_no_results": "No workspaces found",
 	"ws_panel_binary": "Binary file ({size})",
 	"ws_panel_csv_truncated": "Showing the first {n} rows",

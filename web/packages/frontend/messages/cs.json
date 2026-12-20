@@ -2358,6 +2358,8 @@
 	"workspace_worktree_failed": "Vytvoření worktree selhalo: ",
 	"workspaces_empty_sub": "Zvolte prostor z bočního panelu pro zobrazení jeho souborů a nastavení, nebo přidejte nový.",
 	"workspaces_empty_title": "Zvolte prostor",
+	"worktree_missing_chip": "Pracovní strom {name} chybí",
+	"worktree_missing_help": "Obnovte ho v jeho repozitáři příkazem: {command}",
 	"ws_no_results": "Nenalezeny žádné pracovní prostory",
 	"ws_panel_download_file": "Stáhnout {name}",
 	"ws_panel_load_more": "Načíst další soubory",

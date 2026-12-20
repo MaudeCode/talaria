@@ -16090,6 +16090,10 @@
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
                         },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
+                        },
                         "share_token": {
                           "anyOf": [
                             {
@@ -24963,6 +24967,10 @@
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
                         },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
+                        },
                         "share_token": {
                           "anyOf": [
                             {
@@ -31912,6 +31920,10 @@
                         "worktree_retained": {
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
+                        },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
                         },
                         "share_token": {
                           "anyOf": [
@@ -43391,6 +43403,10 @@
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
                         },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
+                        },
                         "share_token": {
                           "anyOf": [
                             {
@@ -53793,6 +53809,10 @@
                         "worktree_retained": {
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
+                        },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
                         },
                         "share_token": {
                           "anyOf": [
@@ -64749,6 +64769,10 @@
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
                         },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
+                        },
                         "share_token": {
                           "anyOf": [
                             {
@@ -71642,6 +71666,10 @@
                         "worktree_retained": {
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
+                        },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
                         },
                         "share_token": {
                           "anyOf": [
@@ -78599,6 +78627,10 @@
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
                         },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
+                        },
                         "share_token": {
                           "anyOf": [
                             {
@@ -85552,6 +85584,10 @@
                         "worktree_retained": {
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
+                        },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
                         },
                         "share_token": {
                           "anyOf": [
@@ -107430,6 +107466,10 @@
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
                         },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
+                        },
                         "share_token": {
                           "anyOf": [
                             {
@@ -114499,6 +114539,10 @@
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
                         },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
+                        },
                         "share_token": {
                           "anyOf": [
                             {
@@ -114756,6 +114800,7 @@
       "post": {
         "operationId": "chat.start",
         "summary": "Admit one agent turn and return the stream id for `/api/chat/stream`.",
+        "description": "A worktree chat whose worktree directory is gone is refused with 409 and `condition: worktree_missing`, carrying `worktree_path` and `worktree_restore_command`; the turn never runs in another checkout (TAL-2677).",
         "tags": [
           "chat"
         ],
@@ -122265,6 +122310,10 @@
                           "const": true,
                           "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
                         },
+                        "worktree_restore_command": {
+                          "type": "string",
+                          "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
+                        },
                         "share_token": {
                           "anyOf": [
                             {
@@ -129463,6 +129512,10 @@
                             "worktree_retained": {
                               "const": true,
                               "description": "TAL-1254: the last sidecar start found this worktree gone from git; the Agent's sweep keeps an archived one under `refs/hermes/archive/`. Absent while the worktree exists."
+                            },
+                            "worktree_restore_command": {
+                              "type": "string",
+                              "description": "TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`."
                             },
                             "share_token": {
                               "anyOf": [

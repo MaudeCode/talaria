@@ -2098,6 +2098,8 @@
 	"workspace_worktree_failed": "建立 worktree 失敗：",
 	"workspaces_empty_sub": "從側邊欄選擇工作區以檢視其檔案與設定，或新增工作區。",
 	"workspaces_empty_title": "選擇工作區",
+	"worktree_missing_chip": "工作樹 {name} 已不存在",
+	"worktree_missing_help": "在其儲存庫中執行以下指令還原：{command}",
 	"ws_no_results": "找不到工作區",
 	"ws_panel_download_file": "下載 {name}",
 	"ws_panel_load_more": "載入更多檔案",
