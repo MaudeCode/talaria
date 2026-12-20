@@ -1,0 +1,1 @@
+{"skip": "Web test coverage for Talk mode after a lost dictation stream (the behavior shipped in TAL-3163) and an internal timer cleanup on cancel; no visible change."}

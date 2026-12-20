@@ -217,11 +217,12 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
     if (options.live) {
       let handle: ReturnType<typeof dictateLive> | null = null
       let cancelled = false
+      let watch: ReturnType<typeof setInterval> | undefined
       // A stream lost before any words leaves only the recording: the listen's voice activity, including what it heard
-      // before the loss, then ends the turn (TAL-3163).
+      // before the loss, then ends the turn (TAL-3163, TAL-3165).
       const endOnSilence = () => {
         if (heard) return
-        const watch = setInterval(() => {
+        watch = setInterval(() => {
           if (over) { clearInterval(watch); return }
           const quiet = activity.quietMs()
           if (quiet !== null && quiet >= options.endOfSpeechMs) { clearInterval(watch); handle?.stop() }
@@ -239,7 +240,7 @@ export function createTalkMedia(options: TalkMediaOptions): TalkMedia {
       }
       return {
         stop: () => { if (handle) handle.stop(); else finish(heard) },
-        cancel: () => { cancelled = true; over = true; handle?.cancel(); closeMicrophone() },
+        cancel: () => { cancelled = true; over = true; clearInterval(watch); handle?.cancel(); closeMicrophone() },
       }
     }
     const recognition = createRecognition(options.lang)
