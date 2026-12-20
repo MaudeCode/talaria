@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Imported session transcripts no longer show the Agent's \"Continue from the compressed conversation context above\" note as a message you sent, alone or in front of your next message.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
