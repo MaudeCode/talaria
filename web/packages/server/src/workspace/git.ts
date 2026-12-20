@@ -1611,6 +1611,8 @@ export class GitRunner {
 
   /** TAL-2637: the full commit id `HEAD` names, or null outside a repository, before its first commit or when Git fails. */
   async headRevision(workspace: string): Promise<string | null> {
+    // A workspace no repository encloses needs no Git process, so its turns start without waiting for one.
+    if (!enclosingRepoRoot(workspace)) return null
     try {
       const ctx = await this.resolveContext(workspace)
       const sha = ctx ? (await this.run(ctx, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])).stdout.trim() : ''

@@ -1103,8 +1103,9 @@ describe('chat turns through the sidecar', () => {
     const names = eventNames(frames)
     // Python closed the reasoning segment with a stable `{text:'', titles:[...]}` snapshot before the first visible token.
     // Python emits the prefill `context_status` frame before the agent runs; the recall hook is dropped, so it is always not_configured.
-    // The live meter (TAL-397) interleaves its own frames; the content order is pinned without them.
-    const content = frames.filter((f) => !['metering', 'run_status'].includes(f.event))
+    // The live meter (TAL-397) interleaves its own frames, and the on-send title job (TAL-3130) runs beside the Agent's call;
+    // the Agent's content order is pinned without either.
+    const content = frames.filter((f) => !['metering', 'run_status', 'title_status', 'title'].includes(f.event))
     expect(eventNames(content).slice(0, 7)).toEqual(['context_status', 'reasoning', 'tool', 'tool_complete', 'reasoning', 'token', 'token'])
     expect(content[0]?.data).toEqual({ session_id: sid, prefill: { status: 'not_configured', source: 'none', label: '', message_count: 0 } })
     // TAL-1175: the snapshot names the segment it closes, which the tool already ended.
