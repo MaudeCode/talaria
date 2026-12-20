@@ -1078,7 +1078,10 @@ parks like a clarify prompt with a `vault_*` `kind` and the Agent's own timeout
 decline. Ending a session (`chat.evict_agent` with `clear_session`) locks the
 password managers that session unlocked. A turn that outlives its session's end
 releases them again when it finishes, so an unlock answered after the end
-does not stay open.
+does not stay open. The server also locks them once the session sat
+30 minutes after its last turn settled (`chat.release_vault`, TAL-3286), the
+idle lock the Agent itself dropped in v1.0.8; a new turn restarts that wait,
+and a session whose turn is running keeps its unlocks.
 
 Each turn agent holds a reference to its profile's `state.db` from the Agent's
 shared-handle registry (released with the agent), keyed by the Web session id,

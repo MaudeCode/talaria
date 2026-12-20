@@ -21,6 +21,12 @@
       }
     }
   ],
+  "chat.release_vault": [
+    {
+      "params": { "session_id": "never-unlocked" },
+      "result": { "released": true }
+    }
+  ],
   "chat.session_open": [
     {
       "params": { "profile_home": "<home>", "session_id": "opening-chat", "reason": "resume" },

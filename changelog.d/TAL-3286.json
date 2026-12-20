@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Security",
+      "summary": "A password manager a chat unlocked locks again 30 minutes after the chat's last turn, as before Hermes Agent v1.0.8.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

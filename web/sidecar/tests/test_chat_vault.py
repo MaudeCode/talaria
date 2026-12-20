@@ -168,3 +168,80 @@ def test_unlock_answered_after_the_session_ended_is_released(tmp_path):
     assert observed["seen"]["unlock"] == [observed["secret"]]
     # The session ended before the Agent stored the unlock; the turn's end locks it again.
     assert observed["unlocked"] is False
+
+
+RELEASE_PROBE = r'''
+import json, os, sys
+sys.path.append(sys.argv[1])
+import agent.vault_backends as vault_backends
+from agent.vault_backends import unlock
+from tools import browser_vault_tool as bvt
+from talaria_sidecar.methods import Registry, chat
+
+registry = Registry(runtime=None)
+chat.register(registry)
+unlocks, results = [], []
+
+class Backend:
+    needs_unlock = True
+    def __init__(self, name):
+        self.name = self.display_name = name
+    def is_unlocked(self):
+        return unlock.is_unlocked(self.name)
+    def unlock(self, master):
+        unlocks.append(self.name)
+        unlock.store_session_token(self.name, "token")
+
+class Agent:
+    def __init__(self, **kwargs):
+        pass
+    def interrupt(self, *args, **kwargs):
+        pass
+    def run_conversation(self, **kwargs):
+        results.append(json.loads(bvt.browser_vault_unlock(kwargs["user_message"])))
+        return {"final_response": "ok", "messages": []}
+
+class Ctx:
+    cancelled = False
+    def __init__(self, stream_id=""):
+        self.stream_id = stream_id
+    def emit(self, event, data=None):
+        if event == "clarify":
+            registry.methods["clarify.respond"](self, {"stream_id": self.stream_id, "clarify_id": data["clarify_id"], "response": "master"})
+
+vault_backends.enabled_backends = lambda: [Backend("bitwarden"), Backend("1password")]
+chat._agent_class = lambda: Agent
+chat._resolve_runtime = lambda provider, model: {"model": "m", "provider": "p"}
+chat._discover_mcp_tools = lambda run: None
+chat._profile_toolsets = lambda cfg=None: ["browser"]
+chat._profile_fallback_chain = lambda cfg=None: None
+chat._main_model_request_overrides = lambda model, provider, base_url="", cfg=None, service_tier=None: None
+chat.checkpoint_kwargs = lambda cfg=None: {}
+
+def turn(session_id, backend, n):
+    stream_id = f"st-{session_id}-{n}"
+    chat.start(Ctx(stream_id), {"profile_home": os.environ["HERMES_HOME"], "session_id": session_id, "stream_id": stream_id,
+                                "user_message": backend, "model": "m", "model_provider": "p"})
+
+turn("s-a", "bitwarden", 1)
+turn("s-b", "1password", 1)
+release = registry.methods.get("chat.release_vault")
+released = release(Ctx(), {"session_id": "s-a"}) if release else None
+turn("s-a", "bitwarden", 2)
+turn("s-b", "1password", 2)
+print(json.dumps({"released": released, "unlocks": unlocks, "results": results}))
+'''
+
+
+@requires_agent
+def test_releasing_an_idle_chat_locks_only_its_unlocks(tmp_path):
+    """TAL-3286: the server's idle release locks what that chat unlocked, so its next vault use asks again; another
+    chat's unlock stays."""
+    home = tmp_path / "hermes"
+    home.mkdir()
+    run = subprocess.run([AGENT_PYTHON, "-c", RELEASE_PROBE, str(AGENT_DIR)], env=isolated_env(home), capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr[-4000:]
+    observed = json.loads(run.stdout.strip().splitlines()[-1])
+    assert [result.get("already_unlocked", False) for result in observed["results"]] == [False, False, False, True], observed
+    assert observed["unlocks"] == ["bitwarden", "1password", "bitwarden"]
+    assert observed["released"] == {"released": True}
