@@ -11,7 +11,7 @@ import { FakeSidecar, loadSidecarFixtures } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { AccountUsageSnapshotSchema, BootstrapSchema, ProviderQuotaSchema, type FallbackCheck, type SidecarResult } from '@maudecode/talaria-web-contracts'
 import { bootTestServer, cookieHeader, type TestServer, post, json } from '../test/harness.js'
-import { loadStartupEnv } from '../cli/dotenv.js'
+import { homeDotenvKeys, loadStartupEnv } from '../cli/dotenv.js'
 import { OAUTH_PROVIDERS, PROVIDER_ENV_VAR, SUPPORTED_PROVIDER_SETUPS } from '../providers/tables.js'
 import { loadEnvFile } from '../providers/env-file.js'
 import { writeEnvFile } from '../test/env-file.js'
@@ -1352,6 +1352,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     it('a key removed from the .env outside Web leaves the providers, the picker and the runtime without a restart (TAL-3045)', async () => {
       const env = s.deps.config.env
       env.DEEPSEEK_API_KEY = 'sk-deepseek-process-1234'
+      writeFileSync(envFile(), 'OPENAI_API_KEY=sk-from-home-dotenv-1234\n', { mode: 0o600 })
       writeEnvFile(join(s.state, 'profiles', 'nokey', '.env'), { OPENAI_API_KEY: 'sk-nokey-profile-1234' })
       const groups = async (): Promise<unknown[]> => ((await json(await s.get('/api/models'))).groups as { provider_id: string }[]).map((g) => g.provider_id)
       expect((await rows()).find((p) => p.id === 'openai')).toMatchObject({ has_key: true })
@@ -1367,6 +1368,22 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
       expect(env.DEEPSEEK_API_KEY).toBe('sk-deepseek-process-1234')
       expect((await rows()).find((p) => p.id === 'deepseek')).toMatchObject({ has_key: true, key_source: 'env_var' })
       expect((await rows(await nokeyCookie())).find((p) => p.id === 'openai')).toMatchObject({ has_key: true, key_source: 'env_file' })
+    })
+
+    it('a symlinked .env, which Web never reads, leaves the startup credentials in place (TAL-3045)', async () => {
+      const target = join(s.state, 'dotenv-target')
+      writeFileSync(target, 'OPENAI_API_KEY=sk-from-home-dotenv-1234\n', { mode: 0o600 })
+      rmSync(envFile())
+      symlinkSync(target, envFile())
+      try {
+        const before = sidecar.calls.length
+        expect((await rows()).find((p) => p.id === 'openai')).toMatchObject({ has_key: true })
+        expect(runtimeEnvSince(before)).toEqual([])
+        expect(s.deps.config.env.OPENAI_API_KEY).toBe('sk-from-home-dotenv-1234')
+      } finally {
+        rmSync(envFile())
+        rmSync(target)
+      }
     })
 
     it('a value the process environment supplied explicitly keeps precedence when its provider key is written', async () => {
@@ -1648,8 +1665,10 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     try {
       writeEnvFile(envPath, { ...saved, DEEPSEEK_API_KEY: 'sk-deepseek-file-1234' })
       expect(await row('deepseek')).toMatchObject({ has_key: true, key_source: 'env_file', removable: true })
-      // A value the process environment supplied explicitly outlives the delete, which only clears the file entry.
+      // A value the process environment supplied explicitly outlives the delete, which only clears the file entry. The
+      // file entry was written outside Web, which the server adopts as dotenv-owned (TAL-3045); a launch value never is.
       env.DEEPSEEK_API_KEY = 'sk-deepseek-process-1234'
+      env.TALARIA_WEB_HOME_DOTENV_KEYS = [...homeDotenvKeys(env)].filter((key) => key !== 'DEEPSEEK_API_KEY').join(',')
       expect(await row('deepseek')).toMatchObject({ has_key: true, key_source: 'env_file', removable: false })
       delete env.DEEPSEEK_API_KEY
       // So does an alias variable, which the delete never names.

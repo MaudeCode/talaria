@@ -19,7 +19,7 @@ const trial = vi.hoisted(() => ({
   unanswered: [] as string[],
 }))
 
-vi.mock('./dotenv.js', () => ({ loadStartupEnv: vi.fn(() => ({ hermesHome: trial.state })) }))
+vi.mock('./dotenv.js', async (original) => ({ ...await original<typeof import('./dotenv.js')>(), loadStartupEnv: vi.fn(() => ({ hermesHome: trial.state })) }))
 // Signals and IPC loss come from a private emitter: the test process's own channel and handlers stay untouched.
 vi.mock('./supervise.js', async (original) => {
   const supervise = await original<typeof import('./supervise.js')>()

@@ -102,6 +102,10 @@ export async function readDotenvFile(home: string): Promise<Record<string, strin
 export function reconcileRuntimeCredentials(deps: RuntimeEnvDeps, home: string, only: (key: string) => boolean = () => true): Promise<void> {
   return serializeCredentialEdit(async () => {
     const { env } = deps
+    // A symlinked or other non-regular `.env` is one `readDotenvFile` refuses, not an empty one: startup loaded it, so
+    // its credentials stay as they are rather than being unset.
+    const info = await lstat(join(await resolvePathLikePythonAsync(home), '.env')).catch(() => null)
+    if (info && !info.isFile()) return
     const values = await readDotenvFile(home)
     migrateLegacyWebEnv(values)
     const owned = homeDotenvKeys(env)
