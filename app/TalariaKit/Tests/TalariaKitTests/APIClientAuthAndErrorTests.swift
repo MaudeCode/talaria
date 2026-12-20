@@ -123,7 +123,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         }
     }
 
-    static let blockedMessage = "This address answered from another host or an access proxy. Add that proxy's headers under Connection Headers, then try again."
+    static let blockedMessage = "This address answered from another host or an access proxy. Add that proxy's headers under Connection headers, then try again."
 
     func testProbeAnsweredFromAnotherHostThrowsBlockedNotDecoding() async throws {
         let client = makeClient { _ in

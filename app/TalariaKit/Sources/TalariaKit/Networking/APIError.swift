@@ -56,7 +56,7 @@ public enum APIError: LocalizedError, Sendable {
         case .unauthorized:
             return String(localized: "The password was rejected. Check the server password and try again.")
         case .blocked:
-            return String(localized: "This address answered from another host or an access proxy. Add that proxy's headers under Connection Headers, then try again.")
+            return String(localized: "This address answered from another host or an access proxy. Add that proxy's headers under Connection headers, then try again.")
         }
     }
 
