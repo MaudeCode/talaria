@@ -37,7 +37,10 @@ def _xcode_select(env) -> str:
     return developer
 
 
-def _usable(candidate: str, env) -> bool:
+def usable_git(candidate: str, env=None) -> bool:
+    """False only for macOS's uninstalled stub, which launching opens the Tools installer."""
+    if PLATFORM != "darwin":
+        return True
     try:
         from hermes_platform.resolver.git import is_usable_git_executable
     except ImportError:  # before the Agent loads, or an Agent without the resolver
@@ -58,6 +61,6 @@ def git_executable(env=None, cwd=None) -> str:
     base = os.getcwd() if cwd is None else os.fspath(cwd)
     for entry in path.split(os.pathsep):
         candidate = os.path.join(base, entry, "git")
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK) and _usable(candidate, env):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK) and usable_git(candidate, env):
             return candidate
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), "git")

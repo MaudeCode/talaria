@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "On a Mac without the Command Line Tools, updating or repairing Hermes Agent from Talaria Web no longer opens the macOS installer prompt; it reports Git as missing instead.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
