@@ -117,6 +117,15 @@ async def drained(call, ceiling=40):
     return await polled(call, "snapshot", lambda read: read["snapshot"] and not read["snapshot"]["pending"], ceiling)
 
 
+def announced(home, sid):
+    """TAL-2729: the client label the owner stamped on each of ``sid``'s admissions, by request id (None: unannounced)."""
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute("SELECT request_id, payload_json FROM session_admissions WHERE target_session_id=?", (sid,)).fetchall()
+    return {request_id: json.loads(payload).get("surface_v1", {}).get("client") for request_id, payload in rows}
+
+
 async def probe(home, peer, desc, *, require_gap=False):
     sidecar = SidecarProcess(home)
     viewer = SidecarProcess(home)
@@ -215,6 +224,10 @@ async def probe(home, peer, desc, *, require_gap=False):
             await exports(None)
             retained = await asyncio.to_thread(call, "receipt", admission_id=first["receipt"]["admission_id"])
             assert retained["receipt"]["admission_id"] == first["receipt"]["admission_id"] and retained["receipt"]["status"] == "terminal"
+            # Each Web call is its own connection, and each one names Talaria; the unannounced native viewer's turn stays unlabelled.
+            stamped = announced(home, sid)
+            assert {key: stamped.get(key) for key in ("native-start", "lost-ack", "compression-tail")} == {
+                "native-start": None, "lost-ack": {"name": "talaria"}, "compression-tail": {"name": "talaria"}}, stamped
             print(json.dumps({"same_owner": True, "deduplicated": True, "detached_running": True, "model_requests": len(peer.requests)}))
     finally:
         peer.release.set()
@@ -615,6 +628,8 @@ async def probe_bridge(home, peer, desc):
         assert [m["content"] for body in peer.requests for m in body["messages"][-1:]] == ["BLOCK_STARTED"], peer.requests
         receipt = await asyncio.to_thread(call, "receipt", admission_id=first["receipt"]["admission_id"])
         assert receipt["receipt"]["status"] == "terminal", receipt
+        # The helper relays Web's announcement: the bridged turn is Talaria's.
+        assert announced(home, sid)["bridge-lost-ack"] == {"name": "talaria"}
     finally:
         peer.release.set()
         sidecar.close()

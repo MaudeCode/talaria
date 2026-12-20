@@ -1843,11 +1843,17 @@ def owner_transports(tmp_path, monkeypatch):
         discover_gateway_endpoint=lambda home: used.append(("local-discovery", home)) or local,
         attachable=lambda found: found.endpoint is not None and found.state in {"ready", "draining"})
 
-    sent = []
+    sent, calls = [], []
 
     async def send(text):
         sent.append(json.loads(text))
-    client = SimpleNamespace(events=asyncio.Queue(), websocket=SimpleNamespace(send=send))
+
+    async def rpc(method, **params):
+        calls.append((method, params))
+        if method == "client.capabilities" and state.refuse_label:
+            raise RuntimeError("invalid_params")
+        return {}
+    client = SimpleNamespace(events=asyncio.Queue(), websocket=SimpleNamespace(send=send), rpc=rpc)
 
     @asynccontextmanager
     async def connect_gateway(endpoint, **kw):
@@ -1857,7 +1863,8 @@ def owner_transports(tmp_path, monkeypatch):
     fake_module(monkeypatch, "hermes_constants", get_hermes_home=lambda: tmp_path)
     monkeypatch.setattr(adapter, "scoped_home", lambda home: nullcontext())
 
-    state = SimpleNamespace(used=used, bridge=None, bridged=None, adapter=adapter, home=tmp_path.resolve(), client=client, sent=sent)
+    state = SimpleNamespace(used=used, bridge=None, bridged=None, adapter=adapter, home=tmp_path.resolve(), client=client, sent=sent,
+                            calls=calls, refuse_label=False)
     def configured(home):
         if isinstance(state.bridge, Exception):
             raise state.bridge
@@ -1868,9 +1875,28 @@ def owner_transports(tmp_path, monkeypatch):
     @asynccontextmanager
     async def attach(home, endpoint):
         used.append(("bridge-attach", home, endpoint))
-        yield SimpleNamespace(events=asyncio.Queue(), websocket=None)
+        yield SimpleNamespace(events=asyncio.Queue(), websocket=None, rpc=rpc)
     monkeypatch.setattr(gateway_bridge, "attach", attach)
     return state
+
+
+@pytest.mark.parametrize("bridged", [False, True], ids=["local", "bridge"])
+@pytest.mark.parametrize("refused", [False, True], ids=["labelled-owner", "older-owner"])
+def test_each_native_connection_names_talaria_once_and_an_older_owner_still_serves_it(owner_transports, bridged, refused):
+    """TAL-2729: the owner stamps each turn with the label its connection announced, on the local socket and the private
+    bridge alike. An owner older than the label refuses only that call; the connection then serves as before."""
+    import asyncio
+    from types import SimpleNamespace
+    from talaria_sidecar.gateway_bridge import Bridge
+    t = owner_transports
+    t.refuse_label = refused
+    endpoint = SimpleNamespace(profile_id="local", bridge=Bridge(Path("/run/s.sock"), "default") if bridged else None)
+
+    async def attach():
+        async with t.adapter._connect(t.home, endpoint) as (client, _):
+            return await client.rpc("runtime.describe")
+    assert asyncio.run(attach()) == {}
+    assert t.calls == [("client.capabilities", {"client": {"name": "talaria"}}), ("runtime.describe", {})]
 
 
 def test_unconfigured_profile_keeps_the_local_owner_transport(owner_transports):
