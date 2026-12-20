@@ -617,7 +617,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   }
 
   // Snapshot of what a send would post right now, for the queue.
-  const queueEntry = (text: string): QueuedTurn => ({ id: randomHex(), text, attachments: files.flatMap((f) => (f.status === 'done' && f.upload ? [f.upload] : [])), request: session ? turnRequest(session, bootstrap.profile?.name ?? 'default') : { profile: bootstrap.profile?.name ?? 'default' } })
+  const queueEntry = (text: string, interrupt = false): QueuedTurn => ({ id: randomHex(), text, ...(interrupt ? { interrupt: true as const } : {}), attachments: files.flatMap((f) => (f.status === 'done' && f.upload ? [f.upload] : [])), request: session ? turnRequest(session, bootstrap.profile?.name ?? 'default') : { profile: bootstrap.profile?.name ?? 'default' } })
 
   const quoteCursor = useRef<DraftCursor | null>(null)
   const lastCursor = useRef<{ sessionId: string | null; cursor: DraftCursor } | null>(null)
@@ -789,7 +789,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     const submit = async () => {
       const interrupt = (replacement: string) => {
         if (!sessionId) return
-        onQueue(queueEntry(replacement))
+        onQueue(queueEntry(replacement, true))
         setText('')
         setFiles([])
         void cancelTurn(sessionId)
@@ -850,7 +850,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       }
       requestScroll('end')
       if (sessionId && getTurnIntent(sessionId).stop) {
-        onQueue(queueEntry(cmd?.name === 'interrupt' || cmd?.name === 'queue' ? cmd.args : value))
+        onQueue(queueEntry(cmd?.name === 'interrupt' || cmd?.name === 'queue' ? cmd.args : value, cmd ? cmd.name === 'interrupt' : busy && mode === 'interrupt'))
         setText('')
         setFiles([])
         return

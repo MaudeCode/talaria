@@ -38,6 +38,8 @@ export const QueuedTurnSchema = z.object({
   text: z.string(),
   attachments: z.array(UploadResponseSchema),
   request: z.object({ model: z.string().optional(), model_provider: z.string().nullable().optional(), workspace: z.string().optional(), profile: z.string(), submission_id: z.string().min(1).max(128).optional() }),
+  /** Sent by Interrupt: it runs next, after earlier interrupts and ahead of ordinary queued messages (TAL-3264). */
+  interrupt: z.literal(true).optional(),
 })
 // No size caps: the composer queues without one, and a cap here would drop a whole queue the user built on reload.
 export const QueuedTurnsSchema = z.array(QueuedTurnSchema)

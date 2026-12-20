@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Interrupting a response on the web sends your new message next, ahead of messages already queued.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}
