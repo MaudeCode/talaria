@@ -130832,6 +130832,7 @@
                                         "command_pattern",
                                         "tool_rule",
                                         "python",
+                                        "browser_code",
                                         "ssh_config",
                                         "computer_use",
                                         "security_finding",

@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Browser automation approvals now explain which scripts can run on the server.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

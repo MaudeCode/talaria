@@ -36,7 +36,8 @@ function scopeSentence(pending: ApprovalPending): string | null {
   const subject = scope.subject ?? ''
   const session = {
     command_pattern: () => m.approval_scope_command_pattern({ subject }), tool_rule: () => m.approval_scope_tool_rule({ subject }),
-    python: m.approval_scope_python, ssh_config: m.approval_scope_ssh_config, computer_use: () => m.approval_scope_computer_use({ subject }),
+    python: m.approval_scope_python, browser_code: m.approval_scope_browser_code,
+    ssh_config: m.approval_scope_ssh_config, computer_use: () => m.approval_scope_computer_use({ subject }),
     security_finding: m.approval_scope_security_finding, unknown: m.approval_scope_unknown,
   }[scope.kind]()
   if (!pending.allowed_choices.includes('always')) return session

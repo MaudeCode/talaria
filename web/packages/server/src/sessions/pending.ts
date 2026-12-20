@@ -568,6 +568,7 @@ function approvalScope(entry: Record<string, unknown>): ApprovalScope | null {
   const [key] = others
   if (key === undefined) return scope('security_finding')
   if (others.length === 1) {
+    if (key === 'browser_exec') return scope('browser_code')
     if (key === 'execute_code') return scope('python')
     if (key === 'ssh_config_write') return scope('ssh_config')
     const cua = /^cua:([^:]+):([^:]+)$/.exec(key)
