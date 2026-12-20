@@ -322,13 +322,19 @@ describe('server-owned file access (TAL-2652)', () => {
     expect(screen.queryByRole('link', { name: 'Download a.png' })).not.toBeInTheDocument()
   })
 
-  it('keeps the server-approved download when only the browser cannot decode the file', async () => {
+  it('keeps the server-approved download when only the browser cannot decode the file, until a reread refuses it', async () => {
     vi.mocked(api.fileAccess).mockResolvedValue(verdict(null))
-    renderFiles()
+    const qc = renderFiles()
     fireEvent.error(await openImage('a.png'))
     expect(await screen.findByText("This browser can't show a.png.")).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: 'Download a.png' }).length).toBeGreaterThan(0)
+
+    vi.mocked(api.readFile).mockRejectedValue(refusal(403, 'forbidden'))
+    await act(() => qc.refetchQueries())
+    expect(await screen.findByRole('alert')).toHaveTextContent("Talaria can't read a.png")
+    expect(screen.queryByText("This browser can't show a.png.")).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Download a.png' })).not.toBeInTheDocument()
   })
 
   it('applies a late verdict only to the file that failed, and Retry loads the file again', async () => {

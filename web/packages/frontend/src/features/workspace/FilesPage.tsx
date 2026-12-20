@@ -517,9 +517,10 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
   const officeBlocked = office && content.data?.editable !== true
   const readOnly = local || !!sizeError || content.data?.read_only === true || (managed && (content.data?.read_only !== false || content.isError)) || officeBlocked
   const downloadLabel = m.ws_panel_download_file({ name: fileName })
-  // A failed reread keeps the last read's data; its refusal, not that data, decides the byte actions.
-  const canDownload = failure.verdict ? failure.verdict.data?.download_allowed === true
-    : content.isError ? sizeError?.download_allowed === true
+  // A failed reread keeps the last read's data and any earlier load verdict; its refusal, not those, decides the byte actions.
+  const loadVerdict = content.isError ? null : failure.verdict
+  const canDownload = content.isError ? sizeError?.download_allowed === true
+    : loadVerdict ? loadVerdict.data?.download_allowed === true
     : content.data?.download_allowed === true
   // Markdown, CSV and signed HTML show their rendered form until Edit opens the text; TAL-2323: a file opened at a line shows its text.
   const renderable = kind === 'markdown' || kind === 'csv' || (kind === 'html' && !!content.data?.preview_url)
@@ -538,8 +539,8 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
         : content.isError && <ErrorState error={content.error} onRetry={() => { void content.refetch() }} />}
       {downloadOnly && <div className="p-3 text-xs text-muted">{m.ws_panel_binary({ size: formatBytes(content.data?.size) })}</div>}
       {/* Media and HTML frames mount only while the page is shown, so a hidden page stops playing; the selection stays. */}
-      {active && media && failure.verdict && <div className="p-3"><MediaFailure name={fileName} failure={failure} /></div>}
-      {active && media && content.data?.open_allowed && !content.isError && !failure.verdict && (
+      {active && media && loadVerdict && <div className="p-3"><MediaFailure name={fileName} failure={failure} /></div>}
+      {active && media && content.data?.open_allowed && !content.isError && !loadVerdict && (
         <div className="flex min-h-0 flex-1 flex-col">
           <MediaPreview key={failure.key} kind={media} name={fileName} src={appUrl(mediaUrl).href} onError={failure.onError} />
           <div className="border-t border-border-subtle px-2 py-1.5 text-right text-[11px] text-muted">{formatBytes(content.data.size)}</div>
