@@ -1,4 +1,4 @@
-"""TAL-2740: a deleted or markerless profile home is never listed as a profile, and its cron store is never read."""
+"""TAL-2740: a deleted or markerless profile home is never listed as a profile, and no read of it writes there."""
 
 from __future__ import annotations
 
@@ -46,11 +46,12 @@ def _snapshot(home: pathlib.Path) -> list[str]:
 
 
 @requires_agent
-def test_cron_list_reads_no_store_of_a_dead_profile(tmp_path: pathlib.Path) -> None:
+def test_reads_of_a_dead_profile_return_nothing_and_leave_no_state(tmp_path: pathlib.Path) -> None:
     base = tmp_path / "hermes-data"  # a custom default home: not ``~/.hermes``
     base.mkdir()
     live, stale = _profile(base, "live"), _profile(base, "stale")
-    removed = base / "profiles" / "removed"
+    ghost, removed = base / "profiles" / "ghost", base / "profiles" / "removed"
+    (ghost / "cron").mkdir(parents=True)  # a markerless leftover of a cron heartbeat
     sidecar = _sidecar(base)
     try:
         def create(home: pathlib.Path) -> str:
@@ -62,10 +63,14 @@ def test_cron_list_reads_no_store_of_a_dead_profile(tmp_path: pathlib.Path) -> N
 
         saved = {home: create(home) for home in (base, live, stale)}
         _tombstone(base, "stale")
-        before = _snapshot(stale)
         assert listed(base) == [saved[base]] and listed(live) == [saved[live]]
-        # A request that resolved the profile before its delete reads nothing, and leaves no cron state behind.
-        assert listed(stale) == [] and _snapshot(stale) == before
-        assert listed(removed) == [] and not removed.exists()
+        # A request that resolved the profile before its delete, or the server's background sweep over profiles/*, reads
+        # nothing there and leaves no state behind: a rebuilt identity file would bring a markerless home back as a profile.
+        for home in (stale, ghost):
+            before = _snapshot(home)
+            assert listed(home) == [] and sidecar.result("state_db.prune_advice", {"profile_home": str(home)}) == {"advice": None}
+            assert _snapshot(home) == before, home
+        assert listed(removed) == [] and sidecar.result("state_db.prune_advice", {"profile_home": str(removed)}) == {"advice": None}
+        assert not removed.exists()
     finally:
         sidecar.close()

@@ -2421,9 +2421,9 @@
         ""
       ]
     },
-    "tests/test_profile_liveness.py::test_cron_list_reads_no_store_of_a_dead_profile": {
+    "tests/test_profile_liveness.py::test_reads_of_a_dead_profile_return_nothing_and_leave_no_state": {
       "layer": "compatibility",
-      "reason": "TAL-2740: the release's real cron store must return saved jobs for a custom default home and a live named profile, while cron.list for a tombstoned or removed named home reads no jobs and leaves no cron state; only the installed cron store shows what a read would create. All homes are disposable.",
+      "reason": "TAL-2740: the release's real cron store must return saved jobs for a custom default home and a live named profile, while cron.list and state_db.prune_advice for a tombstoned, markerless or removed named home read nothing and leave no state there; only the installed release's store and home scope show what a read would create. All homes are disposable.",
       "cases": [
         ""
       ]
