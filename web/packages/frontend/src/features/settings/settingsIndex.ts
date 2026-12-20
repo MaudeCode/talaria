@@ -26,6 +26,8 @@ const rows = (section: SettingsSection, group: () => string, scope: SettingScope
 export const PAGE_TITLE: Record<SettingsPage, () => string> = { 'quota-alerts': m.providers_quota_alerts, 'workspace-panel': m.settings_group_workspace_panel, 'tool-calls': m.settings_page_tool_calls, advanced: m.settings_page_advanced }
 const onPage = (page: SettingsPage, entries: SettingsIndexEntry[]) => entries.map((entry) => ({ ...entry, page }))
 const drawn = (drawing: NonNullable<SettingsIndexEntry['drawing']>, entries: SettingsIndexEntry[]) => entries.map((entry) => ({ ...entry, drawing }))
+/** TAL-3243: the image or video generation model row's control id. */
+export const mediaModelRowId = (kind: 'image' | 'video') => `media-model-${kind}`
 /** A `SettingToggle`'s default control id. */
 const key = (settingKey: string) => `settings-${settingKey}`
 
@@ -121,6 +123,10 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     ['quotaThreshold-pace_critical_burn_rate_percent', m.providers_quota_pace_critical_burn], ['quotaThreshold-pace_minimum_elapsed_hours', m.providers_quota_pace_minimum_hours],
   ])]),
   ...rows('tools', m.settings_group_x_search, 'profile', [[key('x_search_provider'), m.settings_label_x_search_provider]], 'toolsets'),
+  // TAL-3243: shown while the profile has an active provider of that kind.
+  ...rows('tools', m.settings_group_media_models, 'profile', [
+    [mediaModelRowId('image'), m.settings_label_image_model, key('x_search_provider')], [mediaModelRowId('video'), m.settings_label_video_model, key('x_search_provider')],
+  ], 'toolsets'),
   ...rows('tools', m.settings_section_plugins_title, 'profile', [['plugins-auto-update', m.plugins_auto_update]], 'plugins'),
   ...rows('tools', m.settings_group_agent_permissions, 'profile', [[key('agent_approvals'), m.settings_label_agent_approvals]]),
   ...rows('access', m.settings_group_sign_in, 'server', [['settingsPassword', m.settings_label_password], ['settingsAuthAck', m.settings_label_auth_acknowledged, 'settingsPassword']]),

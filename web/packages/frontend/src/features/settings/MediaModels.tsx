@@ -7,6 +7,7 @@ import { fetchMediaModels, setMediaModel } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { useDebounced } from '../../lib/useDebounced'
 import { FilterChips, FilterMenu, FilterRadioItem, FilterSearch } from '../../shell/FilterMenu'
+import { mediaModelRowId } from './settingsIndex'
 import { Dialog } from '../../ui/Dialog'
 import { MenuGroupLabel, MenuRadioGroup, RowContextMenu } from '../../ui/Menu'
 import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
@@ -107,7 +108,7 @@ export function MediaModelsGroup() {
         const group = view[kind] && withEffect(view[kind], effects[resource(kind)])
         if (!group) return <SettingAction key={kind} label={label()} icon={icon} detail={m.media_models_no_provider()} />
         return <div key={kind} data-media-kind={kind}>
-          <SettingLink label={label()} icon={icon} detail={group.selected_label ? `${group.selected_label} · ${group.provider}` : group.provider} onClick={() => setPicking(kind)} />
+          <SettingLink id={mediaModelRowId(kind)} label={label()} icon={icon} detail={group.selected_label ? `${group.selected_label} · ${group.provider}` : group.provider} onClick={() => setPicking(kind)} />
           <MediaModelPicker open={picking === kind} onOpenChange={(open) => setPicking(open ? kind : null)} kind={kind} title={choose()} group={group} onChoose={(model) => { setPicking(null); if (model.id !== group.selected) mutation.mutate({ kind, model: model.id, label: model.label }) }} />
         </div>
       })}
