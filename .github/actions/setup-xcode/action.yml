@@ -7,6 +7,7 @@
 # and exports IOS_SIMULATOR_OS: the newest SDK-compatible runtime with the iPhone 17 used by CI and contract jobs, and
 # IOS_SIMULATOR_DUO_OS: the newest SDK-compatible runtime that supports the iPhone Duo, or empty.
 # It also puts bash 5 first on PATH (setup-bash), which the App's scripts need.
+# Before anything else it turns Spotlight indexing off on the runner (TAL-3310).
 # The image can ship a newer runtime with only a different device, so build and test select the same usable runtime.
 name: Set up Xcode
 description: Select an exact Xcode major.minor on a hosted macOS runner and fail if the image lacks it.
@@ -18,6 +19,12 @@ inputs:
 runs:
   using: composite
   steps:
+    # Spotlight off (TAL-3310). mds_stores indexed through whole hosted test shards: the shards that stalled or ran
+    # 40 minutes had it among their top processes, the 11 to 13 minute shards never did (runs 50598254320,
+    # 50612857403, 50656178142), and one such shard ran visual references 3 to 16 times slower until a test passed its
+    # allowance. The runner is discarded after the job.
+    - shell: bash
+      run: sudo -n mdutil -a -i off || echo "::warning title=Spotlight::Could not turn Spotlight indexing off."
     - uses: ./.github/actions/setup-bash
     - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
       with:
