@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Adding a server behind an access proxy now says to add the proxy's headers under Connection Headers instead of reporting a rejected password or an unreadable response.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

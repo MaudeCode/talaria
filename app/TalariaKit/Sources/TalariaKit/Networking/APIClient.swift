@@ -321,6 +321,11 @@ public actor APIClient {
             }
         }
 
+        // A redirect to another host (an access proxy's sign-in page) answered instead of Talaria Web.
+        if let host = httpResponse.url?.host?.lowercased(), host != baseURL.host?.lowercased() {
+            throw APIError.blocked
+        }
+
         if httpResponse.statusCode == 401 {
             throw APIError.unauthorized
         }

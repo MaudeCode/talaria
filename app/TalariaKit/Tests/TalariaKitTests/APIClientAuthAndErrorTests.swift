@@ -123,6 +123,74 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         }
     }
 
+    static let blockedMessage = "This address answered from another host or an access proxy. Enter the server's final address, or add the proxy's headers under Connection headers."
+
+    func testProbeAnsweredFromAnotherHostThrowsBlockedNotDecoding() async throws {
+        let client = makeClient { _ in
+            // URLSession followed the server's redirect to an access proxy's sign-in page.
+            let proxyPage = try XCTUnwrap(URL(string: "https://proxy-login.example.net/sign-in"))
+            let response = HTTPURLResponse(url: proxyPage, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/html"])
+            return (try XCTUnwrap(response), Data("<html><body>Sign in</body></html>".utf8))
+        }
+
+        do {
+            _ = try await client.health()
+            XCTFail("Expected the cross-host answer to be refused")
+        } catch {
+            XCTAssertEqual(APIError.privacySafeLogCategory(for: error), "blocked")
+            XCTAssertEqual(error.localizedDescription, Self.blockedMessage)
+        }
+    }
+
+    func testWriteAnsweredFromAnotherHostKeepsItsOutcomeUnknown() async throws {
+        let client = makeClient { _ in
+            // The server may have committed the POST before its 303 sent URLSession to another host.
+            let elsewhere = try XCTUnwrap(URL(string: "https://proxy-login.example.net/done"))
+            let response = HTTPURLResponse(url: elsewhere, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/html"])
+            return (try XCTUnwrap(response), Data("<html></html>".utf8))
+        }
+
+        do {
+            _ = try await client.logout()
+            XCTFail("Expected the cross-host answer to be refused")
+        } catch {
+            XCTAssertEqual(APIError.privacySafeLogCategory(for: error), "blocked")
+            XCTAssertFalse(APIError.isDefinitiveWriteFailure(error), "A cross-host answer says nothing about the write")
+        }
+    }
+
+    @MainActor
+    func testProbeUnauthorizedHealthNamesAccessProxyAndSendsNoLogin() async throws {
+        let paths = LockedTestValue<[String]>([])
+        let api = makeClient { request in
+            paths.value.append(request.url?.path ?? "")
+            return (try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 401, httpVersion: nil, headerFields: nil)), Data())
+        }
+        let manager = AuthManager(keychain: InMemoryKeychainStore(), clientFactory: { _ in api }, serverRegistry: ServerRegistry.inMemory())
+
+        await manager.configure(serverURLString: "https://example.test", password: "secret")
+
+        XCTAssertEqual(manager.lastErrorMessage, Self.blockedMessage)
+        XCTAssertEqual(paths.value, ["/health"])
+        XCTAssertEqual(manager.state, .unconfigured)
+    }
+
+    @MainActor
+    func testRejectedLoginStillReadsAsRejectedPassword() async throws {
+        let api = makeClient { request in
+            switch request.url?.path {
+            case "/health": return apiTestJSONResponse(#"{"status":"ok"}"#, for: request)
+            case "/api/auth/status": return apiTestJSONResponse(#"{"auth_enabled":true,"logged_in":false}"#, for: request)
+            default: return (try XCTUnwrap(HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 401, httpVersion: nil, headerFields: nil)), Data())
+            }
+        }
+        let manager = AuthManager(keychain: InMemoryKeychainStore(), clientFactory: { _ in api }, serverRegistry: ServerRegistry.inMemory())
+
+        await manager.configure(serverURLString: "https://example.test", password: "wrong")
+
+        XCTAssertEqual(manager.lastErrorMessage, "The password was rejected. Check the server password and try again.")
+    }
+
     func testVanishedSessionResponseUsesRecoveryMessage() async throws {
         let client = makeClient { request in
             return apiTestJSONResponse(#"{"error":"Session not found"}"#, statusCode: 404, for: request)
@@ -289,7 +357,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
         XCTAssertEqual(
             error.localizedDescription,
-            "The server did not respond in time. Check that the Mac is awake, hermes-webui is running, and the tunnel is connected."
+            "The server took too long to respond. Check that the Mac is awake and the server is running."
         )
     }
 

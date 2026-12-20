@@ -6,6 +6,8 @@ public enum APIError: LocalizedError, Sendable {
     case http(statusCode: Int, body: String?)
     case decoding(underlying: Error)
     case unauthorized
+    /// Something in front of Talaria Web answered: a redirect to another host, or a 401 on the public connection probe.
+    case blocked
 
     public var errorDescription: String? {
         switch self {
@@ -22,7 +24,7 @@ public enum APIError: LocalizedError, Sendable {
 
             switch statusCode {
             case -1:
-                return String(localized: "The server response could not be read. Check that the URL points to a Hermes Web UI server.")
+                return String(localized: "The server response could not be read. Check that the URL points to a Talaria Web server.")
             case 400:
                 if let message = Self.boundedServerMessage(from: body) {
                     return String(localized: "The server rejected the request: \(message)")
@@ -34,7 +36,7 @@ public enum APIError: LocalizedError, Sendable {
                 }
                 return String(localized: "The server refused the request. Check your access to this server.")
             case 404:
-                return String(localized: "The server endpoint was not found. Check that the URL points to a Hermes Web UI server.")
+                return String(localized: "The server endpoint was not found. Check that the URL points to a Talaria Web server.")
             case 408:
                 return String(localized: "The server took too long to respond. Check that the Mac is awake and the server is running.")
             case 429:
@@ -53,6 +55,8 @@ public enum APIError: LocalizedError, Sendable {
             return String(localized: "The server response could not be read.")
         case .unauthorized:
             return String(localized: "The password was rejected. Check the server password and try again.")
+        case .blocked:
+            return String(localized: "This address answered from another host or an access proxy. Enter the server's final address, or add the proxy's headers under Connection headers.")
         }
     }
 
@@ -71,6 +75,8 @@ public enum APIError: LocalizedError, Sendable {
             return "decoding"
         case .unauthorized:
             return "unauthorized"
+        case .blocked:
+            return "blocked"
         }
     }
 
@@ -178,7 +184,8 @@ public enum APIError: LocalizedError, Sendable {
             return true
         case let .http(statusCode, _):
             return (400..<500).contains(statusCode) && statusCode != 408
-        case .network, .decoding:
+        // Another host answered: the server may have committed the write before redirecting.
+        case .network, .decoding, .blocked:
             return false
         }
     }
@@ -213,11 +220,11 @@ private extension APIError {
 
         switch urlError.code {
         case .timedOut:
-            return String(localized: "The server did not respond in time. Check that the Mac is awake, hermes-webui is running, and the tunnel is connected.")
+            return String(localized: "The server took too long to respond. Check that the Mac is awake and the server is running.")
         case .cannotFindHost, .dnsLookupFailed:
-            return String(localized: "Could not find that server. Check the URL and Cloudflare DNS hostname.")
+            return String(localized: "Could not find that server. Check the server URL.")
         case .cannotConnectToHost, .networkConnectionLost:
-            return String(localized: "Could not connect to the server. Check that hermes-webui is running and the tunnel is connected.")
+            return String(localized: "Could not connect to the server. Check that Talaria Web is running.")
         case .notConnectedToInternet, .dataNotAllowed:
             return String(localized: "This device is offline. Connect to the internet, then try again.")
         case .secureConnectionFailed,
@@ -231,7 +238,7 @@ private extension APIError {
         case .cancelled:
             return String(localized: "The request was cancelled.")
         default:
-            return String(localized: "Could not reach the server. Check the URL, network connection, and tunnel status.")
+            return String(localized: "Could not reach the server. Check the URL and network connection.")
         }
     }
 

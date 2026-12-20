@@ -380,13 +380,18 @@ public final class AuthManager {
         return try await testConnection(client: client)
     }
 
+    /// Web serves both probe endpoints without sign-in, so a 401 here comes from something in front of it.
     private func testConnection(client: any AuthAPIClient) async throws -> AuthStatusResponse {
-        let health = try await client.health()
-        guard health.status == "ok" else {
-            throw APIError.http(statusCode: 200, body: "Unexpected health status.")
-        }
+        do {
+            let health = try await client.health()
+            guard health.status == "ok" else {
+                throw APIError.http(statusCode: 200, body: "Unexpected health status.")
+            }
 
-        return try await client.authStatus()
+            return try await client.authStatus()
+        } catch APIError.unauthorized {
+            throw APIError.blocked
+        }
     }
 
     /// Returns discovered capabilities even when sign-in needs user input,
