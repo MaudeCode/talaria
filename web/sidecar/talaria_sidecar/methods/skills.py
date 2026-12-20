@@ -98,7 +98,8 @@ def _gateway_view(name: str, file_path: str | None) -> dict | None:
         return None
     result = json.loads(raw)
     if not result.get("success"):
-        return {"success": False, "error": str(result.get("error") or f"Skill '{name}' not found.")}
+        # `managed`: the gateway owns this name and refused, so no local skill of the same name answers instead.
+        return {"success": False, "managed": True, "error": str(result.get("error") or f"Skill '{name}' not found.")}
     return {"success": True, "name": result.get("name") or name, "description": result.get("description") or "",
             "tags": [], "related_skills": [], "content": result.get("content") or "", "path": file_path or name,
             "skill_dir": None, "linked_files": result.get("linked_files") or {}, "editable": False}

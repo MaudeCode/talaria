@@ -279,4 +279,4 @@ def test_gateway_guide_view_is_read_only(tmp_path, gateway, file_path, expected)
 def test_gateway_guide_file_refusal_keeps_the_agent_error(tmp_path, gateway):
     result = skills.view_skill(tmp_path, "gateway:demo", file_path="references/missing.md")
     assert validate(result, load_schema("skills.view")) == []
-    assert result == {"success": False, "error": "File 'references/missing.md' not found in skill 'gateway:demo'."}
+    assert result == {"success": False, "managed": True, "error": "File 'references/missing.md' not found in skill 'gateway:demo'."}

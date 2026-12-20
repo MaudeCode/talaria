@@ -271,12 +271,25 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
     it('reads a gateway guide\'s linked file through the Agent and keeps its refusal', async () => {
       sidecar.respond('skills.view', ({ name, file_path }) => file_path === 'references/setup.md'
         ? { success: true, name, description: '', tags: [], related_skills: [], content: '# Setup', path: file_path, skill_dir: null, linked_files: {}, editable: false }
-        : { success: false, error: `File '${file_path}' not found in skill '${name}'.` })
+        : { success: false, managed: true, error: `File '${file_path}' not found in skill '${name}'.` })
       try {
         expect(await json(await s.get('/api/skills/content?name=gateway:demo&file=references/setup.md'))).toEqual({ content: '# Setup', path: 'references/setup.md' })
         const missing = await s.get('/api/skills/content?name=gateway:demo&file=references/missing.md')
         expect(missing.status).toBe(404)
         expect((await json(missing)).error).toBe("File 'references/missing.md' not found in skill 'gateway:demo'.")
+      } finally { sidecar.respond('skills.view', undefined) }
+    })
+
+    it('keeps a gateway guide\'s refusal over a colliding local skill\'s file', async () => {
+      const local = join(skills(), 'gateway', 'demo')
+      mkdirSync(join(local, 'references'), { recursive: true })
+      writeFileSync(join(local, 'references', 'setup.md'), 'local copy')
+      sidecar.respond('skills.find', () => ({ found: true, skill_dir: local, skill_md: join(local, 'SKILL.md') }))
+      sidecar.respond('skills.view', ({ name }) => ({ success: false, managed: true, error: `Access to gateway skill '${name}' was refused.` }))
+      try {
+        const refused = await s.get('/api/skills/content?name=gateway:demo&file=references/setup.md')
+        expect(refused.status).toBe(404)
+        expect((await json(refused)).error).toBe("Access to gateway skill 'gateway:demo' was refused.")
       } finally { sidecar.respond('skills.view', undefined) }
     })
 

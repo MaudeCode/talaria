@@ -2,7 +2,7 @@
   "entries": [
     {
       "category": "Added",
-      "summary": "Skills lists the guides your connected apps provide, marked Managed; open one to read it and its linked files, including from a chat's Skills panel.",
+      "summary": "Skills lists the guides your connected apps provide, marked Managed; open one there to read it and its linked files. A chat's Skills panel now shows a guide the chat loaded, with its description and content.",
       "highlight": false,
       "components": [
         "web"

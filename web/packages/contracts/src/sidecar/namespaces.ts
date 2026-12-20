@@ -282,7 +282,8 @@ export const SkillReplayCaseParamsSchema = z.object({
 })
 export const SkillViewSchema = z.union([
   z.object({ success: z.literal(true), name: z.string(), description: z.string(), tags: z.array(z.string()), related_skills: z.array(z.string()), content: z.string(), path: z.string(), skill_dir: z.string().nullable(), linked_files: z.record(z.string(), z.array(z.string())), editable: z.boolean().optional() }),
-  z.object({ success: z.literal(false), error: z.string(), available_skills: z.array(z.string()).optional(), available_skills_truncated: z.boolean().optional(), total_skills: z.number().int().optional(), hint: z.string().optional() }),
+  /** `managed`: a `gateway:` guide the gateway owns refused the read; no local skill of that name answers for it. */
+  z.object({ success: z.literal(false), managed: z.literal(true).optional(), error: z.string(), available_skills: z.array(z.string()).optional(), available_skills_truncated: z.boolean().optional(), total_skills: z.number().int().optional(), hint: z.string().optional() }),
 ])
 export const SKILLS_METHODS = {
   'skills.revisions': { params: SkillRevisionsInputSchema.extend({ profile_home: z.string().min(1) }), result: SkillRevisionsSchema },
