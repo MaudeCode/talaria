@@ -1,9 +1,11 @@
 // Thin wrappers over Menu rows, in the layout bundle: rerendering them costs less than the compiler's memo code.
 'use no memo'
 import type { ComponentProps, ReactNode } from 'react'
-import { ListFilter } from 'lucide-react'
+import { ListFilter, X } from 'lucide-react'
+import { m } from '../paraglide/messages.js'
+import { IconButton } from '../ui/Button'
 import { cn } from '../ui/cn'
-import { Menu, MenuChoiceCheckbox, MenuChoiceItem, type MenuProps } from '../ui/Menu'
+import { Menu, MenuChoiceCheckbox, MenuChoiceItem, RowContextMenu, type MenuProps } from '../ui/Menu'
 import { PANEL_HEAD_BTN, PANEL_HEAD_BTN_COARSE } from './PanelHead'
 
 /**
@@ -32,4 +34,23 @@ export function FilterRadioItem({ value, disabled, title, children }: { value: s
 /** An on/off filter row, checked while on; toggling keeps the menu open (design system §13). */
 export function FilterCheckboxItem(props: Omit<ComponentProps<typeof MenuChoiceCheckbox>, 'className' | 'closeOnClick'>) {
   return <MenuChoiceCheckbox {...props} />
+}
+
+/** One active filter: its chip's words and what clearing it does. */
+export interface FilterChip { key: string; label: string; clear: () => void }
+
+/** A list's active filters as removable chips under its `FilterMenu`; each chip's button and context menu clear it. */
+export function FilterChips({ label, chips }: { label: string; chips: readonly FilterChip[] }) {
+  if (chips.length === 0) return null
+  return (
+    <ul aria-label={label} className="flex flex-wrap gap-2">
+      {chips.map((chip) => {
+        const clear = { label: m.logs_clear_filter({ value: chip.label }), run: chip.clear, icon: X }
+        return <RowContextMenu key={chip.key} label={chip.label} actions={[clear]} trigger={<li className="flex min-w-0 max-w-full items-center rounded-md border border-border ps-2.5 text-xs text-text">
+          <span className="max-w-48 truncate" title={chip.label}>{chip.label}</span>
+          <IconButton variant="ghost" label={clear.label} className="size-6 [&_svg]:size-3" onClick={clear.run}><X aria-hidden="true" /></IconButton>
+        </li>} />
+      })}
+    </ul>
+  )
 }

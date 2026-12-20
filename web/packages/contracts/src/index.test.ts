@@ -459,6 +459,13 @@ describe('contracts package', () => {
       expect(settingsContract.models.fallback['~orpc'].outputSchema!.parse(view)).toEqual(view)
     }
   })
+  it('shares the image and video generation models between the sidecar, the server route and every client (TAL-3243)', () => {
+    const fixture = shared('fixtures/media-models.json') as Record<string, { sidecar: unknown; view: unknown }>
+    for (const { sidecar, view } of Object.values(fixture)) {
+      expect(SIDECAR_METHODS['plugins.media_models'].result.parse(sidecar)).toEqual(sidecar)
+      expect(toolsContract.mediaModels.list['~orpc'].outputSchema!.parse(view)).toEqual(view)
+    }
+  })
   it('shares the banked Codex reset list and redemption answers with every client (TAL-2681)', () => {
     const fixture = shared('fixtures/codex-reset-credits.json') as { list: unknown; unsupported: unknown; redemptions: Record<string, unknown> }
     for (const list of [fixture.list, fixture.unsupported]) expect(settingsContract.providers.resetCredits['~orpc'].outputSchema!.parse(list)).toEqual(list)

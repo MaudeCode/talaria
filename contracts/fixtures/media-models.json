@@ -1,0 +1,292 @@
+{
+  "fal": {
+    "sidecar": {
+      "image": {
+        "provider": {
+          "id": "fal",
+          "label": "FAL.ai"
+        },
+        "configured": "google/nano-banana-3",
+        "default": "fal-ai/flux-2/klein/9b",
+        "models": [
+          {
+            "id": "fal-ai/flux-2/klein/9b",
+            "label": "FLUX 2 Klein 9B",
+            "price": "$0.006/MP",
+            "durations": null,
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          },
+          {
+            "id": "google/nano-banana-3",
+            "label": "Nano Banana 3",
+            "price": "~$0.05/image (1K)",
+            "durations": null,
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          }
+        ]
+      },
+      "video": {
+        "provider": {
+          "id": "fal",
+          "label": "FAL"
+        },
+        "configured": "kling-v4.5-preview",
+        "default": "kling-v4.5-preview",
+        "models": [
+          {
+            "id": "ltx-2.5-pro",
+            "label": "LTX 2.5 Pro",
+            "price": "premium",
+            "durations": {
+              "min": 6,
+              "max": 10,
+              "default": null
+            },
+            "end_frame": true,
+            "camera_motions": [
+              "dolly_in",
+              "dolly_out",
+              "dolly_left",
+              "dolly_right",
+              "jib_up",
+              "jib_down",
+              "static",
+              "focus_shift"
+            ],
+            "references": {
+              "images": 0,
+              "videos": 0,
+              "audios": 0
+            }
+          },
+          {
+            "id": "kling-v4.5-preview",
+            "label": "Kling 4.5 Preview",
+            "price": "premium",
+            "durations": {
+              "min": 3,
+              "max": 45,
+              "default": 10
+            },
+            "end_frame": true,
+            "camera_motions": [],
+            "references": {
+              "images": 0,
+              "videos": 0,
+              "audios": 0
+            }
+          },
+          {
+            "id": "happy-wan",
+            "label": "HappyWan",
+            "price": "premium",
+            "durations": {
+              "min": 2,
+              "max": 45,
+              "default": null
+            },
+            "end_frame": true,
+            "camera_motions": [],
+            "references": {
+              "images": 50,
+              "videos": 10,
+              "audios": 10
+            }
+          }
+        ]
+      }
+    },
+    "view": {
+      "image": {
+        "provider": "FAL.ai",
+        "selected": "google/nano-banana-3",
+        "selected_label": "Nano Banana 3",
+        "filters": [],
+        "models": [
+          {
+            "id": "fal-ai/flux-2/klein/9b",
+            "label": "FLUX 2 Klein 9B",
+            "price": "$0.006/MP",
+            "durations": null,
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          },
+          {
+            "id": "google/nano-banana-3",
+            "label": "Nano Banana 3",
+            "price": "~$0.05/image (1K)",
+            "durations": null,
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          }
+        ]
+      },
+      "video": {
+        "provider": "FAL",
+        "selected": "kling-v4.5-preview",
+        "selected_label": "Kling 4.5 Preview",
+        "filters": [
+          "end_frame",
+          "camera",
+          "references"
+        ],
+        "models": [
+          {
+            "id": "ltx-2.5-pro",
+            "label": "LTX 2.5 Pro",
+            "price": "premium",
+            "durations": {
+              "min": 6,
+              "max": 10,
+              "default": null
+            },
+            "end_frame": true,
+            "camera_motions": [
+              "dolly_in",
+              "dolly_out",
+              "dolly_left",
+              "dolly_right",
+              "jib_up",
+              "jib_down",
+              "static",
+              "focus_shift"
+            ],
+            "references": {
+              "images": 0,
+              "videos": 0,
+              "audios": 0
+            }
+          },
+          {
+            "id": "kling-v4.5-preview",
+            "label": "Kling 4.5 Preview",
+            "price": "premium",
+            "durations": {
+              "min": 3,
+              "max": 45,
+              "default": 10
+            },
+            "end_frame": true,
+            "camera_motions": [],
+            "references": {
+              "images": 0,
+              "videos": 0,
+              "audios": 0
+            }
+          },
+          {
+            "id": "happy-wan",
+            "label": "HappyWan",
+            "price": "premium",
+            "durations": {
+              "min": 2,
+              "max": 45,
+              "default": null
+            },
+            "end_frame": true,
+            "camera_motions": [],
+            "references": {
+              "images": 50,
+              "videos": 10,
+              "audios": 10
+            }
+          }
+        ]
+      }
+    }
+  },
+  "older_agent": {
+    "sidecar": {
+      "image": null,
+      "video": {
+        "provider": {
+          "id": "fal",
+          "label": "FAL"
+        },
+        "configured": "veo3.1",
+        "default": "veo3.1",
+        "models": [
+          {
+            "id": "pixverse-v6",
+            "label": "Pixverse v6",
+            "price": "cheap",
+            "durations": {
+              "min": 1,
+              "max": 15,
+              "default": null
+            },
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          },
+          {
+            "id": "veo3.1",
+            "label": "Veo 3.1",
+            "price": "premium",
+            "durations": {
+              "min": 4,
+              "max": 8,
+              "default": null
+            },
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          }
+        ]
+      }
+    },
+    "view": {
+      "image": null,
+      "video": {
+        "provider": "FAL",
+        "selected": "veo3.1",
+        "selected_label": "Veo 3.1",
+        "filters": [],
+        "models": [
+          {
+            "id": "pixverse-v6",
+            "label": "Pixverse v6",
+            "price": "cheap",
+            "durations": {
+              "min": 1,
+              "max": 15,
+              "default": null
+            },
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          },
+          {
+            "id": "veo3.1",
+            "label": "Veo 3.1",
+            "price": "premium",
+            "durations": {
+              "min": 4,
+              "max": 8,
+              "default": null
+            },
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          }
+        ]
+      }
+    }
+  },
+  "none": {
+    "sidecar": {
+      "image": null,
+      "video": null
+    },
+    "view": {
+      "image": null,
+      "video": null
+    }
+  }
+}

@@ -1,20 +1,20 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Check, Play, Search, Square, X } from 'lucide-react'
+import { Check, Play, Search, Square } from 'lucide-react'
 import type { SpeechVoice, SpeechVoices, SpeechVoicesQuery } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import { searchSpeechVoices } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { useLocale } from '../../i18n/useLocale'
 import { useDebounced } from '../../lib/useDebounced'
-import { FilterMenu, FilterRadioItem } from '../../shell/FilterMenu'
+import { FilterChips, FilterMenu, FilterRadioItem } from '../../shell/FilterMenu'
 import { IconButton } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
 import { TextInput } from '../../ui/Field'
 import { MenuGroupLabel, MenuRadioGroup, MenuSeparator, RowContextMenu } from '../../ui/Menu'
-import { cn } from '../../ui/cn'
 import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
 import { stopSpeaking } from '../voice/tts'
+import { PickerOption } from './PickerOption'
 
 type Voice = SpeechVoices['voices'][number]
 type VoiceFilters = SpeechVoice['voice_filters']
@@ -111,15 +111,7 @@ export function VoicePicker({ open, onOpenChange, current, voiceFilters, onChoos
   return (
     <Dialog open={open} onOpenChange={close} title={m.settings_speech_voice_choose()} action={filterMenu} maxWidth={560}>
       <div className="flex flex-col gap-3" data-voice-picker="">
-        {active.length > 0 && <ul aria-label={m.settings_speech_voices_filters()} className="flex flex-wrap gap-2">
-          {active.map(({ key, label }) => {
-            const remove = { label: m.logs_clear_filter({ value: label }), run: () => clear(key), icon: X }
-            return <RowContextMenu key={key} label={label} actions={[remove]} trigger={<li className="flex min-w-0 max-w-full items-center rounded-md border border-border ps-2.5 text-xs text-text">
-              <span className="max-w-48 truncate" title={label}>{label}</span>
-              <IconButton variant="ghost" label={remove.label} className="size-6 [&_svg]:size-3" onClick={remove.run}><X aria-hidden="true" /></IconButton>
-            </li>} />
-          })}
-        </ul>}
+        <FilterChips label={m.settings_speech_voices_filters()} chips={active.map(({ key, label }) => ({ key, label, clear: () => clear(key) }))} />
         {pages.isPending && <LoadingState compact />}
         {pages.isError && <ErrorState error={pages.error} onRetry={() => { void pages.refetch() }} />}
         {pages.isSuccess && voices.length === 0 && <EmptyState compact>{m.settings_speech_voices_empty()}</EmptyState>}
@@ -133,10 +125,7 @@ export function VoicePicker({ open, onOpenChange, current, voiceFilters, onChoos
               ...(voice.preview_url ? [{ label: previewLabel, run: () => preview.toggle(voice), icon: playing ? Square : Play }] : []),
             ]
             return <RowContextMenu key={voice.voice_id} label={voice.name} actions={actions} trigger={<li className="flex items-center gap-2 py-1.5" data-voice-row={voice.voice_id}>
-              <button type="button" aria-pressed={chosen} className={cn('flex min-w-0 flex-1 flex-col items-start rounded-md px-2 py-1 text-start hover:bg-hover', chosen && 'text-accent-text')} onClick={() => choose(voice)}>
-                <span className="flex max-w-full items-center gap-1.5 text-sm font-medium"><span className="truncate">{voice.name}</span>{chosen && <Check size={14} aria-hidden="true" />}</span>
-                {voice.detail && <span className="line-clamp-2 text-xs text-muted">{voice.detail}</span>}
-              </button>
+              <PickerOption name={voice.name} detail={voice.detail} chosen={chosen} onChoose={() => choose(voice)} />
               {voice.preview_url && <IconButton variant="ghost" label={previewLabel} active={playing} onClick={() => preview.toggle(voice)}>{playing ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}</IconButton>}
             </li>} />
           })}

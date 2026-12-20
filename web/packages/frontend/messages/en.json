@@ -1622,6 +1622,80 @@
 	"mcp_url_required": "URL is required for HTTP transport.",
 	"media_audio_label": "Audio",
 	"media_download": "Download",
+	"media_models_any": "Anything",
+	"media_models_camera_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 camera move",
+				"countPlural=other": "{count} camera moves"
+			}
+		}
+	],
+	"media_models_camera_moves": "Camera moves",
+	"media_models_choose_image": "Choose an image model",
+	"media_models_choose_video": "Choose a video model",
+	"media_models_empty": "No models match.",
+	"media_models_end_frame": "End frame",
+	"media_models_filters": "Model filters",
+	"media_models_no_provider": "No provider set up",
+	"media_models_none": "No image or video generation provider is set up.",
+	"media_models_reference_audios": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 reference audio clip",
+				"countPlural=other": "{count} reference audio clips"
+			}
+		}
+	],
+	"media_models_reference_images": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 reference image",
+				"countPlural=other": "{count} reference images"
+			}
+		}
+	],
+	"media_models_reference_videos": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 reference video",
+				"countPlural=other": "{count} reference videos"
+			}
+		}
+	],
+	"media_models_references": "References",
+	"media_models_search": "Search models",
+	"media_models_seconds": "{min}–{max} s",
+	"media_models_seconds_default": "{min}–{max} s, {default} s default",
+	"media_models_takes": "Takes",
 	"media_svg_label": "Diagram",
 	"media_unplayable": "This browser can't show {name}.",
 	"media_video_label": "Video",
@@ -2957,6 +3031,7 @@
 	"settings_group_limits": "Limits",
 	"settings_group_live_activities": "Live Activities and alerts",
 	"settings_group_main_model": "Main model",
+	"settings_group_media_models": "Generation models",
 	"settings_group_more": "More",
 	"settings_group_outside_chats": "Chats from outside Talaria",
 	"settings_group_panel": "Panel",
@@ -3034,6 +3109,7 @@
 	"settings_label_group_discussion_max_rounds": "Rounds per discussion",
 	"settings_label_group_discussion_restart": "Applies after a restart",
 	"settings_label_ignore_agent_updates": "Skip Agent updates",
+	"settings_label_image_model": "Image model",
 	"settings_label_inline_tool_media": "Media in tool rows",
 	"settings_label_kanban_sessions": "Kanban",
 	"settings_label_language": "Language",
@@ -3089,6 +3165,7 @@
 	"settings_label_tts_voice": "Voice",
 	"settings_label_turn_summary": "Turn summary",
 	"settings_label_update_channel": "Update channel",
+	"settings_label_video_model": "Video model",
 	"settings_label_virtualize_transcript": "Render only visible messages (experimental)",
 	"settings_label_voice_mode": "Hands-free voice mode button",
 	"settings_label_web_push": "Push to this browser",

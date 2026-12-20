@@ -173935,6 +173935,852 @@
         }
       }
     },
+    "/api/media-models": {
+      "get": {
+        "operationId": "mediaModels.list",
+        "summary": "TAL-3243: the active image and video generation providers' models (name, price, clip lengths, end frame, camera and reference support) and the one each generates with. `q` and `takes` narrow each kind's `models`. A kind is null when the profile has no active provider for it.",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "name": "takes",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "end_frame",
+                "camera",
+                "references"
+              ],
+              "type": "string"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "image": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "provider": {
+                              "type": "string",
+                              "description": "The active provider's label."
+                            },
+                            "selected": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The model the profile generates with: the configured one, else the provider default."
+                            },
+                            "selected_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "`selected`'s label; a configured id the provider does not list is its own label."
+                            },
+                            "filters": {
+                              "type": "array",
+                              "items": {
+                                "enum": [
+                                  "end_frame",
+                                  "camera",
+                                  "references"
+                                ],
+                                "type": "string"
+                              },
+                              "description": "The `takes` filters some model of the whole catalog meets, in display order."
+                            },
+                            "models": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "description": "The Agent's display name, else the id."
+                                  },
+                                  "price": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "The Agent's price or tier wording, as it wrote it."
+                                  },
+                                  "durations": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "min": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "max": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "default": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "min",
+                                          "max",
+                                          "default"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Clip length window in seconds; null when the model takes no length (fixed-length clips, images)."
+                                  },
+                                  "end_frame": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Takes a last frame (`end_image_url`); null when the Agent does not say."
+                                  },
+                                  "camera_motions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Camera moves the model takes (`camera_motion`), in the Agent's order; empty when none or unstated."
+                                  },
+                                  "references": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "images": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "videos": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "audios": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "images",
+                                          "videos",
+                                          "audios"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Most reference images, videos and audio clips the model takes (0: none); null when the Agent does not say."
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "price",
+                                  "durations",
+                                  "end_frame",
+                                  "camera_motions",
+                                  "references"
+                                ]
+                              },
+                              "description": "The catalog in the Agent's order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too."
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "selected",
+                            "selected_label",
+                            "filters",
+                            "models"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Null when the profile has no active image generation provider."
+                    },
+                    "video": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "provider": {
+                              "type": "string",
+                              "description": "The active provider's label."
+                            },
+                            "selected": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The model the profile generates with: the configured one, else the provider default."
+                            },
+                            "selected_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "`selected`'s label; a configured id the provider does not list is its own label."
+                            },
+                            "filters": {
+                              "type": "array",
+                              "items": {
+                                "enum": [
+                                  "end_frame",
+                                  "camera",
+                                  "references"
+                                ],
+                                "type": "string"
+                              },
+                              "description": "The `takes` filters some model of the whole catalog meets, in display order."
+                            },
+                            "models": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "description": "The Agent's display name, else the id."
+                                  },
+                                  "price": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "The Agent's price or tier wording, as it wrote it."
+                                  },
+                                  "durations": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "min": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "max": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "default": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "min",
+                                          "max",
+                                          "default"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Clip length window in seconds; null when the model takes no length (fixed-length clips, images)."
+                                  },
+                                  "end_frame": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Takes a last frame (`end_image_url`); null when the Agent does not say."
+                                  },
+                                  "camera_motions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Camera moves the model takes (`camera_motion`), in the Agent's order; empty when none or unstated."
+                                  },
+                                  "references": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "images": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "videos": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "audios": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "images",
+                                          "videos",
+                                          "audios"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Most reference images, videos and audio clips the model takes (0: none); null when the Agent does not say."
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "price",
+                                  "durations",
+                                  "end_frame",
+                                  "camera_motions",
+                                  "references"
+                                ]
+                              },
+                              "description": "The catalog in the Agent's order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too."
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "selected",
+                            "selected_label",
+                            "filters",
+                            "models"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Null when the profile has no active video generation provider."
+                    }
+                  },
+                  "required": [
+                    "image",
+                    "video"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "mediaModels.set",
+        "summary": "TAL-3243: generate `kind` with `model` (`image_gen.model` / `video_gen.model` in the active profile's config). 400 for a model the provider does not list; 409 (`media_provider_unavailable`) when no provider of that kind is active.",
+        "tags": [
+          "tools"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "image",
+                      "video"
+                    ],
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "kind",
+                  "model"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "image": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "provider": {
+                              "type": "string",
+                              "description": "The active provider's label."
+                            },
+                            "selected": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The model the profile generates with: the configured one, else the provider default."
+                            },
+                            "selected_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "`selected`'s label; a configured id the provider does not list is its own label."
+                            },
+                            "filters": {
+                              "type": "array",
+                              "items": {
+                                "enum": [
+                                  "end_frame",
+                                  "camera",
+                                  "references"
+                                ],
+                                "type": "string"
+                              },
+                              "description": "The `takes` filters some model of the whole catalog meets, in display order."
+                            },
+                            "models": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "description": "The Agent's display name, else the id."
+                                  },
+                                  "price": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "The Agent's price or tier wording, as it wrote it."
+                                  },
+                                  "durations": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "min": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "max": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "default": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "min",
+                                          "max",
+                                          "default"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Clip length window in seconds; null when the model takes no length (fixed-length clips, images)."
+                                  },
+                                  "end_frame": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Takes a last frame (`end_image_url`); null when the Agent does not say."
+                                  },
+                                  "camera_motions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Camera moves the model takes (`camera_motion`), in the Agent's order; empty when none or unstated."
+                                  },
+                                  "references": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "images": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "videos": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "audios": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "images",
+                                          "videos",
+                                          "audios"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Most reference images, videos and audio clips the model takes (0: none); null when the Agent does not say."
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "price",
+                                  "durations",
+                                  "end_frame",
+                                  "camera_motions",
+                                  "references"
+                                ]
+                              },
+                              "description": "The catalog in the Agent's order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too."
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "selected",
+                            "selected_label",
+                            "filters",
+                            "models"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Null when the profile has no active image generation provider."
+                    },
+                    "video": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "provider": {
+                              "type": "string",
+                              "description": "The active provider's label."
+                            },
+                            "selected": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The model the profile generates with: the configured one, else the provider default."
+                            },
+                            "selected_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "`selected`'s label; a configured id the provider does not list is its own label."
+                            },
+                            "filters": {
+                              "type": "array",
+                              "items": {
+                                "enum": [
+                                  "end_frame",
+                                  "camera",
+                                  "references"
+                                ],
+                                "type": "string"
+                              },
+                              "description": "The `takes` filters some model of the whole catalog meets, in display order."
+                            },
+                            "models": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "description": "The Agent's display name, else the id."
+                                  },
+                                  "price": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "The Agent's price or tier wording, as it wrote it."
+                                  },
+                                  "durations": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "min": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "max": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "default": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "min",
+                                          "max",
+                                          "default"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Clip length window in seconds; null when the model takes no length (fixed-length clips, images)."
+                                  },
+                                  "end_frame": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Takes a last frame (`end_image_url`); null when the Agent does not say."
+                                  },
+                                  "camera_motions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Camera moves the model takes (`camera_motion`), in the Agent's order; empty when none or unstated."
+                                  },
+                                  "references": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "images": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "videos": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "audios": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          }
+                                        },
+                                        "required": [
+                                          "images",
+                                          "videos",
+                                          "audios"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "description": "Most reference images, videos and audio clips the model takes (0: none); null when the Agent does not say."
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "price",
+                                  "durations",
+                                  "end_frame",
+                                  "camera_motions",
+                                  "references"
+                                ]
+                              },
+                              "description": "The catalog in the Agent's order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too."
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "selected",
+                            "selected_label",
+                            "filters",
+                            "models"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Null when the profile has no active video generation provider."
+                    }
+                  },
+                  "required": [
+                    "image",
+                    "video"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/transcribe/warm": {
       "post": {
         "operationId": "transcribeWarm",

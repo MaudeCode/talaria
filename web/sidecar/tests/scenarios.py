@@ -120,6 +120,7 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("mcp.package_servers", {"profile_home": "{home}"}),
     ("stt.capability", {"profile_home": "{home}"}),
     ("tts.voice", {"profile_home": "{home}"}),
+    ("plugins.media_models", {"profile_home": "{home}"}),
     # TAL-2380: a home whose owner is not running has no screen; the call never starts one.
     ("display.status", {"profile_home": "{home}"}),
     ("stt.warm", {"profile_home": "{home}"}),

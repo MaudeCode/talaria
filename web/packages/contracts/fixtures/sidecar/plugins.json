@@ -892,5 +892,16 @@
         "error": "Plugin 'no-such-plugin' is not installed or bundled."
       }
     }
+  ],
+  "plugins.media_models": [
+    {
+      "params": {
+        "profile_home": "<home>"
+      },
+      "result": {
+        "image": null,
+        "video": null
+      }
+    }
   ]
 }

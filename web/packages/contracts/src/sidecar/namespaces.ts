@@ -7,6 +7,7 @@ import { McpEventsDataSchema } from '../mcp-events.js'
 import { McpPackageServerSchema, McpToolsFilterSchema } from '../mcp-package.js'
 import { ContextDetailSchema, ContextWindowSourceSchema, PromptCacheUsageFields } from '../context-detail.js'
 import { z } from 'zod'
+import { MediaProviderModelsSchema } from '../media-models.js'
 import { AGENT_IMPORT_EXPORT_MAX_CHARS, AgentImportSourceSchema, AgentImportResultSchema } from '../agent-imports.js'
 import { ProviderPhaseSchema } from '../run-status.js'
 import { SpeedTierSchema } from '../speed.js'
@@ -152,6 +153,8 @@ export const COMMANDS_METHODS = {
   /** TAL-820: each profile's `plugins.isolation` and installed third-party plugin count, read without loading a plugin. */
   'plugins.isolation': { params: BaseHomeParams, result: z.object({ profiles: z.array(z.object({ name: z.string(), isolation: z.enum(['in_process', 'host']), third_party_plugins: z.number().int() })) }) },
   /** TAL-806: plugins whose manifest declares settings; `supported` is false on an Agent without `hermes_cli.plugins_settings`. */
+  /** TAL-3243: the active image and video generation providers' `list_models()` and configured models; null when none is active. */
+  'plugins.media_models': { params: ProfileHomeParams, result: z.object({ image: MediaProviderModelsSchema.nullable(), video: MediaProviderModelsSchema.nullable() }) },
   'plugins.settings': { params: ProfileHomeParams, result: z.object({ supported: z.boolean(), plugins: z.array(z.object({ key: z.string(), fields: z.array(PluginSettingFieldSchema) })) }) },
   /**
    * TAL-1276: plugins whose manifest declares OAuth clients (Agent v0.22.3+), each client's sign-in state as

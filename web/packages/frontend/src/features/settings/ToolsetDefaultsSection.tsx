@@ -11,6 +11,7 @@ import { useSettingField } from './useSettingField'
 import { useResourceEffects, useResourceMutation, type ResourceEffect } from '../sessions/useResourceMutation'
 import { ResourceSwitch } from '../sessions/ResourceSwitch'
 import { showToast } from '../toast/toast'
+import { MediaModelsGroup } from './MediaModels'
 
 type ToolsetRow = Awaited<ReturnType<typeof api.fetchToolsetDefaults>>['toolsets'][number]
 const resource = (name: string) => `toolset-default:${name}`
@@ -78,6 +79,7 @@ export function ToolsetDefaultsSection() {
     <>
       {toolsetsBody}
       <XSearchProviderGroup />
+      <MediaModelsGroup />
     </>
   )
 }
