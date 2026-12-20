@@ -1193,6 +1193,10 @@ describe('query parameters on non-GET routes (parity)', () => {
     let res = await s.get('/api/kanban/dispatch?board=exp&dry_run=true&max=8', { method: 'POST' })
     expect(res.status).toBe(200)
     expect(sidecar.calls.filter((c) => c.method === 'kanban.dispatch').at(-1)?.params).toMatchObject({ board: 'exp', dry_run: true, max: 8 })
+    // No max of its own: the profile's kanban.* caps decide (TAL-3233).
+    res = await s.get('/api/kanban/dispatch?board=exp', { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(sidecar.calls.filter((c) => c.method === 'kanban.dispatch').at(-1)?.params).not.toHaveProperty('max')
     sidecar.respond('kanban.create_task', (params) => ({ task: { id: 't_9', title: String((params.task as Json).title), status: 'ready', priority: 1, claim_live: false, has_completion_evidence: false, agent_move_targets: null }, board: params.board, read_only: false }))
     res = await post(s, '/api/kanban/tasks?board=exp', { title: 'scoped' })
     expect(res.status).toBe(200)

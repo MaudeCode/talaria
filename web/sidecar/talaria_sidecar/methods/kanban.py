@@ -869,13 +869,20 @@ def bulk_payload(params: dict) -> dict:
 
 
 def dispatch_payload(params: dict) -> dict:
+    """One dispatcher tick on the selected board under the profile's ``kanban.*`` caps (TAL-3233).
+
+    A client's ``max`` only lowers the configured ``kanban.max_spawn``, so it never lifts a ``0`` pause."""
     _kb()
     try:
-        from hermes_cli.kanban_db_dispatch import dispatch_once
+        from hermes_cli.kanban_db_dispatch import dispatch_once, resolve_dispatch_caps
     except Exception as exc:  # noqa: BLE001
         raise InvalidParams("dispatcher is unavailable") from exc
-    with _conn(board=_board(params)) as conn:
-        result = dispatch_once(conn, dry_run=_bool(params, "dry_run"), max_spawn=_int(params, "max", 8, minimum=1, maximum=100))
+    caps = resolve_dispatch_caps()
+    if (requested := _int(params, "max", minimum=1, maximum=100)) is not None:
+        caps["max_spawn"] = requested if caps["max_spawn"] is None else min(caps["max_spawn"], requested)
+    board = _board(params)
+    with _conn(board=board) as conn:
+        result = dispatch_once(conn, dry_run=_bool(params, "dry_run"), board=board, **caps)
     if isinstance(result, dict):
         return result
     try:

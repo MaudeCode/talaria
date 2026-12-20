@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Running the Kanban dispatcher now respects the board's worker limits, a paused dispatcher and the default assignee, and starts workers on the board you have open.",
+      "highlight": false,
+      "components": ["app", "web"]
+    }
+  ]
+}

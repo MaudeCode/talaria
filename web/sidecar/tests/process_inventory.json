@@ -1852,6 +1852,11 @@
         ""
       ]
     },
+    "tests/test_kanban_dispatch.py::test_dispatch_applies_the_profile_caps_on_the_selected_board": {
+      "layer": "compatibility",
+      "reason": "TAL-3233: the Agent's resolve_dispatch_caps and dispatch_once decide which ready cards a dry-run dispatch would spawn from the profile's kanban limits, pause and default assignee, and count another board's running worker only when the dispatch names its board; a fake cannot prove those limits hold.",
+      "cases": ["[in-progress]", "[per-profile]", "[paused]", "[paused-with-max]", "[default-assignee]"]
+    },
     "tests/test_kanban_events.py::test_events_coerce_text_created_at_and_advance_past_unparseable_rows": {
       "layer": "compatibility",
       "reason": "ISO text created_at written into the Agent's real task_events table coerces to epoch, garbage to null, and the events cursor advances past unparseable rows.",
