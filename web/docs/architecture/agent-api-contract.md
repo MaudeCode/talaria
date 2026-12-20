@@ -96,8 +96,8 @@ the oldest entry only after the candidate passes.
 The optional `nativeContracts` section records exact boot revisions proven for an
 additional native-owner contract, independently of release promotion. Each
 supported release has been verified for served local policy, captured commands,
-message reactions, image attachment and handoff. TAL-3231 covers v1.0.5,
-TAL-3255 covers v1.0.6, and TAL-3273 covers v1.0.7. Image attachment uses
+message reactions, image attachment and handoff. TAL-3255 covers v1.0.6,
+TAL-3273 covers v1.0.7, and TAL-3290 covers v1.0.8. Image attachment uses
 the owner's `image.attach_bytes` staging and digest-checked `prompt.submit`
 attachments. The sidecar admits served canonical sessions
 only when private control discovery reports one of those revisions and the authenticated owner's profile,
@@ -254,7 +254,7 @@ limitations: task-relative SSH configuration approval could be bypassed, explici
 MCP budgets could be shortened by the executor's generic deadline, and transcript
 growth did not lift structural compression backoff. Those are Agent behaviors;
 Talaria does not patch, vendor or wrap the Agent to change them. TAL-2796 retires
-v0.23.2. The supported v1.0.5, v1.0.6 and v1.0.7 releases show none of these
+v0.23.2. The supported v1.0.6, v1.0.7 and v1.0.8 releases show none of these
 limitations.
 
 Candidate and canary probes, and supported releases from v0.22.1 onward, also
@@ -907,7 +907,7 @@ and `sidecar/tests/test_agent_tool_presentations.py` checks it against the Agent
 (`model_tools` imported in a disposable home). Every supported Agent must have an entry for each
 tool it registers; on the newest supported Agent the table may list no tool it dropped, except tools
 an older supported release still registers, which the test lists by release. The five Feishu tools left core in v0.23.6 and retain their generic presentations on
-v1.0.5, v1.0.6 and v1.0.7, where the opt-in Feishu plugin can expose them. The check runs in the
+v1.0.6, v1.0.7 and v1.0.8, where the opt-in Feishu plugin can expose them. The check runs in the
 sidecar suite, so `scripts/check-agent-compatibility.py --release <tag>` fails a candidate that adds
 a tool. Its support ticket lists the tool as `generic` and files a display ticket for its icon and view.
 
