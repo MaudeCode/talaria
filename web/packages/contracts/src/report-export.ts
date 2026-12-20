@@ -31,7 +31,11 @@ export const ReportExportInputSchema = z.object({
 export const ReportExportResultSchema = z.object({
   ok: z.literal(true),
   folder: z.string().describe('Workspace-relative folder holding the export.'),
-  files: z.array(z.object({ format: ReportExportFormatSchema, path: z.string().describe('Workspace-relative path of the written file.') })),
+  files: z.array(z.object({
+    format: ReportExportFormatSchema,
+    path: z.string().describe('Workspace-relative path of the written file.'),
+    name: z.string().describe('The written file\'s name, shown as its link.'),
+  })),
 })
 export type ReportExportResult = z.infer<typeof ReportExportResultSchema>
 

@@ -175,7 +175,11 @@ async function runExport(job: ReportExportJob): Promise<ReportExportResult> {
     return {
       ok: true,
       folder: workspacePath(root, folder),
-      files: REPORT_EXPORT_FORMATS.flatMap((format) => outputs[format] ? [{ format, path: workspacePath(root, join(folder, relative(out, resolve(out, outputs[format].path)))) }] : []),
+      files: REPORT_EXPORT_FORMATS.flatMap((format) => {
+        if (!outputs[format]) return []
+        const path = join(folder, relative(out, resolve(out, outputs[format].path)))
+        return [{ format, path: workspacePath(root, path), name: basename(path) }]
+      }),
     }
   } finally {
     rmSync(staging, { recursive: true, force: true })

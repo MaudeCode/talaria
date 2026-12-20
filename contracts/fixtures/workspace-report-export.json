@@ -11,6 +11,6 @@
   "result": {
     "ok": true,
     "folder": "notes/report-export",
-    "files": [{ "format": "md", "path": "notes/report-export/report.md" }]
+    "files": [{ "format": "md", "path": "notes/report-export/report.md", "name": "report.md" }]
   }
 }

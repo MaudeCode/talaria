@@ -413,7 +413,7 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
             busy: exportReport.isPending,
             result: exported?.source === file ? exported.result : null,
             onExport: (format: ReportExportFormat) => exportReport.mutate({ path: file, format, revision: content.data?.revision }),
-            onOpen: (path: string) => { navigate(parentOf(path), showHidden); setFile(path) },
+            onOpen: (path: string) => { if (exported) navigate(exported.result.folder, showHidden); setFile(path) },
           } })}
           onBack={() => setFile(null)}
         />
@@ -553,7 +553,7 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
       {exportReport?.result && (
         <div role="status" className="flex flex-wrap items-center gap-x-2 border-b border-border-subtle px-2 py-1 text-[11px] text-muted">
           <span className="min-w-0 truncate">{m.ws_panel_exported({ folder: exportReport.result.folder })}</span>
-          {exportReport.result.files.map(({ path }) => <button key={path} type="button" className="text-accent-text underline" onClick={() => exportReport.onOpen(path)}>{path.split('/').pop()}</button>)}
+          {exportReport.result.files.map(({ path, name }) => <button key={path} type="button" className="text-accent-text underline" onClick={() => exportReport.onOpen(path)}>{name}</button>)}
         </div>
       )}
       {content.isPending && <LoadingState />}

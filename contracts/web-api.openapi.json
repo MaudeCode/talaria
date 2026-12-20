@@ -95551,11 +95551,16 @@
                           "path": {
                             "type": "string",
                             "description": "Workspace-relative path of the written file."
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "The written file's name, shown as its link."
                           }
                         },
                         "required": [
                           "format",
-                          "path"
+                          "path",
+                          "name"
                         ]
                       }
                     }

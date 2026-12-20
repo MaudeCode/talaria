@@ -266,7 +266,7 @@ describe('the open file', () => {
     vi.mocked(api.listDir).mockResolvedValue({ ...tree, entries: [{ name: 'report.md', path: 'report.md', size: 10, workspace_sort_rank: 2 }] })
     vi.mocked(api.readFile).mockImplementation((_sid, path) => Promise.resolve(contractOutput('files.read', { source: 'workspace', content: '# Findings', size: 10, preview: path === 'report.md' ? 'markdown' : 'text', preview_too_large: false, download_allowed: true, open_allowed: true, revision,
       export: { supported: true, formats: [{ format: 'md', available: true, reason: null }, { format: 'docx', available: false, reason: 'documents_env_missing' }, { format: 'pdf', available: false, reason: 'libreoffice_missing' }] } })))
-    vi.mocked(api.exportReport).mockResolvedValue(contractOutput('files.exportReport', { ok: true, folder: 'report-export', files: [{ format: 'md', path: 'report-export/report.md' }] }))
+    vi.mocked(api.exportReport).mockResolvedValue(contractOutput('files.exportReport', { ok: true, folder: 'report-export', files: [{ format: 'md', path: 'report-export/report.md', name: 'report.md' }] }))
 
     renderFiles()
     await userEvent.click(await screen.findByRole('treeitem', { name: row('report.md') }))
