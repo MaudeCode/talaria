@@ -49,6 +49,34 @@ final class APIClientUploadTests: APIClientTestCase {
         }
     }
 
+    func testUploadFileMapsDroppedConnectionToNetworkError() async {
+        let client = makeClient { _ in throw URLError(.notConnectedToInternet) }
+
+        do {
+            _ = try await client.uploadFile(sessionID: "abc123", data: Data("a".utf8), filename: "a.txt")
+            XCTFail("Expected APIError.network")
+        } catch APIError.network(let underlying) {
+            XCTAssertEqual((underlying as? URLError)?.code, .notConnectedToInternet)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testUploadFileMapsUnauthorized() async {
+        let client = makeClient { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+        }
+
+        do {
+            _ = try await client.uploadFile(sessionID: "abc123", data: Data("a".utf8), filename: "a.txt")
+            XCTFail("Expected APIError.unauthorized")
+        } catch APIError.unauthorized {
+            // expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
     func testUploadFileSendsMultipartAndDecodesResponse() async throws {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/upload")

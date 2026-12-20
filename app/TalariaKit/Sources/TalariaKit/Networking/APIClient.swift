@@ -313,20 +313,12 @@ public actor APIClient {
             request.httpBody = encodedBody
         }
 
-        let data: Data
-        let response: URLResponse
-        do {
+        let (data, httpResponse) = try await perform {
             if let bodyFile {
-                (data, response) = try await session.upload(for: request, fromFile: bodyFile, delegate: redirectGuard)
+                try await session.upload(for: request, fromFile: bodyFile, delegate: redirectGuard)
             } else {
-                (data, response) = try await session.data(for: request, delegate: redirectGuard)
+                try await session.data(for: request, delegate: redirectGuard)
             }
-        } catch {
-            throw APIError.network(underlying: error)
-        }
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw APIError.http(statusCode: -1, body: nil)
         }
 
         if httpResponse.statusCode == 401 {
@@ -348,23 +340,29 @@ public actor APIClient {
         return (data, httpResponse)
     }
 
+    /// Runs one HTTP transfer under the client's error contract: a transport failure becomes `.network` (Talaria's
+    /// network message and log category), a non-HTTP answer `.http(statusCode: -1)`. Status codes stay with the caller.
+    func perform(_ transfer: () async throws -> (Data, URLResponse)) async throws -> (Data, HTTPURLResponse) {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await transfer()
+        } catch {
+            throw APIError.network(underlying: error)
+        }
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw APIError.http(statusCode: -1, body: nil)
+        }
+        return (data, httpResponse)
+    }
+
     func downloadData(
         from url: URL,
         using session: URLSession,
         mapsUnauthorized: Bool
     ) async throws -> Data {
         let (request, redirectGuard) = downloadRequest(from: url, accept: "*/*")
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request, delegate: redirectGuard)
-        } catch {
-            throw APIError.network(underlying: error)
-        }
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw APIError.http(statusCode: -1, body: nil)
-        }
+        let (data, httpResponse) = try await perform { try await session.data(for: request, delegate: redirectGuard) }
 
         if mapsUnauthorized && httpResponse.statusCode == 401 {
             throw APIError.unauthorized

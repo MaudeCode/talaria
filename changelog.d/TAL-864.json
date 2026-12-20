@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "When the connection drops during a file upload or a voice note's server transcription, the App now shows Talaria's network message instead of a raw system error.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
