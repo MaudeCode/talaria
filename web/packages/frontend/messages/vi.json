@@ -727,6 +727,7 @@
 	"kanban_workspace_worktree": "Worktree",
 	"linked_files": "File liên kết",
 	"live_background": "Đang xử lý kết quả nền",
+	"live_network_wait": "Đang chờ mạng · tối đa {duration}",
 	"load_older_messages": "↑ Cuộn lên hoặc bấm để tải tin nhắn cũ hơn",
 	"loading": "Đang tải...",
 	"login_btn": "Đăng nhập",

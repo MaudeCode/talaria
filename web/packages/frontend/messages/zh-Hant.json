@@ -727,6 +727,7 @@
 	"kanban_workspace_worktree": "Worktree",
 	"linked_files": "關聯檔案",
 	"live_background": "正在處理背景結果",
+	"live_network_wait": "等待網路 · 最長 {duration}",
 	"load_older_messages": "↑ 向上捲動或點選以載入較早的訊息",
 	"loading": "載入中……",
 	"login_btn": "登入",

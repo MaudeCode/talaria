@@ -2871,6 +2871,35 @@
                                     "type": "object",
                                     "properties": {
                                       "phase": {
+                                        "const": "network_wait"
+                                      },
+                                      "host": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 255
+                                      },
+                                      "port": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 65535
+                                      },
+                                      "limit_minutes": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "host",
+                                      "port",
+                                      "limit_minutes"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
                                         "const": "working"
                                       },
                                       "current_tool": {
@@ -4522,6 +4551,35 @@
                                     "type": "object",
                                     "properties": {
                                       "phase": {
+                                        "const": "network_wait"
+                                      },
+                                      "host": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 255
+                                      },
+                                      "port": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 65535
+                                      },
+                                      "limit_minutes": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "host",
+                                      "port",
+                                      "limit_minutes"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
                                         "const": "working"
                                       },
                                       "current_tool": {
@@ -5986,6 +6044,35 @@
                                     "required": [
                                       "phase",
                                       "progress_percent"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "network_wait"
+                                      },
+                                      "host": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 255
+                                      },
+                                      "port": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 65535
+                                      },
+                                      "limit_minutes": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "host",
+                                      "port",
+                                      "limit_minutes"
                                     ]
                                   },
                                   {
@@ -7805,6 +7892,35 @@
                                     "required": [
                                       "phase",
                                       "progress_percent"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "network_wait"
+                                      },
+                                      "host": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 255
+                                      },
+                                      "port": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 65535
+                                      },
+                                      "limit_minutes": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "phase",
+                                      "host",
+                                      "port",
+                                      "limit_minutes"
                                     ]
                                   },
                                   {
@@ -14729,6 +14845,35 @@
                                   "required": [
                                     "phase",
                                     "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
                                   ]
                                 },
                                 {
@@ -23628,6 +23773,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -30598,6 +30772,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -32445,6 +32648,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -33957,6 +34189,35 @@
                                   "required": [
                                     "phase",
                                     "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
                                   ]
                                 },
                                 {
@@ -35482,6 +35743,35 @@
                                   "required": [
                                     "phase",
                                     "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
                                   ]
                                 },
                                 {
@@ -42096,6 +42386,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -43971,6 +44290,35 @@
                                       "type": "object",
                                       "properties": {
                                         "phase": {
+                                          "const": "network_wait"
+                                        },
+                                        "host": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 255
+                                        },
+                                        "port": {
+                                          "type": "integer",
+                                          "minimum": 1,
+                                          "maximum": 65535
+                                        },
+                                        "limit_minutes": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        }
+                                      },
+                                      "required": [
+                                        "phase",
+                                        "host",
+                                        "port",
+                                        "limit_minutes"
+                                      ]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "phase": {
                                           "const": "working"
                                         },
                                         "current_tool": {
@@ -45570,6 +45918,35 @@
                                   "required": [
                                     "phase",
                                     "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
                                   ]
                                 },
                                 {
@@ -52519,6 +52896,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -54579,6 +54985,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -56089,6 +56524,35 @@
                                   "required": [
                                     "phase",
                                     "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
                                   ]
                                 },
                                 {
@@ -63494,6 +63958,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -70402,6 +70895,35 @@
                                   "required": [
                                     "phase",
                                     "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
                                   ]
                                 },
                                 {
@@ -77384,6 +77906,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -84358,6 +84909,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -90308,6 +90888,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -91817,6 +92426,35 @@
                                   "required": [
                                     "phase",
                                     "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
                                   ]
                                 },
                                 {
@@ -106574,6 +107212,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -113657,6 +114324,35 @@
                                   "required": [
                                     "phase",
                                     "progress_percent"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
                                   ]
                                 },
                                 {
@@ -121450,6 +122146,35 @@
                                   "type": "object",
                                   "properties": {
                                     "phase": {
+                                      "const": "network_wait"
+                                    },
+                                    "host": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 255
+                                    },
+                                    "port": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 65535
+                                    },
+                                    "limit_minutes": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "phase",
+                                    "host",
+                                    "port",
+                                    "limit_minutes"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
                                       "const": "working"
                                     },
                                     "current_tool": {
@@ -128663,6 +129388,35 @@
                                       "required": [
                                         "phase",
                                         "progress_percent"
+                                      ]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "phase": {
+                                          "const": "network_wait"
+                                        },
+                                        "host": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 255
+                                        },
+                                        "port": {
+                                          "type": "integer",
+                                          "minimum": 1,
+                                          "maximum": 65535
+                                        },
+                                        "limit_minutes": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        }
+                                      },
+                                      "required": [
+                                        "phase",
+                                        "host",
+                                        "port",
+                                        "limit_minutes"
                                       ]
                                     },
                                     {

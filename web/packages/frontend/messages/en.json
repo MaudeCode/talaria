@@ -1428,6 +1428,7 @@
 	"live_compressing": "Compressing context",
 	"live_continuation": "Open the continuation session",
 	"live_error": "The response failed",
+	"live_network_wait": "Waiting for network · up to {duration}",
 	"live_prompt_reading": "Reading prompt",
 	"live_prompt_reading_percent": "Reading prompt · {percent}",
 	"live_rate_limited": "Rate limited until {time}",

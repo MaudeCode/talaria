@@ -525,6 +525,10 @@ describe('contracts package', () => {
     const fixture = shared('fixtures/run-status-tool.json') as Record<'running' | 'held' | 'between', { data: unknown }>
     for (const frame of Object.values(fixture)) expect(ChatEventSchema.parse(frame).data).toEqual(frame.data)
   })
+  it('preserves the network wait endpoint and budget in the shared run status (TAL-3287)', () => {
+    const { network } = shared('fixtures/rate-limit-wait.json') as { network: unknown }
+    expect(ChatEventSchema.parse(network)).toEqual(network)
+  })
   it('parses the shared rate-limit wait run-status frames (TAL-821)', () => {
     const fixture = shared('fixtures/rate-limit-wait.json') as { wait: unknown; cleared: unknown }
     const wait = ChatEventSchema.parse(fixture.wait)

@@ -188,3 +188,28 @@ def test_pinned_compaction_progress_opens_the_span(tmp_path, engine_text):
     assert run.returncode == 0, run.stderr[-4000:]
     probe = json.loads(run.stdout.strip().splitlines()[-1])
     assert probe["events"] == ["compressing"]
+
+
+def test_network_wait_deduplicates_callbacks_and_clears_on_recovery_or_limit(monkeypatch):
+    """Agent v1.0.8 announces on both callbacks, but only lifecycle reports the outcome."""
+    _stand_in_compaction_classifier(monkeypatch)
+    _patch(monkeypatch)
+    notice = ("🌐 Waiting for network — can't reach api.example.test:443. The turn continues by itself "
+              "when it's back (up to 360 min)")
+
+    def run_conversation(self, **kwargs):
+        status, thinking = self.kwargs["status_callback"], self.kwargs["thinking_callback"]
+        status("lifecycle", notice)
+        thinking(notice)
+        status("lifecycle", "🌐 Network back after 8s — continuing.")
+        status("lifecycle", notice)
+        status("lifecycle", "🌐 Network back after 2s — continuing.")
+        thinking(notice + "; send /stop to cancel")
+        status("lifecycle", "🌐 Network wait limit reached after 360 min — giving up the wait.")
+        return {"final_response": "", "messages": []}
+
+    monkeypatch.setattr(FakeAgent, "run_conversation", run_conversation)
+    ctx = Ctx()
+    assert chat.start(ctx, _params("network-wait"))["status"] == "completed"
+    wait = {"phase": "network_wait", "host": "api.example.test", "port": 443, "limit_minutes": 360}
+    assert [data["phase"] for event, data in ctx.frames if event == "provider_phase"] == [wait, None] * 3

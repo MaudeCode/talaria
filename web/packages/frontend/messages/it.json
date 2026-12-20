@@ -766,6 +766,7 @@
 	"kanban_workspace_worktree": "Worktree",
 	"linked_files": "File Collegati",
 	"live_background": "Elaborazione dei risultati in background",
+	"live_network_wait": "Attesa rete · fino a {duration}",
 	"load_older_messages": "↑ Scorri in alto o clicca per caricare i messaggi precedenti",
 	"loading": "Caricamento...",
 	"login_btn": "Accedi",

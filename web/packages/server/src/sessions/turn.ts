@@ -24,7 +24,7 @@ import type { StateDbRead, StateDbSettlementRead } from './state-db.js'
 import { HttpFailure, markSessionTitleGenerated, refuseClosedClient, TENTATIVE_TITLE_KEY, UNSAVED_REPLY } from './service.js'
 import type { SessionEventBus } from './events.js'
 import { CONTENT_EVENTS, StreamRegistry, SessionChannels, type StreamChannel, type StreamItem } from './streams.js'
-import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationSnapshotSchema, type ProviderPhase, type RateLimitWait, type RunStatus, type ApprovalAnswerer, type ApprovalInstructionOutcome, type ClarifyAnswers, type VaultPrompt, type PendingSteer, type SessionGoal, type SessionNotice, type SidecarResult, type SteerWithdrawn, type SteerWithdrawRequest, type SteerSendNowResponse, type AutoTitleTiming } from '@maudecode/talaria-web-contracts'
+import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationSnapshotSchema, ProviderPhaseSchema, type ProviderPhase, type RateLimitWait, type RunStatus, type ApprovalAnswerer, type ApprovalInstructionOutcome, type ClarifyAnswers, type VaultPrompt, type PendingSteer, type SessionGoal, type SessionNotice, type SidecarResult, type SteerWithdrawn, type SteerWithdrawRequest, type SteerSendNowResponse, type AutoTitleTiming } from '@maudecode/talaria-web-contracts'
 import { connectorLogoUnread, startedProcessId, toolProgress } from './tool-display.js'
 import { catalogNames, connectorOperation, rememberCatalogNames } from '../tools/connectors.js'
 import { approvalExplanationMessages, approvalExplanationText } from './approval-explanation.js'
@@ -1414,9 +1414,14 @@ export class TurnRunner {
               }
               case 'provider_phase': {
                 const phase = data.phase as Record<string, unknown> | null
-                if (phase !== null && phase?.phase !== 'prompt_reading') return
-                const percent = phase?.progress_percent
-                providerPhase = phase === null ? null : { phase: 'prompt_reading', progress_percent: typeof percent === 'number' && Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : null }
+                if (phase?.phase === 'prompt_reading') {
+                  const percent = phase.progress_percent
+                  providerPhase = { phase: 'prompt_reading', progress_percent: typeof percent === 'number' && Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : null }
+                } else {
+                  const parsed = ProviderPhaseSchema.nullable().safeParse(phase)
+                  if (!parsed.success) return
+                  providerPhase = parsed.data
+                }
                 await put('provider_phase', {}, { createdAt: receivedAt })
                 return
               }
