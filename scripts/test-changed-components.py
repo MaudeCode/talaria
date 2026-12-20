@@ -383,7 +383,8 @@ class RoutingTests(unittest.TestCase):
         # (TAL-3161): without --base the run's own range would decide.
         publish = (SCRIPT.parents[1] / ".github/workflows/web-experimental.yml").read_text()
         resolved = publish.index('base=$("$RELEASE_PYTHON" releases/experimental.py base')
-        checked = publish.index('changed-components.py --check-results=web --base="$base" --head="$HEAD_SHA"')
+        resolved = publish.index('verified=$("$RELEASE_PYTHON" releases/experimental.py base', resolved)
+        checked = publish.index('changed-components.py --check-results=web --base="$verified" --head="$HEAD_SHA"')
         self.assertLess(resolved, checked)
         # The publish step skips on status 3, the checks' verdict, and fails on any other status, the checker's own error.
         failed = deepcopy(needs)

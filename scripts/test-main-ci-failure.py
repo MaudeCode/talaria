@@ -733,13 +733,14 @@ class SupersededRunTests(unittest.TestCase):
                                  f"--head={head}"], cwd=self.root, text=True, capture_output=True, check=True).stdout
         return {line.split("=")[0] for line in output.splitlines() if line.endswith("=true")}
 
-    def passes(self, published, head, selected, **results):
+    def passes(self, published, head, selected, image_base="all", **results):
         """Whether web-experimental.yml's check passes for `head` after a run that selected these suites, with the
         range since `published` (status 3 skips publication). Each selected Web job passes and each other one is skipped
-        unless `results` names its outcome; App, App tooling and Relay are not among the jobs the publication waits for."""
+        unless `results` names its outcome; App, App tooling and Relay are not among the jobs the publication waits for.
+        The Agent image job verified the releases since `image_base`."""
         outputs = {suite: str(suite in selected).lower() for suite in (
             "app", "app_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
-            "contracts", "tooling")}
+            "contracts", "tooling")} | {"web_agent_image_base": image_base}
         needs = {"changes": {"result": "success", "outputs": outputs}, "tooling": {"result": "success"}}
         needs.update({job: {"result": results.get(job.replace("-", "_"), "success" if suites & selected else "skipped")}
                       for job, suites in self.WEB_JOBS.items()})
@@ -749,11 +750,11 @@ class SupersededRunTests(unittest.TestCase):
         self.assertIn(checks.returncode, (0, 3), checks.stderr)
         return checks.returncode == 0
 
-    def publishes(self, published, head, selected, **results):
+    def publishes(self, published, head, selected, image_base="all", **results):
         """Whether Experimental Web publishes `head`: its check passes and the range changes the Web artifact."""
         artifact = subprocess.run([os.sys.executable, str(self.ROUTER), "--web-artifact", f"--base={published}",
                                    f"--head={head}"], cwd=self.root, text=True, capture_output=True, check=True).stdout
-        return self.passes(published, head, selected, **results) and artifact == "web_artifact=true\n"
+        return self.passes(published, head, selected, image_base, **results) and artifact == "web_artifact=true\n"
 
     def base(self, runs, run_number):
         output = io.StringIO()
@@ -804,6 +805,21 @@ class SupersededRunTests(unittest.TestCase):
             with self.subTest(result=result):
                 self.assertFalse(self.publishes(published, repair, selected, web=result))
         self.assertTrue(self.publishes(published, repair, selected))
+
+    def test_an_agent_image_run_must_verify_every_unpublished_release(self):
+        published = self.commit("README.md")
+        support = self.commit("web/sidecar/agent_support.json", "first release")
+        later = self.commit("web/sidecar/agent_support.json", "second release")
+        runs = [{"id": 3, "run_number": 12, "head_sha": support, "conclusion": "failure"},
+                {"id": 2, "run_number": 11, "head_sha": published, "conclusion": "success"}]
+        base = self.base(runs, 13)
+        selected = self.selected(base, later)
+        self.assertEqual((base, "web_agent_image" in selected), (support, True))
+        # The image job verified only the releases added since the failed run, never the first one.
+        self.assertFalse(self.publishes(published, later, selected, image_base=base))
+        for image_base in (published, "all"):
+            with self.subTest(image_base=image_base):
+                self.assertTrue(self.publishes(published, later, selected, image_base=image_base))
 
     def test_a_cancelled_web_change_publishes_with_the_push_that_tests_it(self):
         published = self.commit("README.md")

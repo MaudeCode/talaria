@@ -44,6 +44,7 @@ jobs:
       - name: Select Web changes
         id: changes
         env:
+          GH_TOKEN: ${{ github.token }}
           REGISTRY_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.sha }}
           PUSH_BASE: ${{ github.event.before }}
@@ -57,10 +58,11 @@ jobs:
           base=$("$RELEASE_PYTHON" releases/experimental.py base --fallback "$PUSH_BASE")
           echo "Diffing ${base:-an unknown base}..${HEAD_SHA}."
           # This run tested only the changes since the last main run that completed, so its checks must also cover
-          # every unpublished change since the base; an unknown base needs every Web suite (TAL-3161). Status 3 is the
-          # checks' own verdict; any other failure is the checker's and fails this job.
+          # every change since the newest published build, which passed its own; an unknown base needs every Web suite
+          # (TAL-3161). Status 3 is the checks' own verdict; any other failure is the checker's and fails this job.
+          verified=$("$RELEASE_PYTHON" releases/experimental.py base --fallback "$PUSH_BASE" --verified-on "$HEAD_SHA")
           status=0
-          python3 scripts/changed-components.py --check-results=web --base="$base" --head="$HEAD_SHA" || status=$?
+          python3 scripts/changed-components.py --check-results=web --base="$verified" --head="$HEAD_SHA" || status=$?
           if [[ "$status" == 3 ]]; then
             echo "::notice::The Web checks did not pass or skipped unpublished changes; a Web change whose run passes them publishes instead."
             exit 0

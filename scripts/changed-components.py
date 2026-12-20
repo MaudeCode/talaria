@@ -547,10 +547,20 @@ def unpublished_suites(base, head):
         return set(SUITES)
 
 
-def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset()):
+def covers(older, newer):
+    """Whether `older` is `newer` or one of its ancestors; False when either cannot be read."""
+    try:
+        older, newer = revision(older), revision(newer)
+    except (ValueError, subprocess.CalledProcessError):
+        return False
+    return subprocess.run(["git", "merge-base", "--is-ancestor", older, newer], capture_output=True).returncode == 0
+
+
+def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset(), base=None):
     """Each job passed when its run selected one of its suites. A main run tests only the changes since the last run
-    that completed, so Experimental Web also names the suites its unpublished range reaches: the run must have selected
-    each, or a docs-only push after a failed Web change would publish that change untested (TAL-3161)."""
+    that completed, so Experimental Web also names the suites its unpublished range since `base` reaches: the run must
+    have selected each, or a docs-only push after a failed Web change would publish that change untested (TAL-3161).
+    The Agent image job verifies only the releases since its own base, which must reach back to `base`."""
     if needs["changes"]["result"] != "success" or needs["tooling"]["result"] != "success":
         raise ValueError("Path detection and release metadata validation must succeed")
     outputs = needs["changes"].get("outputs", {})
@@ -562,6 +572,9 @@ def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset()):
             raise ValueError(f"Required check {job} did not pass")
         if unchecked := sorted(suites & set(unpublished) - selected):
             raise ValueError(f"Check {job} did not run {', '.join(unchecked)}, which the unpublished changes reach")
+        image_base = outputs.get("web_agent_image_base", "all")
+        if "web_agent_image" in suites & set(unpublished) and image_base != "all" and not covers(image_base, base or ""):
+            raise ValueError(f"Check {job} verified only the Agent images since {image_base}, not every unpublished one")
 
 
 def main():
@@ -605,10 +618,10 @@ def main():
         return
     if args.check_results:
         jobs, passed = RESULT_CHECKS[args.check_results]
-        # --base names the published revision: the run's checks must cover every change since it.
+        # --base names the newest published build: the run's checks must cover every change since it.
         unpublished = set() if args.base is None else unpublished_suites(args.base, args.head)
         try:
-            check_results(json.loads(os.environ["CI_NEEDS"]), jobs, unpublished)
+            check_results(json.loads(os.environ["CI_NEEDS"]), jobs, unpublished, args.base)
         except ValueError as error:
             print(error, file=sys.stderr)
             sys.exit(CHECKS_FAILED)
