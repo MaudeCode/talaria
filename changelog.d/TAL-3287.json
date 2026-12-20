@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Chats show when the agent is waiting for the network and how long it can wait.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

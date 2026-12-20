@@ -266,6 +266,17 @@ describe('server-selected prompt reading (TAL-1058)', () => {
   })
 })
 
+it.each([[360, '6h'], [75, '75m']] as const)('shows the full network wait budget of %i minutes instead of elapsed time', async (limit_minutes, duration) => {
+  const run = liveRun()
+  const usage = { input_tokens: 20, output_tokens: 40, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost: null }
+  run.emit({ event: 'metering', data: { tps: 42.14, usage: { ...usage, plan_gauge: { id: 'day', label: 'Today', used_bp: 8300, resets_at_ms: null } } } })
+  run.emit({ event: 'run_status', data: { session_id: 's', status: { phase: 'network_wait', host: 'api.example.test', port: 443, limit_minutes } } })
+  const view = render(<LiveStatusPill sessionId={run.turn.sessionId} />)
+  await waitFor(() => expect(view.getByRole('status').textContent).toBe(`Waiting for network · up to ${duration}`))
+  run.emit({ event: 'run_status', data: { session_id: 's', status: { phase: 'working' } } })
+  await waitFor(() => expect(view.getByRole('status')).toHaveTextContent(/Today: 83% used.*Working.*42.1 tok\/s/))
+})
+
 describe('rate-limit wait (TAL-821)', () => {
   afterEach(() => { vi.useRealTimers() })
 

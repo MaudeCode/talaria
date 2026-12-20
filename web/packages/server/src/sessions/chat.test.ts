@@ -345,7 +345,10 @@ describe('chat turns through the sidecar', () => {
     }
   })
 
-  it('keeps prompt progress isolated and current across replay, precedence, Stop, error, and replacement (TAL-1058)', async () => {
+  it.each([
+    { phase: 'prompt_reading', progress_percent: 42 },
+    { phase: 'network_wait', host: 'api.example.test', port: 443, limit_minutes: 360 },
+  ])('keeps $phase isolated and current across replay, precedence, Stop, error, and replacement (TAL-1058, TAL-3287)', async (progress) => {
     const sid = await newSession(s)
     const other = await newSession(s)
     let send!: (event: string, data: Json) => void
@@ -353,19 +356,21 @@ describe('chat turns through the sidecar', () => {
     sidecar.respond('chat.start', (_params, emit) => new Promise((resolve) => {
       send = (event, data) => { emit({ event, data }) }
       finish = resolve
-      send('provider_phase', { phase: { phase: 'prompt_reading', progress_percent: 42 } })
+      send('provider_phase', { phase: progress })
     }))
     sidecar.respond('chat.interrupt', () => ({ ok: true, pending_steer: '' }))
     const status = async (session = sid) => ((await json(await s.get(`/api/session?session_id=${session}`))).session as Json).run_status
-    const progress = { phase: 'prompt_reading', progress_percent: 42 }
     const streamId = String((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'go' }))).stream_id)
     try {
       await vi.waitFor(async () => { expect(await status()).toEqual(progress) })
       expect(await status(other)).toBeNull()
       const snapshot = await s.sse(`/api/sessions/${sid}/events?after_event_id=missing:1`, (f) => f.event === 'session_snapshot')
       expect(((snapshot.find((f) => f.event === 'session_snapshot')?.data as Json).session as Json).run_status).toEqual(progress)
-      const replay = await s.sse(`/api/chat/stream?stream_id=${streamId}&after_event_id=${streamId}:0`, (f) => f.event === 'run_status' && ((f.data as Json).status as Json)?.phase === 'prompt_reading')
+      const replay = await s.sse(`/api/chat/stream?stream_id=${streamId}&after_event_id=${streamId}:0`, (f) => f.event === 'run_status' && ((f.data as Json).status as Json)?.phase === progress.phase)
       expect(replay.at(-1)?.data).toEqual({ session_id: sid, status: progress })
+      send('provider_phase', { phase: null })
+      await vi.waitFor(async () => { expect(await status()).toEqual({ phase: 'working' }) })
+      send('provider_phase', { phase: progress })
       send('rate_limit_wait', { provider: 'test', until: 1_800_000_600 })
       await vi.waitFor(async () => { expect(await status()).toMatchObject({ phase: 'rate_limit_wait' }) })
       send('compressing', {})
@@ -392,7 +397,7 @@ describe('chat turns through the sidecar', () => {
         })
         const next = String((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'next' }))).stream_id)
         const frames = await s.sse(`/api/chat/stream?stream_id=${next}`, (f) => f.event === 'stream_end')
-        if (!fail) expect(frames.some((f) => f.event === 'run_status' && ((f.data as Json).status as Json)?.phase === 'prompt_reading')).toBe(false)
+        if (!fail) expect(frames.some((f) => f.event === 'run_status' && ((f.data as Json).status as Json)?.phase === progress.phase)).toBe(false)
         expect(await status()).toBeNull()
       }
     } finally { finish(completed([], { status: 'cancelled' })) }

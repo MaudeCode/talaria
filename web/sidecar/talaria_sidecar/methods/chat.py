@@ -1995,6 +1995,15 @@ def _status_events(kind, message) -> list[str]:
     return events
 
 
+# Agent v1.0.8, turn_recovery_autorecover._announce_wait. The first hop can be an IPv6
+# literal. Capture only the endpoint and budget, never the platform-specific Stop hint.
+_NETWORK_WAIT_RE = re.compile(
+    r"🌐 Waiting for network — can't reach ([\w.:%-]{1,255}):([0-9]{1,5})\. The turn continues by itself "
+    r"when it's back \(up to ([0-9]{1,15}) min\)(?:; .*)?"
+)
+_NETWORK_END_RE = re.compile(r"🌐 (?:Network back after [0-9]+s — continuing|Network wait limit reached after [0-9]+ min — giving up the wait)\.")
+
+
 #: TAL-821: the Agent's live status line during a rate-limit backoff (``turn_recovery.compute_error_backoff``), e.g.
 #: "⏳ the free model is busy — resets in ~17m, retrying in 600s (attempt 1/3)". The Agent's other waits are not known
 #: rate limits: "waiting on provider" covers a 5xx retry as well as a 429 without a reset, and "provider overloaded" is a
@@ -2233,8 +2242,32 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
                 if text:
                     emit("reasoning", {"text": str(text)})
 
+        provider_phase = None
+        rate_limited = False
+
+        def set_provider_phase(phase):
+            nonlocal provider_phase
+            provider_phase = phase
+            emit("provider_phase", {"phase": phase})
+
+        def network_notice(line):
+            # Both callbacks announce the same wait. Only lifecycle reports its end.
+            match = _NETWORK_WAIT_RE.fullmatch(line)
+            if match and 0 < int(match[2]) <= 65535:
+                phase = {"phase": "network_wait", "host": match[1], "port": int(match[2]), "limit_minutes": int(match[3])}
+                if phase != provider_phase:
+                    set_provider_phase(phase)
+                return True
+            if _NETWORK_END_RE.fullmatch(line):
+                if provider_phase and provider_phase["phase"] == "network_wait":
+                    set_provider_phase(None)
+                return True
+            return False
+
         def on_status(kind, message):
             text = str(message or "").strip()
+            if kind == "lifecycle" and network_notice(text):
+                return
             for event in _status_events(kind, message):
                 if event == "compressing":
                     emit("compressing", {"session_id": session_id, "message": "Compressing context"})
@@ -2245,25 +2278,22 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
                 else:
                     emit("status", {"kind": "terminal_error", "message": text})
 
-        wait_state = {"active": False, "prompt": False}
-
         def on_thinking(text):
             """Normalize provider waits and prompt-reading progress from the Agent's live status callback."""
+            nonlocal rate_limited
             line = str(text or "").strip()
             progress = re.fullmatch(r"⚙ processing prompt(?: — (\d+(?:\.\d+)?)%)?", line)
-            if progress:
-                wait_state["prompt"] = True
-                emit("provider_phase", {"phase": {"phase": "prompt_reading", "progress_percent": min(100, float(progress[1])) if progress[1] else None}})
-            elif wait_state["prompt"]:
-                wait_state["prompt"] = False
-                emit("provider_phase", {"phase": None})
             wait = _rate_limit_wait(line)
+            if progress:
+                set_provider_phase({"phase": "prompt_reading", "progress_percent": min(100, float(progress[1])) if progress[1] else None})
+            elif not network_notice(line) and provider_phase and (provider_phase["phase"] == "prompt_reading" or wait):
+                set_provider_phase(None)
             if wait is not None:
-                wait_state["active"] = True
+                rate_limited = True
                 emit("rate_limit_wait", {"provider": str(getattr(run.agent, "provider", None) or resolved_provider or "") or None,
                                          "until": time.time() + wait[0], "until_kind": wait[1]})
-            elif wait_state["active"]:
-                wait_state["active"] = False
+            elif rate_limited:
+                rate_limited = False
                 emit("rate_limit_wait", {"provider": None, "until": None})
 
         # TAL-803: the Agent's sticky ``AgentNotice``s (a startup warning such as a memory provider that failed to load,

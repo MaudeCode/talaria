@@ -6,6 +6,13 @@
       "wait": { "provider": "openrouter", "provider_label": "OpenRouter", "until": 1800000600, "until_kind": "reset" }
     }
   },
+  "network": {
+    "event": "run_status",
+    "data": {
+      "session_id": "contract-session",
+      "status": { "phase": "network_wait", "host": "api.example.test", "port": 443, "limit_minutes": 360 }
+    }
+  },
   "cleared": {
     "event": "rate_limit_wait",
     "data": { "session_id": "contract-session", "wait": null }

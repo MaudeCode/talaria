@@ -332,7 +332,7 @@ export type ActivityTool = z.infer<typeof ActivityToolSchema>
 export const RunStatusSchema = z.discriminatedUnion('phase', [
   z.object({ phase: z.literal('compressing') }),
   z.object({ phase: z.literal('rate_limit_wait'), wait: RateLimitWaitSchema }),
-  ProviderPhaseSchema,
+  ...ProviderPhaseSchema.options,
   z.object({ phase: z.literal('working'), current_tool: ActivityToolSchema.optional() }),
 ])
 export type RunStatus = z.infer<typeof RunStatusSchema>

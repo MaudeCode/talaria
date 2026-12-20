@@ -791,6 +791,7 @@
 	"kanban_workspace_worktree": "Worktree",
 	"linked_files": "Связанные файлы",
 	"live_background": "Обрабатывает фоновые результаты",
+	"live_network_wait": "Ожидание сети · до {duration}",
 	"load_older_messages": "↑ Прокрутите вверх или нажмите, чтобы загрузить ранние сообщения",
 	"loading": "Загрузка...",
 	"login_btn": "Войти",

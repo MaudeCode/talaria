@@ -753,6 +753,7 @@
 	"kanban_workspace_worktree": "Worktree",
 	"linked_files": "Propojené soubory",
 	"live_background": "Zpracovává výsledky na pozadí",
+	"live_network_wait": "Čekání na síť · až {duration}",
 	"load_older_messages": "↑ Posunutím nahoru nebo kliknutím načtete starší zprávy",
 	"loading": "Načítání…",
 	"login_btn": "Přihlásit se",

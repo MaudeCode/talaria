@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } 
 import { Link } from '@tanstack/react-router'
 import { m } from '../../paraglide/messages.js'
 import { useLocale } from '../../i18n/useLocale'
-import { resetTime } from '../../i18n/units'
+import { formatDurationUnits, resetTime } from '../../i18n/units'
 import { ArrowUp, Pencil, X } from 'lucide-react'
 import type { LiveTurn, PendingSteerRow } from '../../stream/reducer'
 import { useLiveTurn } from '../../stream/store'
@@ -127,11 +127,17 @@ export function LiveStatusPill({ sessionId, background = false }: { sessionId: s
   if (!turn) return null
   const reconnecting = turn.status === 'reconnecting'
   const status = reconnecting ? null : turn.runStatus
+  const networkWait = status?.phase === 'network_wait' ? status : null
   const wait = status?.phase === 'rate_limit_wait' ? status.wait : null
   // TAL-1282: this pill alone shows a live turn's compression, timed from the server's span start.
   const compressing = status?.phase === 'compressing'
   let label = reconnecting ? m.live_reconnecting() : wait ? rateLimitLabel(wait, locale) : background ? m.live_background() : m.live_working()
   if (compressing) label = m.live_compressing()
+  if (networkWait) {
+    const minutes = networkWait.limit_minutes
+    const duration = minutes > 0 && minutes % 60 === 0 ? formatDurationUnits(locale, [minutes / 60, 'hour']) : formatDurationUnits(locale, [minutes, 'minute'])
+    label = m.live_network_wait({ duration })
+  }
   if (status?.phase === 'prompt_reading') {
     label = status.progress_percent === null ? m.live_prompt_reading() : m.live_prompt_reading_percent({ percent: new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(status.progress_percent / 100) })
   }
@@ -142,12 +148,12 @@ export function LiveStatusPill({ sessionId, background = false }: { sessionId: s
   return (
     <div className="live-run-status flex flex-wrap items-center justify-center gap-2 text-muted" role="status" aria-live="polite">
       <LaurelSpinner />
-      <ProviderQuotaPace gauge={turn.usage?.plan_gauge} compact />
+      {!networkWait && <ProviderQuotaPace gauge={turn.usage?.plan_gauge} compact />}
       {tool && <ToolKindIcon kind={tool.kind} />}
       <span className="live-run-label" data-tool={tool ? tool.kind : undefined} data-tone={held ? 'attention' : undefined} title={tool ? label : undefined}>{label}</span>
       {!reconnecting && !background && !wait && !compressing && (!status || status.phase === 'working') && <>{' '}<RunElapsed since={turn.startedAt} /></>}
       {compressing && turn.compressionStartedAt !== null && <>{' '}<RunElapsed since={turn.compressionStartedAt} /></>}
-      {showTps && turn.tps != null && <span className="font-mono text-[11px] tabular-nums opacity-75" title="Tokens per second">{turn.tps.toFixed(1)} tok/s</span>}
+      {!networkWait && showTps && turn.tps != null && <span className="font-mono text-[11px] tabular-nums opacity-75" title="Tokens per second">{turn.tps.toFixed(1)} tok/s</span>}
     </div>
   )
 }

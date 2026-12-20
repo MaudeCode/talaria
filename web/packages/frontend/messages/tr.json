@@ -740,6 +740,7 @@
 	"kanban_workspace_worktree": "Worktree",
 	"linked_files": "Bağlantılı Dosyalar",
 	"live_background": "Arka plan sonuçları işleniyor",
+	"live_network_wait": "Ağ bekleniyor · en fazla {duration}",
 	"load_older_messages": "↑ Eski mesajları yüklemek için yukarı kaydırın veya tıklayın",
 	"loading": "Yükleniyor...",
 	"login_btn": "Oturum aç",

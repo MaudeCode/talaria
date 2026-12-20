@@ -394,11 +394,13 @@ they never enumerate the cached transcript prefix for review state. The same
 projection precedes terminal payloads and every session window. Its
 persisted metadata is additive, and clients keep the explicit values in cache.
 
-### Provider prompt-reading status
+### Provider status
 
 `run_status` carries `{session_id, status}`. The server selects `status.phase` in this order:
-`compressing`, `rate_limit_wait` (with the existing `wait` object), `prompt_reading`
-(with `progress_percent` from 0 through 100, or null when unknown), then `working`.
+`compressing`, `rate_limit_wait` (with the existing `wait` object), the current provider phase,
+then `working`. The provider phase is either `prompt_reading` (with `progress_percent` from 0
+through 100, or null when unknown) or `network_wait` (with the unreachable first hop's
+`host` and `port` and the Agent's total wait budget in `limit_minutes`).
 While a call runs, `working` carries `current_tool` (TAL-2337): the call an approval holds, with the
 `pending_approval` outcome, else the latest running call the transcript shows, in the same redacted
 display fields as a Live Activity's call. Between calls it is absent and clients keep "Working".
@@ -407,12 +409,14 @@ Session detail and the journal stream's `session_snapshot` fallback include the 
 Older servers omit this additive field. A retained stream keeps its status with its consumed cursor;
 reattachment replays newer status frames instead of replacing them with an unversioned cached session.
 
-The sidecar recognizes the Agent's exact local prompt-progress status line and forwards
-`provider_phase`, including explicit null clears. Ordinary reasoning text is never progress.
+The sidecar forwards prompt progress and network waits as `provider_phase`, including explicit
+null clears. Agent v1.0.8 announces a network wait through both lifecycle and thinking callbacks.
+The sidecar emits one phase and clears it on network recovery or expiry. Older Agents never
+announce this wait. Ordinary reasoning text is never progress.
 The ordered turn publisher normalizes percentages, journals status before publishing it,
 and clears provider progress on content, explicit clear, Stop, error, completion, or replacement.
 Terminal `run_status: null` cannot be reopened by post-turn title or metering events.
-Clients localize the selected phase and format the percentage without deciding precedence.
+Clients localize the selected phase and format the percentage or duration without deciding precedence.
 
 ### Live MCP progress
 

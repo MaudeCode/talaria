@@ -730,6 +730,7 @@
 	"kanban_workspace_worktree": "Worktree",
 	"linked_files": "Verknüpfte Dateien",
 	"live_background": "Bearbeitet Hintergrundergebnisse",
+	"live_network_wait": "Warte auf Netz · bis zu {duration}",
 	"load_older_messages": "↑ Nach oben scrollen oder klicken, um ältere Nachrichten zu laden",
 	"loading": "Lädt...",
 	"login_btn": "Anmelden",
