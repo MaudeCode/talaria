@@ -43,13 +43,13 @@ import type { UpdateNotificationStore } from '../tools/update-notifications.js'
 import type { ContinuationRun } from '../tools/update-continuation.js'
 import { SessionNotices } from './notices.js'
 import { SessionGoals } from './goals.js'
-import { turnSpokenAnswer, turnTerminalState } from './anchor.js'
+import { turnFileTargets, turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
 import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
-import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
+import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
 import { CHECKPOINT_STORE_BUSY_MESSAGE } from '../workspace/rollback.js'
 import type { WorkspaceRegistry } from '../workspace/workspaces.js'
 import { isDict, oneLine, str } from '../util.js'
@@ -134,6 +134,8 @@ export interface TurnRunnerDeps {
   restoreInProgress?: () => boolean
   /** Whether a Git mutation or worktree removal is changing this workspace; no run starts inside it meanwhile. */
   workspaceBusy?: (workspace: string) => boolean
+  /** TAL-2637: reads the commit a turn starts at and, when it settles, its changed files' line counts since. */
+  git?: Pick<GitRunner, 'headRevision' | 'turnFileStats'>
   /** TAL-913: a checkpoint diff or restore holds the profile's checkpoint store, which a turn's capture would collide with. */
   checkpointStoreBusy?: (profile: string | null) => boolean
   /** TAL-1305: a tool call started background work (`backgroundWorkIds`); the session's records refresh now. TAL-3132: `spokenIds` when a spoken turn started it. */
@@ -400,6 +402,8 @@ export class TurnRunner {
   /** TAL-1912: instructions a turn refused, per session; they go on as its next turn, sent once by the server. */
   private readonly queuedInstructions = new Map<string, string[]>()
   private readonly consumedSteers = new Map<string, ConsumedSteer[]>()
+  /** TAL-2637: each running turn's workspace and the commit `HEAD` named when it was dispatched (null without one). */
+  private readonly turnBases = new Map<string, { workspace: string; base: string | null }>()
   /** Per stream: steer, withdraw and Send now run one at a time, so each sees the queue the Agent holds. */
   private readonly steerChains = new Map<string, Promise<unknown>>()
   /** Streams whose Agent steer queue a withdraw or Send now is rewriting right now, and the pending text seen meanwhile. */
@@ -1092,6 +1096,9 @@ export class TurnRunner {
     }
     const persistentHome = deps.profileHome(s.profile)
     const persistentRead = handled(persistentStateSnapshot(persistentHome))
+    // TAL-2637: the commit the turn's file changes count from, read before the Agent can commit anything. A workspace on
+    // another host has none here: its files ship with no counts, like a workspace outside Git.
+    const baseRead = opts.ephemeral || !this.deps.git ? null : this.agentWorkspace(s, opts.workspace).workspace_local ? handled(this.deps.git.headRevision(opts.workspace)) : Promise.resolve(null)
     const activeTurnToken = buildActiveTurnToken(streamId, s.pending_started_at)
     const sidecar = deps.sidecar()
     const live = this.registry.liveText.get(streamId) ?? { text: '', reasoning: '' }
@@ -1201,6 +1208,7 @@ export class TurnRunner {
       await deps.service().assertWritable(s)
       closePreparation?.()
       timing?.emit('dispatch')
+      if (baseRead) this.turnBases.set(streamId, { workspace: opts.workspace, base: await baseRead })
       agentDispatched = true
       const where = this.agentWorkspace(s, opts.workspace)
       const result = await sidecar.call('chat.start', {
@@ -1670,6 +1678,7 @@ export class TurnRunner {
         }
       }
       this.persistConsumedSteers(s, streamId, previousStartedAt(s, activeRun), now)
+      await this.recordTurnFiles(s, streamId)
       // TAL-493: the rows this turn's Agent wrote to state.db are now in the transcript, so the merge must not replay them
       // (all of them, the dropped summary request too).
       this.settleStateDb(s, streamId, agentRows, { previousContext, read: settlement })
@@ -1939,6 +1948,7 @@ export class TurnRunner {
     } else this.appendErrorReply(s, streamId, label, payload, duration)
     this.keepLiveState(s, streamId)
     this.persistConsumedSteers(s, streamId, startedAt, this.deps.now())
+    await this.recordTurnFiles(s, streamId)
     if (refusedNotice !== null) {
       s.context_messages = s.context_messages.filter((m) => m._turn_id !== streamId)
       // The Agent's state.db rows past the turn's start are its own refused work: covered, never shown or sent.
@@ -2138,6 +2148,7 @@ export class TurnRunner {
     }
     this.keepLiveState(current, streamId)
     this.persistConsumedSteers(current, streamId, startedAt, this.deps.now())
+    await this.recordTurnFiles(current, streamId)
     this.settleStateDb(current, streamId, checkpoint as Message[] | null, { read })
     if (!(await this.saveStopped(current, streamId))) return false
     void this.deps.syncUsage?.(current, str(current.model) || null)
@@ -2174,6 +2185,7 @@ export class TurnRunner {
     this.stopContexts.delete(streamId)
     this.steers.delete(streamId)
     this.consumedSteers.delete(streamId)
+    this.turnBases.delete(streamId)
     this.lastCompletedTool.delete(streamId)
     this.liveGroups.delete(streamId)
     this.settledStreams.delete(streamId)
@@ -2731,6 +2743,29 @@ export class TurnRunner {
     try { (await this.deps.store.save(s, { touchUpdatedAt: false })) } catch (error) {
       this.deps.log(`[webui] WARNING: failed to save consumed steer for ${sessionId}: ${(error as Error).message}`)
     }
+  }
+
+  /**
+   * TAL-2637: the settling turn's reply row records the commit the turn started at and each file it changed's line counts
+   * from there to the working tree, which its scene ships on `file_changes`. Without a base, or when the counts cannot be
+   * read (the commit is gone), it records no base, so its files ship with no counts and are not diffable.
+   */
+  private async recordTurnFiles(s: Session, streamId: string): Promise<void> {
+    const started = this.turnBases.get(streamId)
+    this.turnBases.delete(streamId)
+    const target = started ? turnFileTargets(s.messages, streamId) : null
+    if (!started || !target) return
+    let { base } = started
+    let counts: [string, number, number][] = []
+    if (base && target.paths.length) {
+      try {
+        counts = [...(await this.deps.git!.turnFileStats(started.workspace, base, target.paths))].map(([path, count]) => [path, count.additions, count.deletions])
+      } catch (error) {
+        this.deps.log(`[webui] WARNING: turn file counts failed for ${s.session_id}: ${(error as Error).message}`)
+        base = null
+      }
+    }
+    target.reply._turn_files = { base_revision: base, counts }
   }
 
   /** Terminal placement: the turn's rows are final now, and its last reply carries the final phase. */

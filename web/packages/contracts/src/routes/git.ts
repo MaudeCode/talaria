@@ -71,7 +71,10 @@ export const gitContract = {
   git: {
     status: oc.route({ method: 'GET', path: '/api/git/status', tags }).input(SessionQuery.extend({ scope: GitScopeSchema.optional() })).output(z.object({ git: GitStatusSchema })),
     branches: oc.route({ method: 'GET', path: '/api/git/branches', tags }).input(SessionQuery).output(z.object({ branches: GitBranchesSchema })),
-    diff: oc.route({ method: 'GET', path: '/api/git/diff', tags }).input(SessionQuery.extend({ path: z.string().optional(), kind: z.string().optional(), staged: z.string().optional(), scope: GitScopeSchema.optional() })).output(z.object({ diff: GitDiffSchema })),
+    diff: oc.route({ method: 'GET', path: '/api/git/diff', tags }).input(SessionQuery.extend({
+      path: z.string().optional(), kind: z.string().optional(), staged: z.string().optional(), scope: GitScopeSchema.optional(),
+      base: z.string().optional().describe('TAL-2637: a turn\'s `base_revision`. The diff then runs from that commit to the working tree (`kind` `base`), so a file the turn committed still shows its change; an untracked file shows all added. Overrides `kind`, `staged` and `scope`.'),
+    })).output(z.object({ diff: GitDiffSchema })),
     stage: oc.route({ method: 'POST', path: '/api/git/stage', tags }).input(PathsBody).output(GitOk),
     unstage: oc.route({ method: 'POST', path: '/api/git/unstage', tags }).input(PathsBody).output(GitOk),
     discard: oc.route({ method: 'POST', path: '/api/git/discard', tags }).input(PathsBody.extend({ delete_untracked: Json.optional() })).output(GitOk),

@@ -1,7 +1,7 @@
 /**
  * A settled turn's file changes (`file_changes` on its activity scene): the files its file-mutating calls touched and the
- * strongest action on each, in first-touch order. Clients join these paths to `git/status` for line counts; they never
- * classify tool names or pick path arguments themselves.
+ * strongest action on each, in first-touch order, with the line counts its settlement recorded (TAL-2637). Clients show
+ * these fields; they never classify tool names, pick path arguments or count lines themselves.
  */
 import type { TurnFileChange } from '@maudecode/talaria-web-contracts'
 import { isDict, str } from '../util.js'
@@ -69,4 +69,27 @@ export function turnFileChanges(rows: readonly { tool?: { name: string; args: un
     }
   }
   return [...changes].map(([path, action]) => ({ path, action }))
+}
+
+/**
+ * TAL-2637: what a turn's settlement records on its reply row (`_turn_files`): the commit `HEAD` named when it started
+ * (null without one) and, per changed path, its added and deleted lines from that commit to the working tree.
+ */
+export interface TurnFilesRecord { base_revision: string | null; counts: [path: string, additions: number, deletions: number][] }
+
+export function turnFilesRecord(value: unknown): TurnFilesRecord | null {
+  if (!isDict(value) || !Array.isArray(value.counts)) return null
+  const base = typeof value.base_revision === 'string' && value.base_revision ? value.base_revision : null
+  const counts = value.counts.filter((c): c is [string, number, number] => Array.isArray(c) && typeof c[0] === 'string' && Number.isInteger(c[1]) && Number.isInteger(c[2]))
+  return { base_revision: base, counts }
+}
+
+/** The turn's changes with their recorded counts; a path without a count (outside the workspace, or no base) is not diffable. */
+export function withLineCounts(changes: TurnFileChange[], record: TurnFilesRecord | null): TurnFileChange[] {
+  if (!record) return changes
+  const counts = new Map(record.counts.map(([path, additions, deletions]) => [path, { additions, deletions }]))
+  return changes.map((change) => {
+    const count = record.base_revision ? counts.get(change.path) : undefined
+    return { ...change, additions: count?.additions ?? 0, deletions: count?.deletions ?? 0, diffable: count !== undefined }
+  })
 }

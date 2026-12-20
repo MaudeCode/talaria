@@ -4,7 +4,9 @@ import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { devNull } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
+import { bootTestServer, type TestServer, post, json, chatResult } from '../test/harness.js'
+import { FakeSidecar } from '../sidecar/fake.js'
+import { runTurn } from '../test/turns.js'
 import { cleanGeneratedCommitMessage, classifyGitError, gitBadge, gitChangeKind, GitRunner, gitStatusCode } from './git.js'
 import { HttpFailure } from '../sessions/service.js'
 import { tempDir } from '../test/temp-dir.js'
@@ -722,6 +724,73 @@ describe('branch scope (TAL-2646)', () => {
       expect(status).toMatchObject({ is_git: true, branch: 'trunk', detached: false, base_ref: null, files: [] })
     } finally {
       await lone.close()
+    }
+  })
+})
+
+describe('a turn\'s file changes from the commit it started at (TAL-2637)', () => {
+  const env = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }
+  const write = (id: string, name: string, path: string) => ({ id, type: 'function', function: { name, arguments: JSON.stringify({ path }) } })
+  /** One turn whose Agent runs `work` in the workspace and reports writing `a.txt`, creating `new.txt` and writing a file outside it. */
+  async function turn(s: TestServer, sidecar: FakeSidecar, work: () => void): Promise<{ sid: string; scene: Json }> {
+    const { sid } = await repoSession(s)
+    sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Edit"', usage: null }))
+    sidecar.respond('chat.start', () => {
+      work()
+      return chatResult([
+        { role: 'user', content: 'edit and commit' },
+        { role: 'assistant', content: '', tool_calls: [write('w1', 'write_file', 'a.txt'), write('w2', 'create_file', 'new.txt'), write('w3', 'write_file', '/elsewhere/x.txt')] },
+        ...['w1', 'w2', 'w3'].map((id) => ({ role: 'tool', tool_call_id: id, content: '{"bytes_written": 3}' })),
+        { role: 'assistant', content: 'Done.' },
+      ])
+    })
+    await runTurn(s, sid, 'edit and commit')
+    const messages = ((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]
+    return { sid, scene: messages.at(-1)?._anchor_activity_scene as Json }
+  }
+
+  it('counts a file the turn committed from the run-start HEAD, and its diff opens from that base', async () => {
+    const sidecar = new FakeSidecar()
+    const s = await bootTestServer({ sidecar, env })
+    try {
+      const ws = s.workspace
+      git(ws, 'init', '-q', '-b', 'main')
+      writeFileSync(join(ws, 'a.txt'), 'one\ntwo\n')
+      git(ws, 'add', '.')
+      git(ws, 'commit', '-q', '-m', 'init')
+      const head = git(ws, 'rev-parse', 'HEAD').trim()
+      const { sid, scene } = await turn(s, sidecar, () => {
+        writeFileSync(join(ws, 'a.txt'), 'one\nTWO\nthree\n')
+        git(ws, 'commit', '-q', '-am', 'agent')
+        writeFileSync(join(ws, 'new.txt'), 'x\ny\n')
+      })
+      expect(scene.file_changes).toEqual([
+        { path: 'a.txt', action: 'edited', additions: 2, deletions: 1, diffable: true },
+        { path: 'new.txt', action: 'added', additions: 2, deletions: 0, diffable: true },
+        { path: '/elsewhere/x.txt', action: 'edited', additions: 0, deletions: 0, diffable: false },
+      ])
+      expect(scene.base_revision).toBe(head)
+      const diff = async (path: string, base: string) => { const res = await s.get(`/api/git/diff?session_id=${sid}&path=${path}&base=${base}`); return { status: res.status, body: await json(res) } }
+      const committed = (await diff('a.txt', head)).body.diff as Json
+      expect(committed).toMatchObject({ path: 'a.txt', kind: 'base', additions: 2, deletions: 1 })
+      expect(committed.diff).toContain('+three')
+      expect((await diff('new.txt', head)).body.diff).toMatchObject({ kind: 'base', diff: '--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+x\n+y\n' })
+      for (const bad of ['HEAD', '--output=x', head.slice(0, 12)]) expect(await diff('a.txt', encodeURIComponent(bad))).toMatchObject({ status: 400, body: { code: 'invalid_base' } })
+    } finally {
+      await s.close()
+    }
+  })
+
+  it.each([['outside Git', false], ['in a repository before its first commit', true]])('ships no base and no diffable file for a workspace %s', async (_, init) => {
+    const sidecar = new FakeSidecar()
+    const s = await bootTestServer({ sidecar, env })
+    try {
+      if (init) git(s.workspace, 'init', '-q', '-b', 'main')
+      const { scene } = await turn(s, sidecar, () => { writeFileSync(join(s.workspace, 'a.txt'), 'one\n') })
+      expect(scene).not.toHaveProperty('base_revision')
+      expect((scene.file_changes as Json[]).map((change) => [change.path, change.additions, change.deletions, change.diffable])).toEqual([['a.txt', 0, 0, false], ['new.txt', 0, 0, false], ['/elsewhere/x.txt', 0, 0, false]])
+    } finally {
+      await s.close()
     }
   })
 })

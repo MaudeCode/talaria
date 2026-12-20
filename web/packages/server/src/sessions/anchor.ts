@@ -15,7 +15,7 @@ import type { Session } from './session.js'
 import { toolMessageForLimitedPayload } from './window.js'
 import { decidedEditDiff, toolArgs, toolEditDiff, toolGrouping, toolName } from './tool-display.js'
 import { ToolProgressSchema, type ToolProgress, type ToolEditDiff } from '@maudecode/talaria-web-contracts'
-import { toolSucceeded, turnFileChanges } from './file-changes.js'
+import { toolSucceeded, turnFileChanges, turnFilesRecord, withLineCounts } from './file-changes.js'
 import { turnSummary } from './turn-summary.js'
 import { displaySetting } from './display-settings.js'
 
@@ -490,12 +490,23 @@ export function buildTurnScene(turn: [Record<string, unknown>, number][], opts: 
     for (const [i, call] of (Array.isArray(m.tool_calls) ? m.tool_calls : []).entries()) pushTool(call, i)
   }
   const terminalState = opts.running ? 'running' : terminalStateOf(last, finalAnswer)
+  const files = turnFilesRecord(last._turn_files)
   return {
     version: 'activity_scene_v1', activity_rows: rows, final_answer: finalAnswer, terminal_state: terminalState,
     expanded_by_default: worklogExpandedByDefault(terminalState, rows.length, { mustShow: rows.some((row) => Boolean(row.tool?.result_view?.outbound_draft ?? row.tool?.result_view?.proposal ?? row.tool?.result_view?.block ?? row.tool?.result_view?.terminal ?? (displaySetting('inline_tool_media') && row.tool?.result_view?.media?.length)) || Boolean(row.tool?.result_view?.rows && toolGrouping(row.tool.name).card)) }), turn_duration: anchorSceneMessageTurnDuration(last),
-    file_changes: turnFileChanges(rows.filter(toolSucceeded)), turn_summary: displaySetting('turn_summary') ? turnSummary(rows) : [],
+    file_changes: withLineCounts(turnFileChanges(rows.filter(toolSucceeded)), files), ...(files?.base_revision ? { base_revision: files.base_revision } : {}),
+    turn_summary: displaySetting('turn_summary') ? turnSummary(rows) : [],
     ...(typeof last._final_phase_duration === 'number' ? { final_phase_duration: last._final_phase_duration } : {}),
   }
+}
+
+/** TAL-2637: a settling turn's reply row, where its scene reads `_turn_files`, and the paths that scene attributes to it. */
+export function turnFileTargets(messages: unknown[], turnId: string): { reply: Record<string, unknown>; paths: string[] } | null {
+  const turn = turnsOf(messages).get(turnId)
+  const reply = turn ? replyRows(turn).at(-1)?.[0] : undefined
+  if (!turn || !reply) return null
+  const changes = (buildTurnScene(turn)?.file_changes ?? []) as { path: string }[]
+  return { reply, paths: changes.map((change) => change.path) }
 }
 
 /**
@@ -551,6 +562,8 @@ function withBuiltToolFlags(rows: unknown, built: Record<string, unknown> | null
 function withStoredOutcome(preview: Record<string, unknown>, built: Record<string, unknown> | null): Record<string, unknown> {
   // Always the turn's own: a stored scene is client-posted, so its rows never decide what the turn changed.
   const next: Record<string, unknown> = { ...preview, file_changes: built?.file_changes ?? [], turn_summary: built?.turn_summary ?? [], activity_rows: withBuiltToolFlags(preview.activity_rows, built) }
+  delete next.base_revision
+  if (built?.base_revision) next.base_revision = built.base_revision
   // Only an explicit outcome carries over from the turn; answered or not follows the scene's own final answer.
   const explicit = str(built?.terminal_state)
   if (!str(next.terminal_state)) next.terminal_state = explicit && explicit !== 'completed' && explicit !== 'no_response' ? explicit : str(next.final_answer).trim() ? 'completed' : 'no_response'

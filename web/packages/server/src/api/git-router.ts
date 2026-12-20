@@ -117,7 +117,7 @@ export const gitRouter = os.router({
       const { workspace } = (await gitSession(ctx, input.session_id))
       if (!input.path) throw new HttpError(400, 'path required')
       const kind = input.scope === 'branch' ? 'branch' : input.kind ?? (input.staged === '1' ? 'staged' : 'unstaged')
-      return { diff: await ctx.deps.git.diff(workspace, input.path, kind) }
+      return { diff: await ctx.deps.git.diff(workspace, input.path, kind, input.base ?? null) }
     }),
     stage: os.git.stage.handler(async ({ input, context: { ctx } }) => {
       const paths = pathsFromBody(input)

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A file the agent edits and commits in the same turn keeps its line counts in that turn's file changes, and its change still opens from the commit the turn started at.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

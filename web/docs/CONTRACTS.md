@@ -523,6 +523,14 @@ and other empty patches share the signature of the empty string. Compare
 signatures for the same file and diff kind to detect changes to a reviewed
 patch. See `contracts/fixtures/git-diff.json`.
 
+A turn's change opens with `base`, the full commit id its activity scene ships
+as `base_revision` (TAL-2637). The diff then runs from that commit to the
+working tree with `kind` `base`, so a file the turn committed still shows its
+change, and an untracked file shows all added. Each `file_changes` entry
+carries the same diff's `additions` and `deletions`, counted when the turn
+settled, and `diffable`, false when the turn has no base or the path is outside
+the workspace.
+
 ## Workspace file listings
 
 `GET /api/list` returns up to 200 workspace entries per page in server order.
