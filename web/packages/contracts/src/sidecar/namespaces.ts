@@ -924,6 +924,11 @@ export const CHAT_METHODS = {
   'chat.session_open': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), reason: z.enum(['create', 'resume']) }), result: z.object({ ok: z.literal(true) }) },
   'chat.finalize_session': { params: ProfileHomeParams.extend({ session_id: z.string().min(1), reason: z.enum(['clear', 'delete', 'archive']), lineage: z.array(z.string().min(1)).max(10_000).optional() }), result: z.object({ messages: z.array(z.string()) }) },
   'chat.evict_agent': { params: z.object({ session_id: z.string().min(1), clear_session: z.boolean().optional() }), result: z.object({ evicted: z.boolean() }) },
+  /**
+   * TAL-3286: lock the password managers the session unlocked; the server calls it once the session sat 30 minutes
+   * without a turn. `released` is false when a turn is running there, which keeps them until its own idle period ends.
+   */
+  'chat.release_vault': { params: z.object({ session_id: z.string().min(1) }), result: z.object({ released: z.boolean() }) },
   'chat.commit_memory': { params: ProfileHomeParams.extend({ session_id: z.string().min(1) }), result: z.object({ committed: z.boolean() }) },
   /**
    * TAL-902: `/refine [focus]`, the Agent's on-demand memory/skill review of `messages` (the session's model context) on the

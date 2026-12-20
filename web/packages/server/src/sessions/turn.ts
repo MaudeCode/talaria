@@ -71,6 +71,8 @@ const OUTCOME_EVENTS = new Set(['done', 'cancel', 'apperror', 'error'])
 const BACKGROUND_UNWIND_WAIT_MS = 30_000
 /** TAL-1628: a shutdown's interrupt waits this long for the Agent's checkpoint, inside the drain's settlement margin. */
 const SHUTDOWN_INTERRUPT_TIMEOUT_MS = 1_000
+/** TAL-3286: how long a session sits after its last turn before the password managers it unlocked lock again. */
+const VAULT_RELEASE_MS = 30 * 60_000
 export const SHUTTING_DOWN_MESSAGE = 'Web is shutting down. Retry after it restarts.'
 const UPDATING_MESSAGE = 'Web is updating. Retry after it restarts.'
 /**
@@ -438,6 +440,8 @@ export class TurnRunner {
   private readonly workers = new Map<string, Promise<void>>()
   /** TAL-899: sessions whose user pressed Stop; no automatic turn starts in them until the user's next turn is admitted. */
   private readonly stopHeld = new Set<string>()
+  /** TAL-3286: each idle session's pending password-manager release, armed when its turn settles. */
+  private readonly vaultReleases = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly notices = new SessionNotices(() => this.deps.now())
   private readonly goals = new SessionGoals(() => this.deps.now())
   /** TAL-1628: the one drain of this server's local runs, shared by stop, a repeated signal and restart. */
@@ -806,6 +810,7 @@ export class TurnRunner {
       // A new chat appears in the list; every turn tells open clients a run started (TAL-434).
       this.deps.events.publish(wasHiddenEmpty ? 'session_new' : 'turn_started', { profile: s.profile, sessionId: s.session_id })
       try { this.deps.onTurnStart?.(s.session_id) } catch { /* best effort */ }
+      this.cancelVaultRelease(s.session_id)
       // TAL-3140: best effort, so the reply that carries the turn id does not wait for it.
       void timing.measure('workspace_persistence', () => this.deps.workspaces.setLastWorkspace(opts.workspace, s.profile)).catch(() => undefined)
       // TAL-1628: a drain that already returned reported this run unresolved; its saved pending prompt recovers on next open.
@@ -835,6 +840,7 @@ export class TurnRunner {
         if (admission.voiceTurn) this.deps.talkCheckins.stop(s.session_id, talkProfile, streamId, true)
         timing.finish(this.registry.cancelled.has(streamId) ? 'cancelled' : undefined)
         this.workers.delete(streamId)
+        this.armVaultRelease(s.session_id)
       })
       this.workers.set(streamId, worker)
     } finally {
@@ -845,6 +851,25 @@ export class TurnRunner {
     if (opts.normalizedModel && opts.model) response.effective_model = opts.model
     if (opts.modelProvider) response.effective_model_provider = opts.modelProvider
     return response
+  }
+
+  private cancelVaultRelease(sessionId: string): void {
+    clearTimeout(this.vaultReleases.get(sessionId))
+    this.vaultReleases.delete(sessionId)
+  }
+
+  /**
+   * TAL-3286: the password managers a session unlocked lock again once it sat `VAULT_RELEASE_MS` after its last turn,
+   * the idle lock Agents before v1.0.8 kept themselves. A new turn restarts the wait; delete and clear release at once.
+   */
+  private armVaultRelease(sessionId: string): void {
+    this.cancelVaultRelease(sessionId)
+    const timer = setTimeout(() => {
+      this.vaultReleases.delete(sessionId)
+      this.deps.sidecar()?.call('chat.release_vault', { session_id: sessionId }).catch((error: unknown) => { this.deps.log(`[webui] password-manager release for ${sessionId} failed: ${String(error)}`) })
+    }, VAULT_RELEASE_MS)
+    timer.unref()
+    this.vaultReleases.set(sessionId, timer)
   }
 
   /** Resolves once the stream's worker has ended (settled, failed, or torn down), or its admission failed; it never rejects. */

@@ -955,6 +955,13 @@
         ""
       ]
     },
+    "tests/test_chat_vault.py::test_releasing_an_idle_chat_locks_only_its_unlocks": {
+      "layer": "compatibility",
+      "reason": "Security, TAL-3286: the release's real vault unlock store and browser_vault_unlock must lock only the idle chat's unlock on chat.release_vault and ask it again, while another chat's unlock stays.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_chat_terminal_cwd.py::test_a_chats_terminal_directory_survives_a_restart_and_stays_its_own": {
       "layer": "compatibility",
       "reason": "The release's terminal tool keeps a session's cd in a process-local record; only a real sidecar restart empties it, and only its real terminal calls show the directory a command ran in. Real sidecar processes and stub model.",

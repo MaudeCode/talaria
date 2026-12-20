@@ -3061,6 +3061,17 @@ def register(registry) -> None:
             _release_vault_session(session_id)
         return {"evicted": entry is not None}
 
+    @registry.method("chat.release_vault", requires_agent=False)
+    def release_vault_(ctx: CallContext, params: dict) -> dict:
+        """TAL-3286: lock the password managers a session unlocked once it sat idle (the server's timer). A session whose
+        turn is running keeps them: its next idle period releases them."""
+        session_id = str(params.get("session_id") or "").strip()
+        with _RUNS_LOCK:
+            if session_id in _RUNS_BY_SESSION:
+                return {"released": False}
+            _release_vault_session(session_id)
+        return {"released": True}
+
     @registry.method("chat.prompt_cache", requires_agent=False)
     def prompt_cache_(ctx: CallContext, params: dict) -> dict:
         try:
