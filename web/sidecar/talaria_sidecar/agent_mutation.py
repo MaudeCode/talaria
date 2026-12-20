@@ -24,6 +24,7 @@ import uuid
 
 from .dependency_sync import _stop_tree
 from .errors import InvalidParams, RpcError
+from .git import git_executable, usable_git
 from . import agent_services as services
 
 _SESSIONS = {}
@@ -117,10 +118,24 @@ def _native_source_repair(root):
     if len(raw) > 65536 or any(not re.fullmatch(r'[a-f0-9]{40}', fields.get(key, '')) for key in ('pre', 'target')):
         raise RuntimeError('Native source recovery receipt is malformed; its evidence is retained.')
     executable = fields.get('git', '')
-    executable = executable if os.path.isabs(executable) and Path(executable).is_file() else 'git'
+    if not (os.path.isabs(executable) and Path(executable).is_file() and usable_git(executable)):
+        executable = git_executable()
     head = subprocess.run([executable, '--no-replace-objects', '-C', str(root), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=15, check=True).stdout.strip()
     if head not in {fields['pre'], fields['target']} or not fields.get('pid', '').isdecimal():
         raise RuntimeError('Native source recovery no longer matches the recorded checkout identity; its receipt is retained.')
+    if executable != fields.get('git') and os.path.isabs(executable):
+        # The recorded launch repair below launches the receipt's git=, or else the first Git on PATH, unchecked: record
+        # the Git chosen here so it never launches the macOS Tools stub (TAL-3259). Atomic, so the receipt survives, and
+        # with its mtime, which the Agent reads to decide whether the updater that wrote it still owns the move.
+        fields['git'] = executable
+        written = marker.stat()
+        temporary = marker.with_name(f'{marker.name}.{uuid.uuid4().hex}.tmp')
+        with temporary.open('w', encoding='utf-8') as handle:
+            handle.write(''.join(f'{key}={value}\n' for key, value in fields.items() if key))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.utime(temporary, ns=(written.st_atime_ns, written.st_mtime_ns))
+        os.replace(temporary, marker)
     # Read the native launch-repair procedure from the immutable baseline, never the damaged tree.
     def constants(path, names):
         found = subprocess.run([executable, '--no-replace-objects', '-C', str(root), 'show', fields['pre'] + ':' + path],
@@ -903,8 +918,9 @@ def _worker(root, revision, homes, requests, stopped, send, refresh_binding=None
                     current = records.tree_state(root)
                     if current is None or current.get('dirty_at_pause'):
                         raise RuntimeError('A source move requires the recorded clean tree; local edits remain retained.')
-                    # The native rollback receipt is immutable before Git can tear any source file.
-                    move_marker = commit.arm_tree_move(['git'], root, pre=current['pre_sha'], target=revision, stash=None, rollback='branch')
+                    # The native rollback receipt is immutable before Git can tear any source file. It records this
+                    # argv0 as its git= field, which _native_source_repair launches.
+                    move_marker = commit.arm_tree_move([git_executable(cwd=root)], root, pre=current['pre_sha'], target=revision, stash=None, rollback='branch')
                 with gate as step:
                     recovery.save(token)
                     argv = modules["update_custody"].git_argv(["git"], args)
@@ -1205,6 +1221,8 @@ def _patch_paths(root, patch, stopped, custody):
 
 
 def _command(argv, root, timeout, stopped, custody, *, cooperative=False):
+    if argv[0] == "git":  # TAL-3259: the Agent's custody launches argv0 as given, which on a Mac can be the Tools stub.
+        argv = [git_executable(cwd=root), *argv[1:]]
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         child = custody.popen(argv, inherit_lock=True, cwd=root, stdin=subprocess.PIPE if cooperative else subprocess.DEVNULL, stdout=stdout, stderr=stderr,
                               start_new_session=os.name != "nt")
