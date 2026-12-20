@@ -226,7 +226,7 @@ async def probe(home, peer, desc, *, require_gap=False):
             assert retained["receipt"]["admission_id"] == first["receipt"]["admission_id"] and retained["receipt"]["status"] == "terminal"
             # Each Web call is its own connection, and each one names Talaria; the unannounced native viewer's turn stays unlabelled.
             stamped = announced(home, sid)
-            assert {key: stamped.get(key) for key in ("native-start", "lost-ack", "compression-tail")} == {
+            assert {key: stamped.get(key, "missing") for key in ("native-start", "lost-ack", "compression-tail")} == {
                 "native-start": None, "lost-ack": {"name": "talaria"}, "compression-tail": {"name": "talaria"}}, stamped
             print(json.dumps({"same_owner": True, "deduplicated": True, "detached_running": True, "model_requests": len(peer.requests)}))
     finally:
@@ -1483,7 +1483,16 @@ async def probe_secure(home):
     from websockets.asyncio.server import serve
     from talaria_sidecar.methods.gateway_sessions import _connect, _run
     answered = asyncio.Event()
+    refused, accepted = {"error": {"code": -32601, "message": "method not found"}}, {"result": {}}
+
+    async def announcement(ws, reply):
+        """TAL-2729: each connection names Talaria first; ``reply`` answers as an older owner or a labelled one."""
+        frame = json.loads(await ws.recv())
+        assert (frame["method"], frame["params"]) == ("client.capabilities", {"client": {"name": "talaria"}}), frame
+        await ws.send(json.dumps({"jsonrpc": "2.0", "id": frame["id"], **reply}))
+
     async def requests(ws):
+        await announcement(ws, refused)
         for name in ("sudo", "secret"):
             await ws.send(json.dumps({"jsonrpc": "2.0", "id": "srq-" + name, "method": name,
                                       "params": {"session_id": "fixture", "command": "owned-fixture"}}))
@@ -1500,6 +1509,7 @@ async def probe_secure(home):
                 assert events.empty(), "secure prompts reached the Web observation queue"
         seen = []
         async def incompatible(ws):
+            await announcement(ws, refused)
             frame = json.loads(await ws.recv())
             seen.append(frame["method"])
             await ws.send(json.dumps({"jsonrpc": "2.0", "id": frame["id"], "result": {
@@ -1528,6 +1538,7 @@ async def probe_secure(home):
                 "session.resume": {"session_id": "fixture", "subscription_id": "viewer", "messages": [], "info": {}},
                 "prompt.submit": receipt,
             }
+            await announcement(ws, accepted)
             # The owner fires on_session_open, so Web reads the replay first as a reconnect (TAL-2054).
             for method in ("runtime.describe", "session.events.since", "session.resume", "prompt.submit"):
                 frame = json.loads(await ws.recv())
