@@ -1027,7 +1027,7 @@ export type ApprovalTool = z.infer<typeof ApprovalToolSchema>
  * keeps for this session only; false whenever Always saves any key permanently.
  */
 export const ApprovalScopeSchema = z.object({
-  kind: z.enum(['command_pattern', 'tool_rule', 'python', 'ssh_config', 'computer_use', 'security_finding', 'unknown']),
+  kind: z.enum(['command_pattern', 'tool_rule', 'python', 'browser_code', 'ssh_config', 'computer_use', 'security_finding', 'unknown']),
   subject: z.string().nullable(),
   always_is_session_only: z.boolean(),
 })

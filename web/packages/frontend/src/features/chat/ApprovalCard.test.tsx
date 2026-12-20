@@ -18,8 +18,8 @@ import type { ApprovalPending } from '@maudecode/talaria-web-contracts'
 /** Every choice, as the server writes them for an approval that names none (TAL-2481). */
 const ALL: ApprovalPending['allowed_choices'] = ['once', 'session', 'always', 'deny']
 const render = (ui: ReactElement) => renderView(ui, { wrapper: queryWrapper() })
-/** TAL-974: approvals with each server scope and the sentence both clients show, shared with the App's tests. */
-const sharedFixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/tool-approval-and-agents.json'), 'utf8')) as { approval_scopes: { pending: ApprovalPending; sentence: string | null }[]; approval_explanations: ApprovalPending[] }
+/** TAL-974: approvals with each server scope and the shared sentence. The App still uses the generic fallback for browser code. */
+const sharedFixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/tool-approval-and-agents.json'), 'utf8')) as { approval_scopes: { pending: ApprovalPending; sentence: string | null; web_sentence?: string }[]; approval_explanations: ApprovalPending[] }
 const scopeFixture = sharedFixture.approval_scopes
 
 describe('ApprovalCard', () => {
@@ -43,8 +43,8 @@ describe('ApprovalCard', () => {
     const { container } = render(<ApprovalCard sessionId="s1" pending={{ allowed_choices: ALL, approval_id: 'q1', command: 'ls', question: 'Allow?', reason: 'Dangerous' }} onResolved={() => undefined} />)
     expect(container.querySelector('.approval-desc')).toBeNull()
   })
-  it('says what Allow session and Always allow cover behind its help, in the sentence the App shows for the same approval (TAL-974)', async () => {
-    for (const { pending, sentence } of scopeFixture) {
+  it('says what Allow session and Always allow cover behind its help (TAL-974)', async () => {
+    for (const { pending, sentence: shared, web_sentence: sentence = shared } of scopeFixture) {
       const { unmount } = render(<ApprovalCard sessionId="s1" pending={pending} onResolved={() => undefined} />)
       const help = screen.queryByRole('button', { name: 'What Allow session and Always allow cover' })
       if (sentence) {

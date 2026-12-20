@@ -52,6 +52,7 @@
 	"approval_responding": "Responding…",
 	"approval_scope_always": "Always allow covers it on this server from now on.",
 	"approval_scope_always_session_only": "Always allow keeps the security finding to this session.",
+	"approval_scope_browser_code": "Allow session lets the browser tool run Python scripts on this server for this session.",
 	"approval_scope_command_pattern": "Allow session covers every command flagged “{subject}” for this session.",
 	"approval_scope_computer_use": "Allow session covers the computer-use action {subject} for this session.",
 	"approval_scope_help": "What Allow session and Always allow cover",
