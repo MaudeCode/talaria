@@ -50,6 +50,22 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertFalse(viewModel.isWorking)
     }
 
+    /// Add Server's own probe answers after the sheet closed: the server is still not added.
+    @MainActor
+    func testACancelledAddCommitsNothing() async {
+        let client = DeferredOnboardingAuthClient()
+        let authManager = makeAuthManager(staleClient: client, currentClient: client)
+
+        let add = Task { await authManager.addServer(serverURLString: "https://current.example.test", password: "") }
+        await client.waitUntilStarted()
+        add.cancel()
+        await client.complete(with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false)))
+
+        guard case .failed = await add.value else { return XCTFail("The cancelled add went through") }
+        XCTAssertEqual(authManager.state, .unconfigured)
+        XCTAssertTrue(authManager.servers.isEmpty)
+    }
+
     /// A probe cancelled in flight shows no error: the sheet that asked is gone.
     @MainActor
     func testACancelledProbeShowsNoError() async {

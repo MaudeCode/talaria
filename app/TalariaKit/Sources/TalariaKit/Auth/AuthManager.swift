@@ -619,6 +619,8 @@ public final class AuthManager {
                 retainedPassword = password
             }
 
+            // A cancelled add (its sheet closed) commits nothing, however late its answers arrive.
+            try Task.checkCancellation()
             try await resetProfileScopedStateIfChanged(nil, for: serverURL)
             try completeAddedServer(
                 serverURL,
@@ -665,6 +667,7 @@ public final class AuthManager {
                 cookieStorage: probeCookies
             )
             do {
+                try Task.checkCancellation()
                 try await resetProfileScopedStateIfChanged(activeProfile, for: serverURL)
                 try completeAddedServer(
                     serverURL,

@@ -14,6 +14,8 @@ struct AddServerView: View {
     @State private var colorHex = HeaderLogoColor.defaultHex
     @State private var isPresentingRestore = false
     @State private var reads = ScreenReads()
+    /// SSO runs outside `reads`, since its browser sheet covers this one; Cancel ends it.
+    @State private var signIn: Task<Void, Never>?
 
     /// `prefill` is an add-server link's server (TAL-2623); the view still adds nothing until it is submitted. Its
     /// `failure`, why a build's preloaded server did not sign in (TAL-2867), shows until Continue retries.
@@ -67,7 +69,7 @@ struct AddServerView: View {
 
                     if model.canSignInWithOIDC {
                         SettingsButton(String(localized: "Continue with SSO")) {
-                            Task {
+                            signIn = Task {
                                 if let url = await model.signInWithOIDC(authManager: authManager) { finishAdding(url) }
                             }
                         }
@@ -107,11 +109,13 @@ struct AddServerView: View {
             .navigationTitle("Add server")
             .navigationBarTitleDisplayMode(.inline)
             .sheetActions(confirm: "Continue", isEnabled: model.canSubmit, confirmIdentifier: "add-server-continue",
-                          onCancel: { dismiss() }, onConfirm: submit)
+                          onCancel: cancel, onConfirm: submit)
         }
         .ownsReads(reads)
         .accessibilityIdentifier("add-server-sheet")
         .adaptiveFormPresentation()
+        // While a check or sign-in runs, Cancel, which ends it, is the way out.
+        .interactiveDismissDisabled(model.isWorking)
         .sheet(isPresented: $isPresentingRestore) {
             NavigationStack {
                 AppleAccountSettingsView(authManager: authManager, server: nil)
@@ -145,6 +149,11 @@ struct AddServerView: View {
         reads.start {
             if let url = await model.submit(authManager: authManager) { finishAdding(url) }
         }
+    }
+
+    private func cancel() {
+        signIn?.cancel()
+        dismiss()
     }
 
     /// The identity chosen here applies to the added server, on first launch as from Settings.

@@ -107,7 +107,7 @@ public final class AddServerViewModel {
             authStatus = probe.status
             return true
         } catch {
-            guard revision == probeRevision, !APIError.isCancellation(error) else { return false }
+            guard revision == probeRevision, !Task.isCancelled, !APIError.isCancellation(error) else { return false }
             errorMessage = error.localizedDescription
             return false
         }
