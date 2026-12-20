@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Typing a model as @openrouter:eu:model in Settings now saves it on the profile's own openrouter:eu provider instead of public OpenRouter.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
