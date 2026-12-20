@@ -80,6 +80,13 @@ reference as rewritten. Re-run without the variable to confirm the suite is
 green, review the image diff in `git diff`, and commit the PNG with the change
 that caused it. CI never sets the variable, so it can only report diffs.
 
+When a newer iOS simulator runtime shifts subpixel rendering inside a system
+framework (such as Swift Charts on iOS 27.3) while CI still runs an older
+runtime, add a runtime-scoped reference named `<name>@ios<major>.<minor>.png`
+beside `<name>.png`. `VisualReference` picks the highest version at or below
+the active runtime and falls back to `<name>.png` for older runtimes and for
+every reference without an override.
+
 ## Keeping renders deterministic
 
 - Every fixture is a constant. The Live Activity states pin `startedAt` and

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Chat toolbar actions such as Files and Screen stay visible in the navigation bar on iOS 27.3 instead of collapsing into the More menu.",
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}

@@ -22,7 +22,6 @@ struct ChatToolbarTitleLabel: View {
                     .truncationMode(.middle)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
         .multilineTextAlignment(.center)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
