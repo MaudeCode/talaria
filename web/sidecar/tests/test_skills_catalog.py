@@ -194,3 +194,25 @@ def test_skill_lock_rpc_round_trip(sidecar, hermes_home):
     assert listed() is None
     assert set_locked("lock-display", True) == "unreadable"
     assert usage_file.read_text() == "{corrupt"
+
+
+@requires_agent
+def test_profile_skill_count_uses_the_skill_lists_disabled_rule(sidecar, hermes_home):
+    """TAL-3266: a profile row counts a skill enabled exactly when its Skills page row is (global ∪ webui list)."""
+    home = hermes_home / "profiles" / "other"
+    for name in ("alpha", "beta", "gamma"):
+        folder = home / "skills" / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {name}\n---\n{name}\n")
+    params = {"profile_home": str(home)}
+    for platform_disabled, enabled in (('{webui: [beta]}', ["gamma"]), ("[beta]", ["beta", "gamma"])):
+        (home / "config.yaml").write_text(f"skills:\n  disabled: [alpha]\n  platform_disabled: {platform_disabled}\n")
+        sidecar.result("profiles.skills_stats_invalidate", params)  # the server's config write
+        listed, _ = sidecar.call("skills.list", params)
+        stats, _ = sidecar.call("profiles.skills_stats", params)
+        if "error" in listed:  # Agents before v1.0.7 refuse a non-mapping platform list, in both views
+            assert platform_disabled == "[beta]" and "has no attribute 'get'" in listed["error"]["message"], listed
+            assert stats["error"]["message"] == listed["error"]["message"]
+            continue
+        assert [row["name"] for row in listed["result"]["skills"] if not row["disabled"]] == enabled
+        assert stats["result"] == {"enabled": len(enabled), "total": 3}

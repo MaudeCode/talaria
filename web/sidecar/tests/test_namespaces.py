@@ -282,19 +282,17 @@ def test_config_set_writes_through_a_symlinked_config(handshaken: SidecarProcess
 
 
 def test_profile_reads_fail_closed_without_a_yaml_parser(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A missing parser is an error, never a profile that looks visible with every skill enabled."""
+    """A missing parser is an error, never a hidden profile that looks visible."""
     from talaria_sidecar.errors import RpcError
     from talaria_sidecar.methods import profiles
 
     monkeypatch.setitem(sys.modules, "hermes_yaml", None)
     monkeypatch.setitem(sys.modules, "yaml", None)
-    assert profiles.disabled_skill_names(tmp_path) == set()  # absent files need no parser
-    (tmp_path / "config.yaml").write_text("skills:\n  disabled: [alpha]\n", encoding="utf-8")
+    assert profiles._visible(tmp_path) is True  # absent files need no parser
     (tmp_path / "profile.yaml").write_text("visible: false\n", encoding="utf-8")
-    for read in (profiles.disabled_skill_names, profiles._visible):
-        with pytest.raises(RpcError) as error:
-            read(tmp_path)
-        assert error.value.data["condition"] == "yaml_unavailable"
+    with pytest.raises(RpcError) as error:
+        profiles._visible(tmp_path)
+    assert error.value.data["condition"] == "yaml_unavailable"
 
 
 def test_yaml_parser_prefers_the_agent_module_and_falls_back_to_pyyaml(monkeypatch: pytest.MonkeyPatch) -> None:

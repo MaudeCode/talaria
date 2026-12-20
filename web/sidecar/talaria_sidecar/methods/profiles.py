@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import agent_store
 from ..errors import InvalidParams, RpcError
-from ..home import profile_home_param
+from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
 from .config import yaml_parser
 
@@ -42,31 +42,16 @@ def _yaml_load(path: Path):
     return data if isinstance(data, dict) else None
 
 
-def disabled_skill_names(profile_dir: Path) -> set[str]:
-    cfg = _yaml_load(profile_dir / "config.yaml") or {}
-    skills = cfg.get("skills") if isinstance(cfg.get("skills"), dict) else {}
-    platform = (skills.get("platform_disabled") or {}).get("webui") if isinstance(skills.get("platform_disabled"), dict) else None
-    value = platform if platform is not None else skills.get("disabled")
-    try:
-        from agent.skill_utils import parse_config_string_list
-
-        names = parse_config_string_list(value) if isinstance(value, str) else value
-    except Exception:  # noqa: BLE001
-        names = [value] if isinstance(value, str) else value
-    if names is None:
-        return set()
-    if isinstance(names, str):
-        names = [names]
-    return {str(v).strip() for v in names if str(v).strip()}
-
-
 def skills_stats(profile_dir: Path) -> tuple[int, int]:
     """(enabled, compatible) counts parsed from every SKILL.md under the profile."""
     skills_dir = profile_dir / "skills"
     if not skills_dir.is_dir():
         return (0, 0)
-    disabled = disabled_skill_names(profile_dir)
-    from agent.skill_utils import iter_skill_index_files, parse_frontmatter, skill_matches_platform
+    from agent.skill_utils import get_disabled_skill_names, iter_skill_index_files, parse_frontmatter, skill_matches_platform
+
+    # The Skills page's own rule (``skills.list``): global ∪ webui lists with managed pins, read from this profile.
+    with scoped_home(profile_dir, read_only=True):
+        disabled = get_disabled_skill_names("webui")
 
     seen: set[str] = set()
     enabled = compatible = 0
