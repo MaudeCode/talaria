@@ -203,14 +203,41 @@
   },
   "older_agent": {
     "sidecar": {
-      "image": null,
+      "image": {
+        "provider": {
+          "id": "fal",
+          "label": "FAL.ai"
+        },
+        "configured": null,
+        "default": "fal-ai/flux-2/klein/9b",
+        "models": [
+          {
+            "id": "fal-ai/flux-2/klein/9b",
+            "label": "FLUX 2 Klein 9B",
+            "price": "$0.006/MP",
+            "durations": null,
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          },
+          {
+            "id": "fal-ai/nano-banana-pro",
+            "label": "Nano Banana Pro (Gemini 3 Pro Image)",
+            "price": "$0.15/image (1K)",
+            "durations": null,
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          }
+        ]
+      },
       "video": {
         "provider": {
           "id": "fal",
           "label": "FAL"
         },
         "configured": "veo3.1",
-        "default": "veo3.1",
+        "default": "pixverse-v6",
         "models": [
           {
             "id": "pixverse-v6",
@@ -242,7 +269,32 @@
       }
     },
     "view": {
-      "image": null,
+      "image": {
+        "provider": "FAL.ai",
+        "selected": "fal-ai/flux-2/klein/9b",
+        "selected_label": "FLUX 2 Klein 9B",
+        "filters": [],
+        "models": [
+          {
+            "id": "fal-ai/flux-2/klein/9b",
+            "label": "FLUX 2 Klein 9B",
+            "price": "$0.006/MP",
+            "durations": null,
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          },
+          {
+            "id": "fal-ai/nano-banana-pro",
+            "label": "Nano Banana Pro (Gemini 3 Pro Image)",
+            "price": "$0.15/image (1K)",
+            "durations": null,
+            "end_frame": null,
+            "camera_motions": [],
+            "references": null
+          }
+        ]
+      },
       "video": {
         "provider": "FAL",
         "selected": "veo3.1",

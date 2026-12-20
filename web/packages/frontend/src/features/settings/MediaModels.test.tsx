@@ -46,10 +46,16 @@ describe('Generation models (TAL-3243)', () => {
 
   it('shows a model from an Agent that states no capabilities with only its price and lengths', async () => {
     renderGroup(view('older_agent'))
-    expect(await screen.findByText('No provider set up')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /^Image model/ })).toBeNull()
+    expect(await row('Image model')).toHaveTextContent('FLUX 2 Klein 9B · FAL.ai')
     const options = await within(await openVideoPicker()).findAllByRole('button', { pressed: false })
     expect(options.map((option) => option.textContent)).toEqual(['Pixverse v6cheap · 1–15 s'])
+  })
+
+  it('shows a kind without an active provider as not set up, with no picker', async () => {
+    renderGroup({ ...view('fal'), image: null })
+    expect(await screen.findByText('No provider set up')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Image model/ })).toBeNull()
+    expect(await row('Video model')).toHaveTextContent('Kling 4.5 Preview · FAL')
   })
 
   it('says no provider is set up, with no picker', async () => {

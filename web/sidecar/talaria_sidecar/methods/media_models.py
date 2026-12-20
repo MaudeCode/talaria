@@ -34,15 +34,16 @@ def model_row(raw: dict) -> dict | None:
     }
 
 
-def _configured(kind: str) -> str | None:
+def _configured(kind: str, provider: str, raw: list) -> str | None:
     from hermes_cli.config import load_config
 
     section = (load_config() or {}).get(f'{kind}_gen')
     model = _text(section.get('model')) if isinstance(section, dict) else None
     if model and kind == 'image':
-        try:  # Agent v1.0.5+: retired FAL ids map to their successors, as the image tool reads them.
-            from tools.image_generation_catalog import current_model_id
-            model = current_model_id(model) or model
+        try:  # Agent v1.0.5+: read the id as the Agent's own picker does (retired FAL ids map to their successors).
+            from tools.image_generation_catalog import picker_model_id
+            catalog = {entry['id']: entry for entry in raw if isinstance(entry, dict) and isinstance(entry.get('id'), str)}
+            model = picker_model_id(model, provider, catalog) or model
         except Exception:  # noqa: BLE001 - older Agent: the id stands as written
             pass
     return model
@@ -64,7 +65,7 @@ def _provider_models(kind: str) -> dict | None:
     rows = [row for entry in raw if isinstance(entry, dict) and (row := model_row(entry))]
     name = str(getattr(provider, 'name', '') or '')
     return {'provider': {'id': name, 'label': _text(getattr(provider, 'display_name', None)) or name},
-            'configured': _configured(kind), 'default': _text(default), 'models': rows}
+            'configured': _configured(kind, name, raw), 'default': _text(default), 'models': rows}
 
 
 def media_models() -> dict:

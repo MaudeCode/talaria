@@ -39,7 +39,8 @@ def agent(monkeypatch, tmp_path):
         fake_module(monkeypatch, f'agent.{kind}_gen_registry', get_active_provider=lambda kind=kind: state['active'][kind])
     fake_module(monkeypatch, 'hermes_cli.config', load_config=lambda: state['config'])
     fake_module(monkeypatch, 'hermes_cli.plugins', discover_plugins=lambda: state.update(discovered=state['discovered'] + 1))
-    fake_module(monkeypatch, 'tools.image_generation_catalog', current_model_id=lambda model: {'fal-ai/retired': 'fal-ai/successor'}.get(model, model))
+    fake_module(monkeypatch, 'tools.image_generation_catalog', picker_model_id=lambda model, provider, catalog: (
+        'fal-ai/successor' if (model, provider) == ('fal-ai/retired', 'fal') and 'fal-ai/successor' in catalog else model))
     from talaria_sidecar import home
 
     monkeypatch.setattr(home, 'scoped_home', lambda home: contextlib.nullcontext(home))

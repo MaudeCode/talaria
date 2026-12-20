@@ -1,16 +1,15 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Check, Play, Search, Square } from 'lucide-react'
+import { Check, Play, Square } from 'lucide-react'
 import type { SpeechVoice, SpeechVoices, SpeechVoicesQuery } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import { searchSpeechVoices } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { useLocale } from '../../i18n/useLocale'
 import { useDebounced } from '../../lib/useDebounced'
-import { FilterChips, FilterMenu, FilterRadioItem } from '../../shell/FilterMenu'
+import { FilterChips, FilterMenu, FilterRadioItem, FilterSearch } from '../../shell/FilterMenu'
 import { IconButton } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
-import { TextInput } from '../../ui/Field'
 import { MenuGroupLabel, MenuRadioGroup, MenuSeparator, RowContextMenu } from '../../ui/Menu'
 import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
 import { stopSpeaking } from '../voice/tts'
@@ -87,10 +86,7 @@ export function VoicePicker({ open, onOpenChange, current, voiceFilters, onChoos
   ]
   const clear = (key: FilterKey) => { if (key === 'query') setQuery(''); else if (key === 'source') set({ source: DEFAULT_FILTERS.source }); else set({ [key]: undefined }) }
   const filterMenu = (
-    <FilterMenu label={m.settings_speech_voices_filters()} filtered={active.length > 0} search={searchInput} header={<div className="relative w-56 max-w-full px-1 pt-1 pb-2">
-      <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-4 top-4 text-muted" />
-      <TextInput ref={searchInput} type="search" value={query} placeholder={m.settings_speech_voices_search()} aria-label={m.settings_speech_voices_search()} autoComplete="off" className="ps-8" onChange={(e) => setQuery(e.target.value)} />
-    </div>}>
+    <FilterMenu label={m.settings_speech_voices_filters()} filtered={active.length > 0} search={searchInput} header={<FilterSearch ref={searchInput} label={m.settings_speech_voices_search()} value={query} onChange={(e) => setQuery(e.target.value)} />}>
       <MenuRadioGroup value={filters.source} onValueChange={(value: string) => { set({ source: value === 'library' ? 'library' : 'account' }) }}>
         <MenuGroupLabel>{m.settings_speech_voices_source()}</MenuGroupLabel>
         {Object.entries(SOURCES).map(([value, label]) => <FilterRadioItem key={value} value={value}>{label()}</FilterRadioItem>)}

@@ -1,14 +1,13 @@
 import { useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Image, Search, Video } from 'lucide-react'
+import { Check, Image, Video } from 'lucide-react'
 import type { MediaKind, MediaModel, MediaModelFilter, MediaModels, MediaModelSet } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import { fetchMediaModels, setMediaModel } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { useDebounced } from '../../lib/useDebounced'
-import { FilterChips, FilterMenu, FilterRadioItem } from '../../shell/FilterMenu'
+import { FilterChips, FilterMenu, FilterRadioItem, FilterSearch } from '../../shell/FilterMenu'
 import { Dialog } from '../../ui/Dialog'
-import { TextInput } from '../../ui/Field'
 import { MenuGroupLabel, MenuRadioGroup, RowContextMenu } from '../../ui/Menu'
 import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
 import { showErrorToast } from '../toast/errorToast'
@@ -47,17 +46,15 @@ function MediaModelPicker({ open, onOpenChange, kind, title, group, onChoose }: 
   const searchInput = useRef<HTMLInputElement>(null)
   const q = useDebounced(query.trim(), 250)
   const request = { ...(q ? { q } : {}), ...(takes ? { takes } : {}) }
-  const found = useQuery({ queryKey: keys.mediaModelsFound(request), queryFn: () => fetchMediaModels(request), enabled: open, placeholderData: keepPreviousData })
+  // Unfiltered, the picker shows the group's own read.
+  const found = useQuery({ queryKey: q || takes ? keys.mediaModelsFound(request) : keys.mediaModels, queryFn: () => fetchMediaModels(request), enabled: open, placeholderData: keepPreviousData })
   const shown = found.data?.[kind]?.models ?? []
   const chips = [
     ...(query.trim() ? [{ key: 'query', label: query.trim(), clear: () => setQuery('') }] : []),
     ...(takes ? [{ key: 'takes', label: TAKES[takes](), clear: () => setTakes(null) }] : []),
   ]
   const filterMenu = (
-    <FilterMenu label={m.media_models_filters()} filtered={chips.length > 0} search={searchInput} header={<div className="relative w-56 max-w-full px-1 pt-1 pb-2">
-      <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-4 top-4 text-muted" />
-      <TextInput ref={searchInput} type="search" value={query} placeholder={m.media_models_search()} aria-label={m.media_models_search()} autoComplete="off" className="ps-8" onChange={(e) => setQuery(e.target.value)} />
-    </div>}>
+    <FilterMenu label={m.media_models_filters()} filtered={chips.length > 0} search={searchInput} header={<FilterSearch ref={searchInput} label={m.media_models_search()} value={query} onChange={(e) => setQuery(e.target.value)} />}>
       {group.filters.length > 0 && <MenuRadioGroup value={takes ?? ''} onValueChange={(value: string) => setTakes(group.filters.find((key) => key === value) ?? null)}>
         <MenuGroupLabel>{m.media_models_takes()}</MenuGroupLabel>
         <FilterRadioItem value="">{m.media_models_any()}</FilterRadioItem>

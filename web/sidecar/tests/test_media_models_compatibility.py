@@ -5,16 +5,18 @@ from conftest import agent_script, requires_agent
 @requires_agent
 def test_fal_catalogs_and_configured_models_come_from_the_agents_providers(hermes_home):
     """The rows the shared fixture names come back as the installed Agent lists them, with the profile's FAL key and
-    configured models."""
+    configured models: ``fal`` from v1.0.5 on, ``older_agent`` (no capability flags) from v1.0.4."""
     agent_script(hermes_home, """
 import json, os
 from pathlib import Path
 from talaria_sidecar.home import scoped_home
 from talaria_sidecar.methods.media_models import media_models
+from talaria_sidecar.runtime import installed_agent_version
 
 home = Path(os.environ['HERMES_HOME'])
-shared = json.loads((Path(os.environ['PYTHONPATH']).parents[1] / 'contracts' / 'fixtures' / 'media-models.json').read_text())['fal']['sidecar']
-(home / 'config.yaml').write_text(json.dumps({'image_gen': {'model': 'google/nano-banana-3'}, 'video_gen': {'model': 'kling-v4.5-preview'}}))
+case = 'fal' if tuple(map(int, installed_agent_version().split('.')[:3])) >= (1, 0, 5) else 'older_agent'
+shared = json.loads((Path(os.environ['PYTHONPATH']).parents[1] / 'contracts' / 'fixtures' / 'media-models.json').read_text())[case]['sidecar']
+(home / 'config.yaml').write_text(json.dumps({f'{kind}_gen': {'model': found['configured']} for kind, found in shared.items() if found['configured']}))
 (home / '.env').write_text('FAL_KEY=synthetic-fal-key\\n')
 with scoped_home(home):
     listing = media_models()

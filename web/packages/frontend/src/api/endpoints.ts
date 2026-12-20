@@ -223,10 +223,10 @@ export const leaseScreen = (input: { view_id: string; action: 'acquire' | 'relea
 export const fetchScreenView = (input: { view_id: string }) => orpc().screen.view(input)
 // TAL-906: what read-aloud speaks for a message, prepared by the server.
 export const prepareSpeech = (text: string) => orpc().speech.prepare({ text })
-// TAL-2854: the profile's speaking voice in Settings › Speech.
 /** TAL-3243: the active profile's image and video generation models. */
 export const fetchMediaModels = (query: MediaModelsQuery = {}) => orpc().mediaModels.list(query)
 export const setMediaModel = (input: MediaModelSet) => orpc().mediaModels.set(input)
+// TAL-2854: the profile's speaking voice in Settings › Speech.
 export const fetchSpeechVoice = () => orpc().speech.voice()
 export const setSpeechVoice = (input: SpeechVoiceSet) => orpc().speech.setVoice(input)
 export const setSpeechKey = (api_key: string | null) => orpc().speech.setKey({ api_key })

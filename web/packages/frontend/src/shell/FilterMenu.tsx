@@ -1,9 +1,10 @@
 // Thin wrappers over Menu rows, in the layout bundle: rerendering them costs less than the compiler's memo code.
 'use no memo'
 import type { ComponentProps, ReactNode } from 'react'
-import { ListFilter, X } from 'lucide-react'
+import { ListFilter, Search, X } from 'lucide-react'
 import { m } from '../paraglide/messages.js'
 import { IconButton } from '../ui/Button'
+import { TextInput } from '../ui/Field'
 import { cn } from '../ui/cn'
 import { Menu, MenuChoiceCheckbox, MenuChoiceItem, RowContextMenu, type MenuProps } from '../ui/Menu'
 import { PANEL_HEAD_BTN, PANEL_HEAD_BTN_COARSE } from './PanelHead'
@@ -23,6 +24,16 @@ export function FilterMenu({ label, filtered, className, children, ...menu }: Pi
     >
       {children}
     </Menu>
+  )
+}
+
+/** A `FilterMenu`'s search box, its `header`: `label` is both its placeholder and its accessible name. */
+export function FilterSearch({ label, ...input }: Omit<ComponentProps<typeof TextInput>, 'type' | 'placeholder' | 'aria-label' | 'autoComplete' | 'className'> & { label: string }) {
+  return (
+    <div className="relative w-56 max-w-full px-1 pt-1 pb-2">
+      <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-4 top-4 text-muted" />
+      <TextInput {...input} type="search" placeholder={label} aria-label={label} autoComplete="off" className="ps-8" />
+    </div>
   )
 }
 
