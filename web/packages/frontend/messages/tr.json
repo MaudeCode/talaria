@@ -1861,6 +1861,8 @@
 	"skill_enabled": "Etkinleştirilmiş",
 	"skill_file_load_failed": "Dosya yüklenemedi:",
 	"skill_load_failed": "Beceri yüklenemedi:",
+	"skill_managed": "Yönetilen",
+	"skill_managed_hint": "Bağlı uygulamalarınızdan",
 	"skill_metadata": "Meta veriler",
 	"skill_name": "İsim",
 	"skill_name_required": "Beceri adı gerekli",

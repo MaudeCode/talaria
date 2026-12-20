@@ -1861,6 +1861,8 @@
 	"skill_enabled": "활성화됨",
 	"skill_file_load_failed": "Could not load file: ",
 	"skill_load_failed": "Could not load skill: ",
+	"skill_managed": "관리됨",
+	"skill_managed_hint": "연결된 앱에서 제공",
 	"skill_metadata": "Metadata",
 	"skill_name": "Name",
 	"skill_name_required": "Skill name is required",

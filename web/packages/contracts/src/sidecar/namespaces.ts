@@ -12,7 +12,7 @@ import { SpeedTierSchema } from '../speed.js'
 import { FallbackCheckSidecarSchema } from '../fallback-check.js'
 import { GatewayClarifyBatchSchema, GatewayCreateParamsSchema, GatewaySessionParamsSchema, GatewaySessionResultSchema } from '../gateway-session.js'
 import { ConnectorOperationSnapshotSchema } from '../connector-operation.js'
-import { CanonicalBotChatSchema, CommandBundleInvocationSchema, CommandBundleSchema, CronBlueprintFillInputSchema, CronBlueprintFillSchema, CronBlueprintsSchema, CronRunNowRefusalSchema, GatewayModeSchema, KanbanAssigneeSchema, KanbanBoardMetaSchema, KanbanCommentResultSchema, KanbanConfigSchema, KanbanDispatchSchema, KanbanEventSchema, KanbanInspectionSnapshotSchema, KanbanLinkResultSchema, KanbanRunStartShape, KanbanTaskLinksShape, KanbanTaskSchema, KanbanUnlinkResultSchema, ModelSelectionWarningSchema, NousAccountSchema, PendingWriteRefSchema, PendingWriteSchema, PluginCatalogQuerySchema, PluginCatalogSchema, PluginDisabledReasonSchema, PluginInstallInputSchema, PluginInstallResultSchema, PluginIdleTaskStateSchema, PluginOAuthClientSchema, PluginRuntimeApplicationSchema, PluginSettingFieldSchema, PluginUpdateAllResultSchema, PluginUpdateResultSchema, SessionDeleteRefusedSchema, SkillCatalogIdentitySchema, SkillReplayCaseResultSchema, SkillReplayPlanInputSchema, SkillReplayPlanSidecarSchema, SkillReplayRouteSchema, SkillRevisionIdSchema, SkillRevisionsInputSchema, SkillRevisionsSchema, ToolsetsCatalogSchema } from '../sidecar-shared.js'
+import { CanonicalBotChatSchema, CommandBundleInvocationSchema, CommandBundleSchema, CronBlueprintFillInputSchema, CronBlueprintFillSchema, CronBlueprintsSchema, CronRunNowRefusalSchema, GatewayModeSchema, KanbanAssigneeSchema, KanbanBoardMetaSchema, KanbanCommentResultSchema, KanbanConfigSchema, KanbanDispatchSchema, KanbanEventSchema, KanbanInspectionSnapshotSchema, KanbanLinkResultSchema, KanbanRunStartShape, KanbanTaskLinksShape, KanbanTaskSchema, KanbanUnlinkResultSchema, ModelSelectionWarningSchema, NousAccountSchema, PendingWriteRefSchema, PendingWriteSchema, PluginCatalogQuerySchema, PluginCatalogSchema, PluginDisabledReasonSchema, PluginInstallInputSchema, PluginInstallResultSchema, PluginIdleTaskStateSchema, PluginOAuthClientSchema, PluginRuntimeApplicationSchema, PluginSettingFieldSchema, PluginUpdateAllResultSchema, PluginUpdateResultSchema, SessionDeleteRefusedSchema, SkillCatalogIdentitySchema, SkillSourceSchema, SkillReplayCaseResultSchema, SkillReplayPlanInputSchema, SkillReplayPlanSidecarSchema, SkillReplayRouteSchema, SkillRevisionIdSchema, SkillRevisionsInputSchema, SkillRevisionsSchema, ToolsetsCatalogSchema } from '../sidecar-shared.js'
 
 /** Shared param shapes. */
 export const ProfileHomeParams = z.object({ profile_home: z.string().min(1) })
@@ -274,7 +274,7 @@ export const PROFILES_METHODS = {
 } as const
 
 // ── skills ─────────────────────────────────────────────────────────────
-export const SkillRowSchema = SkillCatalogIdentitySchema.extend({ name: z.string(), description: z.string(), category: z.string().nullable(), disabled: z.boolean(), locked: z.boolean().nullable() })
+export const SkillRowSchema = SkillCatalogIdentitySchema.extend({ name: z.string(), description: z.string(), category: z.string().nullable(), disabled: z.boolean(), locked: z.boolean().nullable(), source: SkillSourceSchema, toggleable: z.boolean() })
 export const SkillReplayCaseParamsSchema = z.object({
   profile_home: z.string().min(1), name: z.string().min(1).max(256), baseline: SkillRevisionIdSchema, candidate: SkillRevisionIdSchema, revision: SkillRevisionIdSchema, sha256: SkillRevisionIdSchema,
   fixture: SkillRevisionIdSchema, route: SkillReplayRouteSchema, max_input_tokens: z.number().int().positive(), max_output_tokens: z.number().int().positive(), max_price_per_million: z.number().positive(),
@@ -288,7 +288,8 @@ export const SKILLS_METHODS = {
   'skills.replay_plan': { params: SkillReplayPlanInputSchema.extend({ profile_home: z.string().min(1) }), result: SkillReplayPlanSidecarSchema },
   'skills.replay_case': { params: SkillReplayCaseParamsSchema, result: SkillReplayCaseResultSchema },
   'skills.list': { params: ProfileHomeParams.extend({ category: z.string().nullable().optional() }), result: z.object({ success: z.boolean().optional(), skills: z.array(SkillRowSchema), categories: z.array(z.string()), count: z.number().int(), message: z.string().optional() }) },
-  'skills.view': { params: ProfileHomeParams.extend({ name: z.string().min(1) }), result: SkillViewSchema },
+  /** `file_path` opens one linked file of a managed `gateway:` guide; it answers not found for any other skill. */
+  'skills.view': { params: ProfileHomeParams.extend({ name: z.string().min(1), file_path: z.string().min(1).optional() }), result: SkillViewSchema },
   'skills.set_locked': { params: ProfileHomeParams.extend({ name: z.string().min(1), locked: z.boolean() }), result: z.object({ status: z.enum(['ok', 'not_found', 'unreadable', 'failed']) }) },
   'skills.find': { params: ProfileHomeParams.extend({ name: z.string().min(1) }), result: z.object({ found: z.boolean(), skill_dir: z.string().nullable(), skill_md: z.string().nullable(), load_name: z.string().optional(), declared_name: z.string().optional(), sibling_load_names: z.array(z.string()).optional() }) },
 } as const

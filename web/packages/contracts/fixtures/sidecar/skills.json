@@ -16,7 +16,9 @@
             "description": "Manage Apple Notes via memo CLI: create, search, edit.",
             "category": "apple",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "apple-reminders",
@@ -27,7 +29,9 @@
             "description": "Apple Reminders via remindctl: add, list, complete.",
             "category": "apple",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "findmy",
@@ -38,7 +42,9 @@
             "description": "Track Apple devices/AirTags via FindMy.app on macOS.",
             "category": "apple",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "imessage",
@@ -49,7 +55,9 @@
             "description": "Send and receive iMessages/SMS via the imsg CLI on macOS.",
             "category": "apple",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "claude-code",
@@ -60,7 +68,9 @@
             "description": "Delegate coding to Claude Code CLI (features, PRs).",
             "category": "autonomous-ai-agents",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "codex",
@@ -71,7 +81,9 @@
             "description": "Delegate coding to OpenAI Codex CLI (features, PRs).",
             "category": "autonomous-ai-agents",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "computer-use",
@@ -82,7 +94,9 @@
             "description": "Drive the desktop background-first; escalate on signal.",
             "category": "autonomous-ai-agents",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "hermes-agent",
@@ -93,7 +107,9 @@
             "description": "Use, configure, theme, extend, and orchestrate Hermes Agent.",
             "category": "autonomous-ai-agents",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "opencode",
@@ -104,7 +120,9 @@
             "description": "Delegate coding to OpenCode CLI (features, PR review).",
             "category": "autonomous-ai-agents",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "architecture-diagram",
@@ -115,7 +133,9 @@
             "description": "Dark-themed SVG architecture/cloud/infra diagrams as HTML.",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "ascii-video",
@@ -126,7 +146,9 @@
             "description": "ASCII video: convert video/audio to colored ASCII MP4/GIF.",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "baoyu-infographic",
@@ -137,7 +159,9 @@
             "description": "Infographics: 21 layouts x 21 styles (\u4fe1\u606f\u56fe, \u53ef\u89c6\u5316).",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "claude-design",
@@ -148,7 +172,9 @@
             "description": "Design one-off HTML artifacts (landing, deck, prototype).",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "design-md",
@@ -159,7 +185,9 @@
             "description": "Author/validate/export Google's DESIGN.md token spec files.",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "humanizer",
@@ -170,7 +198,9 @@
             "description": "Humanize text: strip AI-isms and add real voice.",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "manim-video",
@@ -181,7 +211,9 @@
             "description": "Manim CE animations: 3Blue1Brown math/algo videos.",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "p5js",
@@ -192,7 +224,9 @@
             "description": "p5.js sketches: gen art, shaders, interactive, 3D.",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "popular-web-designs",
@@ -203,7 +237,9 @@
             "description": "54 real design systems (Stripe, Linear, Vercel) as HTML/CSS.",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "songwriting-and-ai-music",
@@ -214,7 +250,9 @@
             "description": "Songwriting craft and Suno AI music prompts.",
             "category": "creative",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "email-inbox-triage",
@@ -225,7 +263,9 @@
             "description": "Triage an inbox: prioritize threads, draft replies safely.",
             "category": "email",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "himalaya",
@@ -236,7 +276,9 @@
             "description": "Himalaya CLI: IMAP/SMTP email from terminal.",
             "category": "email",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "gif-search",
@@ -247,7 +289,9 @@
             "description": "Search/download GIFs from Tenor via curl + jq.",
             "category": "media",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "songsee",
@@ -258,7 +302,9 @@
             "description": "Audio spectrograms/features (mel, chroma, MFCC) via CLI.",
             "category": "media",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "youtube-content",
@@ -269,7 +315,9 @@
             "description": "YouTube transcripts to summaries, threads, blogs.",
             "category": "media",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "obsidian",
@@ -280,7 +328,9 @@
             "description": "Read, search, create, and edit notes in the Obsidian vault.",
             "category": "note-taking",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "airtable",
@@ -291,7 +341,9 @@
             "description": "Airtable REST API via curl. Records CRUD, filters, upserts.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "box",
@@ -302,7 +354,9 @@
             "description": "Box manages cloud files, sharing, search, and metadata.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "document-to-action-items",
@@ -313,7 +367,9 @@
             "description": "Extract cited obligations, deadlines, tasks from documents.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "docx",
@@ -324,7 +380,9 @@
             "description": "Create, read, edit, template, and review Word .docx files.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "google-workspace",
@@ -335,7 +393,9 @@
             "description": "Gmail, Calendar, Drive, Docs, Sheets via gws CLI or Python.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "maps",
@@ -346,7 +406,9 @@
             "description": "Geocode, POIs, routes, timezones via OpenStreetMap/OSRM.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "meeting-action-items",
@@ -357,7 +419,9 @@
             "description": "Turn meeting notes into cited decisions, owners, tickets.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "notion",
@@ -368,7 +432,9 @@
             "description": "Notion API + ntn CLI: pages, databases, markdown, Workers.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "pdf",
@@ -379,7 +445,9 @@
             "description": "PDF files: create, read, merge, fill, OCR, edit text.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "powerpoint",
@@ -390,7 +458,9 @@
             "description": "Create, read, edit .pptx decks with python-pptx.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "product-price-monitor",
@@ -401,7 +471,9 @@
             "description": "Watch product, flight, or listing prices; alert on target.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "teams-meeting-pipeline",
@@ -412,7 +484,9 @@
             "description": "Teams meeting summaries, job replay, Graph subscriptions.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "weekly-review-planning",
@@ -423,7 +497,9 @@
             "description": "Weekly reset: commitments, stalled work, next-week plan.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "xlsx",
@@ -434,7 +510,9 @@
             "description": "Create, read, edit Excel .xlsx workbooks and CSVs.",
             "category": "productivity",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "arxiv",
@@ -445,7 +523,9 @@
             "description": "Search arXiv papers by keyword, author, category, or ID.",
             "category": "research",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "competitor-news-monitor",
@@ -456,7 +536,9 @@
             "description": "Watch named companies for material news; cited digests.",
             "category": "research",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "grounded-citations",
@@ -467,7 +549,9 @@
             "description": "Ground answers and documents in cited, verifiable sources.",
             "category": "research",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "llm-wiki",
@@ -478,7 +562,9 @@
             "description": "Karpathy's LLM Wiki: build/query interlinked markdown KB.",
             "category": "research",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "xurl",
@@ -489,7 +575,9 @@
             "description": "X/Twitter via xurl CLI: raw post search, posting, DM, media.",
             "category": "social-media",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "codebase-inspection",
@@ -500,7 +588,9 @@
             "description": "Inspect codebases w/ pygount: LOC, languages, ratios.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "dogfood",
@@ -511,7 +601,9 @@
             "description": "Exploratory QA of web apps: find bugs, evidence, reports.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "github",
@@ -522,7 +614,9 @@
             "description": "GitHub via gh CLI: PRs, issues, reviews, repos, auth.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "hermes-agent-skill-authoring",
@@ -533,7 +627,9 @@
             "description": "Author in-repo SKILL.md files: frontmatter and structure.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "inspecting-hermes-desktop-dom",
@@ -544,7 +640,9 @@
             "description": "Read the live Hermes desktop DOM/CSS over CDP.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "node-inspect-debugger",
@@ -555,7 +653,9 @@
             "description": "Debug Node.js via --inspect + Chrome DevTools Protocol CLI.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "python-debugpy",
@@ -566,7 +666,9 @@
             "description": "Debug Python: pdb REPL + debugpy remote (DAP).",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "requesting-code-review",
@@ -577,7 +679,9 @@
             "description": "Pre-commit review: security scan, quality gates, auto-fix.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "simplify-code",
@@ -588,7 +692,9 @@
             "description": "Parallel 4-agent cleanup of recent code changes.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "spike",
@@ -599,7 +705,9 @@
             "description": "Throwaway experiments to validate an idea before build.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "systematic-debugging",
@@ -610,7 +718,9 @@
             "description": "4-phase root cause debugging: understand bugs before fixing.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "test-driven-development",
@@ -621,7 +731,9 @@
             "description": "TDD: enforce RED-GREEN-REFACTOR, tests before code.",
             "category": "software-development",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "blocked-page-recovery",
@@ -632,7 +744,9 @@
             "description": "Use when a fetch fails: 403/429, paywall, WAF, bot wall.",
             "category": "web",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           }
         ],
         "categories": [
@@ -668,7 +782,9 @@
             "description": "Manage Apple Notes via memo CLI: create, search, edit.",
             "category": "apple",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "apple-reminders",
@@ -679,7 +795,9 @@
             "description": "Apple Reminders via remindctl: add, list, complete.",
             "category": "apple",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "findmy",
@@ -690,7 +808,9 @@
             "description": "Track Apple devices/AirTags via FindMy.app on macOS.",
             "category": "apple",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           },
           {
             "name": "imessage",
@@ -701,7 +821,9 @@
             "description": "Send and receive iMessages/SMS via the imsg CLI on macOS.",
             "category": "apple",
             "disabled": false,
-            "locked": false
+            "locked": false,
+            "source": "local",
+            "toggleable": true
           }
         ],
         "categories": [

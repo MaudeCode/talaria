@@ -3308,6 +3308,8 @@
 	"skill_lock": "Lock",
 	"skill_lock_named": "Lock {name}",
 	"skill_locked_hint": "Locked: the Agent can't change this skill",
+	"skill_managed": "Managed",
+	"skill_managed_hint": "From your connected apps",
 	"skill_metadata": "Metadata",
 	"skill_name": "Name",
 	"skill_name_required": "Skill name is required",

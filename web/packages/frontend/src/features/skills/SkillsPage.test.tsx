@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -58,6 +58,26 @@ it('shows the lock at once, then rolls it back and reports a refusal', async () 
   await act(async () => { refuse(new ApiError({ kind: 'http', status: 409, path: '/api/skills/lock', message: 'skills/.usage.json could not be written' })); await Promise.resolve() })
   await vi.waitFor(() => expect(lock).toHaveAttribute('aria-pressed', 'false'))
   expect(showToast).toHaveBeenCalledWith('skills/.usage.json could not be written', 4000, 'error')
+})
+
+// TAL-3253: the connector gateway's guides are managed: marked, opened read-only, and never toggled, locked or deleted here.
+it('lists a gateway guide as managed, without a switch or lock, and opens it read-only', async () => {
+  vi.mocked(api.fetchSkills).mockResolvedValue({ skills: [
+    { name: 'gateway:demo', description: 'Demo guide', category: 'gateway', disabled: false, locked: null, source: 'gateway', toggleable: false },
+    { name: 'demo', description: '', category: null, disabled: false, locked: false, source: 'local', toggleable: true },
+  ], total: 2, categories: ['gateway'], profile: 'default' })
+  vi.mocked(api.fetchSkillContent).mockResolvedValue({ success: true, name: 'gateway:demo', content: '# Demo', path: 'gateway:demo', linked_files: { references: ['references/setup.md'] }, editable: false })
+  renderSkills()
+  const open = await screen.findByRole('button', { name: /^gateway:demo/ })
+  const row = within(open.closest('li') as HTMLElement)
+  expect(row.getByTitle('From your connected apps')).toHaveTextContent('Managed')
+  expect(row.queryByRole('switch')).toBeNull()
+  expect(row.queryByRole('button', { name: 'Lock gateway:demo' })).toBeNull()
+  expect(screen.getByRole('switch', { name: 'demo' })).toBeChecked()
+  await userEvent.click(open)
+  expect(await screen.findByDisplayValue('# Demo')).toHaveAttribute('readonly')
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'references/setup.md' })).toBeInTheDocument()
 })
 
 // TAL-2717: another tab switched the shared profile; the toggle lands nowhere and the page reloads onto the active profile.

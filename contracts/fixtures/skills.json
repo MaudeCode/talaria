@@ -9,7 +9,9 @@
       "description": "First copy",
       "category": "a",
       "disabled": false,
-      "locked": true
+      "locked": true,
+      "source": "local",
+      "toggleable": true
     },
     {
       "name": "b/two",
@@ -20,7 +22,9 @@
       "description": "Second copy",
       "category": "b",
       "disabled": false,
-      "locked": null
+      "locked": null,
+      "source": "local",
+      "toggleable": true
     }
   ],
   "total": 2,

@@ -24,7 +24,7 @@ export { AgentUpdateChannelInputSchema, AgentUpdateChannelSchema, normalizeAgent
 import { SpeedTierSchema } from './speed.js'
 import { TranscribeResultSchema } from './transcribe-stream.js'
 import { ExecutionModeSchema, OwnerAttachmentSchema, MessageReactionViewSchema, SideLaunchStateSchema } from './gateway-session.js'
-import { NousAccountSchema, KanbanInspectionNodeSchema, KanbanInspectionSnapshotSchema, CanonicalBotChatSchema, GatewayModeSchema, PluginDisabledReasonSchema, PluginOAuthClientSchema, PluginSettingFieldSchema, SkillCatalogIdentitySchema } from './sidecar-shared.js'
+import { NousAccountSchema, KanbanInspectionNodeSchema, KanbanInspectionSnapshotSchema, CanonicalBotChatSchema, GatewayModeSchema, PluginDisabledReasonSchema, PluginOAuthClientSchema, PluginSettingFieldSchema, SkillCatalogIdentitySchema, SkillSourceSchema } from './sidecar-shared.js'
 
 export { SpeedTierSchema } from './speed.js'
 
@@ -1797,7 +1797,12 @@ export const GitInfoSchema = z.looseObject({ git: GitBadgeSchema.nullable().opti
 
 // ── tools ────────────────────────────────────────────────────────────────
 
-export const SkillSchema = z.looseObject({ ...SkillCatalogIdentitySchema.shape, name: z.string(), description: NullableString.optional(), category: NullableString.optional(), disabled: z.boolean().optional(), locked: z.boolean().nullable().optional() })
+/**
+ * TAL-3253: `source` says where the row comes from, and `toggleable` whether its enable switch and lock apply: false for the
+ * connector gateway's `gateway:` guides, which the gateway checks on every call. A server before both omits them; a client
+ * then treats the row as local and toggleable.
+ */
+export const SkillSchema = z.looseObject({ ...SkillCatalogIdentitySchema.shape, name: z.string(), description: NullableString.optional(), category: NullableString.optional(), disabled: z.boolean().optional(), locked: z.boolean().nullable().optional(), source: SkillSourceSchema.optional(), toggleable: z.boolean().optional() })
 /** TAL-2480: `skills` are the rows `q` and `category` matched; `total` counts every row and `categories` lists every row's category, sorted. */
 export const SkillsSchema = z.looseObject({ skills: z.array(SkillSchema), total: z.number().int(), categories: z.array(z.string()), category_groups: z.array(z.object({ category: z.string().nullable(), names: z.array(z.string()) })).optional(),
   profile: z.string().describe('TAL-2717: the active profile these rows belong to; a write from this list sends it back as `profile`.') })

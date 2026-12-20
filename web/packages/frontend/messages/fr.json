@@ -1887,6 +1887,8 @@
 	"skill_enabled": "Activée",
 	"skill_file_load_failed": "Impossible de charger le fichier : ",
 	"skill_load_failed": "Impossible de charger la compétence : ",
+	"skill_managed": "Géré",
+	"skill_managed_hint": "Fourni par vos apps connectées",
 	"skill_metadata": "Métadonnées",
 	"skill_name": "Nom",
 	"skill_name_required": "Le nom de la compétence est requis",

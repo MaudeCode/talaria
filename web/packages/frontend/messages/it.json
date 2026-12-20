@@ -1869,6 +1869,8 @@
 	"skill_enabled": "Abilitato",
 	"skill_file_load_failed": "Impossibile caricare il file: ",
 	"skill_load_failed": "Impossibile caricare la skill: ",
+	"skill_managed": "Gestito",
+	"skill_managed_hint": "Dalle tue app collegate",
 	"skill_metadata": "Metadati",
 	"skill_name": "Nome",
 	"skill_name_required": "Il nome della skill è obbligatorio",

@@ -163,6 +163,8 @@ export const SkillCatalogIdentitySchema = z.object({
   load_name: z.string().optional(), declared_name: z.string().optional(),
   status: z.enum(['unique', 'ambiguous', 'shadowed']).optional(), tier: z.number().int().optional(),
 })
+/** TAL-3253: where a skills row comes from. `gateway` rows are the connector gateway's managed `gateway:<slug>` guides. */
+export const SkillSourceSchema = z.enum(['local', 'plugin', 'gateway'])
 export const SkillRevisionIdSchema = z.string().regex(/^[a-f0-9]{64}$/)
 export const SkillRevisionsInputSchema = z.object({ name: z.string().min(1).max(256), revision: SkillRevisionIdSchema.optional(), compare_to: SkillRevisionIdSchema.optional() })
 /** Read-only, profile/skill-bound saved history. Raw content hashes never authorize a write or replay. */

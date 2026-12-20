@@ -1794,6 +1794,8 @@
 	"skill_enabled": "技能已啟用",
 	"skill_file_load_failed": "載入檔案失敗：",
 	"skill_load_failed": "載入技能失敗：",
+	"skill_managed": "受管理",
+	"skill_managed_hint": "來自你已連結的應用程式",
 	"skill_metadata": "中繼資料",
 	"skill_name": "名稱",
 	"skill_name_required": "需要技能名稱",

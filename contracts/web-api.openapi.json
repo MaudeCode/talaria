@@ -152946,6 +152946,17 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "source": {
+                            "enum": [
+                              "local",
+                              "plugin",
+                              "gateway"
+                            ],
+                            "type": "string"
+                          },
+                          "toggleable": {
+                            "type": "boolean"
                           }
                         },
                         "required": [

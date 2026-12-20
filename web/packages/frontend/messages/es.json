@@ -1858,6 +1858,8 @@
 	"skill_enabled": "Habilitado",
 	"skill_file_load_failed": "Could not load file: ",
 	"skill_load_failed": "Could not load skill: ",
+	"skill_managed": "Administrado",
+	"skill_managed_hint": "De tus apps conectadas",
 	"skill_metadata": "Metadatos",
 	"skill_name": "Nombre",
 	"skill_name_required": "Skill name is required",

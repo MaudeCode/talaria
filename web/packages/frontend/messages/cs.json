@@ -1893,6 +1893,8 @@
 	"skill_enabled": "Povoleno",
 	"skill_file_load_failed": "Nelze načíst soubor: ",
 	"skill_load_failed": "Nelze načíst dovednost: ",
+	"skill_managed": "Spravováno",
+	"skill_managed_hint": "Z vašich připojených aplikací",
 	"skill_metadata": "Metadata",
 	"skill_name": "Název",
 	"skill_name_required": "Název dovednosti je povinný",
