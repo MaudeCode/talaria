@@ -85,7 +85,7 @@ describe('server-collapsed bodies (TAL-456)', () => {
     const row = groupAssistantTurns(projectMessages([{ role: 'assistant', id: 1, content: full, _anchor_activity_scene: scene }]))[0]!
     const view = render(<AssistantMessageRow row={row} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />)
     const answer = () => view.container.querySelector('[data-final-answer="1"]')?.textContent?.trim()
-    await waitFor(() => { expect(answer()).toBe('Opening line.') }, { timeout: 5000 })
+    await waitFor(() => { expect(answer()).toBe('Opening line.') })
     fireEvent.click(screen.getByRole('button', { name: 'Show full message' }))
     expect(answer()).toContain('tail tail')
   })
@@ -341,7 +341,7 @@ describe('webhook and cron deliveries (TAL-816)', () => {
     expect(webhook).toHaveTextContent('Henderson OUT Wednesday (hamstring).')
     expect(cron).toHaveAccessibleName('Scheduled job “Morning Brief” delivered')
     // The raw text shows until the lazy renderer arrives (TAL-1693).
-    await waitFor(() => { expect(cron).toHaveTextContent('Rain until noon.') }, { timeout: 5000 })
+    await waitFor(() => { expect(cron).toHaveTextContent('Rain until noon.') })
     expect(view.container).not.toHaveTextContent('[Webhook delivery:')
     expect(view.container).not.toHaveTextContent('[Cron delivery:')
   })

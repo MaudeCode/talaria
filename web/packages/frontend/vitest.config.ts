@@ -11,6 +11,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: false,
     setupFiles: ['./src/test/setup.ts'],
+    // Sits above the 15 s wait ceiling src/test/setup.ts gives Testing Library and vi.waitFor.
+    testTimeout: 20_000,
     include: ['src/**/*.test.{ts,tsx}', 'scripts/i18n-gate.test.ts', 'scripts/check-ui-rules.test.ts'],
     css: false,
   },

@@ -227,12 +227,12 @@ describe('turn worklog presentation', () => {
     expect(view.container.textContent).not.toContain('<think>')
     run.emit({ event: 'token', data: { text: '</think>Answer <function_calls><invoke' } })
     view.rerender(<View activity={liveActivity(run.turn)} />)
-    await waitFor(() => { expect(view.container.querySelector('.msg-body')).toHaveTextContent(/^Answer$/) }, { timeout: 5000 })
+    await waitFor(() => { expect(view.container.querySelector('.msg-body')).toHaveTextContent(/^Answer$/) })
     view.unmount()
     // A settled answer that talks about these tags keeps them: the server already split the row.
     view = render(<View activity={settled({ final_answer: 'Use `<think>` and `<function_calls>` tags.', activity_rows: rows({ row_id: 'r', role: 'reasoning', text: 'About <tool_call> tags' }) })} />)
     // The raw text shows until the lazy renderer arrives (TAL-1693).
-    await waitFor(() => { expect(view.container.querySelector('[data-final-answer]')).toHaveTextContent('Use <think> and <function_calls> tags.') }, { timeout: 5000 })
+    await waitFor(() => { expect(view.container.querySelector('[data-final-answer]')).toHaveTextContent('Use <think> and <function_calls> tags.') })
     fireEvent.click(view.container.querySelector('.tool-worklog-summary')!)
     fireEvent.click(view.container.querySelector('.thinking-card-header')!)
     expect(view.container.querySelector('.thinking-card-body')).toHaveTextContent('About <tool_call> tags')
