@@ -732,19 +732,24 @@ describe('a turn\'s file changes from the commit it started at (TAL-2637)', () =
   const env = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }
   const calls: [string, string, string][] = [['w1', 'write_file', 'a.txt'], ['w2', 'create_file', 'new.txt'], ['w3', 'create_file', 'locked.txt'], ['w4', 'write_file', '/elsewhere/x.txt']]
   /**
-   * One turn whose Agent runs `work` in the workspace and reports `calls`, streaming each as the Agent does; a `failing`
-   * Agent then fails, so only the live calls the turn's partial snapshot keeps record them.
+   * One turn whose Agent runs `work` in the workspace and reports `calls`, streaming each as the Agent does. A `failed`
+   * Agent then fails, and a `stopped` one waits until the user's Stop has settled the turn, so only the live calls the
+   * turn's partial snapshot keeps record them.
    */
-  async function turn(s: TestServer, sidecar: FakeSidecar, work: () => void, failing = false): Promise<{ sid: string; scene: Json }> {
+  async function turn(s: TestServer, sidecar: FakeSidecar, work: () => void, end: 'done' | 'failed' | 'stopped' = 'done'): Promise<{ sid: string; scene: Json }> {
     const { sid } = await repoSession(s)
+    let release = (): void => undefined
+    const stopped = new Promise<void>((resolve) => { release = resolve })
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Edit"', usage: null }))
-    sidecar.respond('chat.start', (_, emit) => {
+    sidecar.respond('chat.interrupt', () => ({ ok: true }))
+    sidecar.respond('chat.start', async (_, emit) => {
       work()
       for (const [tid, name, path] of calls) {
         emit({ event: 'tool', data: { event_type: 'tool.started', name, args: { path }, tid } })
         emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name, preview: '{"bytes_written": 3}', args: { path }, tid, raw_result: { bytes_written: 3 } } })
       }
-      if (failing) throw new Error('provider down')
+      if (end === 'failed') throw new Error('provider down')
+      if (end === 'stopped') { await stopped; throw new Error('interrupted') }
       return chatResult([
         { role: 'user', content: 'edit and commit' },
         { role: 'assistant', content: '', tool_calls: calls.map(([id, name, path]) => ({ id, type: 'function', function: { name, arguments: JSON.stringify({ path }) } })) },
@@ -752,9 +757,17 @@ describe('a turn\'s file changes from the commit it started at (TAL-2637)', () =
         { role: 'assistant', content: 'Done.' },
       ])
     })
-    await runTurn(s, sid, 'edit and commit')
-    const messages = ((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]
-    return { sid, scene: messages.at(-1)?._anchor_activity_scene as Json }
+    const scene = async (): Promise<Json> => (((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]).at(-1)?._anchor_activity_scene as Json
+    if (end !== 'stopped') { await runTurn(s, sid, 'edit and commit'); return { sid, scene: await scene() } }
+    // The Stop lands once the stream has delivered every call, and the scene is read before the Agent unwinds.
+    const streamId = String((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'edit and commit' }))).stream_id)
+    let completed = 0
+    await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'tool_complete' && ++completed === calls.length)
+    expect((await s.get(`/api/chat/cancel?stream_id=${streamId}`)).status).toBe(200)
+    const settled = await scene()
+    release()
+    await s.deps.turns.finished(streamId)
+    return { sid, scene: settled }
   }
 
   it('counts a file the turn committed from the run-start HEAD, and its diff opens from that base', async () => {
@@ -793,7 +806,7 @@ describe('a turn\'s file changes from the commit it started at (TAL-2637)', () =
     }
   })
 
-  it('counts a failed turn\'s files from the live calls its partial snapshot keeps', async () => {
+  it.each(['failed', 'stopped'] as const)('counts a %s turn\'s files from the live calls its partial snapshot keeps', async (end) => {
     const sidecar = new FakeSidecar()
     const s = await bootTestServer({ sidecar, env })
     try {
@@ -802,7 +815,7 @@ describe('a turn\'s file changes from the commit it started at (TAL-2637)', () =
       writeFileSync(join(ws, 'a.txt'), 'one\n')
       git(ws, 'add', '.')
       git(ws, 'commit', '-q', '-m', 'init')
-      const { scene } = await turn(s, sidecar, () => { writeFileSync(join(ws, 'a.txt'), 'one\ntwo\n') }, true)
+      const { scene } = await turn(s, sidecar, () => { writeFileSync(join(ws, 'a.txt'), 'one\ntwo\n') }, end)
       expect(scene.base_revision).toBe(git(ws, 'rev-parse', 'HEAD').trim())
       expect((scene.file_changes as Json[])[0]).toEqual({ path: 'a.txt', action: 'edited', additions: 1, deletions: 0, diffable: true })
     } finally {
