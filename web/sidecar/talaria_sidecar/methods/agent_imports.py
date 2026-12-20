@@ -38,6 +38,9 @@ _OPENBOT_ROWS = 'openbot-rows.json'
 _OPENBOT_TABLES = ('projection_agents', 'projection_agent_memories', 'projection_agent_routines', 'projection_routine_triggers', 'projection_mcp_servers')
 # The identity of a file Talaria composed itself; its stamp comes from its bytes alone.
 _COMPOSED = (0, 0, stat.S_IFREG | 0o600, 0, 0)
+# Reviewed sync.py of Agent Importers before 1.3.2, whose update_sync_manifest computes the source digest itself and
+# takes refresh_digest. Later revisions take the caller's source_digest and drop the digest after item errors.
+_SELF_DIGEST_SYNC = '0b2bf82a6c90406fbf2cd1cac66db95ab523bd9fd2d102ea8f0272d0efd65c19'
 
 
 _NEEDS_NEWER = 'Needs a newer Agent Importers'
@@ -499,6 +502,11 @@ def run(ctx, params):
                         _PREVIEWS[token] = dict(home=str(home), agent=agent, identity=identity, plan=plan, expires=now + 300, export=export)
                         return _result('preview', items=items, stripped=stripped, receipt=token,
                                        can_apply=any(i['status'] == 'imported' for i in items))
+                    # Bot sources are one-off imports, never registered for re-sync.
+                    registers = agent not in _BOT_SOURCES
+                    self_digest = plugin_catalog.reviewed_importer_revisions()[plugin[0]]['sync.py'] == _SELF_DIGEST_SYNC
+                    # As the plugin's CLI does, digest the source before importing it.
+                    digest = sync.compute_source_digest(agent, stage_source) if registers and not self_digest else None
                     del _PREVIEWS[token]
                     unknown = _result('unknown', message='Import outcome is unknown. Check the profile before starting a new preview.')
                     # Fsync the consumed record before any native write. Restart or cancellation cannot replay it.
@@ -506,10 +514,12 @@ def run(ctx, params):
                     try:
                         report = _native(agent, importer, bots, stage_source, stage_target, True)
                         items, stripped = _project(report)
-                        # Bot sources are one-off imports, never registered for re-sync.
-                        if agent not in _BOT_SOURCES:
-                            sync.update_sync_manifest(agent, stage_source, stage_target, False, report,
-                                                      refresh_digest=not any(i['status'] == 'error' for i in items))
+                        if registers:
+                            if self_digest:
+                                sync.update_sync_manifest(agent, stage_source, stage_target, False, report,
+                                                          refresh_digest=not any(i['status'] == 'error' for i in items))
+                            else:
+                                sync.update_sync_manifest(agent, stage_source, stage_target, False, report, source_digest=digest)
                             manifest_path = stage_target / 'import-sync.json'
                             manifest = json.loads(manifest_path.read_text())
                             manifest['agents'][agent]['source'] = str(source)

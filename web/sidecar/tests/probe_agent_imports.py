@@ -18,7 +18,7 @@ home = get_hermes_home().resolve()
 home.mkdir(parents=True)
 plugin = home / 'plugins/agent-importers'
 plugin.parent.mkdir()
-reviewed = json.loads((Path(plugin_catalog.__file__).parents[2] / 'agent_importer.json').read_text())['revisions']
+reviewed = plugin_catalog.reviewed_importer_revisions()
 # Each importer call rereads the in-tree catalog's ~2,400 YAML files. They cannot change during the probe, so it reads
 # them once and serves that list; the probe's own replacements below still win (TAL-2493).
 in_tree, read_catalog = catalog.load_catalog(), catalog.load_catalog
@@ -104,6 +104,26 @@ with patch.object(catalog, 'fetch_live_catalog', side_effect=AssertionError('Imp
         assert next_preview['can_apply'], next_preview
         assert call('apply', receipt=next_preview['receipt'])['status'] == 'applied'
         assert 'Synthetic ' + name + ' instruction.' in (home / 'memories/MEMORY.md').read_text()
+    # A run with item errors stays due for the next sync: Importers 1.3.2 drop the digest, older ones keep the previous one.
+    def codex_sync():
+        return json.loads((home / 'import-sync.json').read_text())['agents']['codex']
+    synced = codex_sync()['digest']
+    (Path.home() / '.codex/AGENTS.md').write_text('- Changed synthetic codex instruction.')
+    native_run = agent_imports._native
+    def failing_item(*args):
+        report = native_run(*args)
+        if args[-1]:
+            report['items'].append({'kind': 'skill', 'status': 'error'})
+            report['summary']['error'] = report['summary'].get('error', 0) + 1
+        return report
+    errored = call('preview', agent='codex')
+    with patch.object(agent_imports, '_native', failing_item):
+        assert call('apply', receipt=errored['receipt'])['status'] == 'partial'
+    assert 'Changed synthetic codex instruction.' in (home / 'memories/MEMORY.md').read_text()
+    if 'source_digest: str' in (plugin / 'sync.py').read_text():
+        assert 'digest' not in codex_sync(), codex_sync()
+    else:
+        assert codex_sync()['digest'] == synced, codex_sync()
     # Grok Bot: a Bot-written export, never a path to a local folder or an MCP command.
     def snapshot(root):
         # Admission's config read leaves the Agent's own last-known-good copy after each config edit.
