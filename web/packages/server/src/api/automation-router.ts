@@ -127,7 +127,11 @@ export const automationRouter = os.router({
       return kanbanCall(ctx, 'kanban.update_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', slug), board_spec: spec })
     })),
     deleteBoard: os.kanban.deleteBoard.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.delete_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', input.slug), delete: truthy(input.delete) }))),
-    dispatch: os.kanban.dispatch.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.dispatch', { profile_home: home(ctx), board: boardOf(input.board), dry_run: truthy(input.dry_run), max: intQuery(input.max, 8, 1, 100) ?? 8 }))),
+    dispatch: os.kanban.dispatch.handler(({ input, context: { ctx } }) => kb(() => {
+      // Only a max the request names: otherwise the profile's kanban.* caps decide (TAL-3233).
+      const max = intQuery(input.max, null, 1, 100)
+      return kanbanCall(ctx, 'kanban.dispatch', { profile_home: home(ctx), board: boardOf(input.board), dry_run: truthy(input.dry_run), ...(max === null ? {} : { max }) })
+    })),
     bulk: os.kanban.bulk.handler(({ input, context: { ctx } }) => kb(() => { const { board, ...bulk } = input; return kanbanCall(ctx, 'kanban.bulk', { profile_home: home(ctx), board: boardOf(board), bulk }) })),
     // TAL-3184: the server signs tasks and comments with the signed-in login; a client-sent name is ignored.
     createTask: os.kanban.createTask.handler(({ input, context: { ctx } }) => kb(async () => { const { board, ...task } = input; return kanbanCall(ctx, 'kanban.create_task', { profile_home: home(ctx), board: boardOf(board), task: { ...task, created_by: signedName(await ensureTrustedAuthSession(ctx)) } }) }) as never),
