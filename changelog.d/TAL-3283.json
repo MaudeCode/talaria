@@ -1,0 +1,1 @@
+{"skip": "App hosted test only; the terminal excerpt transfer test waits for the position controller instead of a fixed sleep."}
