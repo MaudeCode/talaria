@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Choose the image and video generation model in Settings › Tools, with each model's price, clip lengths, and end frame, camera and reference support.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announcement": {
+        "title": "Image and video models",
+        "description": "Pick the model that makes your images and videos, with its price and what it can take.",
+        "icon": "model"
+      }
+    }
+  ]
+}

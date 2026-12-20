@@ -1,5 +1,6 @@
 import { McpCostPatchSchema } from '../mcp-cost-policy.js'
 import { McpToolsFilterSchema } from '../mcp-package.js'
+import { MediaModelSetSchema, MediaModelsQuerySchema, MediaModelsSchema } from '../media-models.js'
 import { MeshyCardQuerySchema, MeshyCardSchema, MeshyDetailsQuerySchema, MeshyDetailsSchema, MeshyOverviewSchema, MeshySaveImagesInputSchema, MeshySaveInputSchema, MeshySaveResultSchema, MeshyTaskQuerySchema, MeshyTaskResultSchema } from '../meshy.js'
 import { oc, type OpenAPI } from '@orpc/contract'
 import { AgentBackupCreateSchema, AgentBackupIdSchema, AgentBackupStatusSchema, AgentRestoreConfirmSchema, AgentRestoreStatusSchema } from '../agent-backup.js'
@@ -249,6 +250,12 @@ export const toolsContract = {
       .input(z.object({ api_key: z.string().max(512).nullable() })).output(SpeechVoiceSchema),
     voices: oc.route({ method: 'GET', path: '/api/speech/voices', tags, summary: 'TAL-2854: one page of ElevenLabs voices (`account` or the public `library`) through the Agent. 409 `voice_search_unconfigured` unless ElevenLabs speaks with a key, `voice_search_unavailable` on an Agent without voice search; 502 when ElevenLabs refuses.' })
       .input(SpeechVoicesQuerySchema).output(SpeechVoicesSchema),
+  },
+  /** TAL-3243: the image and video generation model of the active profile. */
+  mediaModels: {
+    list: oc.route({ method: 'GET', path: '/api/media-models', tags, summary: 'TAL-3243: the active image and video generation providers\' models (name, price, clip lengths, end frame, camera and reference support) and the one each generates with. `q` and `takes` narrow each kind\'s `models`. A kind is null when the profile has no active provider for it.' }).input(MediaModelsQuerySchema).output(MediaModelsSchema),
+    set: oc.route({ method: 'POST', path: '/api/media-models', tags, summary: 'TAL-3243: Owner only. Generate `kind` with `model` (`image_gen.model` / `video_gen.model` in the active profile\'s config). 400 for a model the provider does not list; 409 (`media_provider_unavailable`) when no provider of that kind is active, or (`profile_changed`) when `profile` is no longer the active profile.', spec: profileChangedSpec })
+      .input(MediaModelSetSchema).output(MediaModelsSchema),
   },
   transcribeWarm: oc.route({ method: 'POST', path: '/api/transcribe/warm', tags, summary: 'Start loading the profile\'s speech-to-text engine in the background and answer at once (TAL-916). Send when a recording starts and the capability has warm_supported.' }).output(z.object({ ok: z.literal(true) })),
   /** TAL-1514: the reviewed native Meshy plugin, for the active profile. Nothing here generates or spends credits. */

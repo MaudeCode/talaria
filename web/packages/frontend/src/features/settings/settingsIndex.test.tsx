@@ -6,9 +6,12 @@ import { QueryClientProvider } from '@tanstack/react-query'
 // Every endpoint stays pending unless a section needs its answer to show every static row.
 vi.mock(import('../../api/endpoints'), async (importOriginal) => {
   const { contractOutput, pendingEndpoints } = await import('../../test/responses')
+  const mediaModels = (await import('../../../../../../contracts/fixtures/media-models.json')).default
   return {
     ...pendingEndpoints(await importOriginal()),
     fetchModels: vi.fn(() => Promise.resolve(contractOutput('models.list', { groups: [] }))),
+    // TAL-3243: the generation model rows show only with an active provider.
+    fetchMediaModels: vi.fn(() => Promise.resolve(contractOutput('mediaModels.list', mediaModels.fal.view as never))),
     fetchAuxiliaryModels: vi.fn(() => Promise.resolve(contractOutput('models.auxiliary', { main: { model: 'gpt-6-astra', provider: 'openai-codex', supported_speed_tiers: [{ id: 'standard', service_tier: 'default' }] }, tasks: [] }))),
     fetchReasoning: vi.fn(() => Promise.resolve(contractOutput('reasoning.get', { show_reasoning: true, reasoning_effort: '', effort_options: ['low'], supports_reasoning_effort: true, supports_thinking_toggle: true }))),
     fetchConnectorsAvailable: vi.fn(() => Promise.resolve(contractOutput('connectors.available', { available: false }))),
@@ -58,6 +61,7 @@ const renderedRows = (page: HTMLElement, tab: string | undefined) => {
     ...[...page.querySelectorAll<HTMLLabelElement>('[data-group] label[for]')].map((label) => page.ownerDocument.getElementById(label.htmlFor)),
     ...page.querySelectorAll<HTMLElement>('[data-group] [id][aria-label]:is([role="group"], [role="radiogroup"], [role="combobox"], [role="switch"], input, select, textarea, button[aria-pressed])'),
     ...page.querySelectorAll<HTMLElement>('[data-group] [data-setting-headline] [id]'),
+    ...page.querySelectorAll<HTMLElement>('[data-group] [data-setting-link][id]'),
   ]
   return [...new Set(rows.filter((row): row is HTMLElement => !!row && !!row.closest('[role="tabpanel"]') === !!tab).map((row) => row.id))]
 }

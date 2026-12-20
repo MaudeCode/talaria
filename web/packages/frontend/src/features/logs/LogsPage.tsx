@@ -1,17 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowDownToLine, Copy, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowDownToLine, Copy, RefreshCw } from 'lucide-react'
 import { LogLevelFilterSchema, type LogEntry, type LogLevel } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { LOG_TAILS, type LogsSearch } from '../../schemas/url'
 import { HubPage } from '../../shell/AppShell'
-import { FilterMenu, FilterRadioItem } from '../../shell/FilterMenu'
+import { FilterChips, FilterMenu, FilterRadioItem, FilterSearch } from '../../shell/FilterMenu'
 import { IconButton } from '../../ui/Button'
-import { Switch, TextInput } from '../../ui/Field'
-import { MenuGroupLabel, MenuRadioGroup, MenuSeparator, RowContextMenu } from '../../ui/Menu'
+import { Switch } from '../../ui/Field'
+import { MenuGroupLabel, MenuRadioGroup, MenuSeparator } from '../../ui/Menu'
 import { cn } from '../../ui/cn'
 import { copyWithToast } from '../../lib/clipboard'
 import { useDebounced } from '../../lib/useDebounced'
@@ -115,16 +115,13 @@ export function LogsPage() {
       <FilterMenu label={m.logs_filters()} filtered={activeFilters.length > 0} search={searchInput} onOpenChange={(open) => {
         lastEdit.current = null
         setFiltersOpen(open)
-      }} header={<div className="relative w-56 max-w-full px-1 pt-1 pb-2">
-        <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-4 top-4 text-muted" />
-        <TextInput ref={searchInput} type="search" value={query} retainDraft placeholder={m.logs_search()} aria-label={m.logs_search()} autoComplete="off" className="ps-8" onChange={(event) => {
-          const value = event.target.value
-          // One Back step returns to the query before this edit, even after typing several characters.
-          const replace = lastEdit.current === query
-          lastEdit.current = value
-          return setFilters({ query: value || undefined }, replace)
-        }} />
-      </div>}>
+      }} header={<FilterSearch ref={searchInput} label={m.logs_search()} value={query} retainDraft onChange={(event) => {
+        const value = event.target.value
+        // One Back step returns to the query before this edit, even after typing several characters.
+        const replace = lastEdit.current === query
+        lastEdit.current = value
+        return setFilters({ query: value || undefined }, replace)
+      }} />}>
         {files.length > 0 && <>
           <MenuRadioGroup value={file} onValueChange={(value: string) => { void setFilters({ file: value === DEFAULT_FILE ? undefined : value }) }}>
             <MenuGroupLabel>{m.logs_file_label()}</MenuGroupLabel>
@@ -147,15 +144,7 @@ export function LogsPage() {
       <IconButton variant="ghost" label={m.copy()} disabled={shown.length === 0} onClick={() => { copyWithToast(shown.join('\n')) }}><Copy size={16} aria-hidden="true" /></IconButton>
     </>}>
       <div className={SETTINGS_PAGE}>
-        {activeFilters.length > 0 && <ul aria-label={m.logs_filters()} className="flex flex-wrap gap-2">
-          {activeFilters.map(({ key, label }) => {
-            const clear = { label: m.logs_clear_filter({ value: label }), run: () => { void setFilters({ [key]: undefined }) }, icon: X }
-            return <RowContextMenu key={key} label={label} actions={[clear]} trigger={<li className="flex min-w-0 max-w-full items-center rounded-md border border-border ps-2.5 text-xs text-text">
-              <span className="max-w-48 truncate" title={label}>{label}</span>
-              <IconButton variant="ghost" label={clear.label} className="size-6 [&_svg]:size-3" onClick={clear.run}><X aria-hidden="true" /></IconButton>
-            </li>} />
-          })}
-        </ul>}
+        <FilterChips label={m.logs_filters()} chips={activeFilters.map(({ key, label }) => ({ key, label, clear: () => { void setFilters({ [key]: undefined }) } }))} />
         {logs.isPending && <LoadingState compact />}
         {logs.isLoadingError && <ErrorState error={logs.error} onRetry={refresh} />}
         {data && missing && <EmptyState compact>{data.hint || m.logs_empty()}</EmptyState>}

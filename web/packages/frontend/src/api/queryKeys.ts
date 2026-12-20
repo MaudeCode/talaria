@@ -31,6 +31,9 @@ export const keys = {
     all: ['env-keys'] as const,
     list: (profile: string | undefined, q = '') => ['env-keys', profile ?? '', q] as const,
   },
+  /** TAL-3243: the profile's image and video generation models. */
+  mediaModels: ['media-models'] as const,
+  mediaModelsFound: (query: object) => ['media-models', query] as const,
   /** TAL-2854: the profile's speaking voice, and one ElevenLabs voice search per source and filters. */
   speechVoice: ['speech', 'voice'] as const,
   speechVoices: (query: object) => ['speech', 'voices', query] as const,

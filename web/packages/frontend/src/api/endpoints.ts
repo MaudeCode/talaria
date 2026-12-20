@@ -1,4 +1,4 @@
-import type { AgentUpdateChannel, DelegationWrite, FeedbackSubmitSchema, LoginDestinationSchema } from '@maudecode/talaria-web-contracts'
+import type { AgentUpdateChannel, DelegationWrite, MediaModelSet, MediaModelsQuery, FeedbackSubmitSchema, LoginDestinationSchema } from '@maudecode/talaria-web-contracts'
 /**
  * Endpoint functions, one per route the application uses, all typed by the
  * contract package through the oRPC client (`orpc.ts`). Byte streams
@@ -223,6 +223,9 @@ export const leaseScreen = (input: { view_id: string; action: 'acquire' | 'relea
 export const fetchScreenView = (input: { view_id: string }) => orpc().screen.view(input)
 // TAL-906: what read-aloud speaks for a message, prepared by the server.
 export const prepareSpeech = (text: string) => orpc().speech.prepare({ text })
+/** TAL-3243: the active profile's image and video generation models. */
+export const fetchMediaModels = (query: MediaModelsQuery = {}) => orpc().mediaModels.list(query)
+export const setMediaModel = (input: MediaModelSet) => orpc().mediaModels.set(input)
 // TAL-2854: the profile's speaking voice in Settings › Speech.
 export const fetchSpeechVoice = () => orpc().speech.voice()
 export const setSpeechVoice = (input: SpeechVoiceSet) => orpc().speech.setVoice(input)

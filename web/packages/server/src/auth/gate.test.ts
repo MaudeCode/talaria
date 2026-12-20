@@ -36,6 +36,8 @@ const ROUTES: { method: string; path: string; owner: boolean }[] = [
   { method: 'POST', path: '/api/speech/voice/key', owner: true },
   { method: 'POST', path: '/api/speech/voice', owner: true },
   { method: 'GET', path: '/api/speech/voice', owner: false },
+  { method: 'POST', path: '/api/media-models', owner: true },
+  { method: 'GET', path: '/api/media-models', owner: false },
   { method: 'POST', path: '/api/kanban/dispatch', owner: true },
   // TAL-2661: the Agent-home archive holds every profile.
   ...['GET', 'POST'].map((method) => ({ method, path: '/api/agent-backup', owner: true })),

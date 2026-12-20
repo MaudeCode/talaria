@@ -112,6 +112,13 @@
         ""
       ]
     },
+    "tests/test_media_models_compatibility.py::test_fal_catalogs_and_configured_models_come_from_the_agents_providers": {
+      "layer": "compatibility",
+      "reason": "TAL-3243 reads the installed Agent's image and video provider registries, FAL list_models() rows and default models under the profile's secret scope. Fakes cannot prove each supported release still registers FAL from its plugins, honours a profile .env key and lists the capability fields the shared fixture names. No provider is called.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_tts_compatibility.py::test_read_aloud_normalizes_text_before_agent_startup": {
       "layer": "compatibility",
       "reason": "The installed Agent's spoken normalizer must work in a fresh interpreter before Agent startup activates legacy speech imports.",

@@ -25,6 +25,7 @@ import { skillListing } from '../tools/skills.js'
 import { canonicalExecCommand, classifyCommand, COMMAND_REGISTRY_UNAVAILABLE, commandCatalog, commandToken, SESSION_EXEC_COMMANDS, suggestCommands } from '../tools/commands.js'
 import { spokenText } from './tools-raw.js'
 import { searchSpeechVoices, setSpeechKey, setSpeechVoice, speechVoice } from '../tools/speech-voice.js'
+import { mediaModels, setMediaModel } from '../tools/media-models.js'
 import { agentHealth, applyDashboardConfig, dashboardConfig, dashboardStatus, forgetGatewayProbes, gatewayStatus, logCatalog, parseDashboardConfig, readLogTail, remoteGatewayBaseUrl, systemHealth } from '../tools/health.js'
 import { EXTERNALLY_MANAGED } from '../tools/gateway-lifecycle.js'
 import { assertAgentRestoreScope } from '../tools/agent-restore.js'
@@ -1186,6 +1187,10 @@ export const toolsRouter = os.router({
     setVoice: os.speech.setVoice.handler(({ input, context: { ctx } }) => setSpeechVoice(ctx, input)),
     setKey: os.speech.setKey.handler(({ input, context: { ctx } }) => setSpeechKey(ctx, input.api_key)),
     voices: os.speech.voices.handler(({ input, context: { ctx } }) => searchSpeechVoices(ctx, input)),
+  },
+  mediaModels: {
+    list: os.mediaModels.list.handler(({ input, context: { ctx } }) => mediaModels(ctx, input)),
+    set: os.mediaModels.set.handler(({ input, context: { ctx } }) => { activeHome(ctx, input.profile); return setMediaModel(ctx, input) }),
   },
   transcribeWarm: os.transcribeWarm.handler(({ context: { ctx } }) => {
     const sidecar = ctx.deps.sidecar()

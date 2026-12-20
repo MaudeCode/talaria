@@ -172,7 +172,8 @@ handler runs when `isOperatorOnly(method, path)` is true:
   `/api/groups/`, `/api/screen/`, `/api/agent-backup/`).
 - Every method but GET and HEAD on `OPERATOR_ONLY_WRITES`
   (`/api/mcp/servers`, `/api/mcp/servers/{name}`, `/api/providers`,
-  `/api/env-keys`, `/api/speech/voice`, `/api/speech/voice/key`).
+  `/api/env-keys`, `/api/speech/voice`, `/api/speech/voice/key`,
+  `/api/media-models`).
 - `POST /api/env-keys/delete` is in `OPERATOR_ONLY_PATHS`. `GET /api/env-keys`
   is scoped to the caller's active profile (read-only capability flags for
   non-owners; cross-profile selection is refused to non-owners, profile-bound

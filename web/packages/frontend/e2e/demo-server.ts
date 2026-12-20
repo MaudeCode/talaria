@@ -87,6 +87,9 @@ async function seed(server: Awaited<ReturnType<typeof discussionServer>>['server
   // TAL-2655: a fallback chain with a ready route, an unknown provider, a provider that left core and a missing key.
   const fallback = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../contracts/fixtures/fallback-check.json'), 'utf8'))
   sidecar.respond('providers.fallback_check', () => fallback.mixed.sidecar)
+  // TAL-3243: FAL's image and video catalogs, as Agent v1.0.5 lists them.
+  const mediaModels = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../contracts/fixtures/media-models.json'), 'utf8'))
+  sidecar.respond('plugins.media_models', () => mediaModels.fal.sidecar)
   // TAL-2132: a stock Agent's plugins (v0.23.1's 62, by key) and two the profile installed, one with an update waiting.
   sidecar.respond('plugins.list', () => ({ plugins: DEMO_PLUGINS, supported_hooks: [] }))
   sidecar.respond('plugins.settings', () => ({ supported: true, plugins: [{ key: 'meshy', fields: [{ key: 'quality', type: 'enum', label: 'Quality', description: '', required: false, choices: ['draft', 'final'], value: 'draft' }] }, { key: 'image_gen/fal', fields: [{ key: 'model', type: 'string', label: 'Model', description: '', required: false, value: 'flux-2-pro' }] }] }))
