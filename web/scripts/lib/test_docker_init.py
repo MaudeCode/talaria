@@ -314,6 +314,38 @@ class MissingUv(unittest.TestCase):
         self.assertIn("uv is missing from this image, so the image is damaged. Pull the image again.", output)
 
 
+class AgentExtras(unittest.TestCase):
+    """The Agent venv's extras: every one but the opt-in ones from v1.0.7's lock, else [all] (TAL-3267)."""
+
+    def install(self, help_text):
+        block = re.search(r"^\s*if grep -qF -- 'for --all-extras' .*?^\s*fi$", SCRIPT.read_text(), re.M | re.S)
+        self.assertIsNotNone(block, "docker_init.bash no longer chooses the Agent venv's extras")
+        with tempfile.TemporaryDirectory(prefix="talaria-docker-init-extras-") as temporary:
+            root = Path(temporary)
+            (root / "agent/pm").mkdir(parents=True)
+            (root / "agent/pm/build_env.py").write_text(f'parser.add_argument("--record-selection", help="{help_text}")\n')
+            (root / "agent/pyproject.toml").write_text('[tool.hermes]\nopt-in-extras = ["kittentts", "rl"]\n')
+            (root / "bin").mkdir()
+            (root / "bin/uv").write_text(f'#!/bin/sh\necho "$PWD $UV_PROJECT_ENVIRONMENT uv $*" >> "{root}/calls"\n')
+            (root / "bin/uv").chmod(0o755)
+            script = f"{entrypoint_code()}\n_stage_src={root / 'agent'}\n_agent_python=3.14\n{block.group(0)}\n"
+            result = subprocess.run(["bash", "-c", script], env={"PATH": f"{root / 'bin'}:{os.environ['PATH']}"},
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return (root / "calls").read_text().replace(str(root), "ROOT").splitlines()
+
+    def test_agent_builder_with_all_extras_selection_gets_every_extra_but_opt_in(self):
+        self.assertEqual(self.install("every non-opt-in extra for --all-extras"), [
+            "ROOT/agent ROOT/agent/venv uv sync --frozen --all-packages --all-extras --no-extra kittentts"
+            " --no-extra rl --python 3.14 --no-python-downloads",
+        ])
+
+    def test_older_agent_keeps_the_all_extra(self):
+        calls = self.install("record the --extra list")
+        self.assertEqual(calls[0], "ROOT/agent  uv venv venv --python 3.14 --no-python-downloads")
+        self.assertRegex(calls[1], r" uv pip install .* -e ROOT/agent\[all\]$")
+
+
 class SpoofedPyPI(socketserver.ThreadingTCPServer):
     """An HTTPS proxy that answers every CONNECT as pypi.org with a certificate from a test-owned CA."""
 

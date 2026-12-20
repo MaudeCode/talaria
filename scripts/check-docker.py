@@ -302,9 +302,12 @@ def smoke(variant, image, agent_image=None):
             with urllib.request.urlopen(f"http://{address}/health", timeout=10) as response:
                 assert json.load(response)["status"] == "ok"
             if variant in ("two-container", "three-container"):
+                # The pinned Agent's venv carries every non-opt-in extra; lazy installs are off, so one missing
+                # here could never load (TAL-3267). Older supported Agents keep the [all] install.
+                extras = "" if agent_image else "; import anthropic, firecrawl, edge_tts, fal_client"
                 subprocess.run([*compose, "exec", "-T", "--user", "hermeswebui", "hermes-webui",
                                 "/app/hermes-agent-src/venv/bin/python", "-c",
-                                "from run_agent import AIAgent"], env=env, check=True, timeout=60)
+                                "from run_agent import AIAgent" + extras], env=env, check=True, timeout=60)
                 subprocess.run([*compose, "exec", "-T", "--user", "hermeswebui", "hermes-webui",
                                 "/app/hermes-agent-src/venv/bin/python", "-"],
                                input=(ROOT / "web/scripts/lib/docker_chat_smoke.py").read_text(),

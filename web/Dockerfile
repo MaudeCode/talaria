@@ -70,6 +70,15 @@ RUN apt-get update -y --fix-missing --no-install-recommends \
     xz-utils \
     python3 \
     python3-venv \
+    # The Agent venv's extras, as the official Agent image installs them (TAL-3267): [matrix-e2ee]'s python-olm
+    # builds from source with this toolchain and libolm, and [audio-io]'s sounddevice loads libportaudio2.
+    gcc \
+    g++ \
+    make \
+    cmake \
+    libffi-dev \
+    libolm-dev \
+    libportaudio2 \
     && apt-get upgrade -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
