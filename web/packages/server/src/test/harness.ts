@@ -74,6 +74,12 @@ export interface BootOptions {
   deps?: (deps: AppDeps) => void
   sidecar?: SidecarLike | null
   gatewayPollMs?: number
+  /**
+   * TAL-3278: keep the server's plugin watch. It polls every profile home on a real 30 s clock and recycles the sidecar
+   * when they drift, so in a suite sharing one server it fires in whichever test is running and leaves the fake sidecar
+   * restarting for every test after it. Only a test of the watch itself keeps it.
+   */
+  pluginWatch?: boolean
   /** Install the SIGTERM/SIGINT/SIGHUP shutdown handlers (tests stub `process.exit` and remove them). */
   signals?: boolean
   /** TAL-1628: the local-run drain budget `close` uses; a drain test passes its own. */
@@ -123,6 +129,7 @@ export async function bootTestServer(opts: BootOptions = {}): Promise<TestServer
   }
   const postgresSchema = env.TALARIA_STORAGE === 'postgres' ? usePostgres(env) : null
   const deps = await createDeps({ ...(opts.storage ? { storage: opts.storage } : {}), env, webRoot: WEB_ROOT, log: (line) => logs.push(line), version: 'web-v0.0.0-test', ...(opts.now ? { now: opts.now } : {}), ...(opts.home ? { home: opts.home } : {}), ...(opts.sidecar !== undefined ? { sidecar: opts.sidecar } : {}), ...(opts.gatewayPollMs !== undefined ? { gatewayPollMs: opts.gatewayPollMs } : {}) })
+  if (!opts.pluginWatch) { deps.pluginWatch?.stop(); deps.pluginWatch = null }
   opts.deps?.(deps)
   const running = await startServer(createApp(deps), deps.config, { log: (line) => logs.push(line), signals: opts.signals ?? false, drain: opts.drain ?? TEST_DRAIN })
   const base = `http://127.0.0.1:${running.port}`
