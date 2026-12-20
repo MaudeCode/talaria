@@ -32,6 +32,40 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertEqual(authManager.state, .unconfigured, "The stale answer added a server")
     }
 
+    /// Closing the sheet cancels Continue: a probe answered afterwards neither adds the server nor shows an error.
+    @MainActor
+    func testACancelledSubmitStopsAfterItsProbe() async {
+        let client = DeferredOnboardingAuthClient()
+        let authManager = makeAuthManager(staleClient: client, currentClient: client)
+        let viewModel = AddServerViewModel(serverURLString: "https://current.example.test")
+
+        let submit = Task { await viewModel.submit(authManager: authManager) }
+        await client.waitUntilStarted()
+        submit.cancel()
+        await client.complete(with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false)))
+
+        let added = await submit.value
+        XCTAssertNil(added)
+        XCTAssertEqual(authManager.state, .unconfigured, "The cancelled submit added the server")
+        XCTAssertFalse(viewModel.isWorking)
+    }
+
+    /// A probe cancelled in flight shows no error: the sheet that asked is gone.
+    @MainActor
+    func testACancelledProbeShowsNoError() async {
+        let client = DeferredOnboardingAuthClient()
+        let authManager = makeAuthManager(staleClient: client, currentClient: client)
+        let viewModel = AddServerViewModel(serverURLString: "https://current.example.test")
+
+        let submit = Task { await viewModel.submit(authManager: authManager) }
+        await client.waitUntilStarted()
+        submit.cancel()
+        await client.complete(with: .failure(URLError(.cancelled)))
+
+        _ = await submit.value
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
     @MainActor
     func testEditingTheAddressOrHeadersClearsTheProbe() {
         let viewModel = AddServerViewModel(serverURLString: "https://server.example.test")
@@ -225,13 +259,16 @@ private actor DeferredOnboardingAuthClient: AuthAPIClient {
     private var responseContinuation: CheckedContinuation<AuthStatusResponse, Error>?
     private var startContinuation: CheckedContinuation<Void, Never>?
     private var didStart = false
+    private var answer: Result<AuthStatusResponse, Error>?
 
     func health() async throws -> HealthResponse {
         HealthResponse(status: "ok", sessions: nil, activeStreams: nil, uptimeSeconds: nil)
     }
 
+    /// Held until `complete(with:)`; later calls get the same answer at once.
     func authStatus() async throws -> AuthStatusResponse {
-        try await withCheckedThrowingContinuation { continuation in
+        if let answer { return try answer.get() }
+        return try await withCheckedThrowingContinuation { continuation in
             responseContinuation = continuation
             didStart = true
             startContinuation?.resume()
@@ -253,6 +290,7 @@ private actor DeferredOnboardingAuthClient: AuthAPIClient {
     }
 
     func complete(with result: Result<AuthStatusResponse, Error>) {
+        answer = result
         responseContinuation?.resume(with: result)
         responseContinuation = nil
     }

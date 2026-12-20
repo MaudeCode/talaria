@@ -97,7 +97,8 @@ public final class AddServerViewModel {
         defer { if revision == probeRevision { isWorking = false } }
         do {
             let probe = try await authManager.probeServer(serverURLString: serverURLString, customHeaders: customHeaders)
-            guard revision == probeRevision else { return false }
+            // A closed sheet cancels Continue: its answer must not go on to add the server.
+            guard revision == probeRevision, !Task.isCancelled else { return false }
             if let message = AuthManager.unsupportedSignInMessage(for: probe.status) {
                 errorMessage = message
                 return false
@@ -106,7 +107,7 @@ public final class AddServerViewModel {
             authStatus = probe.status
             return true
         } catch {
-            guard revision == probeRevision else { return false }
+            guard revision == probeRevision, !APIError.isCancellation(error) else { return false }
             errorMessage = error.localizedDescription
             return false
         }

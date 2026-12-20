@@ -13,6 +13,7 @@ struct AddServerView: View {
     @State private var initials = ""
     @State private var colorHex = HeaderLogoColor.defaultHex
     @State private var isPresentingRestore = false
+    @State private var reads = ScreenReads()
 
     /// `prefill` is an add-server link's server (TAL-2623); the view still adds nothing until it is submitted. Its
     /// `failure`, why a build's preloaded server did not sign in (TAL-2867), shows until Continue retries.
@@ -108,6 +109,7 @@ struct AddServerView: View {
             .sheetActions(confirm: "Continue", isEnabled: model.canSubmit, confirmIdentifier: "add-server-continue",
                           onCancel: { dismiss() }, onConfirm: submit)
         }
+        .ownsReads(reads)
         .accessibilityIdentifier("add-server-sheet")
         .adaptiveFormPresentation()
         .sheet(isPresented: $isPresentingRestore) {
@@ -138,8 +140,9 @@ struct AddServerView: View {
         }
     }
 
+    /// Continue's probe is a read of this sheet: closing the sheet cancels it before it can add the server.
     private func submit() {
-        Task {
+        reads.start {
             if let url = await model.submit(authManager: authManager) { finishAdding(url) }
         }
     }
