@@ -1000,15 +1000,27 @@ def _discover_mcp_tools(run: _Run) -> threading.Event | None:
 # Serializes every hook change the sidecar makes, so two turns or a turn and a profile deletion never interleave a
 # drop with a registration.
 _HOOKS_LOCK = threading.Lock()
-_HOOK_CALLBACK_PREFIXES = {"agent.shell_hooks": "shell_hook[", "agent.outbound_webhooks": "outbound_webhook["}
+_HOOK_CALLBACK_PREFIXES = {"agent.shell_hooks.registry": "shell_hook[", "agent.outbound_webhooks": "outbound_webhook[",
+                           "agent.shell_hooks": "shell_hook["}  # agent-shim: shell-hooks-flat-module
+
+
+def _shell_hook_registry():
+    """The Agent module holding the shell-hook registry, its lock and ``_forget_home_registrations``: the
+    ``agent.shell_hooks.registry`` submodule since Agent v1.0.8, ``agent.shell_hooks`` itself before."""
+    try:
+        from agent.shell_hooks import registry
+    except ImportError:  # v1.0.7 and older: a flat module  # agent-shim: shell-hooks-flat-module
+        from agent import shell_hooks as registry
+    return registry
 
 
 def _drop_home_callbacks(*modules) -> None:
-    """Forget this home's registrations in each Agent hook module and remove their callbacks from the home's plugin
-    manager; the Agent has no teardown for either registry. Runs under the call's ``scoped_home`` and ``_HOOKS_LOCK``."""
-    from agent import shell_hooks
+    """Forget this home's registrations in each Agent hook registry module (``_shell_hook_registry()``,
+    ``agent.outbound_webhooks``) and remove their callbacks from the home's plugin manager; the Agent has no teardown
+    for either registry. Runs under the call's ``scoped_home`` and ``_HOOKS_LOCK``."""
     from hermes_cli.plugins import get_plugin_manager
 
+    shell_hooks = _shell_hook_registry()
     prefixes = tuple(_HOOK_CALLBACK_PREFIXES[module.__name__] for module in modules)
     for module in modules:
         shell_hooks._forget_home_registrations(module._registered, module._registered_lock)
@@ -1043,11 +1055,11 @@ def forget_profile_hooks(home: Path) -> None:
     plugin manager by path, so a profile recreated at that path would otherwise fire hooks its new config and allowlist
     never approved. Raises rather than let the profile go with its hooks still wired."""
     try:
-        from agent import outbound_webhooks, shell_hooks
+        from agent import outbound_webhooks
     except ImportError:  # no Agent, so no hook was ever registered
         return
     with _HOOKS_LOCK, scoped_home(home):
-        _drop_home_callbacks(shell_hooks, outbound_webhooks)
+        _drop_home_callbacks(_shell_hook_registry(), outbound_webhooks)
 
 
 @contextlib.contextmanager

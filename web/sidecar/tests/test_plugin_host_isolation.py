@@ -78,11 +78,14 @@ def test_isolation_survey_reports_each_profiles_mode_and_installed_plugins_witho
         profile.mkdir(parents=True)
     _seed(home, "probe-root", "in_process")
     _seed(work, "probe-work", "host")
-    # A manifest-less category provider and an installed-but-disabled plugin still count as installed.
+    # A manifest-less category provider, an installed-but-disabled plugin and one whose manifest does not parse still
+    # count as installed.  # agent-shim: plugin-scan-broken-manifests
     (work / "plugins" / "model-providers" / "probe-provider").mkdir(parents=True)
     (work / "plugins" / "model-providers" / "probe-provider" / "plugin.yaml").write_text("name: probe-provider\nkind: model-provider\n")
     (work / "plugins" / "probe-off").mkdir()
     (work / "plugins" / "probe-off" / "plugin.yaml").write_text("name: probe-off\n")
+    (work / "plugins" / "probe-broken").mkdir()
+    (work / "plugins" / "probe-broken" / "plugin.yaml").write_text("name: [probe-broken\n")
     (empty / "config.yaml").write_text("plugins:\n  isolation: bogus\n")
     sidecar = SidecarProcess(home)
     try:
@@ -91,7 +94,7 @@ def test_isolation_survey_reports_each_profiles_mode_and_installed_plugins_witho
         assert result["profiles"] == [
             {"name": "default", "isolation": "in_process", "third_party_plugins": 1},
             {"name": "empty", "isolation": "in_process", "third_party_plugins": 0},
-            {"name": "work", "isolation": "host", "third_party_plugins": 3},
+            {"name": "work", "isolation": "host", "third_party_plugins": 4},
         ]
         # Surveying loads no named profile's plugins (the launch profile's load at sidecar start).
         assert not any("probe-work" in line and "Loading plugin" in line for line in sidecar.stderr_lines)

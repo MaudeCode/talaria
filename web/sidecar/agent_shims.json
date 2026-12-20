@@ -36,6 +36,22 @@
       "tests": [
         "web/sidecar/tests/test_gateway_sessions.py"
       ]
+    },
+    {
+      "id": "plugin-scan-broken-manifests",
+      "lastRequired": "1.0.7",
+      "summary": "Agent v1.0.7 and older take no broken/errors arguments in hermes_cli.plugins_cmd._scan_level and count a plugin whose manifest does not parse in seen; plugins.isolation passes them only when the signature has them.",
+      "tests": [
+        "web/sidecar/tests/test_plugin_host_isolation.py"
+      ]
+    },
+    {
+      "id": "shell-hooks-flat-module",
+      "lastRequired": "1.0.7",
+      "summary": "Agent v1.0.7 and older keep the shell-hook registry, its lock and _forget_home_registrations in the flat agent.shell_hooks module; v1.0.8 moves them to agent.shell_hooks.registry.",
+      "tests": [
+        "web/sidecar/tests/test_chat_shell_hooks.py"
+      ]
     }
   ]
 }

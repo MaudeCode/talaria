@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talaria Web works with Hermes Agent 1.0.8: deleting a profile succeeds, outbound webhooks fire in Web chats, and Settings counts each profile's installed plugins, including one whose manifest does not parse.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}
