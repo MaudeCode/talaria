@@ -21,7 +21,7 @@ import type { DraftStore } from './drafts.js'
 import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, buildSidebarGroups, effectiveListSourceMode, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
-import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, normalizeAnchorSceneMessageRef, readAnchorSceneRows, storeAnchorScene, withTurnIds } from './anchor.js'
+import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, normalizeAnchorSceneMessageRef, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
 import { activeSubmissionId, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
 import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
@@ -1254,7 +1254,7 @@ export class SessionService {
   }
 
   /** Existing projections, once per complete turn range, in absolute transcript coordinates. */
-  private async deriveRange(s: Session, rows: Message[], baseIndex: number, initialTurn: string, journaled: boolean, refs: Pick<Map<string, number>, 'get'>, calls: unknown[], reviewRows: (turnId: string) => Message[]): Promise<Message[]> {
+  private async deriveRange(s: Session, rows: Message[], baseIndex: number, initialTurn: TurnCursor, journaled: boolean, refs: Pick<Map<string, number>, 'get'>, calls: unknown[], reviewRows: (turnId: string) => Message[]): Promise<Message[]> {
     return (await this.backgroundLinked(s, hydrateAnchorActivityScenes(withToolCallOutcomes((await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(withAttachmentObjects(rows), baseIndex, initialTurn), s), reviewRows)), calls, s.active_stream_id, baseIndex), s.anchor_activity_scenes, { activeTurnId: s.active_stream_id, ...(await this.sceneDisplay(s.profile)), runningScene: !journaled, clipToolResults: true, baseIndex, refCounts: refs }))) as Message[]
   }
 
@@ -1313,7 +1313,7 @@ export class SessionService {
       let tail = [...s.messages.slice(prefixEnd), ...appended]
       if (pending) tail = withPendingUserTurn(tail, { ...pending, localCount: s.messages.length - prefixEnd })
       if (journaled) tail = withoutRunningTurnOutput(tail, { ...journaled, localCount: s.messages.length - prefixEnd })
-      const tailIndex = new SessionPrefixIndex(tail, index.revision, index.generation, { toolCalls: index.toolCalls(prefixEnd, tail.length), baseIndex: prefixEnd, initialTurn: prefixEnd ? index.turnId(prefixEnd - 1) : 'legacy:start', timestampFloor: index.summary(prefixEnd).maxTimestamp, todoFloor: index.summary(prefixEnd).maxTodoTimestamp, parent: { index, end: prefixEnd } })
+      const tailIndex = new SessionPrefixIndex(tail, index.revision, index.generation, { toolCalls: index.toolCalls(prefixEnd, tail.length), baseIndex: prefixEnd, initialTurn: prefixEnd ? index.turnCursor(prefixEnd - 1) : TURN_START, timestampFloor: index.summary(prefixEnd).maxTimestamp, todoFloor: index.summary(prefixEnd).maxTodoTimestamp, parent: { index, end: prefixEnd } })
       const enoughContext = !streaming && (context.enough || sanitizeMessagesForApi(context.marker ? context.local : mergeSessionMessagesAppendOnly(context.local, stateRows!, { ...truncationOpts(s), stateDbSeenId: effectiveSeenId, stateDbGeneration: index.generation }).filter((m) => !s.active_stream_id || m._turn_id !== s.active_stream_id), { maxMessages: 4 }).length >= 4)
       const owners = new Map<string, Map<string, StateDbSessionSource>>()
       const sources: SessionService['stateDbSources'] = async (ids, profile) => {
@@ -1333,6 +1333,7 @@ export class SessionService {
     const end = before === null ? total : Math.max(0, Math.min(before, total))
     const readRange = (start: number, stop: number) => start >= prefixEnd ? tail.slice(start - prefixEnd, stop - prefixEnd) : [...s.messages.slice(start, Math.min(stop, prefixEnd)), ...(stop > prefixEnd ? tail.slice(0, stop - prefixEnd) : [])]
     const idAt = (at: number) => at < prefixEnd ? index.turnId(at) : tailIndex.turnId(at)
+    const cursorBefore = (at: number) => !at ? TURN_START : at - 1 < prefixEnd ? index.turnCursor(at - 1) : tailIndex.turnCursor(at - 1)
     const turnSpan = (id: string) => {
       const prefix = index.turns.get(id), suffix = tailIndex.turns.get(id)
       return { first: Math.min(prefix && prefix.first < prefixEnd ? prefix.first : total, suffix?.first ?? total), last: Math.max(prefix && prefix.first < prefixEnd ? Math.min(prefix.last, prefixEnd - 1) : -1, suffix?.last ?? -1) + 1 }
@@ -1350,7 +1351,7 @@ export class SessionService {
       let rows = reviewTurns.get(id)
       if (!rows) {
         const span = turnSpan(id)
-        rows = span.first < span.last ? withTurnIds(readRange(span.first, span.last), span.first, span.first ? idAt(span.first - 1) : 'legacy:start').filter((row) => row._turn_id === id) : []
+        rows = span.first < span.last ? withTurnIds(readRange(span.first, span.last), span.first, cursorBefore(span.first)).filter((row) => row._turn_id === id) : []
         reviewTurns.set(id, rows)
       }
       return rows
@@ -1361,7 +1362,7 @@ export class SessionService {
       const excluded = new Set(s.active_stream_id ? [s.active_stream_id] : [])
       selection: for (const owner of [tailIndex, index]) for (const candidate of owner.replyTurns(owner === index ? prefixEnd : total, excluded)) {
         const span = turnSpan(idAt(candidate)), rows = readRange(span.first, span.last)
-        const derived = await this.deriveRange(s, rows, span.first, span.first ? idAt(span.first - 1) : 'legacy:start', Boolean(journaled), refs, index.toolCalls(span.first, rows.length), reviewRows)
+        const derived = await this.deriveRange(s, rows, span.first, cursorBefore(span.first), Boolean(journaled), refs, index.toolCalls(span.first, rows.length), reviewRows)
         const newest = newestSettledReply(derived, s.active_stream_id, span.first)
         if (newest !== null) { newestReply = newest; break selection }
       }
@@ -1376,7 +1377,7 @@ export class SessionService {
       for (let at = start; at < stop; at += 1) { const span = spanAt(at); if (span.first < start) { start = span.first; at = start - 1 } stop = Math.max(stop, span.last) }
       const rows = readRange(start, stop)
       const calls = index.toolCalls(start, rows.length)
-      derived = (await this.deriveRange(s, rows, start, start ? idAt(start - 1) : 'legacy:start', Boolean(journaled), refs, calls, reviewRows))
+      derived = (await this.deriveRange(s, rows, start, cursorBefore(start), Boolean(journaled), refs, calls, reviewRows))
       const [page, relative] = messageWindowForDisplay(derived, limit, end - start)
       if (relative > 0 || start === 0 || page.filter((m) => messageCountsAsRenderable(m)).length >= limit) {
         let offset = start + relative
