@@ -275,7 +275,7 @@ it('a second request for the session closes the first', async () => {
   await run.close()
 })
 
-it.each(['done', 'cancel'])('?turn= streams the whole reply of a turn that ended in %s', async (terminal) => {
+it.each(['done', 'cancel'])('?turn= streams the whole reply of a turn that ended in %s, not the newer run the session has active (TAL-3166)', async (terminal) => {
   const { s, sid } = await boot({ autoAnswer: true })
   const writer = await s.deps.journal.writer(sid, 'past-turn')
   for (const [event, payload] of [
@@ -283,9 +283,13 @@ it.each(['done', 'cancel'])('?turn= streams the whole reply of a turn that ended
     ['token', { text: 'Found it. It is ' }], ['token', { text: 'here' }], [terminal, {}],
   ] as const) await writer.appendSseEvent(event, payload)
   await writer.close()
+  const newer = await liveRun(s, sid, 'newer-turn')
+  await newer.emit('token', { text: 'The newer answer. ' })
+  await newer.emit('done', { session: {} })
   const res = await s.get(`/api/sessions/${sid}/speech?turn=past-turn`)
   expect(res.status).toBe(200)
   expect(await audioReader(res).rest()).toBe('<Looking it up.><Found it. It is here>')
+  await newer.close()
 })
 
 it('answers 409 speech_stream_unsupported with no audio when the provider returns WAV', async () => {

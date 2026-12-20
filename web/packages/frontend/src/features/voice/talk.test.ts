@@ -21,14 +21,14 @@ function harness(timing: Partial<TalkTiming> = {}) {
   const mics: { input: number | null; heard: Heard; take: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[] = []
   const clock = { now: 0, level: 0 }
   const timers: { run: () => void; ms: number; at: number; cleared: boolean }[] = []
-  const sends: { text: string; reply: ReturnType<typeof held<{ streamId: string; startedAt?: number } | 'stopped'>> }[] = []
+  const sends: { text: string; reply: ReturnType<typeof held<{ streamId: string; turnId?: string; startedAt?: number } | 'stopped'>> }[] = []
   const streams: Settle[] = []
   const playback: ((event: SpeechPlaybackEvent) => void)[] = []
   const tts: (Settle & { signal?: AbortSignal | undefined })[] = []
   const browser: Settle[] = []
   const deps: TalkDeps = {
     listen: (onText, onEnd, heard, activity) => { const l = { onText, onEnd, heard, activity, stop: vi.fn(), cancel: vi.fn() }; listens.push(l); calls.push('listen'); return l },
-    send: (text) => { const reply = held<{ streamId: string; startedAt?: number } | 'stopped'>(); sends.push({ text, reply }); return reply.promise },
+    send: (text) => { const reply = held<{ streamId: string; turnId?: string; startedAt?: number } | 'stopped'>(); sends.push({ text, reply }); return reply.promise },
     playStream: (sessionId, turnId, onActivity) => {
       calls.push(turnId ? `stream:${sessionId}:${turnId}` : `stream:${sessionId}`)
       const h = held()
@@ -61,14 +61,14 @@ function harness(timing: Partial<TalkTiming> = {}) {
   const fire = (ms: number) => { const t = timers.filter((x) => !x.cleared && x.ms === ms).at(-1); if (!t) throw new Error(`no ${String(ms)} ms timer`); t.cleared = true; t.run() }
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
   const turn = (patch: Partial<TalkTurn> = {}) => session.turn({ streamId: 'run-1', text: '', done: false, failed: false, ...patch })
-  /** Speak `text`, let the silence pass, and have the server admit the turn. */
-  const ask = async (text: string) => {
+  /** Speak `text`, let the silence pass, and have the server admit the turn: by default as stream `run-1`, turn `turn-1`. */
+  const ask = async (text: string, accepted: { streamId: string; turnId?: string } = { streamId: 'run-1', turnId: 'turn-1' }) => {
     const l = listens.at(-1)!
     l.onText(text)
     fire(3000)
     expect(l.stop).toHaveBeenCalled()
     l.onEnd(text)
-    sends.at(-1)!.reply.resolve({ streamId: 'run-1' })
+    sends.at(-1)!.reply.resolve(accepted)
     await flush()
   }
   /** The current barge-in microphone hears `input` for `ms`, one reading every SAMPLE_MS. */
@@ -237,13 +237,49 @@ describe('Talk mode loop (TAL-2855)', () => {
     await ask('Hi')
     turn({ text: 'Hello' })
     expect(session.state.phase).toBe('speaking')
-    expect(calls).toContain('stream:s1')
+    expect(calls).toContain('stream:s1:turn-1')
     turn({ text: 'Hello there.', done: true })
     expect(session.state.phase).toBe('speaking')
     streams[0]!.resolve()
     await flush()
     expect(session.state).toMatchObject({ phase: 'listening', question: '' })
     expect(listens).toHaveLength(2)
+  })
+
+  /** TAL-3166: the stream id stays the live events' and Stop's; only the speech request names the accepted turn. */
+  it('asks for the accepted turn’s speech once, even when the turn finished first and a newer run is live', async () => {
+    const { session, calls, listens, streams, turn, flush, ask } = harness()
+    await ask('Hi')
+    turn({ streamId: 'run-2', text: 'A newer run’s answer.' })
+    expect(session.state).toMatchObject({ phase: 'thinking', replyText: '' })
+    turn({ text: 'Hello there.', done: true })
+    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1:turn-1'])
+    expect(session.state).toMatchObject({ phase: 'speaking', replyText: 'Hello there.' })
+    streams[0]!.resolve()
+    await flush()
+    expect(session.state.phase).toBe('listening')
+    expect(listens).toHaveLength(2)
+  })
+
+  it('keeps an ordinary reply speaking until its turn ends, even when its audio drained first (TAL-3166)', async () => {
+    const { session, listens, streams, turn, flush, ask } = harness()
+    await ask('Hi')
+    turn({ text: 'Hello' })
+    streams[0]!.resolve()
+    await flush()
+    expect(session.state.phase).toBe('speaking')
+    expect(listens).toHaveLength(1)
+    turn({ text: 'Hello there.', done: true })
+    await flush()
+    expect(session.state.phase).toBe('listening')
+    expect(listens).toHaveLength(2)
+  })
+
+  it('plays the session’s live turn when an older server accepted the send without a turn id', async () => {
+    const { calls, turn, ask } = harness()
+    await ask('Hi', { streamId: 'run-1' })
+    turn({ text: 'Hello' })
+    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1'])
   })
 
   it('plays a spoken server turn once and returns to listening', async () => {
@@ -264,10 +300,10 @@ describe('Talk mode loop (TAL-2855)', () => {
     await ask('Hi')
     turn({ text: 'I am on it.', done: true })
     turn({ streamId: 'wake-1', turnId: 'wake-1', voiceTurn: true })
-    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1'])
+    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1:turn-1'])
     streams[0]!.resolve()
     await flush()
-    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1', 'stream:s1:wake-1'])
+    expect(calls.filter((call) => call.startsWith('stream:'))).toEqual(['stream:s1:turn-1', 'stream:s1:wake-1'])
   })
 
   it.each([false, true])('plays a fast spoken wakeup without waiting for lost foreground events (wakeup before admission reply: %s)', async (earlyWakeup) => {
@@ -359,7 +395,7 @@ describe('Talk mode loop (TAL-2855)', () => {
     await ask('Hi')
     turn({ text: 'Hello' })
     playback[0]!('playing')
-    session.speechFailed({ session_id: 's1', turn_id: 'run-1', condition: 'tts_failed' })
+    session.speechFailed({ session_id: 's1', turn_id: 'turn-1', condition: 'tts_failed' })
     turn({ text: 'Hello there.', done: true })
     streams[0]!.resolve()
     await flush()

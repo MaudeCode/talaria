@@ -91,7 +91,10 @@ async function fakeDevices(page: Page) {
   }
 }
 
-/** A chat whose turns come from a fixture stream; `reply` writes the answer's first words, `finish` ends the turn. */
+/**
+ * A chat whose turns come from a fixture stream; `reply` writes the answer's first words, `finish` ends the turn. Each
+ * accepted send's turn id differs from its stream id (TAL-3166), so a speech request shows which one it named.
+ */
 async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs = 400, speechSeconds = 0.6, holdSpeech = false, speechFormat = undefined as 'pcm' | undefined, answerPcm = false } = {}) {
   const messages: { role: string; id: number; content: string; _turn_id?: string }[] = [
     { role: 'user', id: 1, content: 'Plan the weekend' }, { role: 'assistant', id: 2, content: 'Saturday is free.' },
@@ -100,6 +103,7 @@ async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs
   const speech: string[] = []
   const cancels: string[] = []
   let stream = ''
+  let turnId = ''
   let frame = 1
   let active = false
   const checkinSpeech: unknown[] = []
@@ -110,7 +114,7 @@ async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs
     urls: ['**/api/chat/stream?**', '**/api/session/stream?**'],
     open: (request) => isFeed(request)
       ? sseFrame('initial', { session_id: SESSION })
-      : sseFrame('server_turn_started', { session_id: SESSION, stream_id: stream, turn_id: stream, user_message_id: messages.length - 1 }, `${stream}:1`),
+      : sseFrame('server_turn_started', { session_id: SESSION, stream_id: stream, turn_id: turnId, user_message_id: messages.length - 1 }, `${stream}:1`),
   })
   // A held speech response is audio, not SSE: a stand-in of its own answers it until `finishSpeech`.
   let speechResponse: ServerResponse | undefined
@@ -143,10 +147,11 @@ async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs
     const body = route.request().postDataJSON() as Record<string, unknown>
     starts.push(body)
     stream = `talk-run-${String(starts.length)}`
+    turnId = `talk-turn-${String(starts.length)}`
     frame = 1
     active = true
     messages.push({ role: 'user', id: messages.length + 1, content: typeof body.message === 'string' ? body.message : '', _turn_id: stream })
-    return route.fulfill({ json: { status: 'streaming', stream_id: stream, turn_id: stream } })
+    return route.fulfill({ json: { status: 'streaming', stream_id: stream, turn_id: turnId } })
   })
   await page.route((url) => /^\/api\/sessions\/[^/]+\/speech$/.test(url.pathname), (route) => {
     const url = new URL(route.request().url())
@@ -165,12 +170,12 @@ async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs
     checkin(text: string) {
       live.send(sseFrame('talk_checkin', { session_id: SESSION, work_id: stream || 'background-task', text }), isTalk)
     },
-    async wakeup(turnId: string) {
+    async wakeup(wakeupTurn: string) {
       await expect.poll(() => live.connected(isFeed)).toBeGreaterThan(0)
-      stream = turnId
+      stream = turnId = wakeupTurn
       frame = 1
       active = true
-      live.send(sseFrame('server_turn_started', { session_id: SESSION, stream_id: stream, turn_id: turnId, source: 'process_wakeup', voice_turn: true }), isFeed)
+      live.send(sseFrame('server_turn_started', { session_id: SESSION, stream_id: stream, turn_id: wakeupTurn, source: 'process_wakeup', voice_turn: true }), isFeed)
     },
     async reply(text: string) {
       await expect.poll(() => live.connected(isRun)).toBeGreaterThan(0)
@@ -342,8 +347,8 @@ async function turn(page: Page, devices: Awaited<ReturnType<typeof fakeDevices>>
 test.describe('raw PCM speech (TAL-3141)', () => {
   test.use({ reducedMotion: 'no-preference' })
   for (const [name, answerPcm, speech] of [
-    ['a websocket voice\'s reply plays as PCM through the worklet, never through <audio>', true, ['?format=pcm']],
-    ['an MP3 answer to a PCM request plays through <audio>', false, ['?format=pcm', '']],
+    ['a websocket voice\'s reply plays as PCM through the worklet, never through <audio>', true, ['?turn=talk-turn-1&format=pcm']],
+    ['an MP3 answer to a PCM request plays through <audio>', false, ['?turn=talk-turn-1&format=pcm', '?turn=talk-turn-1']],
   ] as const) {
     test(name, async ({ page, liveStream }, info) => {
       const { events } = await trackReplyAudio(page)
@@ -360,6 +365,21 @@ test.describe('raw PCM speech (TAL-3141)', () => {
       } finally { chat.close() }
     })
   }
+})
+
+test('a new chat\'s first spoken send asks for the speech of the turn it started (TAL-3166)', async ({ page, liveStream }) => {
+  const devices = await fakeDevices(page)
+  const chat = await talkChat(page, liveStream)
+  await page.route('**/api/session/new', (route) => route.fulfill({ json: { session: { session_id: SESSION, title: '', workspace_name: 'home', messages: [] } } }))
+  try {
+    await page.goto('/')
+    await settle(page)
+    await page.locator('#btnTalk').click()
+    await expect.poll(devices.started).toBe(1)
+    await turn(page, devices, chat, full(page), 'What is on Saturday?', 'Saturday you have the market at nine.', () => Promise.resolve())
+    await expect(page).toHaveURL(new RegExp(`/session/${SESSION}$`))
+    expect(chat.speech).toEqual([`/api/sessions/${SESSION}/speech?turn=talk-turn-1`])
+  } finally { chat.close() }
 })
 
 // With motion, so the recording shows the ring and the meter as people see them.
@@ -419,7 +439,7 @@ test.describe('walkthrough', () => {
         await expect(dot).toHaveCSS('animation-play-state', 'running')
       })
       expect(chat.starts.map((start) => [start.message, start.voice_turn])).toEqual([['What is on Saturday?', true], ['And Sunday?', true]])
-      expect(chat.speech).toEqual([`/api/sessions/${SESSION}/speech`, `/api/sessions/${SESSION}/speech`])
+      expect(chat.speech).toEqual([`/api/sessions/${SESSION}/speech?turn=talk-turn-1`, `/api/sessions/${SESSION}/speech?turn=talk-turn-2`])
 
       await strip(page).getByRole('button', { name: 'Mute', exact: true }).click()
       await expect(strip(page)).toHaveAttribute('data-state', 'muted')
