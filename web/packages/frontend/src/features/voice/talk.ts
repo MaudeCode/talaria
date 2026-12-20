@@ -72,7 +72,7 @@ export interface TalkDeps {
    */
   listen: (onText: (text: string, endOfSpeechMs?: number) => void, onEnd: (text: string, failed?: boolean) => void, heard: Heard | undefined, activity: VoiceActivity) => Listening
   /** The composer's send with `voice_turn: true`; `stopped` when the server took it as a stop phrase. */
-  send: (text: string) => Promise<{ streamId: string; startedAt?: number | null | undefined } | 'stopped'>
+  send: (text: string) => Promise<{ streamId: string; turnId?: string | undefined; startedAt?: number | null | undefined } | 'stopped'>
   /** The session's speech stream through the one `<audio>` element; settles when it ends, rejects when it cannot play. */
   playStream: (sessionId: string, turnId?: string, onActivity?: (event: SpeechPlaybackEvent) => void) => Promise<void>
   /** `POST /api/tts` of the finished reply. */
@@ -105,7 +105,8 @@ export interface TalkTiming { endOfSpeechMs: number; thinkingSound: boolean; bar
 type Audio = 'idle' | 'stream' | 'failed' | 'fallback' | 'ended'
 /** `cutOff`: the server's voice failed after the stream's first audio, so the browser voice finishes the reply (TAL-3086). */
 /** `started`: the reply's text shows; `playing`: its audio has started, which starts the barge-in grace (TAL-3164). */
-interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; playing?: boolean; done: boolean; audio: Audio; streamGap?: boolean; turnId?: string; startedAt?: number | null | undefined; cutOff?: TtsFailureCondition }
+/** `turnId`: the server turn its speech is asked for (TAL-3166); `wakeup`: a spoken server turn, not the user's send. */
+interface Reply { streamId: string; sessionId: string | null; text: string; started: boolean; playing?: boolean; done: boolean; audio: Audio; streamGap?: boolean; turnId?: string | undefined; wakeup?: boolean; startedAt?: number | null | undefined; cutOff?: TtsFailureCondition }
 
 /** TAL-3085: the condition a failed `POST /api/tts` names, or null from a server that names none. */
 const ttsFailure = (error: unknown): TtsFailureCondition | null => {
@@ -342,7 +343,7 @@ export class TalkSession {
     try { sent = await this.deps.send(text) } catch { if (this.live(generation)) this.end(); return }
     if (!this.live(generation)) return
     if (sent === 'stopped') { this.end(); return }
-    const reply: Reply = { streamId: sent.streamId, startedAt: sent.startedAt, sessionId: this.state.sessionId, text: '', started: false, done: false, audio: 'idle' }
+    const reply: Reply = { streamId: sent.streamId, turnId: sent.turnId, startedAt: sent.startedAt, sessionId: this.state.sessionId, text: '', started: false, done: false, audio: 'idle' }
     this.reply = reply
     this.releaseReplyBeforeWakeup()
     // The stream may have reported the turn before the send answered.
@@ -373,7 +374,7 @@ export class TalkSession {
     }
     if (!reply.started && update.text.trim()) {
       this.beginSpeaking(reply)
-      if (!reply.turnId) this.playStream(reply)
+      if (!reply.wakeup) this.playStream(reply)
     }
     if (update.done && !reply.done) {
       reply.done = true
@@ -399,7 +400,7 @@ export class TalkSession {
 
   /** The exact settled reply still exists if the next run replaced the live stream before this one played. */
   settledWakeup(turnId: string, text: string): void {
-    const streamId = this.reply?.turnId === turnId ? this.reply.streamId : [...this.wakeups.values()].find((wakeup) => wakeup.turnId === turnId)?.streamId
+    const streamId = this.reply?.wakeup && this.reply.turnId === turnId ? this.reply.streamId : [...this.wakeups.values()].find((wakeup) => wakeup.turnId === turnId)?.streamId
     if (streamId) this.turn({ streamId, text, done: true, failed: false })
   }
 
@@ -415,7 +416,7 @@ export class TalkSession {
     this.wakeups.delete(next.streamId)
     if (next.failed) return this.playWakeup()
     this.closeMic()
-    const reply: Reply = { streamId: next.streamId, turnId: next.turnId, startedAt: next.startedAt, sessionId, text: next.text, started: false, done: next.done, audio: 'idle' }
+    const reply: Reply = { streamId: next.streamId, turnId: next.turnId, wakeup: true, startedAt: next.startedAt, sessionId, text: next.text, started: false, done: next.done, audio: 'idle' }
     this.reply = reply
     this.set({ phase: 'thinking', question: '', replyText: reply.text })
     this.armBargeIn()
@@ -531,7 +532,7 @@ export class TalkSession {
     const playing = sessionId ? this.deps.playStream(sessionId, reply.turnId, activity) : Promise.reject(new Error('no session'))
     // A stream that fails after its first audio was cut off mid-reply, with `speech_failed`'s condition when it came.
     // Only a stream that played whole says a wakeup's turn is done; a cut-off one waits for the turn's own end.
-    playing.then(() => { if (ownsReply()) { this.stopCheckin(); reply.audio = reply.cutOff ? 'failed' : 'ended'; if (reply.turnId && !reply.cutOff) reply.done = true; this.afterReply(reply) } },
+    playing.then(() => { if (ownsReply()) { this.stopCheckin(); reply.audio = reply.cutOff ? 'failed' : 'ended'; if (reply.wakeup && !reply.cutOff) reply.done = true; this.afterReply(reply) } },
       () => { if (ownsReply()) { this.stopCheckin(); if (heardAudio) reply.cutOff ??= 'tts_failed'; reply.audio = 'failed'; this.afterReply(reply) } })
   }
 

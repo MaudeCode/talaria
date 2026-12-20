@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talk mode in Talaria Web now speaks the answer to what you just said, even when that answer finished before its audio started or another turn began in the chat.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
