@@ -169,7 +169,7 @@ test('MCP events opt-in is optimistic and rows show native subscription state at
   } }
   const subscriptions = (counts: Record<string, number>) => ({ active: 0, refresh_overdue: 0, lapsed: 0, pending: 0, paused: 0, ...counts })
   const sidecar = new FakeSidecar()
-  sidecar.respond('mcp.status', () => ({ servers: [{ name: 'hooks', connected: true, status: 'connected', tools: 2 }, { name: 'live', connected: true, status: 'connected', tools: 5 }, { name: 'idle', connected: false, status: 'lazy', tools: 3 }] }) as never)
+  sidecar.respond('mcp.status', () => ({ servers: [{ name: 'hooks', connected: true, status: 'connected', tools: 2 }, { name: 'live', connected: true, status: 'connected', tools: 5 }, { name: 'idle', connected: false, status: 'lazy', tools: 3 }] }))
   sidecar.respond('mcp.cost_policies', () => { throw new Error('mcp.cost_policies') })
   sidecar.respond('mcp.events', (params) => ({ supported: true, callback: 'ready', servers: Object.entries(params.servers).map(([name, cfg]) => ({
     name, utilities: (cfg as Record<string, unknown>).events && name !== 'idle' ? 3 : 0,

@@ -11,7 +11,7 @@ test.use({ serviceWorkers: 'block' })
 // TAL-1964: the agent opens a review through the harness toolset; the user answers it on its page and hands it back.
 test('answers, defers, reviews and submits a decision review the agent opened', async ({ page }) => {
   const sidecar = new FakeSidecar()
-  const handed: string[] = []
+  const handed: unknown[] = []
   sidecar.respond('chat.start', (params) => {
     handed.push(params.user_message)
     return { status: 'completed', failed: false, partial: false, error: null, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',
