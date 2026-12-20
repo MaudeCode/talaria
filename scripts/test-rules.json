@@ -43,6 +43,19 @@
       ],
       "message": "test-audit clock: a wait that must succeed takes the suite's shared ceiling: the App's 10 s (drop timeout: from a helper, pass 10 to fulfillment or XCTWaiter) or the Web frontend's 15 s from src/test/setup.ts (pass no timeout to findBy*, waitFor or vi.waitFor); prove an absence at the event that would have produced it or by one read after a committed render, never by a shorter deadline (docs/testing.md)"
     },
+    "clock-settled-offset": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "\\bXCTAssert\\w*\\(.*\\bcontentOffset\\b"
+      ],
+      "nearby": {
+        "pattern": "\\bsettle\\(\\d",
+        "lines": 4
+      },
+      "message": "test-audit clock: a scroll position controller moves the offset on a later main-actor turn; wait for the content height to go quiet and the controller to report idle, then for the expected offset under the shared ceiling, never read it once after a fixed settle (docs/testing.md)"
+    },
     "clock-shell-sleep": {
       "paths": [
         "app/ci/"

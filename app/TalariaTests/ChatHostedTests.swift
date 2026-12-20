@@ -1966,13 +1966,22 @@ final class ChatHostedTests: XCTestCase {
             settled = true
             stream.emit(.done(DoneStreamEvent(session: detail)))
             stream.emit(.streamEnd)
-            settle(0.4)
+            let transferred = await awaitCondition { viewModel.messages.first { $0.messageId == "a" }?.displayExcerpt == excerptA }
+            XCTAssertTrue(transferred, "The terminal transcript must move answer A to its excerpt")
             await viewModel.loadMessages()
-            settle(0.3)
+            // The excerpt shrinks answer A above the reader, and the position controller re-pins on a later main-actor
+            // turn: wait for the layout and that turn, never a fixed sleep a loaded runner outlasts (TAL-3283).
+            let laidOut = await awaitQuiet { scroll.contentSize.height }
+            XCTAssertNotNil(laidOut, "The transcript kept resizing after the excerpt transfer")
+            let controller = try XCTUnwrap(window.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator?.scrollPositionController)
             attachHostedScreenshot(window, name: follows ? "newest-reply-after-follow" : "newest-reply-after-reader")
             if follows {
-                XCTAssertLessThan(abs(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y - scroll.bounds.height), 5)
+                let gap = { abs(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y - scroll.bounds.height) }
+                let pinned = await awaitCondition { controller.isIdle && gap() < 5 }
+                XCTAssertTrue(pinned, "Bottom follow must re-pin after the excerpt transfer, observed \(gap()) pt from the bottom")
             } else {
+                let idle = await awaitCondition { controller.isIdle }
+                XCTAssertTrue(idle, "The position controller must finish holding the reader's anchor")
                 let after = try await requireElement(in: window, label: "Question B")
                 XCTAssertEqual(after.accessibilityFrame.minY, before, accuracy: 3, "Terminal excerpt transfer moved the visible anchor")
             }
