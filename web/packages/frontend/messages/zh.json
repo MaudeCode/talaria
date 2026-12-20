@@ -2044,6 +2044,8 @@
 	"workspace_worktree_failed": "Worktree 创建失败：",
 	"workspaces_empty_sub": "从侧边栏中选择一个空间以查看其文件和设置，或添加一个新空间。",
 	"workspaces_empty_title": "选择一个空间",
+	"worktree_missing_chip": "工作树 {name} 已不存在",
+	"worktree_missing_help": "在其仓库中运行以下命令恢复：{command}",
 	"ws_no_results": "未找到工作区",
 	"ws_panel_download_file": "下载 {name}",
 	"ws_panel_load_more": "加载更多文件",

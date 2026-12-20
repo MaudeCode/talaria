@@ -14,7 +14,7 @@ import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { loadLauncherDotenv, loadStartupEnv, parseDotenv } from './dotenv.js'
 import { migrateLegacyWebEnv, resolveHermesHome, truthy } from '../config.js'
-import { str } from '../util.js'
+import { shellQuote, str } from '../util.js'
 import { STOP_GRACE_MS } from './supervise.js'
 import { usableGit } from '../workspace/git-executable.js'
 
@@ -106,8 +106,6 @@ function ensureHome(p: CtlPaths): void {
 // ── state files ──────────────────────────────────────────────────────────
 
 export interface CtlState { PID?: string; REPO_ROOT?: string; NODE_EXE?: string; HOST?: string; PORT?: string; LOG_FILE?: string; STATE_DIR?: string; STARTED_AT?: string }
-
-const shellQuote = (v: string): string => (/^[A-Za-z0-9_./:@%+=-]+$/.test(v) ? v : `'${v.replace(/'/g, "'\\''")}'`)
 
 function writeState(p: CtlPaths, state: Required<Omit<CtlState, 'STARTED_AT'>> & { STARTED_AT: string }): void {
   writeFileSync(p.stateFile, Object.entries(state).map(([k, v]) => `${k}=${shellQuote(v)}\n`).join(''))

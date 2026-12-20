@@ -2332,6 +2332,8 @@
 	"workspace_worktree_failed": "Échec de la création du worktree : ",
 	"workspaces_empty_sub": "Choisissez un espace dans la barre latérale pour voir ses fichiers et paramètres, ou ajoutez-en un nouveau.",
 	"workspaces_empty_title": "Sélectionnez un espace",
+	"worktree_missing_chip": "Le worktree {name} a disparu",
+	"worktree_missing_help": "Restaurez-le dans son dépôt avec : {command}",
 	"ws_no_results": "Aucun espace de travail trouvé",
 	"ws_panel_download_file": "Télécharger {name}",
 	"ws_panel_load_more": "Charger plus de fichiers",

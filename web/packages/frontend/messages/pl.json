@@ -2368,6 +2368,8 @@
 	"workspace_worktree_failed": "Tworzenie worktree nie powiodło się: ",
 	"workspaces_empty_sub": "Wybierz przestrzeń z paska bocznego, aby wyświetlić jej pliki i ustawienia, lub dodaj nową.",
 	"workspaces_empty_title": "Wybierz przestrzeń",
+	"worktree_missing_chip": "Drzewo robocze {name} zniknęło",
+	"worktree_missing_help": "Przywróć je w repozytorium poleceniem: {command}",
 	"ws_no_results": "Nie znaleziono żadnych obszarów roboczych",
 	"ws_panel_download_file": "Pobierz {name}",
 	"ws_panel_load_more": "Wczytaj więcej plików",

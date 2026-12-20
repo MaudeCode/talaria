@@ -22,7 +22,7 @@ import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, buildSidebarGroups, effectiveListSourceMode, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
 import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, normalizeAnchorSceneMessageRef, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
-import { activeSubmissionId, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, type Message } from './session.js'
+import { activeSubmissionId, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
 import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
 import { DraftDeleteFailed, SessionBusy, SessionNotFound, type SessionOwnership, type SessionStore } from './store.js'
@@ -371,9 +371,19 @@ export class SessionService {
   /**
    * User-turn admission shared by `chat.start` and automatic turns through `TurnRunner.startServerTurn`.
    * A requested workspace must be trusted; the session's own one, when its directory is gone, falls back to the last one.
+   * TAL-2677: a worktree chat whose worktree directory is gone is refused instead, so its turn never runs in another checkout.
    */
   async turnWorkspace(s: Session, requested?: unknown, serverOwner = true): Promise<string> {
     const ws = this.deps.workspaces
+    if (s.worktree_path) {
+      const gone = worktreeGone(s.worktree_path)
+      // Not awaited: an automatic turn may be admitted under the session lock this write takes. A restored worktree clears the flag.
+      if (gone || s.extra[WORKTREE_RETAINED_KEY] === true) void this.recordWorktreeState(s.session_id, gone ? 'missing' : 'retained').catch((error: unknown) => { this.deps.log(`[webui] could not record the worktree state of ${s.session_id}: ${(error as Error).message}`) })
+      if (gone) {
+        const command = worktreeRestoreCommand(s.worktree_path)
+        throw new HttpFailure(409, `This chat's worktree ${s.worktree_path} no longer exists. Restore it with \`${command}\` in its repository, then send again.`, { condition: 'worktree_missing', worktree_path: s.worktree_path, worktree_retained: true, worktree_restore_command: command })
+      }
+    }
     if (requested !== undefined && requested !== null && requested !== '') {
       try { return (await ws.resolveTrusted(str(requested), s.profile, serverOwner)) } catch (error) { throw new HttpFailure(400, (error as Error).message) }
     }
@@ -2512,6 +2522,24 @@ export class SessionService {
     return { ok: true, session: (await this.wireRow(s)) }
   }
 
+  /** TAL-1254: flag a worktree chat whose worktree is `missing` as retained, or clear the flag, and tell its viewers. */
+  private async recordWorktreeState(sid: string, state: string): Promise<void> {
+    // `extra` follows the transcript in the file, past what a metadata-only read sees.
+    const read = async () => await this.store.ensureFull(sid, await this.store.get(sid, { metadataOnly: true }))
+    const settled = (s: Session) => (state === 'missing') === (s.extra[WORKTREE_RETAINED_KEY] === true)
+    if (settled(await read())) return
+    const changed = await this.withMutationLock(sid, async () => {
+      // Reread under the lock, so a write that landed meanwhile is kept.
+      const s = await read()
+      if (settled(s)) return null
+      s.extra = Object.fromEntries(Object.entries(s.extra).filter(([key]) => key !== WORKTREE_RETAINED_KEY))
+      if (state === 'missing') s.extra[WORKTREE_RETAINED_KEY] = true
+      await this.store.save(s, { touchUpdatedAt: false })
+      return s
+    }, { allowReadOnly: true })
+    if (changed) this.publish('session_worktree', changed.profile, sid)
+  }
+
   /**
    * TAL-1254: relock the worktrees of every unarchived worktree chat (or just `only`) for the running sidecar, so the
    * Agent's worktree sweep reads them as live, and flag each one git no longer has as retained. Runs before a
@@ -2541,16 +2569,8 @@ export class SessionService {
       const sid = String(row.session_id)
       if (!state) continue
       try {
-        // `extra` follows the transcript in the file, past what a metadata-only read sees.
         if (row._unread) continue
-        const s = await this.store.ensureFull(sid, await this.store.get(sid, { metadataOnly: true }))
-        if ((state === 'missing') === (s.extra[WORKTREE_RETAINED_KEY] === true)) continue
-        await this.withMutationLock(sid, async () => {
-          s.extra = Object.fromEntries(Object.entries(s.extra).filter(([key]) => key !== WORKTREE_RETAINED_KEY))
-          if (state === 'missing') s.extra[WORKTREE_RETAINED_KEY] = true
-          await this.store.save(s, { touchUpdatedAt: false })
-        }, { allowReadOnly: true })
-        this.publish('session_worktree', s.profile, sid)
+        await this.recordWorktreeState(sid, state)
       } catch (error) {
         if (error instanceof SessionNotFound) continue
         this.deps.log(`[webui] could not record the worktree state of ${sid}: ${(error as Error).message}`)
@@ -4504,6 +4524,12 @@ export function extractText(content: unknown): string {
     return parts.join(' ')
   }
   return str(content)
+}
+
+/** TAL-2677: the worktree directory no longer exists; any other stat failure is left to workspace resolution. */
+function worktreeGone(path: string): boolean {
+  try { statSync(path) } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' }
+  return false
 }
 
 export function worktreeRetainedPayload(session: Session | null): Record<string, unknown> {

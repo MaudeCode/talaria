@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A worktree chat whose worktree is gone no longer runs its next turn in another checkout; the composer says the worktree is gone and how to restore it.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

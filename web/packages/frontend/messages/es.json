@@ -2274,6 +2274,8 @@
 	"workspace_worktree_failed": "Error al crear worktree: ",
 	"workspaces_empty_sub": "Pick a space from the sidebar to view its files and settings, or add a new one.",
 	"workspaces_empty_title": "Select a space",
+	"worktree_missing_chip": "El worktree {name} ya no existe",
+	"worktree_missing_help": "Restáuralo en su repositorio con: {command}",
 	"ws_no_results": "No se encontraron espacios de trabajo",
 	"ws_panel_download_file": "Descargar {name}",
 	"ws_panel_load_more": "Cargar más archivos",

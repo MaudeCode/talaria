@@ -24,6 +24,9 @@ export function containsQuery(q: string | undefined, texts: readonly unknown[]):
 }
 
 /** `str(v)` for scalars; `null`/`undefined` become `''`, objects go through JSON (never `[object Object]`). */
+/** One POSIX shell word: `v` as-is when it is safe bare, else single-quoted. */
+export const shellQuote = (v: string): string => (/^[A-Za-z0-9_./:@%+=-]+$/.test(v) ? v : `'${v.replace(/'/g, "'\\''")}'`)
+
 export function str(v: unknown): string {
   if (v === null || v === undefined) return ''
   if (typeof v === 'string') return v

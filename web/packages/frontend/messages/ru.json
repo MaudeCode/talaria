@@ -2426,6 +2426,8 @@
 	"workspace_worktree_failed": "Не удалось создать worktree: ",
 	"workspaces_empty_sub": "Выберите пространство на боковой панели, чтобы просмотреть его файлы и настройки, или добавьте новое.",
 	"workspaces_empty_title": "Выберите пространство",
+	"worktree_missing_chip": "Рабочее дерево {name} пропало",
+	"worktree_missing_help": "Восстановите его в репозитории командой: {command}",
 	"ws_no_results": "Рабочие пространства не найдены",
 	"ws_panel_download_file": "Скачать {name}",
 	"ws_panel_load_more": "Загрузить ещё файлы",

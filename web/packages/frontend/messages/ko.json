@@ -2165,6 +2165,8 @@
 	"workspace_worktree_failed": "worktree 생성 실패: ",
 	"workspaces_empty_sub": "Pick a space from the sidebar to view its files and settings, or add a new one.",
 	"workspaces_empty_title": "Select a space",
+	"worktree_missing_chip": "워크트리 {name}이(가) 없습니다",
+	"worktree_missing_help": "저장소에서 다음 명령으로 복원: {command}",
 	"ws_no_results": "워크스페이스를 찾을 수 없습니다",
 	"ws_panel_download_file": "{name} 다운로드",
 	"ws_panel_load_more": "파일 더 불러오기",

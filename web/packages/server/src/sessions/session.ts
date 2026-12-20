@@ -6,9 +6,10 @@ import type { SessionPrefixIndex } from './prefix-index.js'
  * message count and scene index, then the transcript arrays, then any extra
  * keys the file carried.
  */
-import { isDict, sortKeys, str } from '../util.js'
+import { isDict, shellQuote, sortKeys, str } from '../util.js'
 import { validServiceTier, type ServiceTier } from '../config/agent-config.js'
 import { randomUUID } from 'node:crypto'
+import { basename } from 'node:path'
 import { resolvePathLikePython } from '../workspace/paths.js'
 import { turnOrigin } from './background-updates.js'
 import { withLegacyCompactionRow } from './compress.js'
@@ -140,6 +141,8 @@ export function recordAdmissionSubmission(s: Pick<Session, 'extra'>, record: unk
 }
 
 export const WORKTREE_RETAINED_KEY = 'worktree_retained'
+/** TAL-2677: the Agent CLI command that brings back the worktree at `path`, named by its tree (the directory name). */
+export const worktreeRestoreCommand = (path: string): string => `hermes worktree restore ${shellQuote(basename(path))}`
 /**
  * TAL-2303: an `extra` key, `{ cwd, workspace }`: where the chat's local terminal was after its last turn (the Agent's
  * per-session `cd` record, process-local in the sidecar), and the workspace that turn ran in. Cleared with the conversation.
@@ -691,7 +694,10 @@ export class Session {
       compact.worktree_branch = this.worktree_branch
       compact.worktree_repo_root = this.worktree_repo_root
       compact.worktree_created_at = this.worktree_created_at
-      if (this.extra[WORKTREE_RETAINED_KEY] === true) compact.worktree_retained = true
+      if (this.extra[WORKTREE_RETAINED_KEY] === true) {
+        compact.worktree_retained = true
+        compact.worktree_restore_command = worktreeRestoreCommand(this.worktree_path)
+      }
     }
     Object.assign(compact, {
       user_message_count: opts.transcriptSummary?.userCount ?? this.userMessageCount(),

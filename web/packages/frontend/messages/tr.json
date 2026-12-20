@@ -2165,6 +2165,8 @@
 	"workspace_worktree_failed": "Çalışma ağacı oluşturma işlemi başarısız oldu:",
 	"workspaces_empty_sub": "Dosyalarını ve ayarlarını görüntülemek veya yeni bir tane eklemek için kenar çubuğundan bir alan seçin.",
 	"workspaces_empty_title": "Bir alan seçin",
+	"worktree_missing_chip": "{name} çalışma ağacı yok",
+	"worktree_missing_help": "Deposunda şu komutla geri yükleyin: {command}",
 	"ws_no_results": "Çalışma alanı bulunamadı",
 	"ws_panel_download_file": "{name} indir",
 	"ws_panel_load_more": "Daha fazla dosya yükle",
