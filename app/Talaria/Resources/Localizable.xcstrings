@@ -181517,108 +181517,108 @@
         }
       }
     },
-    "This address answered from another host or an access proxy. Add that proxy's headers under Connection headers, then try again." : {
+    "This address answered from another host or an access proxy. Enter the server's final address, or add the proxy's headers under Connection headers." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "أجاب هذا العنوان من مضيف آخر أو من وكيل وصول. أضف ترويسات ذلك الوكيل ضمن ترويسات الاتصال، ثم أعد المحاولة."
+            "value" : "أجاب هذا العنوان من مضيف آخر أو من وكيل وصول. أدخل العنوان النهائي للخادم، أو أضف ترويسات الوكيل ضمن ترويسات الاتصال."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Diese Adresse hat von einem anderen Host oder einem Zugriffs-Proxy geantwortet. Füge die Header dieses Proxys unter Verbindungs-Header hinzu und versuche es erneut."
+            "value" : "Diese Adresse hat von einem anderen Host oder einem Zugriffs-Proxy geantwortet. Gib die endgültige Adresse des Servers ein oder füge die Header des Proxys unter Verbindungs-Header hinzu."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Esta dirección respondió desde otro host o un proxy de acceso. Añade los encabezados de ese proxy en Encabezados de conexión y vuelve a intentarlo."
+            "value" : "Esta dirección respondió desde otro host o un proxy de acceso. Introduce la dirección final del servidor o añade los encabezados del proxy en Encabezados de conexión."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Cette adresse a répondu depuis un autre hôte ou un proxy d'accès. Ajoutez les en-têtes de ce proxy dans En-têtes de connexion, puis réessayez."
+            "value" : "Cette adresse a répondu depuis un autre hôte ou un proxy d'accès. Saisissez l'adresse finale du serveur, ou ajoutez les en-têtes du proxy dans En-têtes de connexion."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "הכתובת הזו ענתה ממארח אחר או משרת proxy לגישה. הוסף את הכותרות של ה-proxy תחת כותרות חיבור, ואז נסה שוב."
+            "value" : "הכתובת הזו ענתה ממארח אחר או משרת proxy לגישה. הזן את הכתובת הסופית של השרת, או הוסף את הכותרות של ה-proxy תחת כותרות חיבור."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Questo indirizzo ha risposto da un altro host o da un proxy di accesso. Aggiungi le intestazioni di quel proxy in Intestazioni di connessione, poi riprova."
+            "value" : "Questo indirizzo ha risposto da un altro host o da un proxy di accesso. Inserisci l'indirizzo finale del server oppure aggiungi le intestazioni del proxy in Intestazioni di connessione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "このアドレスは別のホストまたはアクセスプロキシから応答しました。そのプロキシのヘッダーを接続ヘッダーに追加して、もう一度お試しください。"
+            "value" : "このアドレスは別のホストまたはアクセスプロキシから応答しました。サーバの最終的なアドレスを入力するか、プロキシのヘッダーを接続ヘッダーに追加してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "이 주소는 다른 호스트나 액세스 프록시에서 응답했어요. 연결 헤더에 해당 프록시의 헤더를 추가한 다음 다시 시도하세요."
+            "value" : "이 주소는 다른 호스트나 액세스 프록시에서 응답했어요. 서버의 최종 주소를 입력하거나 연결 헤더에 프록시의 헤더를 추가하세요."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Dit adres antwoordde vanaf een andere host of een toegangsproxy. Voeg de headers van die proxy toe onder Verbindingskoptekst en probeer het opnieuw."
+            "value" : "Dit adres antwoordde vanaf een andere host of een toegangsproxy. Voer het uiteindelijke adres van de server in, of voeg de headers van de proxy toe onder Verbindingskoptekst."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Ten adres odpowiedział z innego hosta lub serwera proxy dostępu. Dodaj nagłówki tego proxy w Nagłówkach połączenia, a następnie spróbuj ponownie."
+            "value" : "Ten adres odpowiedział z innego hosta lub serwera proxy dostępu. Wpisz końcowy adres serwera albo dodaj nagłówki proxy w Nagłówkach połączenia."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Este endereço respondeu de outro host ou de um proxy de acesso. Adicione os cabeçalhos desse proxy em Cabeçalhos de conexão e tente novamente."
+            "value" : "Este endereço respondeu de outro host ou de um proxy de acesso. Digite o endereço final do servidor ou adicione os cabeçalhos do proxy em Cabeçalhos de conexão."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Этот адрес ответил с другого хоста или через прокси доступа. Добавьте заголовки этого прокси в разделе «Заголовки подключения» и повторите попытку."
+            "value" : "Этот адрес ответил с другого хоста или через прокси доступа. Введите конечный адрес сервера или добавьте заголовки прокси в разделе «Заголовки подключения»."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Bu adres başka bir ana bilgisayardan veya bir erişim proxy'sinden yanıt verdi. O proxy'nin başlıklarını Bağlantı Başlıkları altına ekleyip yeniden deneyin."
+            "value" : "Bu adres başka bir ana bilgisayardan veya bir erişim proxy'sinden yanıt verdi. Sunucunun son adresini girin veya proxy'nin başlıklarını Bağlantı Başlıkları altına ekleyin."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "اس پتے نے کسی دوسرے ہوسٹ یا رسائی پراکسی سے جواب دیا۔ اس پراکسی کے ہیڈرز کنکشن ہیڈرز میں شامل کریں، پھر دوبارہ کوشش کریں۔"
+            "value" : "اس پتے نے کسی دوسرے ہوسٹ یا رسائی پراکسی سے جواب دیا۔ سرور کا حتمی پتہ درج کریں، یا پراکسی کے ہیڈرز کنکشن ہیڈرز میں شامل کریں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "此地址由其他主机或访问代理响应。请在“连接请求头”中添加该代理的请求头，然后重试。"
+            "value" : "此地址由其他主机或访问代理响应。请输入服务器的最终地址，或在“连接请求头”中添加代理的请求头。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "此位址由其他主機或存取代理回應。請在「連線標頭」中加入該代理的標頭，然後再試一次。"
+            "value" : "此位址由其他主機或存取代理回應。請輸入伺服器的最終位址，或在「連線標頭」中加入代理的標頭。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "此位址由其他主機或存取代理回應。請在「連線請求標頭」中加入該代理的請求標頭，然後再試一次。"
+            "value" : "此位址由其他主機或存取代理回應。請輸入伺服器的最終位址，或在「連線請求標頭」中加入代理的請求標頭。"
           }
         }
       }

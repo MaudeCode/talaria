@@ -2144,7 +2144,7 @@ public final class SessionListViewModel {
             let refused: Bool
             if let error = error as? APIError {
                 switch error {
-                case .unauthorized, .invalidServerURL, .blocked: refused = true
+                case .unauthorized, .invalidServerURL: refused = true
                 case .http(let status, _): refused = (400..<500).contains(status) && status != 408
                 default: refused = false
                 }

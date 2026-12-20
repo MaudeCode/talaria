@@ -56,7 +56,7 @@ public enum APIError: LocalizedError, Sendable {
         case .unauthorized:
             return String(localized: "The password was rejected. Check the server password and try again.")
         case .blocked:
-            return String(localized: "This address answered from another host or an access proxy. Add that proxy's headers under Connection headers, then try again.")
+            return String(localized: "This address answered from another host or an access proxy. Enter the server's final address, or add the proxy's headers under Connection headers.")
         }
     }
 
@@ -180,11 +180,12 @@ public enum APIError: LocalizedError, Sendable {
         if local.domain == APIClient.reasoningScopeUnsupportedErrorDomain, local.code == 1 { return true }
         guard let apiError = error as? APIError else { return false }
         switch apiError {
-        case .unauthorized, .invalidServerURL, .blocked:
+        case .unauthorized, .invalidServerURL:
             return true
         case let .http(statusCode, _):
             return (400..<500).contains(statusCode) && statusCode != 408
-        case .network, .decoding:
+        // Another host answered: the server may have committed the write before redirecting.
+        case .network, .decoding, .blocked:
             return false
         }
     }

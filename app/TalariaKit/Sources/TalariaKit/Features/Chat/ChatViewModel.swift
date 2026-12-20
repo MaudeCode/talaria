@@ -3643,8 +3643,8 @@ extension ChatViewModel {
                 if let error = result.error as? APIError {
                     switch error {
                     case .http(let status, _): note.uncertainStart = status >= 500 || status == 408
-                    case .unauthorized, .invalidServerURL, .blocked: note.uncertainStart = false
-                    case .network, .decoding: note.uncertainStart = true
+                    case .unauthorized, .invalidServerURL: note.uncertainStart = false
+                    case .network, .decoding, .blocked: note.uncertainStart = true
                     }
                 } else { note.uncertainStart = result.error != nil }
                 pendingVoiceDraft = note

@@ -123,7 +123,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         }
     }
 
-    static let blockedMessage = "This address answered from another host or an access proxy. Add that proxy's headers under Connection headers, then try again."
+    static let blockedMessage = "This address answered from another host or an access proxy. Enter the server's final address, or add the proxy's headers under Connection headers."
 
     func testProbeAnsweredFromAnotherHostThrowsBlockedNotDecoding() async throws {
         let client = makeClient { _ in
@@ -139,6 +139,23 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
         } catch {
             XCTAssertEqual(APIError.privacySafeLogCategory(for: error), "blocked")
             XCTAssertEqual(error.localizedDescription, Self.blockedMessage)
+        }
+    }
+
+    func testWriteAnsweredFromAnotherHostKeepsItsOutcomeUnknown() async throws {
+        let client = makeClient { _ in
+            // The server may have committed the POST before its 303 sent URLSession to another host.
+            let elsewhere = try XCTUnwrap(URL(string: "https://proxy-login.example.net/done"))
+            let response = HTTPURLResponse(url: elsewhere, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/html"])
+            return (try XCTUnwrap(response), Data("<html></html>".utf8))
+        }
+
+        do {
+            _ = try await client.logout()
+            XCTFail("Expected the cross-host answer to be refused")
+        } catch {
+            XCTAssertEqual(APIError.privacySafeLogCategory(for: error), "blocked")
+            XCTAssertFalse(APIError.isDefinitiveWriteFailure(error), "A cross-host answer says nothing about the write")
         }
     }
 
