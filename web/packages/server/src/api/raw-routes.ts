@@ -7,7 +7,7 @@ import { handleGroupFile } from './groups-router.js'
 import { closeSync, createReadStream, existsSync, statSync, realpathSync } from 'node:fs'
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { Readable } from 'node:stream'
-import { AGENT_RESTORE_UPLOAD_LIMIT, OWNER_IMAGE_LIMIT, OwnerExportFormatSchema } from '@maudecode/talaria-web-contracts'
+import { AGENT_RESTORE_UPLOAD_LIMIT, OWNER_IMAGE_LIMIT, OwnerExportFormatSchema, type FileAccess, type FileAccessErrorKind } from '@maudecode/talaria-web-contracts'
 import { basename, join, relative } from 'node:path'
 import type { RequestContext } from '../http/context.js'
 import { HttpError, httpError } from './router.js'
@@ -18,10 +18,10 @@ import { ownerImage } from '../sessions/owner-images.js'
 import { materializeAttachment } from '../sessions/storage/blobs.js'
 import { FileExistsError, makeAnchoredDir, openAnchoredCreateFd, openAnchoredFd, safeResolve, safeResolveWs, unlinkAnchored } from '../workspace/fs.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
-import { AUDIO_VIDEO_PDF_TYPES, contentDispositionValue, INLINE_IMAGE_TYPES, isHostMediaCacheFile, mediaAccessFor, mediaAnchorRoot, mediaTarget, mimeFor, previewHeaders, serveFileBytes, serveInlineHtmlPreview } from '../workspace/media.js'
+import { AUDIO_VIDEO_PDF_TYPES, contentDispositionValue, INLINE_IMAGE_TYPES, isHostMediaCacheFile, mediaAccessFor, mediaAnchorRoot, mediaTarget, mimeFor, openServedFile, previewHeaders, serveFileBytes, serveInlineHtmlPreview } from '../workspace/media.js'
 import { PREVIEW_CSP, PREVIEW_PREFIX, previewGrantRoot, previewTarget, reportThemeTag, REPORT_LINK_BRIDGE } from '../workspace/preview.js'
 import { SHOW_FRAME_CSP, SHOW_FRAME_PREFIX } from '../sessions/show.js'
-import { REMOTE_WORKSPACE_UNSUPPORTED_CODE, REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE } from '../workspace/workspaces.js'
+import { accessStatusKind, REMOTE_WORKSPACE_UNSUPPORTED_CODE, REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE } from '../workspace/workspaces.js'
 import { WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
 import { ZipWriter } from '../workspace/zip.js'
 import { anchoredAt } from '../workspace/escape.js'
@@ -110,18 +110,55 @@ async function fileRawTarget(ctx: RequestContext, workspace: string, sid: string
   return null
 }
 
-async function handleFileRaw(ctx: RequestContext): Promise<void> {
-  const sid = ctx.query.get('session_id') ?? ''
+/** The anchor and file a `/api/file/raw` query names, or null when neither the workspace nor the uploads hold it. */
+async function fileRawRequest(ctx: RequestContext, query: URLSearchParams): Promise<{ anchorRoot: string; target: string } | null> {
+  const sid = query.get('session_id') ?? ''
   if (!sid) throw new HttpError(400, 'session_id is required')
   const s = (await fileOpsSession(ctx, sid))
-  const rel = ctx.query.get('path') ?? ''
+  const rel = query.get('path') ?? ''
   if (rel.includes('\0')) throw new HttpError(400, 'invalid path')
   const resolved = await fileRawTarget(ctx, s.workspace, sid, rel)
+  return resolved && { anchorRoot: resolved[0], target: resolved[1] }
+}
+
+async function handleFileRaw(ctx: RequestContext): Promise<void> {
+  const resolved = await fileRawRequest(ctx, ctx.query)
   if (!resolved) {
     await ctx.json({ error: 'not found' }, { status: 404 })
     return
   }
-  await serveRawFile(ctx, resolved[0], resolved[1])
+  await serveRawFile(ctx, resolved.anchorRoot, resolved.target)
+}
+
+const ACCESS_BASE = 'http://talaria.invalid/'
+const refused = (access_error: FileAccessErrorKind): FileAccess => ({ access_error, download_allowed: false, open_allowed: false })
+
+/**
+ * TAL-2652: the verdict `/api/file/raw` or `/api/media` gives the bytes of a URL the server shipped, through the same
+ * resolution, authorization and open. A media element's error event carries no status, so clients ask here instead of
+ * guessing. Only those two routes on this server are resolved; any other URL is refused and nothing is fetched.
+ */
+export async function fileAccess(ctx: RequestContext, url: string): Promise<FileAccess> {
+  let parsed: URL
+  try { parsed = new URL(url.replace(/^\.\//, ''), ACCESS_BASE) } catch { throw new HttpError(400, 'Invalid url') }
+  const route = parsed.origin === new URL(ACCESS_BASE).origin ? parsed.pathname : ''
+  if (route !== '/api/file/raw' && route !== '/api/media') throw new HttpError(400, 'Not a file URL this server serves')
+  try {
+    const resolved = route === '/api/media' ? await mediaRequest(ctx, parsed.searchParams) : await fileRawRequest(ctx, parsed.searchParams)
+    if (!resolved) return refused('not_found')
+    const opened = openServedFile(resolved.target, { anchorRoot: resolved.anchorRoot, denyHardLinks: route === '/api/media' })
+    if ('error' in opened) {
+      const kind = accessStatusKind(opened.status)
+      if (!kind) throw new HttpError(opened.status, opened.error)
+      return refused(kind)
+    }
+    closeSync(opened.fd)
+    return { access_error: null, download_allowed: true, open_allowed: true }
+  } catch (error) {
+    const kind = error instanceof HttpError ? accessStatusKind(error.status) : null
+    if (kind) return refused(kind)
+    throw error
+  }
 }
 
 /** Python `_handle_escape_file_raw`: `/api/file/raw` for a path under an escape grant, anchored at the grant root. */
@@ -196,11 +233,12 @@ export async function handleShowFrame(ctx: RequestContext): Promise<void> {
   await ctx.send({ status: 200, security: false, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...previewHeaders(SHOW_FRAME_CSP) }, body: Buffer.from(body, 'utf8') })
 }
 
-async function handleMedia(ctx: RequestContext): Promise<void> {
+/** The file a `/api/media` query names and the root that authorizes it, or the refusal that route answers. */
+async function mediaRequest(ctx: RequestContext, query: URLSearchParams): Promise<{ anchorRoot: string; target: string }> {
   const { deps } = ctx
-  const rawPath = (ctx.query.get('path') ?? '').trim()
+  const rawPath = (query.get('path') ?? '').trim()
   if (!rawPath) throw new HttpError(400, 'path parameter required')
-  const sessionId = ctx.query.get('session_id') ?? ''
+  const sessionId = query.get('session_id') ?? ''
   const readSession = async (opts?: { metadataOnly: boolean }): Promise<Session> => {
     try { return await deps.sessionStore.get(sessionId, opts) } catch { throw new HttpError(404, 'Session not found') }
   }
@@ -215,10 +253,7 @@ async function handleMedia(ctx: RequestContext): Promise<void> {
   if (!localAllowed) {
     let cacheHome: string | null = null
     try { cacheHome = deps.profileHome(sessionProfile ?? activeProfileName(ctx)) } catch { cacheHome = null }
-    if (!isHostMediaCacheFile(target, cacheHome)) {
-      await ctx.json({ error: REMOTE_WORKSPACE_UNSUPPORTED_CODE, message: REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE }, { status: 400 })
-      return
-    }
+    if (!isHostMediaCacheFile(target, cacheHome)) throw new HttpError(400, REMOTE_WORKSPACE_UNSUPPORTED_CODE, { message: REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE })
   }
   // The transcript is read only when nothing but its `MEDIA:` references can authorize the path. Its full read also
   // settles the profile: a legacy document keeps it past the transcript, where the metadata read above stops.
@@ -232,6 +267,11 @@ async function handleMedia(ctx: RequestContext): Promise<void> {
   if (!anchorRoot) throw new HttpError(403, 'Path not in allowed location')
   // An authorized attachment path whose bytes live in a remote store is downloaded before the anchored open.
   try { await materializeAttachment(deps.blobs, target) } catch (error) { deps.log(`[webui] could not load attachment ${basename(target)}: ${(error as Error).message}`) }
+  return { anchorRoot, target }
+}
+
+async function handleMedia(ctx: RequestContext): Promise<void> {
+  const { anchorRoot, target } = await mediaRequest(ctx, ctx.query)
   const mime = mimeFor(target)
   const inlinePreview = ctx.query.get('inline') === '1'
   const htmlInlineOk = inlinePreview && mime === 'text/html'

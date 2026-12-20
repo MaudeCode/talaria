@@ -29,7 +29,7 @@ async function openPanelSession(page: Page) {
     return route.fulfill({ json: path === 'src' ? { path, entries: [{ name: 'notes.txt', path: 'src/notes.txt', size: 12 }] } : { path, entries: [{ name: 'src', path: 'src', is_dir: true }, { name: 'README.md', path: 'README.md', size: 20 }] } })
   })
   await page.route('**/api/git-info?**', (route) => route.fulfill({ json: { git: { is_git: true, branch: 'main', dirty: 0 } } }))
-  await page.route('**/api/file?**', (route) => route.fulfill({ json: { path: 'src/notes.txt', content: 'first line\n', size: 11, lines: 1, preview: 'text' } }))
+  await page.route('**/api/file?**', (route) => route.fulfill({ json: { path: 'src/notes.txt', content: 'first line\n', size: 11, lines: 1, preview: 'text', download_allowed: true, open_allowed: true } }))
   await page.goto(`/session/${sid}`)
   return { tabs: page.getByRole('tablist', { name: 'Side panel' }), entries: page.getByRole('list', { name: 'Agents' }).getByRole('listitem') }
 }

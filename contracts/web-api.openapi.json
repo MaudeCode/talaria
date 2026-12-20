@@ -94890,14 +94890,106 @@
                       "type": "string",
                       "pattern": "^[a-f0-9]{64}$",
                       "description": "Opaque revision of this editable workspace file. Send it back as base_revision when saving."
+                    },
+                    "download_allowed": {
+                      "type": "boolean",
+                      "description": "The raw or media route serves the file as a download."
+                    },
+                    "open_allowed": {
+                      "type": "boolean",
+                      "description": "The raw or media route serves the bytes inline for preview or playback."
                     }
                   },
                   "required": [
                     "source",
                     "preview",
-                    "preview_too_large"
+                    "preview_too_large",
+                    "download_allowed",
+                    "open_allowed"
                   ],
                   "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The viewer or the server process may not read the file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "access_error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found",
+                        "forbidden"
+                      ]
+                    },
+                    "download_allowed": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "open_allowed": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "access_error",
+                    "download_allowed",
+                    "open_allowed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The file or its session is missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "access_error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found",
+                        "forbidden"
+                      ]
+                    },
+                    "download_allowed": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "open_allowed": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "access_error",
+                    "download_allowed",
+                    "open_allowed"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -94937,6 +95029,69 @@
                     "max_bytes"
                   ],
                   "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/file/access": {
+      "get": {
+        "operationId": "files.access",
+        "tags": [
+          "files"
+        ],
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 8192
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "access_error": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "not_found",
+                            "forbidden"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Why the bytes are refused; null when the server serves them."
+                    },
+                    "download_allowed": {
+                      "type": "boolean",
+                      "description": "The raw or media route serves the file as a download."
+                    },
+                    "open_allowed": {
+                      "type": "boolean",
+                      "description": "The raw or media route serves the bytes inline for preview or playback."
+                    }
+                  },
+                  "required": [
+                    "access_error",
+                    "download_allowed",
+                    "open_allowed"
+                  ]
                 }
               }
             }

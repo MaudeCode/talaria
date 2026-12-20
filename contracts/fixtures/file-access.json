@@ -1,0 +1,6 @@
+{
+  "read_served": {"path": "clip.mp4", "size": 27, "mime": "video/mp4", "preview": "video", "preview_too_large": false, "source": "workspace", "download_allowed": true, "open_allowed": true},
+  "read_refused": {"error": "Not a file: gone.png", "access_error": "not_found", "download_allowed": false, "open_allowed": false},
+  "verdict_served": {"access_error": null, "download_allowed": true, "open_allowed": true},
+  "verdict_refused": {"access_error": "forbidden", "download_allowed": false, "open_allowed": false}
+}

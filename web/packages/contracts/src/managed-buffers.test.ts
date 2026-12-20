@@ -6,7 +6,7 @@ import { workspacesContract } from './routes/workspaces.js'
 it('publishes explicit managed identity, permissions and unconditional write semantics', () => {
   const fixture = JSON.parse(readFileSync(new URL('../../../../contracts/fixtures/managed-buffers.json', import.meta.url), 'utf8')) as { listing: unknown; content: unknown; unavailable: unknown }
   expect(DirListingSchema.parse(fixture.listing)).toMatchObject({ source: 'managed', write_semantics: 'unconditional', entries: [{ read_only: false }] })
-  expect(FileContentSchema.parse(fixture.content)).toMatchObject({ source: 'managed', read_only: false, content: 'original', preview: 'text' })
+  expect(FileContentSchema.parse(fixture.content)).toMatchObject({ source: 'managed', read_only: false, content: 'original', preview: 'text', download_allowed: false })
   expect(DirListingSchema.parse(fixture.unavailable)).toMatchObject({ source: 'managed', unavailable: true })
 })
 
@@ -26,6 +26,8 @@ it('allows source=local only on read-only files.read and rejects it on list and 
     content: '# Soul',
     preview: 'markdown',
     preview_too_large: false,
+    download_allowed: true,
+    open_allowed: true,
   }).success).toBe(true)
   expect(listInput.safeParse({ session_id: 's1', source: 'local' }).success).toBe(false)
   expect(saveInput.safeParse({ session_id: 's1', path: '/hermes/SOUL.md', content: 'x', source: 'local' }).success).toBe(false)

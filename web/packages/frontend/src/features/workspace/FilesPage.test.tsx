@@ -6,7 +6,8 @@ import { ApiError } from '../../schemas/common'
 
 vi.mock(import('../../api/endpoints'), () => ({
   listDir: vi.fn(), fetchGitInfo: vi.fn(), readFile: vi.fn(), saveFile: vi.fn(), createFile: vi.fn(), createDir: vi.fn(), renameEntry: vi.fn(),
-  deleteEntry: vi.fn(), moveEntry: vi.fn(), revealEntry: vi.fn(), openInVsCode: vi.fn(), rawFileUrl: vi.fn(() => '/raw'), mediaFileUrl: vi.fn((sid: string, path: string, inline?: boolean) => `api/media?path=${encodeURIComponent(path)}&session_id=${encodeURIComponent(sid)}${inline ? '&inline=1' : ''}`), folderDownloadUrl: vi.fn(() => '/zip'),
+  deleteEntry: vi.fn(), moveEntry: vi.fn(), revealEntry: vi.fn(), openInVsCode: vi.fn(), fileAccess: vi.fn(),
+  rawFileUrl: vi.fn((sid: string, path: string, inline?: boolean) => `api/file/raw?session_id=${sid}&path=${encodeURIComponent(path)}${inline ? '&inline=1' : ''}`), mediaFileUrl: vi.fn((sid: string, path: string, inline?: boolean) => `api/media?path=${encodeURIComponent(path)}&session_id=${encodeURIComponent(sid)}${inline ? '&inline=1' : ''}`), folderDownloadUrl: vi.fn(() => '/zip'),
 }))
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('../toast/toast', () => ({ showToast: toast }))
@@ -19,7 +20,9 @@ import { contractOutput } from '../../test/responses'
 const tree = { source: 'workspace' as const, entries: [{ name: 'docs', path: 'docs', is_dir: true, workspace_sort_rank: 1 }, { name: 'a.txt', path: 'a.txt', is_dir: false, size: 3, workspace_sort_rank: 2 }, { name: 'b.txt', path: 'b.txt', is_dir: false, size: 3, workspace_sort_rank: 2 }] }
 const held = () => new Promise<never>(() => undefined)
 /** A text file as `files.read` answers it. */
-const text = (content: string, size = content.length) => contractOutput('files.read', { source: 'workspace', content, size, preview: 'text', preview_too_large: false })
+/** TAL-2652: a workspace or local read the server serves as raw bytes too. */
+const served = { download_allowed: true, open_allowed: true } as const
+const text = (content: string, size = content.length) => contractOutput('files.read', { source: 'workspace', content, size, preview: 'text', preview_too_large: false, ...served })
 /** `files.save` confirming a write of `path`. */
 const saved = (path = 'a.txt') => contractOutput('files.save', { ok: true, path, size: 1 })
 type Saved = Awaited<ReturnType<typeof api.saveFile>>
@@ -46,7 +49,7 @@ beforeEach(() => {
 
 it('offers the binary download view for a document without an Office text preview', async () => {
   vi.mocked(api.listDir).mockResolvedValue({ ...tree, entries: [{ name: 'guide.rtf', path: 'guide.rtf', size: 12, workspace_sort_rank: 2 }] })
-  vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace', size: 12, preview: 'document', preview_too_large: false })
+  vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace', size: 12, preview: 'document', preview_too_large: false, ...served })
 
   renderFiles()
   await userEvent.click(await screen.findByRole('treeitem', { name: row('guide.rtf') }))
@@ -81,7 +84,7 @@ it('appends the server page in order and starts over when opening a directory', 
 })
 
 it('opens a transcript file at its line once when the workspace mounts late (TAL-2756)', async () => {
-  vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace', content: 'one\ntwo\nthree', binary: false, size: 13, preview: 'text', preview_too_large: false })
+  vi.mocked(api.readFile).mockResolvedValue({ source: 'workspace', content: 'one\ntwo\nthree', binary: false, size: 13, preview: 'text', preview_too_large: false, ...served })
   const client = testQueryClient()
   const page = (workspace: string | undefined) => (
     <QueryClientProvider client={client}><FilesPage workspace={workspace} sessionId="late-workspace" active /></QueryClientProvider>
@@ -242,7 +245,7 @@ describe('the open file', () => {
   it('names its download link for the file it downloads', async () => {
     renderFiles()
     await userEvent.click(await screen.findByRole('treeitem', { name: row('a.txt') }))
-    expect(await screen.findByRole('link', { name: 'Download a.txt' })).toHaveAttribute('href', expect.stringMatching(/\/raw$/))
+    expect(await screen.findByRole('link', { name: 'Download a.txt' })).toHaveAttribute('href', expect.stringMatching(/\/api\/file\/raw\?session_id=s1&path=a\.txt$/))
     expect(api.rawFileUrl).toHaveBeenCalledWith('s1', 'a.txt', undefined)
   })
 
@@ -256,6 +259,118 @@ describe('the open file', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(!!screen.queryByRole('link', { name: 'Download a.txt' })).toBe(allowed)
+  })
+})
+
+describe('server-owned file access (TAL-2652)', () => {
+  const refusal = (status: 403 | 404, access_error: 'forbidden' | 'not_found') => new ApiError({ kind: 'http', status, path: '/api/file', message: 'refused',
+    body: { error: 'refused', access_error, download_allowed: false, open_allowed: false } })
+  const image = contractOutput('files.read', { source: 'workspace', size: 10, mime: 'image/png', preview: 'image', preview_too_large: false, download_allowed: true, open_allowed: true })
+  const pictures = { ...tree, entries: [{ name: 'a.png', path: 'a.png', size: 10, workspace_sort_rank: 2 }, { name: 'b.png', path: 'b.png', size: 10, workspace_sort_rank: 2 }] }
+  const verdict = (access_error: 'forbidden' | 'not_found' | null) => contractOutput('files.access', { access_error, download_allowed: access_error === null, open_allowed: access_error === null })
+  async function openImage(name: string) {
+    await userEvent.click(await screen.findByRole('treeitem', { name: row(name) }))
+    return screen.findByRole('img', { name })
+  }
+  beforeEach(() => {
+    vi.mocked(api.listDir).mockResolvedValue(pictures)
+    vi.mocked(api.readFile).mockResolvedValue(image)
+  })
+
+  it.each([
+    { status: 403 as const, kind: 'forbidden' as const, says: "Talaria can't read a.png" },
+    { status: 404 as const, kind: 'not_found' as const, says: 'a.png was moved or deleted' },
+  ])('offers no download of a file the read refuses with $status, and says how to recover', async ({ status, kind, says }) => {
+    vi.mocked(api.readFile).mockRejectedValue(refusal(status, kind))
+    renderFiles()
+    await userEvent.click(await screen.findByRole('treeitem', { name: row('a.png') }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(says)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Download a.png' })).not.toBeInTheDocument()
+  })
+
+  it('offers no download while a failed read has no server verdict, only Retry', async () => {
+    vi.mocked(api.readFile).mockRejectedValueOnce(new ApiError({ kind: 'network', path: '/api/file', message: 'Failed to fetch' }))
+    renderFiles()
+    await userEvent.click(await screen.findByRole('treeitem', { name: row('a.png') }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch')
+    expect(screen.queryByRole('link', { name: 'Download a.png' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('img', { name: 'a.png' })).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Download a.png' })).toBeVisible()
+  })
+
+  it('drops the last read\'s preview and download when a reread finds the file gone', async () => {
+    const qc = renderFiles()
+    expect(await openImage('a.png')).toBeVisible()
+    vi.mocked(api.readFile).mockRejectedValue(refusal(404, 'not_found'))
+    await act(() => qc.refetchQueries())
+    expect(await screen.findByRole('alert')).toHaveTextContent('a.png was moved or deleted')
+    expect(screen.queryByRole('img', { name: 'a.png' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Download a.png' })).not.toBeInTheDocument()
+  })
+
+  it('asks the server why an image failed to load and drops the actions it refuses', async () => {
+    vi.mocked(api.fileAccess).mockResolvedValue(verdict('not_found'))
+    renderFiles()
+    const img = await openImage('a.png')
+    expect(screen.getByRole('link', { name: 'Download a.png' })).toBeVisible()
+    fireEvent.error(img)
+    expect(await screen.findByRole('alert')).toHaveTextContent('a.png was moved or deleted')
+    expect(api.fileAccess).toHaveBeenCalledWith('api/file/raw?session_id=s1&path=a.png', expect.any(AbortSignal))
+    expect(screen.queryByRole('img', { name: 'a.png' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Download a.png' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the server-approved download when only the browser cannot decode the file, until a reread refuses it', async () => {
+    vi.mocked(api.fileAccess).mockResolvedValue(verdict(null))
+    const qc = renderFiles()
+    fireEvent.error(await openImage('a.png'))
+    expect(await screen.findByText("This browser can't show a.png.")).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Download a.png' }).length).toBeGreaterThan(0)
+
+    vi.mocked(api.readFile).mockRejectedValue(refusal(403, 'forbidden'))
+    await act(() => qc.refetchQueries())
+    expect(await screen.findByRole('alert')).toHaveTextContent("Talaria can't read a.png")
+    expect(screen.queryByText("This browser can't show a.png.")).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Download a.png' })).not.toBeInTheDocument()
+  })
+
+  it('applies a late verdict only to the file that failed, and Retry loads the file again', async () => {
+    let answer!: (value: ReturnType<typeof verdict>) => void
+    vi.mocked(api.fileAccess).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+    renderFiles()
+    fireEvent.error(await openImage('a.png'))
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await openImage('b.png')).toBeVisible()
+    await act(async () => { answer(verdict('forbidden')); await Promise.resolve() })
+    expect(screen.getByRole('img', { name: 'b.png' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    vi.mocked(api.fileAccess).mockResolvedValue(verdict('forbidden'))
+    fireEvent.error(screen.getByRole('img', { name: 'b.png' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('img', { name: 'b.png' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('drops a pending verdict when the session or workspace is replaced', async () => {
+    vi.mocked(api.fileAccess).mockImplementation(held)
+    const qc = testQueryClient()
+    const page = (workspace: string, sessionId: string) => <QueryClientProvider client={qc}><FilesPage workspace={workspace} sessionId={sessionId} active /></QueryClientProvider>
+    const { rerender } = render(page('/w', 's1'))
+    fireEvent.error(await openImage('a.png'))
+    await waitFor(() => expect(api.fileAccess).toHaveBeenCalledTimes(1))
+    const signal = vi.mocked(api.fileAccess).mock.calls[0]?.[1]
+
+    // Another session in the same workspace names the same path through its own URL: its image loads.
+    rerender(page('/w', 's2'))
+    expect(await screen.findByRole('img', { name: 'a.png' })).toHaveAttribute('src', expect.stringContaining('session_id=s2'))
+    rerender(page('/other', 's2'))
+    expect(await screen.findByRole('treeitem', { name: row('a.png') })).toBeVisible()
+    expect(screen.queryByRole('img', { name: 'a.png' })).not.toBeInTheDocument()
+    await waitFor(() => expect(signal?.aborted).toBe(true))
   })
 })
 
@@ -285,7 +400,7 @@ describe('file save keeps the user\'s edits (TAL-1384)', () => {
   it('uses the confirmed revision for a draft started after cancelling during a save', async () => {
     const base = 'a'.repeat(64)
     const committed = 'b'.repeat(64)
-    const original = { source: 'workspace' as const, content: 'Original A', size: 10, preview: 'text' as const, preview_too_large: false, revision: base }
+    const original = { source: 'workspace' as const, content: 'Original A', size: 10, preview: 'text' as const, preview_too_large: false, revision: base, ...served }
     let saved = original
     vi.mocked(api.readFile).mockImplementation(() => Promise.resolve(saved))
     let finish!: (response: Saved) => void
@@ -376,7 +491,7 @@ describe('managed source in the existing Files editor (TAL-1367)', () => {
   }
   function managedMocks() {
     vi.mocked(api.listDir).mockImplementation((_sid, _path, _hidden, source) => Promise.resolve(source === 'managed' ? { source: 'managed' as const, entries: [{ name: 'draft.txt', path: 'buffer-one', size: 8 }], write_semantics: 'unconditional' } : tree))
-    vi.mocked(api.readFile).mockResolvedValue({ source: 'managed' as const, content: 'original', name: 'draft.txt', size: 8, preview: 'text', preview_too_large: false, read_only: false, write_semantics: 'unconditional' })
+    vi.mocked(api.readFile).mockResolvedValue({ source: 'managed' as const, content: 'original', name: 'draft.txt', size: 8, preview: 'text', preview_too_large: false, read_only: false, write_semantics: 'unconditional', download_allowed: false, open_allowed: false })
   }
   it.each([409, 503])('retains the draft after a refused or unknown save (%s) and reconciles without replay', async (status) => {
     managedMocks()
@@ -396,7 +511,7 @@ describe('managed source in the existing Files editor (TAL-1367)', () => {
     managedMocks()
     let finish!: (value: Awaited<ReturnType<typeof api.readFile>>) => void
     vi.mocked(api.listDir).mockResolvedValue({ source: 'workspace' as const, entries: [{ name: 'a.txt', path: 'one' }, { name: 'b.txt', path: 'two' }] })
-    vi.mocked(api.readFile).mockImplementation((_sid, path) => path === 'one' ? new Promise((resolve) => { finish = resolve }) : Promise.resolve({ source: 'workspace' as const, content: 'second', size: 6, preview: 'text', preview_too_large: false, read_only: false }))
+    vi.mocked(api.readFile).mockImplementation((_sid, path) => path === 'one' ? new Promise((resolve) => { finish = resolve }) : Promise.resolve({ source: 'workspace' as const, content: 'second', size: 6, preview: 'text', preview_too_large: false, ...served, read_only: false }))
     renderFiles()
     await selectManaged()
     await userEvent.click(await screen.findByRole('treeitem', { name: row('a.txt') }))
@@ -405,7 +520,7 @@ describe('managed source in the existing Files editor (TAL-1367)', () => {
     await userEvent.click(await screen.findByRole('treeitem', { name: row('b.txt') }))
     const editor = await screen.findByRole('textbox', { name: 'Preview' })
     await userEvent.type(editor, ' draft')
-    await act(async () => { finish({ source: 'workspace' as const, content: 'late first', size: 10, preview: 'text', preview_too_large: false, read_only: false }); await Promise.resolve() })
+    await act(async () => { finish({ source: 'workspace' as const, content: 'late first', size: 10, preview: 'text', preview_too_large: false, ...served, read_only: false }); await Promise.resolve() })
     expect(editor).toHaveValue('second draft')
   })
 })
@@ -742,6 +857,7 @@ describe('file tree keyboard navigation and row names (TAL-1606)', () => {
       size: 28,
       preview: 'markdown',
       preview_too_large: false,
+      ...served,
     }))
     const client = testQueryClient()
     render(<QueryClientProvider client={client}><FilesPage workspace={null} sessionId="no-ws" active /></QueryClientProvider>)
@@ -766,7 +882,7 @@ describe('file tree keyboard navigation and row names (TAL-1606)', () => {
     vi.mocked(api.listDir).mockImplementation((_sid, _path, _hidden, source) => Promise.resolve(source === 'managed' ? { source: 'managed' as const, entries: [{ name: 'buf.txt', path: 'buf.txt', size: 4 }] } : tree))
     vi.mocked(api.readFile).mockImplementation((_sid, path, source) => Promise.resolve(
       source === 'local'
-        ? contractOutput('files.read', { source: 'local', read_only: true, path, name: 'SOUL.md', display_path: '~/.hermes/SOUL.md', content: '# Soul', size: 6, preview: 'markdown', preview_too_large: false })
+        ? contractOutput('files.read', { source: 'local', read_only: true, path, name: 'SOUL.md', display_path: '~/.hermes/SOUL.md', content: '# Soul', size: 6, preview: 'markdown', preview_too_large: false, ...served })
         : text('ws line 1\nws line 2'),
     ))
     renderFiles()

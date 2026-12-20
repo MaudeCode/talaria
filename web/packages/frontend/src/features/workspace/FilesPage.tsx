@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type Dispatch, type DragEvent, type KeyboardEvent, type ReactElement, type ReactNode, type SetStateAction } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { ArrowUp, ChevronsDown, Download, Eye, EyeOff, File as FileIcon, FilePlus, Folder, FolderPlus, MoreHorizontal, RefreshCw, X } from 'lucide-react'
-import { WorkspaceTextSizeErrorSchema } from '@maudecode/talaria-web-contracts'
+import { FileAccessErrorSchema, WorkspaceTextSizeErrorSchema } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
@@ -20,6 +20,7 @@ import { cn } from '../../ui/cn'
 import { Markdown } from '../chat/render/Markdown'
 import { newResource, useResourceEffects, useResourceMutation, withCreated, withEffects } from '../sessions/useResourceMutation'
 import { onOpenFileRequest, peekOpenFileRequest, takeOpenFileRequest, type OpenFileRequest } from './openFileRequest'
+import { FileAccessErrorState, MediaFailure, useMediaFailure } from './MediaFailure'
 
 function joinPath(dir: string, name: string): string {
   return dir === '.' || dir === '' ? name : `${dir.replace(/\/$/, '')}/${name}`
@@ -134,7 +135,7 @@ function LocalFilePreview({ request, sessionId, sourceControl, active, onBack }:
   })
   const displayPath = content.data?.display_path ?? request.path
   const fileName = content.data?.name ?? request.path.split('/').pop() ?? request.path
-  const rawUrl = (inline?: boolean) => appUrl(api.mediaFileUrl(sessionId, request.path, inline)).href
+  const rawUrl = (inline?: boolean) => api.mediaFileUrl(sessionId, request.path, inline)
   return (
     <>
       <div className="flex items-center gap-1 border-b border-border-subtle px-3 py-1" data-files-toolbar>
@@ -352,7 +353,7 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
   const g = git.data?.git
   const fileName = content.data?.name ?? listed.find((entry) => entry.path === file)?.name ?? file ?? ''
   const atLine = opened?.line !== undefined && opened.path === file
-  const rawUrl = (inline?: boolean) => appUrl(api.rawFileUrl(sessionId, file ?? '', inline)).href
+  const rawUrl = (inline?: boolean) => api.rawFileUrl(sessionId, file ?? '', inline)
   // One list for a row's kebab and its right-click and long-press menu.
   const entryItems = (entry: Entry) => <>
     <MenuItem onClick={() => setPending({ kind: 'rename', entry })}>{m.rename_title()}</MenuItem>
@@ -485,6 +486,7 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
   local: boolean
   atLine: boolean
   opened: OpenFileRequest | null
+  /** The file's app-relative byte URL, as the server's access verdict resolves it. */
   rawUrl: (inline?: boolean) => string
   draft: Draft | null
   saving: Draft | undefined
@@ -503,14 +505,23 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
   const readError = content.error
   const sizeRefused = !managed && isApiError(readError) && readError.status === 413
   const sizeError = sizeRefused ? WorkspaceTextSizeErrorSchema.safeParse(readError.body).data : undefined
+  // TAL-2652: a missing or unreadable file names why, and its byte actions follow the server, never the error alone.
+  const accessRefusal = isApiError(readError) ? FileAccessErrorSchema.safeParse(readError.body).data : undefined
   const kind = sizeError ? undefined : content.data?.preview
+  const media = kind === 'image' || kind === 'pdf' || kind === 'audio' || kind === 'video' ? kind : null
+  const mediaUrl = rawUrl(kind === 'pdf')
+  const failure = useMediaFailure(mediaUrl)
   // TAL-262: an Office preview saves only when the server marks it editable; otherwise it shows the server's reason.
   const office = kind === 'office' || (kind === 'document' && content.data?.office_format !== undefined)
   const downloadOnly = kind === 'binary' || (kind === 'document' && !office)
   const officeBlocked = office && content.data?.editable !== true
   const readOnly = local || !!sizeError || content.data?.read_only === true || (managed && (content.data?.read_only !== false || content.isError)) || officeBlocked
   const downloadLabel = m.ws_panel_download_file({ name: fileName })
-  const canDownload = !managed && (!sizeRefused || sizeError?.download_allowed === true)
+  // A failed reread keeps the last read's data and any earlier load verdict; its refusal, not those, decides the byte actions.
+  const loadVerdict = content.isError ? null : failure.verdict
+  const canDownload = content.isError ? sizeError?.download_allowed === true
+    : loadVerdict ? loadVerdict.data?.download_allowed === true
+    : content.data?.download_allowed === true
   // Markdown, CSV and signed HTML show their rendered form until Edit opens the text; TAL-2323: a file opened at a line shows its text.
   const renderable = kind === 'markdown' || kind === 'csv' || (kind === 'html' && !!content.data?.preview_url)
   const rendered = draft === null && !atLine && renderable
@@ -520,17 +531,19 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
       <div className="flex items-center gap-1 border-b border-border-subtle px-2 py-1 text-xs">
         <Button variant="ghost" onClick={onBack}><ArrowUp size={12} aria-hidden="true" /> {m.back()}</Button>
         <span className="min-w-0 flex-1 truncate font-mono text-muted" title={fileTitle}>{fileName}</span>
-        {canDownload && <Tooltip label={downloadLabel}><a className={iconButtonClass('ghost', 'h-7 w-7')} href={rawUrl()} download aria-label={downloadLabel}><Download aria-hidden="true" /></a></Tooltip>}
+        {canDownload && <Tooltip label={downloadLabel}><a className={iconButtonClass('ghost', 'h-7 w-7')} href={appUrl(rawUrl()).href} download aria-label={downloadLabel}><Download aria-hidden="true" /></a></Tooltip>}
       </div>
       {content.isPending && <LoadingState />}
       {sizeError ? <ErrorState><span className="break-words">{sizeError.error}</span></ErrorState>
+        : accessRefusal ? <FileAccessErrorState kind={accessRefusal.access_error} name={fileName} onRetry={() => { void content.refetch() }} />
         : content.isError && <ErrorState error={content.error} onRetry={() => { void content.refetch() }} />}
       {downloadOnly && <div className="p-3 text-xs text-muted">{m.ws_panel_binary({ size: formatBytes(content.data?.size) })}</div>}
       {/* Media and HTML frames mount only while the page is shown, so a hidden page stops playing; the selection stays. */}
-      {active && (kind === 'image' || kind === 'pdf' || kind === 'audio' || kind === 'video') && (
+      {active && media && loadVerdict && <div className="p-3"><MediaFailure name={fileName} failure={failure} /></div>}
+      {active && media && content.data?.open_allowed && !content.isError && !loadVerdict && (
         <div className="flex min-h-0 flex-1 flex-col">
-          <MediaPreview kind={kind} name={fileName} src={rawUrl(kind === 'pdf')} />
-          <div className="border-t border-border-subtle px-2 py-1.5 text-right text-[11px] text-muted">{formatBytes(content.data?.size)}</div>
+          <MediaPreview key={failure.key} kind={media} name={fileName} src={appUrl(mediaUrl).href} onError={failure.onError} />
+          <div className="border-t border-border-subtle px-2 py-1.5 text-right text-[11px] text-muted">{formatBytes(content.data.size)}</div>
         </div>
       )}
       {content.data && !downloadOnly && (kind === 'text' || office || renderable || kind === 'html' || draft !== null) && (
@@ -559,14 +572,14 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
   )
 }
 
-/** A media file streamed from the raw route; a PDF uses the frameable inline response. */
-function MediaPreview({ kind, name, src }: { kind: 'image' | 'pdf' | 'audio' | 'video'; name: string; src: string }) {
+/** A media file streamed from the raw route; a PDF uses the frameable inline response, which reports no load failure. */
+function MediaPreview({ kind, name, src, onError }: { kind: 'image' | 'pdf' | 'audio' | 'video'; name: string; src: string; onError: () => void }) {
   if (kind === 'pdf') return <iframe src={src} title={name} className="min-h-0 w-full flex-1 border-0 bg-white" />
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3">
-      {kind === 'image' && <img src={src} alt={name} className="max-h-full max-w-full object-contain" />}
-      {kind === 'audio' && <audio src={src} controls preload="metadata" aria-label={name} className="w-full" />}
-      {kind === 'video' && <video src={src} controls preload="metadata" aria-label={name} className="max-h-full max-w-full" />}
+      {kind === 'image' && <img src={src} alt={name} onError={onError} className="max-h-full max-w-full object-contain" />}
+      {kind === 'audio' && <audio src={src} controls preload="metadata" aria-label={name} onError={onError} className="w-full" />}
+      {kind === 'video' && <video src={src} controls preload="metadata" aria-label={name} onError={onError} className="max-h-full max-w-full" />}
     </div>
   )
 }

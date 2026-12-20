@@ -77,6 +77,8 @@ export const keys = {
     contents: (workspace: string) => ['files', 'content', workspace] as const,
     content: (workspace: string, path: string) => ['files', 'content', workspace, path] as const,
     git: (workspace: string) => ['files', 'git', workspace] as const,
+    /** TAL-2652: one verdict per failed load of a byte URL; a retry is a new load and a new verdict. */
+    access: (url: string, attempt: number) => ['files', 'access', url, attempt] as const,
   },
   checkpoints: {
     all: checkpointTargetKey,

@@ -357,6 +357,14 @@ that `workspace/media.ts` `mediaAccessFor` derives from authority:
   preview URLs outside the session's trusted workspace. All mutating file routes
   (`save`, `officeSave`, `create`, `createDir`, `rename`, `move`, `delete`)
   reject `source=local`.
+- The access verdict (`GET /api/file/access`, `api/raw-routes.ts` `fileAccess`, TAL-2652)
+  answers for a `/api/file/raw` or `/api/media` URL with the caller's own
+  authority: it runs that route's resolution (`fileRawRequest`, `mediaRequest`)
+  and the same anchored open with the same hard-link rule (`openServedFile`),
+  then closes the descriptor without reading a byte. It returns only the
+  refusal kind (`not_found`, `forbidden`) and the allowed byte actions, never a
+  path or a stat. Any other URL, another origin included, is a 400; nothing is
+  fetched. A failed `files.read` names the same kinds with no byte action.
 - A share embeds `MEDIA:` images only from its own session's workspace and
   attachment folder: PNG, JPEG, GIF or WebP up to 512 KiB, checked by magic
   bytes (`sessions/shares.ts` `shareAllowedRoots`, `embedShareMedia`), and

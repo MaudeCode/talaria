@@ -10,6 +10,7 @@ import type { Message } from '@maudecode/talaria-web-contracts'
 import type { TurnSummaryPart } from '@maudecode/talaria-web-contracts'
 import { groupAssistantTurns } from './turnActivity'
 import { projectMessages } from './useTranscript'
+import { queryWrapper } from '../../test/fixtures'
 
 afterEach(cleanup)
 // The client entry preloads the renderer before any history arrives; a transcript holds its rows until then (TAL-2410).
@@ -375,7 +376,7 @@ describe('server media references (TAL-186)', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     const rows = groupAssistantTurns(projectMessages(messages))
     const row = rows.find((r) => r.message.role === 'assistant')!
-    const view = render(<AssistantMessageRow row={row} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />)
+    const view = render(<AssistantMessageRow row={row} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />, { wrapper: queryWrapper() })
     const answer = view.container.querySelector('[data-final-answer="1"]')!
     const chart = './api/media?path=%2Ftalaria-contract%2Fout%2Fchart.png&session_id=contract-media-session'
     const images = await screen.findAllByRole('img', { name: /chart/i })

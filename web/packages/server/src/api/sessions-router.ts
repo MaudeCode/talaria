@@ -1,6 +1,6 @@
 /** Session, project, share, workspace, and file procedures. */
 import { implement, type Router } from '@orpc/server'
-import { sessionsContract, workspacesContract, type Attachment, type SessionDeleteRefused, type SessionsListQuery, type WorkspaceTextSizeError } from '@maudecode/talaria-web-contracts'
+import { sessionsContract, workspacesContract, type Attachment, type FileAccessError, type SessionDeleteRefused, type SessionsListQuery, type WorkspaceTextSizeError } from '@maudecode/talaria-web-contracts'
 import { mkdirSync } from 'node:fs'
 import { closeSync, existsSync, lstatSync, statSync } from 'node:fs'
 import { writeFully } from '../fs/atomic.js'
@@ -18,9 +18,10 @@ import { compressionStatusPayload } from '../sessions/compress.js'
 import { titleFailureReason } from '../sessions/titles.js'
 import { SessionNotFound } from '../sessions/store.js'
 import { type Session } from '../sessions/session.js'
-import { folderBrowse, isBlockedSystemPath, isDir, REMOTE_WORKSPACE_UNSUPPORTED_CODE, REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE, stripSurroundingQuotes, type WorkspaceEntry } from '../workspace/workspaces.js'
+import { accessErrorKind, accessStatusKind, folderBrowse, isBlockedSystemPath, isDir, REMOTE_WORKSPACE_UNSUPPORTED_CODE, REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE, stripSurroundingQuotes, type WorkspaceEntry } from '../workspace/workspaces.js'
 import { isWithin, resolvePathLikePython } from '../workspace/paths.js'
 import { fileSourceSession, managedBuffers } from '../workspace/managed-buffers.js'
+import { fileAccess } from './raw-routes.js'
 import { officeFilePreview, previewUrl, readFilePreview } from '../workspace/preview.js'
 import { mediaAccessFor, mediaAccessResolver, mediaTarget, resolveMediaAccess } from '../workspace/media.js'
 import { OfficeError, officeFormat, saveDocx } from '../workspace/office.js'
@@ -811,65 +812,16 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       }
     }),
     read: os.files.read.handler(async ({ input, context: { ctx } }) => {
-      if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'read') as never }
-      if (!input.session_id) throw new HttpError(400, 'session_id is required')
-      await guardVisibility(ctx, input.session_id)
-      if (!input.path) throw new HttpError(400, 'path is required')
-      if (input.source === 'local') {
-        const { session, profile } = await fileSourceSession(ctx, input.session_id)
-        const activeProfile = session?.profile ?? profile
-        if (!ctx.deps.workspaces.profileSupportsLocalIo(activeProfile)) {
-          throw new HttpError(400, REMOTE_WORKSPACE_UNSUPPORTED_CODE, { message: REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE })
-        }
-        let target: string
-        try { target = mediaTarget(input.path) } catch { throw new HttpError(400, 'Invalid path') }
-        const serverOwner = await requestCanManageServer(ctx)
-        const access = await resolveMediaAccess(mediaAccessFor(ctx.deps.mediaAccess, serverOwner, activeProfileName(ctx), input.session_id))
-        const anchorRoot = mediaAccessResolver(session, access)(target, target, false)?.root
-        if (!anchorRoot) throw new HttpError(403, 'Path not in allowed location')
-        const rel = relative(anchorRoot, target)
-        if (!rel || rel.startsWith('..')) throw new HttpError(403, 'Path not in allowed location')
-        try {
-          const preview = readFilePreview(anchorRoot, rel, { revision: false, denyHardLinks: true })
-          const base = {
-            ...preview,
-            source: 'local' as const,
-            read_only: true as const,
-            path: target,
-            name: basename(target),
-            display_path: displayPath(ctx.deps.workspaces.homePath(), target),
-          }
-          if (base.preview === 'html') {
-            const ws = session?.workspace.trim() || null
-            const previewWorkspace = ws
-              ? (!serverOwner
-                ? await ctx.deps.workspaces.resolveTrusted(ws, activeProfile, serverOwner).catch(() => null)
-                : ws)
-              : null
-            if (previewWorkspace) {
-              try {
-                const wsTarget = workspaceFileTarget(ctx, previewWorkspace, target)
-                return { ...base, preview_url: previewUrl(ctx.deps.auth.signingKey(), previewWorkspace, wsTarget) }
-              } catch { /* outside workspace: omit inline HTML execution */ }
-            }
-          }
-          return base
-        } catch (error) {
-          if (error instanceof HardLinkError) throw new HttpError(403, 'Path not in allowed location')
-          if (error instanceof FileTooLargeError) throw workspaceTextSizeError('read')
-          throw fileError(error, 404)
-        }
-      }
-      const s = (await fileOpsSession(ctx, input.session_id))
       try {
-        workspaceFileTarget(ctx, s.workspace, input.path)
-        const file = { ...readFilePreview(s.workspace, input.path, { revision: true }), source: 'workspace' as const }
-        return (file.preview === 'html' ? { ...file, preview_url: previewUrl(ctx.deps.auth.signingKey(), s.workspace, input.path) } : file)
+        const file = await readFileView(ctx, input)
+        // TAL-2652: a workspace or local file's bytes also stream from its raw or media route; a managed buffer has none.
+        const served = input.source !== 'managed'
+        return { ...file, download_allowed: served, open_allowed: served }
       } catch (error) {
-        if (error instanceof FileTooLargeError) throw workspaceTextSizeError('read')
-        throw fileError(error, 404)
+        throw fileReadRefusal(error)
       }
     }),
+    access: os.files.access.handler(async ({ input, context: { ctx } }) => fileAccess(ctx, input.url)),
     save: os.files.save.handler(async ({ input, context: { ctx } }) => {
       if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'save') as never }
       requireFields(input, 'session_id', 'path')
@@ -1124,6 +1076,80 @@ function isSymlinkAt(path: string): boolean {
 /** Workspace writes are synchronous, so refusing while Git holds the workspace keeps the two from overlapping. */
 function assertWorkspaceFree(deps: AppDeps, path: string): void {
   if (deps.git.workspaceBusy(path)) throw new HttpError(409, WORKSPACE_BUSY_MESSAGE)
+}
+
+/** `files.read` before its byte actions: a managed buffer, an authorized local file, or a workspace file. */
+async function readFileView(ctx: RequestContext, input: { session_id: string; path: string; source?: 'workspace' | 'managed' | 'local' | undefined }) {
+  if (input.source === 'managed') { await guardVisibility(ctx, input.session_id); return managedBuffers(ctx, input, 'read') as never }
+  if (!input.session_id) throw new HttpError(400, 'session_id is required')
+  await guardVisibility(ctx, input.session_id)
+  if (!input.path) throw new HttpError(400, 'path is required')
+  if (input.source === 'local') {
+    const { session, profile } = await fileSourceSession(ctx, input.session_id)
+    const activeProfile = session?.profile ?? profile
+    if (!ctx.deps.workspaces.profileSupportsLocalIo(activeProfile)) {
+      throw new HttpError(400, REMOTE_WORKSPACE_UNSUPPORTED_CODE, { message: REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE })
+    }
+    let target: string
+    try { target = mediaTarget(input.path) } catch { throw new HttpError(400, 'Invalid path') }
+    const serverOwner = await requestCanManageServer(ctx)
+    const access = await resolveMediaAccess(mediaAccessFor(ctx.deps.mediaAccess, serverOwner, activeProfileName(ctx), input.session_id))
+    const anchorRoot = mediaAccessResolver(session, access)(target, target, false)?.root
+    if (!anchorRoot) throw new HttpError(403, 'Path not in allowed location')
+    const rel = relative(anchorRoot, target)
+    if (!rel || rel.startsWith('..')) throw new HttpError(403, 'Path not in allowed location')
+    try {
+      const preview = readFilePreview(anchorRoot, rel, { revision: false, denyHardLinks: true })
+      const base = {
+        ...preview,
+        source: 'local' as const,
+        read_only: true as const,
+        path: target,
+        name: basename(target),
+        display_path: displayPath(ctx.deps.workspaces.homePath(), target),
+      }
+      if (base.preview === 'html') {
+        const ws = session?.workspace.trim() || null
+        const previewWorkspace = ws
+          ? (!serverOwner
+            ? await ctx.deps.workspaces.resolveTrusted(ws, activeProfile, serverOwner).catch(() => null)
+            : ws)
+          : null
+        if (previewWorkspace) {
+          try {
+            const wsTarget = workspaceFileTarget(ctx, previewWorkspace, target)
+            return { ...base, preview_url: previewUrl(ctx.deps.auth.signingKey(), previewWorkspace, wsTarget) }
+          } catch { /* outside workspace: omit inline HTML execution */ }
+        }
+      }
+      return base
+    } catch (error) {
+      if (error instanceof HardLinkError) throw new HttpError(403, 'Path not in allowed location')
+      if (error instanceof FileTooLargeError) throw workspaceTextSizeError('read')
+      throw error
+    }
+  }
+  const s = (await fileOpsSession(ctx, input.session_id))
+  try {
+    workspaceFileTarget(ctx, s.workspace, input.path)
+    const file = { ...readFilePreview(s.workspace, input.path, { revision: true }), source: 'workspace' as const }
+    return (file.preview === 'html' ? { ...file, preview_url: previewUrl(ctx.deps.auth.signingKey(), s.workspace, input.path) } : file)
+  } catch (error) {
+    if (error instanceof FileTooLargeError) throw workspaceTextSizeError('read')
+    throw error
+  }
+}
+
+/**
+ * TAL-2652: a read refused because the file is missing (404) or unreadable (403) says which, and that no byte action of
+ * the same file is allowed. Any other refusal (bad input, too large, a full disk) keeps its own answer.
+ */
+function fileReadRefusal(error: unknown): Error {
+  const mapped = fileError(error, 404)
+  const kind = accessErrorKind(error) ?? (mapped instanceof HttpError ? accessStatusKind(mapped.status) : null)
+  if (!kind || !(mapped instanceof HttpError)) return mapped
+  const { error: message, ...data }: FileAccessError = { error: kind === 'forbidden' ? 'Permission denied' : mapped.message, access_error: kind, download_allowed: false, open_allowed: false }
+  return new HttpError(kind === 'forbidden' ? 403 : 404, message, { ...mapped.data, ...data })
 }
 
 function workspaceTextSizeError(operation: 'read' | 'save'): HttpError {
