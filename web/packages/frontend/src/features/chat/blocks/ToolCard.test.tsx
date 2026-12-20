@@ -206,7 +206,7 @@ describe('web_search, x_search and web_extract results (TAL-2324)', () => {
   it('shows an X search\'s answer as formatted text above its cited links', async () => {
     const result = await open('x_search', { text: '{}', links: { answer: 'People **like** it.', items: [{ title: 'Post by b', url: 'https://x.com/b/status/2', domain: 'x.com' }] } })
     // The first Markdown mount loads the renderer chunk.
-    await vi.waitFor(() => { expect(result.querySelector('.tool-links [data-streamdown="strong"]')?.textContent).toBe('like') }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(result.querySelector('.tool-links [data-streamdown="strong"]')?.textContent).toBe('like') })
     expect(anchors(result)).toEqual([['Post by b', 'https://x.com/b/status/2', '_blank', 'noopener noreferrer']])
   })
 
@@ -216,7 +216,7 @@ describe('web_search, x_search and web_extract results (TAL-2324)', () => {
       { url: 'https://blocked.example/', domain: 'blocked.example', title: 'https://blocked.example/', excerpt: '', error: 'Blocked by website policy' },
       { url: '', domain: '', title: 'not a url', excerpt: '', error: 'Invalid URL' },
     ] })
-    await vi.waitFor(() => { expect(result.querySelector('.tool-page em')?.textContent).toBe('open') }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(result.querySelector('.tool-page em')?.textContent).toBe('open') })
     expect(anchors(result).map(([title, href]) => [title, href])).toEqual([['Hermes', 'https://example.com/hermes'], ['https://blocked.example/', 'https://blocked.example/']])
     const failed = result.querySelectorAll('.tool-page')[1]!
     expect(failed).toHaveTextContent('https://blocked.example/blocked.exampleBlocked by website policy')
@@ -258,7 +258,7 @@ describe('media and analysis results (TAL-2325)', () => {
     expect(view.container.querySelector('.tool-card-name')).toHaveTextContent('Analyzed an image')
     await userEvent.click(within(view.container).getAllByRole('button')[0]!)
     const result = view.container.querySelector('.tool-card-result')!
-    await vi.waitFor(() => { expect(result.querySelector('.tool-analysis [data-streamdown="strong"]')?.textContent).toBe('cat') }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(result.querySelector('.tool-analysis [data-streamdown="strong"]')?.textContent).toBe('cat') })
     expect(result.textContent).not.toContain('"analysis"')
   })
 })
@@ -288,7 +288,7 @@ describe('memory, skill, session, scheduled job, connection and clarify rows (TA
   it('shows a viewed skill\'s text formatted under its rows', async () => {
     const result = await open('skill_view', 'skill', { text: '# PDF', rows: { title: 'pdf', rows: [{ label: 'Setup needed', detail: 'Set $PDF_KEY.', status: 'warn' }], markdown: 'Use **pdftotext**.' } })
     expect(result.querySelector('.tool-rows')).toHaveTextContent('pdfSetup neededSet $PDF_KEY.')
-    await vi.waitFor(() => { expect(result.querySelector('.tool-rows [data-streamdown="strong"]')?.textContent).toBe('pdftotext') }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(result.querySelector('.tool-rows [data-streamdown="strong"]')?.textContent).toBe('pdftotext') })
     expect(result.querySelector('[data-dot]')).toHaveAttribute('data-dot', 'warning')
   })
 

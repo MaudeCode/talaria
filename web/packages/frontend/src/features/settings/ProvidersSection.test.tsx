@@ -476,7 +476,7 @@ describe('ProviderDetail (TAL-2135)', () => {
     providersResponse.current = { active_provider: 'zai', providers: [{ id: 'zai', display_name: 'Z.AI', has_key: true, configured: true }] }
     quotaResponse.current = quotasWith([{ source_id: 'q1', provider_id: 'zai', status: 'available', urgency: { remaining: 'warning', pace: 'critical' } }])
     await renderAt('/settings/providers/zai')
-    expect((await screen.findByText('Remaining: Warning', {}, { timeout: 2000 })).closest('[data-status]')).toHaveAttribute('data-status', 'warning')
+    expect((await screen.findByText('Remaining: Warning')).closest('[data-status]')).toHaveAttribute('data-status', 'warning')
     expect(screen.getByText('Pace: Critical').closest('[data-status]')).toHaveAttribute('data-status', 'error')
   })
 

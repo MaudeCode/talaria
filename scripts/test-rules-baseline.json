@@ -442,6 +442,12 @@
       "file": "app/scripts/test-test-ios",
       "count": 3,
       "reason": "The fake xcodebuild simulates a hung test and a stream of slow test iterations so the watchdog can interrupt each process and collect its partial results."
+    },
+    {
+      "rule": "clock-short-wait",
+      "file": "web/packages/frontend/src/api/queryClient.test.ts",
+      "count": 1,
+      "reason": "The test asserts the 2 s deadline the query cache passes to requestIdleCallback, a production value, not a wait of its own."
     }
   ]
 }
