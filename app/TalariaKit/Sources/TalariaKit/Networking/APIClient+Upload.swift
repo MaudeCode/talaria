@@ -15,8 +15,8 @@ extension APIClient {
     }
 
     /// One multipart POST whose `file` field carries `data` (upload, transcribe). Unlike `sendDataReturningResponse`
-    /// it sets no Accept header, keeps a transport failure as the raw `URLError`, and returns a non-2xx answer for the
-    /// caller to judge; only `401` maps to `.unauthorized`.
+    /// it sets no Accept header and returns a non-2xx answer for the caller to judge; only `401` maps to
+    /// `.unauthorized`. A transport failure is `.network`, as for every other request.
     func sendMultipart(
         endpoint: Endpoint,
         textFields: [(name: String, value: String)] = [],
@@ -42,10 +42,7 @@ extension APIClient {
         body.appendMultipartClosingBoundary(boundary)
         request.httpBody = body
 
-        let (responseData, response) = try await session.data(for: request, delegate: redirectGuard)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw APIError.http(statusCode: -1, body: nil)
-        }
+        let (responseData, httpResponse) = try await perform { try await session.data(for: request, delegate: redirectGuard) }
         if httpResponse.statusCode == 401 {
             throw APIError.unauthorized
         }
