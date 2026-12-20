@@ -80,10 +80,15 @@ extension Array where Element == CustomHeader {
     /// headers (`Accept`/`Content-Type`) *after* calling this so built-ins always
     /// win those keys; any other header (`Authorization`, `X-Api-Key`, …) passes
     /// through. An empty list is a true no-op — the request is left byte-identical.
-    func apply(to request: inout URLRequest) {
+    /// Returns the lowercased names it set, for that request's redirect guard.
+    @discardableResult
+    func apply(to request: inout URLRequest) -> Set<String> {
+        var applied = Set<String>()
         for header in self where header.isApplicable {
             request.setValue(header.sanitizedValue, forHTTPHeaderField: header.sanitizedName)
+            applied.insert(header.sanitizedName.lowercased())
         }
+        return applied
     }
 
     /// Merges these headers underneath `builtIns` into a single dictionary so

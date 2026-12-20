@@ -17,13 +17,6 @@ public actor APIClient {
     public nonisolated let baseURL: URL
     let session: URLSession
     let publicMediaSession: URLSession
-    /// The redirect guard every request carries as its task delegate. Strips the
-    /// user's custom headers when the server redirects a same-origin request to a
-    /// cross-origin host (#277). It rides on each task rather than the session
-    /// because the default sessions are shared by every client (TAL-847).
-    /// `nonisolated` so tests can drive the exact delegate the client installs;
-    /// it is immutable and `Sendable`.
-    nonisolated let redirectHeaderStripper: CrossOriginHeaderStripper
     /// The session this client built for an injected cookie jar (a sign-in
     /// probe's throwaway jar), invalidated in `deinit`. Shared and injected
     /// sessions are never invalidated by a client.
@@ -66,15 +59,6 @@ public actor APIClient {
         self.baseURL = baseURL
         self.customHeaderProvider = customHeaderProvider
         self.quotaSnapshotStore = quotaSnapshotStore
-
-        // One redirect guard for every request (same origin + same header
-        // provider), so a server-issued same-origin → cross-origin redirect can't
-        // forward the user's custom headers off-origin (#277).
-        let redirectHeaderStripper = CrossOriginHeaderStripper(
-            baseURL: baseURL,
-            customHeaderProvider: customHeaderProvider
-        )
-        self.redirectHeaderStripper = redirectHeaderStripper
 
         let resolvedCookieStorage = cookieStorage
             ?? session?.configuration.httpCookieStorage
@@ -321,8 +305,7 @@ public actor APIClient {
         // 60s session default, so callers can widen the per-request timeout.
         if let timeout { request.timeoutInterval = timeout }
         // Custom headers first, then built-ins so Accept/Content-Type always win.
-        customHeaderProvider().apply(to: &request)
-        AppConfig.applyClientIdentity(to: &request)
+        let redirectGuard = applyConnectionHeaders(to: &request, allowsCrossOrigin: bodyFile == nil)
         request.setValue(accept, forHTTPHeaderField: "Accept")
 
         if encodedBody != nil || bodyFile != nil {
@@ -334,12 +317,9 @@ public actor APIClient {
         let response: URLResponse
         do {
             if let bodyFile {
-                let redirectGuard = CrossOriginHeaderStripper(
-                    baseURL: baseURL, customHeaderProvider: customHeaderProvider, allowsCrossOrigin: false
-                )
                 (data, response) = try await session.upload(for: request, fromFile: bodyFile, delegate: redirectGuard)
             } else {
-                (data, response) = try await session.data(for: request, delegate: redirectHeaderStripper)
+                (data, response) = try await session.data(for: request, delegate: redirectGuard)
             }
         } catch {
             throw APIError.network(underlying: error)
@@ -373,11 +353,11 @@ public actor APIClient {
         using session: URLSession,
         mapsUnauthorized: Bool
     ) async throws -> Data {
-        let request = downloadRequest(from: url, accept: "*/*")
+        let (request, redirectGuard) = downloadRequest(from: url, accept: "*/*")
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request, delegate: redirectHeaderStripper)
+            (data, response) = try await session.data(for: request, delegate: redirectGuard)
         } catch {
             throw APIError.network(underlying: error)
         }
@@ -402,10 +382,7 @@ public actor APIClient {
 
     /// Lets URLSession write the response to disk before transferring ownership to the share sheet.
     func downloadPrivateZIP(from url: URL, filename: String) async throws -> URL {
-        let request = downloadRequest(from: url, accept: "application/zip")
-        let redirectGuard = CrossOriginHeaderStripper(
-            baseURL: baseURL, customHeaderProvider: customHeaderProvider, allowsCrossOrigin: false
-        )
+        let (request, redirectGuard) = downloadRequest(from: url, accept: "application/zip", allowsCrossOrigin: false)
         let temporaryFile: URL
         let response: URLResponse
         do {
@@ -440,17 +417,30 @@ public actor APIClient {
         }
     }
 
-    func downloadRequest(from url: URL, accept: String) -> URLRequest {
+    func downloadRequest(
+        from url: URL,
+        accept: String,
+        allowsCrossOrigin: Bool = true
+    ) -> (URLRequest, CrossOriginHeaderStripper) {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.cachePolicy = .reloadIgnoringLocalCacheData
         // The user's proxy headers stay on their server, even when fetching external transcript media.
-        if Self.isSameOrigin(url, as: baseURL) {
-            customHeaderProvider().apply(to: &request)
-            AppConfig.applyClientIdentity(to: &request)
-        }
+        let redirectGuard = Self.isSameOrigin(url, as: baseURL)
+            ? applyConnectionHeaders(to: &request, allowsCrossOrigin: allowsCrossOrigin)
+            : CrossOriginHeaderStripper(baseURL: baseURL, appliedHeaderNames: [], allowsCrossOrigin: allowsCrossOrigin)
         request.setValue(accept, forHTTPHeaderField: "Accept")
-        return request
+        return (request, redirectGuard)
+    }
+
+    /// Sets this server's custom headers and client identity on `request` and returns the redirect guard for that
+    /// request, which strips exactly the names applied here. It rides on the task rather than the shared session
+    /// (TAL-847), and holds the names rather than rereading the header store, so a header edit, sign-out or server
+    /// switch while the request is in flight cannot change what its redirect strips (TAL-2874).
+    func applyConnectionHeaders(to request: inout URLRequest, allowsCrossOrigin: Bool = true) -> CrossOriginHeaderStripper {
+        let applied = customHeaderProvider().apply(to: &request)
+        AppConfig.applyClientIdentity(to: &request)
+        return CrossOriginHeaderStripper(baseURL: baseURL, appliedHeaderNames: applied, allowsCrossOrigin: allowsCrossOrigin)
     }
 
     public static func isSameOrigin(_ url: URL, as baseURL: URL) -> Bool {
@@ -599,17 +589,20 @@ struct EmptyBody: Encodable {}
 /// responsibility (TLS trust, auth challenges) falls back to `URLSession`'s
 /// default handling — unchanged from when these sessions had no delegate.
 ///
-/// `@unchecked Sendable` is safe: both stored properties are immutable and
-/// `Sendable` (the header provider is `@Sendable`); `NSObject` just isn't
-/// `Sendable` on its own.
+/// `@unchecked Sendable` is safe: every stored property is immutable and
+/// `Sendable`; `NSObject` just isn't `Sendable` on its own.
 final class CrossOriginHeaderStripper: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let baseURL: URL
-    private let customHeaderProvider: @Sendable () -> [CustomHeader]
+    /// Lowercased names stripped on a cross-origin hop: the custom headers applied to this request, plus the cookie and
+    /// client identity.
+    private let namesToStrip: Set<String>
     private let allowsCrossOrigin: Bool
 
-    init(baseURL: URL, customHeaderProvider: @escaping @Sendable () -> [CustomHeader], allowsCrossOrigin: Bool = true) {
+    /// `appliedHeaderNames` are the custom header names set on the request this guard rides on, as `apply(to:)`
+    /// returned them.
+    init(baseURL: URL, appliedHeaderNames: Set<String>, allowsCrossOrigin: Bool = true) {
         self.baseURL = baseURL
-        self.customHeaderProvider = customHeaderProvider
+        self.namesToStrip = appliedHeaderNames.union(["cookie", AppConfig.clientIdentityHeaderName.lowercased()])
         self.allowsCrossOrigin = allowsCrossOrigin
     }
 
@@ -640,23 +633,10 @@ final class CrossOriginHeaderStripper: NSObject, URLSessionTaskDelegate, @unchec
             return
         }
 
-        // Cross-origin hop: drop every configured custom header by name so none of
-        // the user's (possibly secret) headers reach the new host. Names match
-        // case-insensitively because HTTP field names are case-insensitive.
-        //
-        // The strip set is read from the live config here — the same source that
-        // applied the headers. If the user removed a header from the store between
-        // a request being sent and its redirect arriving, that header's value could
-        // slip through unstripped (a sub-second live-edit race; see #277 review).
-        // Accepted as a known narrow gap; closing it would require carrying the
-        // applied-name set through the redirect.
-        var namesToStrip: Set<String> = ["cookie", AppConfig.clientIdentityHeaderName.lowercased()]
-        namesToStrip.formUnion(
-            customHeaderProvider()
-                .filter { $0.isApplicable }
-                .map { $0.sanitizedName.lowercased() }
-        )
-        guard !namesToStrip.isEmpty, let fields = request.allHTTPHeaderFields else {
+        // Cross-origin hop: drop every custom header applied to this request by name
+        // so none of the user's (possibly secret) headers reach the new host. Names
+        // match case-insensitively because HTTP field names are case-insensitive.
+        guard let fields = request.allHTTPHeaderFields else {
             completionHandler(request)
             return
         }
@@ -708,7 +688,7 @@ final class CrossOriginRedirectGuardURLProtocol: URLProtocol, URLSessionDataDele
             configuration: innerConfiguration,
             stripper: CrossOriginHeaderStripper(
                 baseURL: baseURL,
-                customHeaderProvider: { effectiveCustomHeaders }
+                appliedHeaderNames: Set(effectiveCustomHeaders.map { $0.sanitizedName.lowercased() })
             )
         )
         policies.withLock { $0[policyHeader.lowercased()] = policy }
