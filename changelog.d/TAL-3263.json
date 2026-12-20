@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Branching a chat while a reply is still running now copies only the finished turns, so the new chat no longer holds the running turn's prompt and half-finished tool calls.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

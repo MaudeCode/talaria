@@ -37,7 +37,7 @@ import { sessionFindMatches } from './find.js'
 import { unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
-import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutputRows, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, type ToolResultView } from './merge.js'
+import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutputRows, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
 import { withBackgroundUpdates } from './background-updates.js'
 import { withResultFocusPaths } from './tool-display.js'
 import { inheritedTalariaActivities, pruneTalariaActivities, recordTalariaActivity, talariaActivity, withTalariaActivities } from './talaria-activities.js'
@@ -1577,22 +1577,19 @@ export class SessionService {
    * replay; with no active run, no identifiable prompt, or no complete journal, it returns the persisted transcript unchanged.
    */
   private async journaledActiveTurn(s: Session): Promise<{ turnId: string; startedAt: number; activeTurnToken: string } | null> {
-    const turnId = str(s.active_stream_id).trim()
-    const activeTurnToken = buildActiveTurnToken(turnId, s.pending_started_at)
-    if (!turnId || !activeTurnToken || this.deps.runtime.journalDegraded(turnId)) return null
-    const summary = (await this.deps.journal?.findRunSummary(turnId, s.session_id))
+    const turn = activeTurn(s)
+    if (!turn || this.deps.runtime.journalDegraded(turn.turnId)) return null
+    const summary = (await this.deps.journal?.findRunSummary(turn.turnId, s.session_id))
     if (summary?.session_id !== s.session_id || summary.journal_pruned) return null
-    return { turnId, startedAt: Number(s.pending_started_at), activeTurnToken }
+    return turn
   }
 
   /** TAL-368: the active run's prompt, which the detail shows until settlement persists it; null when idle or promptless. */
   private pendingTurn(s: Session): Parameters<typeof withPendingUserTurn>[1] | null {
-    const turnId = str(s.active_stream_id).trim()
-    const activeTurnToken = buildActiveTurnToken(turnId, s.pending_started_at)
+    const turn = activeTurn(s)
     const text = str(s.pending_user_message)
-    if (!turnId || !activeTurnToken || (!text && !s.pending_attachments.length)) return null
-    const startedAt = Number(s.pending_started_at)
-    return { turnId, startedAt, activeTurnToken, localCount: s.messages.length, prompt: pendingUserRow(text, s.pending_attachments, startedAt, s.pending_user_source || 'webui', turnId) }
+    if (!turn || (!text && !s.pending_attachments.length)) return null
+    return { ...turn, localCount: s.messages.length, prompt: pendingUserRow(text, s.pending_attachments, turn.startedAt, s.pending_user_source || 'webui', turn.turnId) }
   }
 
   /** A session without a sidecar, synthesized from state.db for this profile; 404/409 like the detail. */
@@ -3547,9 +3544,13 @@ export class SessionService {
     // Python: `keep_count` indexes the merged display transcript, never the raw sidecar array.
     const stateRows = await this.stateDbRows(source)
     const sourceMessages = this.mergedTranscript(source, source.messages, stateRows)
-    const forked = keepCount !== null ? sourceMessages.slice(0, keepCount) : [...sourceMessages]
+    // TAL-3263: a whole-session branch of a running chat stops before the running turn's prompt; the rows its tool rounds
+    // flushed to state.db have not settled, and an unanswered tool call would poison the branch's model context.
+    const turn = activeTurn(source)
+    const running = keepCount === null && turn ? runningTurnStart(sourceMessages, { ...turn, localCount: source.messages.length }) : -1
+    const forkKeep = keepCount ?? (running >= 0 ? running : sourceMessages.length)
+    const forked = sourceMessages.slice(0, forkKeep)
     const title = customTitle ?? `${source.title || 'Untitled'} (fork)`
-    const forkKeep = keepCount ?? sourceMessages.length
     // The branch's model context must carry the retained state.db rows too: the new id has no state.db rows of its
     // own, and the runner prefers a non-empty context over the displayed messages.
     const sourceContext = stateRows.length ? this.mergedTranscript(source, source.context_messages.length ? source.context_messages : source.messages.map(withheldRowForModel), stateRows) : source.context_messages
@@ -4521,4 +4522,11 @@ function viewedPosition(s: Session, profile: string): ViewedRow | null {
   const own = isDict(positions) ? positions[profile] : null
   if (!isDict(own)) return null
   return { message_id: typeof own.message_id === 'string' ? own.message_id : null, timestamp: typeof own.timestamp === 'number' ? own.timestamp : null }
+}
+
+/** The running turn's identity, or null when the session is idle or its start was never recorded. */
+function activeTurn(s: Session): { turnId: string; startedAt: number; activeTurnToken: string } | null {
+  const turnId = str(s.active_stream_id).trim()
+  const activeTurnToken = buildActiveTurnToken(turnId, s.pending_started_at)
+  return turnId && activeTurnToken ? { turnId, startedAt: Number(s.pending_started_at), activeTurnToken } : null
 }
