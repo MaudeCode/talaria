@@ -16,6 +16,7 @@ def test_markers_report_parked_and_standalone_in_profiles_and_gateway_mode(hands
     parked, solo, idle = (profiles / n for n in ("parked", "solo", "idle"))
     for home in (parked, solo, idle):
         home.mkdir(parents=True)
+        (home / "config.yaml").touch()  # an identity marker: a markerless home is no profile (TAL-2740)
     (parked / "gateway.parked").touch()
     (solo / "config.yaml").write_text("gateway:\n  standalone: true\n", encoding="utf-8")
 

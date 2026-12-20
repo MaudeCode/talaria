@@ -255,6 +255,8 @@ def named_profile_homes(base_home: Path) -> list[tuple[str, Path]]:
 def dead_named_profile_home(home: Path) -> bool:
     """TAL-2740: ``home`` is a named profile home (the Agent's ``named_profile_home``) that is no live profile of its
     root, as a request that resolved its profile before a delete sees. The sidecar's launch home is never dead."""
+    if home.parent.name != "profiles":  # never a named profile home, and the check stays free of Agent imports
+        return False
     from hermes_constants import named_profile_home
 
     from ..home import _PROCESS_HOME

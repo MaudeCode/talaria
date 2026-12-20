@@ -61,6 +61,7 @@ def test_profiles_list_reports_identity_and_canonical_bot_chat_per_profile(hands
     broken.mkdir(parents=True)
     (broken / "state.db").write_bytes(b"not a sqlite database")
     older.mkdir(parents=True)
+    (older / "config.yaml").touch()  # an identity marker: a markerless home is no profile (TAL-2740)
     named = profiles / "named"
     named.mkdir(parents=True)
     (named / "profile.yaml").write_text("display_name: \"Scout\\n\\u0007" + "x" * 200 + "\"\n", encoding="utf-8")
@@ -105,6 +106,7 @@ def test_set_meta_writes_only_the_passed_fields_and_reports_a_bot_mode_override(
     scout, plain, outside = profiles / "scout", profiles / "plain", hermes_home.parent / "outside"
     for home in (scout, plain, outside):
         home.mkdir(parents=True)
+    (plain / "config.yaml").touch()  # an identity marker: a markerless home is no profile (TAL-2740)
     (profiles / "escape").symlink_to(outside)
     (scout / "profile.yaml").write_text(
         "display_name: Scout\ndescription: Old\ndescription_auto: true\nvisible: false\nprevious_names: [ranger]\n"
