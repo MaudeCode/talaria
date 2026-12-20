@@ -46,6 +46,13 @@ class _Agent:
         self.gate: threading.Event | None = None
         self.entered = threading.Event()
         self.fail_next = False
+        self.home: Path | None = None
+
+    def get_disabled_skill_names(self, platform: str) -> set[str]:
+        """The bound home's ``skills.disabled``: the real rule's union is proven against the Agent in test_skills_catalog."""
+        assert platform == "webui" and self.home is not None
+        config = self.home / "config.yaml"
+        return set(json.loads(config.read_text())["skills"]["disabled"]) if config.exists() else set()
 
     def iter_skill_index_files(self, root: Path, filename: str):
         self.walks.append(Path(root))
@@ -75,9 +82,10 @@ class _Agent:
 def agent(monkeypatch: pytest.MonkeyPatch) -> _Agent:
     fake = _Agent()
     for name, attrs in (("agent", {}), ("agent.skill_utils", dict(
-            iter_skill_index_files=fake.iter_skill_index_files, parse_frontmatter=fake.parse_frontmatter,
-            skill_matches_platform=fake.skill_matches_platform,
-            parse_config_string_list=lambda value: [part.strip() for part in value.split(",")])),
+            get_disabled_skill_names=fake.get_disabled_skill_names, iter_skill_index_files=fake.iter_skill_index_files,
+            parse_frontmatter=fake.parse_frontmatter, skill_matches_platform=fake.skill_matches_platform)),
+            ("hermes_constants", dict(set_hermes_home_override=lambda home: setattr(fake, "home", home),
+                                      reset_hermes_home_override=lambda token: setattr(fake, "home", None))),
             ("hermes_cli", {}), ("hermes_cli.profiles", dict(_read_config_model=lambda home: (None, None),
                                                              _PROFILE_ID_RE=re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$"))),
             ("hermes_yaml", dict(safe_load=json.loads))):  # the synthetic config.yaml files are JSON, which is YAML

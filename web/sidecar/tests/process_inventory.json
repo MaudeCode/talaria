@@ -2541,6 +2541,13 @@
         ""
       ]
     },
+    "tests/test_skills_catalog.py::test_profile_skill_count_uses_the_skill_lists_disabled_rule": {
+      "layer": "compatibility",
+      "reason": "TAL-3266: profiles.skills_stats must count a skill enabled exactly when skills.list shows it enabled, under the supported Agent's own disabled-skill rule (global and webui lists, managed pins, a non-mapping platform list). Real sidecar on a disposable profile home.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_state_db_delete_guard.py::test_a_live_turn_lease_or_compression_lock_refuses_the_delete": {
       "layer": "compatibility",
       "reason": "Turn leases and compression locks another Agent process writes through the installed SessionDB, including a delegate child's lease, must refuse state_db.delete_cli_session through a real sidecar with nothing removed (the release's _guarded_ids).",

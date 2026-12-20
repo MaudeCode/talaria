@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A profile's enabled skill count now leaves out every skill the Skills page shows as disabled, including skills turned off for all platforms.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
