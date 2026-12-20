@@ -792,6 +792,57 @@ export async function compressionPrepareAhead(store: AgentConfig, home: string):
   }
 }
 
+// ── skill index width ─────────────────────────────────────────────────
+
+export const SKILL_INDEX_DESC_LIMIT_KEY = 'skills.index_desc_limit'
+/** TAL-2728: the clamp of the Agent's `get_skill_desc_limit` (`agent/skill_utils.py`), whose `DEFAULT_CONFIG` holds its low end. */
+export const SKILL_INDEX_DESC_LIMIT_RANGE = { min: 60, max: 1024 }
+
+/** `skills.index_desc_limit` as `get_skill_desc_limit` reads it: an integer or integer string, clamped; null (the default) otherwise. */
+export function skillIndexDescLimit(value: unknown): number | null {
+  const n = typeof value === 'string' && /^\s*[+-]?\d+\s*$/.test(value) ? Number(value) : value
+  if (typeof n !== 'number' || !Number.isSafeInteger(n)) return null
+  return Math.max(SKILL_INDEX_DESC_LIMIT_RANGE.min, Math.min(n, SKILL_INDEX_DESC_LIMIT_RANGE.max))
+}
+
+export interface SkillIndexDescLimitBounds { default: number; min: number; max: number }
+
+/**
+ * TAL-2728: the profile's skill index width and the bounds an edit may use; bounds are null when the Agent does not offer the key or
+ * the config is unavailable. The Agent reads `skills.*` raw from the profile's own config.yaml, so no managed overlay or
+ * `HERMES_CONFIG_PATH` applies, as with skill toggles.
+ */
+export async function skillIndexDescLimitStatus(store: AgentConfig, home: string): Promise<{ skill_index_desc_limit: number | null; skill_index_desc_limit_bounds: SkillIndexDescLimitBounds | null }> {
+  const unavailable = { skill_index_desc_limit: null, skill_index_desc_limit_bounds: null }
+  const { declared, default: agentDefault } = await store.declaredKey(SKILL_INDEX_DESC_LIMIT_KEY)
+  if (!declared) return unavailable
+  try {
+    const value = dict((await store.read(home, { profileFile: true })).skills).index_desc_limit
+    return { skill_index_desc_limit: skillIndexDescLimit(value), skill_index_desc_limit_bounds: { default: skillIndexDescLimit(agentDefault) ?? SKILL_INDEX_DESC_LIMIT_RANGE.min, ...SKILL_INDEX_DESC_LIMIT_RANGE } }
+  } catch {
+    return unavailable
+  }
+}
+
+/** A saveable width: null or empty resets to the Agent default; anything else must be an integer in range. Undefined when invalid. */
+export function parseSkillIndexDescLimit(value: unknown): number | null | undefined {
+  if (value === null || value === '') return null
+  const { min, max } = SKILL_INDEX_DESC_LIMIT_RANGE
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max ? value : undefined
+}
+
+/** Writes the width into the profile's own `skills` section, or removes it to reset; the section's other keys stay. */
+export async function setSkillIndexDescLimit(store: AgentConfig, home: string, value: number | null): Promise<void> {
+  await store.update(home, (c) => {
+    const skills = dict(c.skills)
+    if (value === null) {
+      if (!('index_desc_limit' in skills)) return false
+      Reflect.deleteProperty(skills, 'index_desc_limit')
+    } else skills.index_desc_limit = value
+    c.skills = skills
+  }, { profileFile: true })
+}
+
 // ── x_search credential provider ──────────────────────────────────────
 
 export const X_SEARCH_PROVIDER_KEY = 'x_search.provider'

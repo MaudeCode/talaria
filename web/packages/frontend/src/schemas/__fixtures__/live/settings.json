@@ -13,6 +13,12 @@
     "compression_prepare_ahead": false,
     "redact_phone_numbers": true,
     "require_https_downloads": false,
+    "skill_index_desc_limit": null,
+    "skill_index_desc_limit_bounds": {
+      "default": 60,
+      "min": 60,
+      "max": 1024
+    },
     "group_discussion_max_rounds": 3,
     "group_discussion_max_messages": 10,
     "group_discussion_restart_required": false,

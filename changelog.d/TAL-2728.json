@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Talaria Web's Models settings can set how much of each skill's description the Agent sees in its skill list, per profile, on Agents that support it.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announcement": {
+        "title": "Skill description length",
+        "description": "Let the Agent see longer skill descriptions from Models settings.",
+        "icon": "settings"
+      }
+    }
+  ]
+}

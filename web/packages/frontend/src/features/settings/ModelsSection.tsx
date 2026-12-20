@@ -1,4 +1,4 @@
-import { Brain, Eye, Gauge, Pencil, Ruler, Shrink } from 'lucide-react'
+import { Brain, Eye, Gauge, Pencil, Ruler, ScrollText, Shrink } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import { IconButton } from '../../ui/Button'
 import { Switch } from '../../ui/Field'
@@ -95,18 +95,20 @@ function ReasoningRows() {
 /**
  * TAL-2160: the active profile's output limit and prepared compaction, both in its `config.yaml`. An unset limit shows what a
  * turn uses instead: the Agent's `agent.max_tokens`, else no limit. Prepared compaction shows only when the Agent offers it.
+ * TAL-2728: so does the skill index's description width; clearing it resets it to the Agent default its placeholder shows.
  */
 export function LimitsGroup() {
   const locale = useLocale()
-  const { settings } = useSettingField(['max_tokens_source', 'max_tokens_effective', 'compression_prepare_ahead'])
+  const { settings } = useSettingField(['max_tokens_source', 'max_tokens_effective', 'compression_prepare_ahead', 'skill_index_desc_limit_bounds'])
   if (settings.isPending) return null
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => { void settings.refetch() }} />
-  const { max_tokens_source: source, max_tokens_effective: effective } = settings.data
+  const { max_tokens_source: source, max_tokens_effective: effective, skill_index_desc_limit_bounds: skillIndex } = settings.data
   const placeholder = source === 'agent' && typeof effective === 'number' ? m.settings_placeholder_max_tokens_agent({ n: new Intl.NumberFormat(locale).format(effective) }) : m.settings_placeholder_max_tokens_none()
   return (
     <SettingsGroup id="limits" title={m.settings_group_limits()}>
       <SettingNumber icon={Ruler} label={m.settings_label_max_tokens()} id="settingsMaxTokens" settingKey="max_tokens" allowEmpty width="w-36" placeholder={placeholder} />
       {typeof settings.data.compression_prepare_ahead === 'boolean' ? <SettingToggle icon={Shrink} label={m.settings_label_compression_prepare_ahead()} settingKey="compression_prepare_ahead" /> : null}
+      {skillIndex ? <SettingNumber icon={ScrollText} label={m.settings_label_skill_index_desc_limit()} hint={m.settings_hint_skill_index_desc_limit()} id="settingsSkillIndexDescLimit" settingKey="skill_index_desc_limit" allowEmpty min={skillIndex.min} max={skillIndex.max} width="w-36" placeholder={new Intl.NumberFormat(locale).format(skillIndex.default)} /> : null}
     </SettingsGroup>
   )
 }

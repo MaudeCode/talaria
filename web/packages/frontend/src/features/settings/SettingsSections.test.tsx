@@ -423,6 +423,37 @@ it('offers the chosen model\'s own speed tiers before the server answers (TAL-13
   expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Standard', 'Fast'])
 })
 
+it('edits the profile\'s skill description length at once, rolls a refusal back, resets it by clearing, and hides it on an Agent without it (TAL-2728)', async () => {
+  vi.mocked(fetchAuxiliaryModels).mockResolvedValue({ main: {}, tasks: [] })
+  let bounds: { default: number; min: number; max: number } | null = { default: 60, min: 60, max: 1024 }
+  const originalFetch = vi.mocked(fetchSettings).getMockImplementation()
+  vi.mocked(fetchSettings).mockImplementation(() => Promise.resolve({ default_model: 'claude-sonnet-4-6', skill_index_desc_limit: 300, skill_index_desc_limit_bounds: bounds }))
+  try {
+    const offered = await renderSection(<ModelsSection />)
+    const field = await screen.findByRole('spinbutton', { name: 'Skill description length' })
+    expect(field).toHaveValue(300)
+    expect(field).toHaveAttribute('placeholder', '60')
+    let rejectSave!: (error: unknown) => void
+    vi.mocked(saveSettings).mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject }))
+    await userEvent.clear(field)
+    expect(saveSettings).toHaveBeenLastCalledWith({ skill_index_desc_limit: null })
+    expect(field).toHaveValue(null)
+    const message = 'config.yaml is package-managed.'
+    act(() => { rejectSave(new ApiError({ kind: 'http', status: 409, path: 'api/settings', message, body: { error: message, condition: 'config_write_refused' } })) })
+    await waitFor(() => expect(field).toHaveValue(300))
+    expect(showToast).toHaveBeenCalledWith(message, 4000, 'error')
+    await userEvent.type(field, '512', { initialSelectionStart: 0, initialSelectionEnd: 3 })
+    expect(saveSettings).toHaveBeenLastCalledWith({ skill_index_desc_limit: 512 })
+    offered.unmount()
+    bounds = null
+    await renderSection(<ModelsSection />)
+    expect(await screen.findByRole('spinbutton', { name: 'Max output tokens' })).toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton', { name: 'Skill description length' })).toBeNull()
+  } finally {
+    if (originalFetch) vi.mocked(fetchSettings).mockImplementation(originalFetch)
+  }
+})
+
 describe('the profile reasoning defaults (TAL-2078)', () => {
   const status = { show_reasoning: true, reasoning_effort: 'medium', effort_options: ['low', 'medium', 'high'], supports_reasoning_effort: true, supports_thinking_toggle: true }
   const refusal = () => new ApiError({ kind: 'http', status: 409, path: '/api/reasoning', message: 'config.yaml is package-managed.' })

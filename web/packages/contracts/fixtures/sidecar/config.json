@@ -54,6 +54,15 @@
     },
     {
       "params": {
+        "key": "skills.index_desc_limit"
+      },
+      "result": {
+        "declared": true,
+        "default": 60
+      }
+    },
+    {
+      "params": {
         "key": "x_search.provider"
       },
       "result": {

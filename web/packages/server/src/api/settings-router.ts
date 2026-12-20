@@ -16,7 +16,7 @@ import { isPrivateLan } from '../http/addresses.js'
 import { HttpFailure } from '../sessions/service.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { ModelFavorite, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
-import { agentApprovals, configBoolean, managedAgentApprovals, managedSecuritySwitch, managedXSearchProvider, securitySwitch, securitySwitchKey, SECURITY_SWITCHES, setSecuritySwitch, setXSearchProvider, X_SEARCH_PROVIDER_KEY, xSearchProvider, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PERSISTENT_REASONING_EFFORT, persistentRejectionMessage, PREPARE_AHEAD_KEY, resolvedReasoningRoute, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
+import { agentApprovals, configBoolean, managedAgentApprovals, managedSecuritySwitch, managedXSearchProvider, securitySwitch, securitySwitchKey, SECURITY_SWITCHES, setSecuritySwitch, setXSearchProvider, X_SEARCH_PROVIDER_KEY, xSearchProvider, auxiliaryModels, auxiliaryReasoning, previewAuxiliaryReasoning, compressionPrepareAhead, dict, parseSkillIndexDescLimit, setSkillIndexDescLimit, SKILL_INDEX_DESC_LIMIT_KEY, SKILL_INDEX_DESC_LIMIT_RANGE, skillIndexDescLimitStatus, parseProviderQualifiedModel, DISCUSSION_LIMITS_KEY, discussionLimits, type DiscussionLimits, modelSection, canonicaliseProviderId, MAX_TOKENS_UNAVAILABLE, maxTokensStatus, PERSISTENT_REASONING_EFFORT, persistentRejectionMessage, PREPARE_AHEAD_KEY, resolvedReasoningRoute, talkTiming, findPersonality, reasoningStatus, chatServiceTier, effectiveServiceTier, type SpeedTier, setAgentApprovals, setAuxiliaryModel, setDefaultModel, setMaxTokens, unlistedAuxiliaryOverrides, validReasoningEffort, type AuxEfforts, type Dict } from '../config/agent-config.js'
 import { validateProfileName } from '../profiles/profiles.js'
 import { EnvWriteError } from '../providers/env-file.js'
 import { deleteEnvKey, listEnvKeys, setEnvKey } from '../providers/env-keys.js'
@@ -30,6 +30,7 @@ import { forgetPluginFlow, isPluginFlow, rememberPluginFlow } from '../tools/plu
 import { speechSocket } from '../tools/speech-voice.js'
 import { fallbackCheckView } from '../providers/fallback-check.js'
 import { truthy } from '../config.js'
+import { requestPromptRefresh } from '../tools/memory.js'
 
 const os = implement(settingsContract).$context<ApiContext>().use(requestSessionIdGuard)
 
@@ -178,6 +179,7 @@ async function derivedFields(ctx: RequestContext, into: Dict): Promise<void> {
   Reflect.deleteProperty(into, TTS_VOICE_NAMES_KEY)
   into.provider_quota_thresholds = (await deps.settings.quotaThresholds(activeProfileName(ctx)))
   into.compression_prepare_ahead = await compressionPrepareAhead(deps.agentConfig, home(ctx))
+  Object.assign(into, await skillIndexDescLimitStatus(deps.agentConfig, home(ctx)))
   into.x_search_provider = (await canManageServer(ctx)) ? await xSearchProvider(deps.agentConfig, home(ctx)) : null
   for (const sw of SECURITY_SWITCHES) into[sw.field] = await securitySwitch(sw, deps.agentConfig, home(ctx))
   const talkConfig = await deps.agentConfig.read(home(ctx)).catch(() => ({}))
@@ -323,6 +325,15 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
     if (!XSearchProviderSchema.safeParse(body.x_search_provider).success) throw new HttpError(400, 'x_search_provider must be auto, xai, or xai-oauth')
     if (!(await deps.agentConfig.declaresKey(X_SEARCH_PROVIDER_KEY))) throw new HttpError(409, 'This Agent does not offer choosing the X search credential source.', { condition: 'setting_unavailable' })
   }
+  // TAL-2728: null or empty resets the profile's skill index width to the Agent default.
+  const skillIndexProvided = 'skill_index_desc_limit' in body
+  const skillIndexLimit = parseSkillIndexDescLimit(body.skill_index_desc_limit)
+  Reflect.deleteProperty(body, 'skill_index_desc_limit')
+  Reflect.deleteProperty(body, 'skill_index_desc_limit_bounds')
+  if (skillIndexProvided) {
+    if (skillIndexLimit === undefined) throw new HttpError(400, `skill_index_desc_limit must be null or a whole number from ${String(SKILL_INDEX_DESC_LIMIT_RANGE.min)} to ${String(SKILL_INDEX_DESC_LIMIT_RANGE.max)}`)
+    if (!(await deps.agentConfig.declaresKey(SKILL_INDEX_DESC_LIMIT_KEY))) throw new HttpError(409, 'This Agent does not offer a skill index description limit.', { condition: 'setting_unavailable' })
+  }
   const hasProfilePatch = PROFILE_MANAGED_FIELDS.some((key) => key in body)
   const hasDiscussionPatch = Object.keys(DISCUSSION_LIMIT_FIELDS).some((key) => key in body)
   const pins = hasProfilePatch || hasDiscussionPatch ? await managedSettings(ctx, hasDiscussionPatch, hasProfilePatch) : {}
@@ -395,6 +406,10 @@ async function saveSettings(ctx: RequestContext, input: Dict): Promise<Dict> {
     if (typeof prepareAhead !== 'boolean') throw new HttpError(400, 'compression_prepare_ahead must be a boolean')
     if (!(await deps.agentConfig.declaresKey(PREPARE_AHEAD_KEY))) throw new HttpError(409, 'This Agent does not offer prepared compaction.', { condition: 'setting_unavailable' })
     await deps.agentConfig.update(cfgHome, (c) => { c.compression = { ...dict(c.compression), prepare_ahead: prepareAhead } })
+  }
+  if (skillIndexLimit !== undefined) {
+    await setSkillIndexDescLimit(deps.agentConfig, cfgHome, skillIndexLimit)
+    await requestPromptRefresh(deps.sidecar(), cfgHome, deps.log)
   }
   if (xSearchProviderProvided) await setXSearchProvider(deps.agentConfig, cfgHome, XSearchProviderSchema.parse(xSearchProviderValue))
   if (agentApprovalsProvided) await setAgentApprovals(deps.agentConfig, cfgHome, agentApprovalsValue as boolean)
