@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router'
+import type { OffPeakStatus } from '@maudecode/talaria-web-contracts'
 
 // TAL-288: a plugin provider's group from the server catalog, listing a bare id another provider also lists.
 const PLUGIN_CATALOG = {
@@ -708,10 +709,12 @@ describe('QuotaChip (TAL-2151, TAL-2513)', () => {
     { label: 'Weekly', percent_remaining: 80, detail: null, reset_at: '2030-01-03T12:00:00Z', level: 'healthy' as const, headline: false },
     { label: 'Extra usage', percent_remaining: null, detail: '$4 of $10', reset_at: null, level: 'healthy' as const, headline: false },
   ] }
-  const mount = async (row = false) => {
+  const offPeak: OffPeakStatus = { source: 'offpeak-bekci', name: 'Off-Peak Watch', status: 'available', window: 'peak', next_window: 'off_peak', next_change_at: '2030-01-01T18:00:00Z', seconds_to_change: 5 * 3600 + 30, pending: 3, approved: 1, read_at: '2030-01-01T13:00:00Z' }
+  const unknown = { ...offPeak, status: 'unavailable' as const, window: null, next_window: null, next_change_at: null, seconds_to_change: null, pending: null, approved: null, read_at: null }
+  const mount = async (row = false, reading: { composer?: typeof composer | null; off_peak?: typeof offPeak | typeof unknown | null } = { composer }) => {
     catalog = PLUGIN_CATALOG
     vi.mocked(fetchSettings).mockResolvedValue({ quota_chip_window: 'most_constrained' })
-    vi.mocked(fetchProviderQuotas).mockResolvedValue({ version: 1, computed_at: '2026-11-10T00:00:00Z', scope_id: 's', profile_id: 'default', active_provider: 'anthropic', requested_source_id: null, missing_source: false, sources: [], composer })
+    vi.mocked(fetchProviderQuotas).mockResolvedValue({ version: 1, computed_at: '2026-11-10T00:00:00Z', scope_id: 's', profile_id: 'default', active_provider: 'anthropic', requested_source_id: null, missing_source: false, sources: [], ...reading })
     const qc = testQueryClient()
     const root = createRootRoute({ component: () => <QueryClientProvider client={qc}><Outlet /></QueryClientProvider> })
     const chat = createRoute({ getParentRoute: () => root, path: '/session/$sessionId', component: () => <QuotaChip model="claude-sonnet-4-6" optionId="@fake-sub:claude-sonnet-4-6" row={row} /> })
@@ -752,5 +755,32 @@ describe('QuotaChip (TAL-2151, TAL-2513)', () => {
     expect(windows(row).map((t) => t?.split(/\d/)[0])).toEqual(['Session', 'Weekly', 'Extra usage$'])
     await userEvent.click(within(row).getByRole('button', { name: 'Provider settings' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/providers/fake-sub'))
+  })
+
+  it('words the server\'s off-peak window on a provider without a quota figure, with its queue in the detail (TAL-1357)', async () => {
+    await mount(false, { composer: null, off_peak: offPeak })
+    const chip = await screen.findByRole('button', { name: 'Provider quota: Off-peak in 5h' })
+    expect(chip).toHaveAttribute('data-level', 'healthy')
+    await userEvent.click(chip)
+    const popup = await screen.findByRole('dialog', { name: 'Provider quota' })
+    expect(within(popup).getByText('Off-Peak Watch')).toBeInTheDocument()
+    expect(popup.querySelector('[data-off-peak="available"]')?.textContent).toBe('3 awaiting approval · 1 approved')
+    expect(within(popup).queryByRole('radiogroup')).toBeNull()
+  })
+
+  it('says an enabled plugin\'s unknown off-peak status, and shows nothing without one', async () => {
+    await mount(false, { composer: null, off_peak: unknown })
+    expect(await screen.findByRole('button', { name: 'Provider quota: Off-peak hours unknown' })).toHaveAttribute('data-level', 'unavailable')
+    cleanup()
+    await mount(false, { composer: null, off_peak: null })
+    await waitFor(() => expect(fetchProviderQuotas).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: /^Provider quota/ })).toBeNull()
+  })
+
+  it('keeps the quota figure on the chip and adds a stale off-peak reading under the windows', async () => {
+    await mount(true, { composer, off_peak: { ...offPeak, status: 'stale', window: 'off_peak', next_window: 'peak' } })
+    const row = await screen.findByRole('group', { name: 'Provider quota: 62% left' })
+    const section = row.querySelector('[data-off-peak="stale"]')
+    expect(section?.textContent).toMatch(/^Off-Peak WatchOff-peak for 5h3 awaiting approval · 1 approvedLast read /)
   })
 })

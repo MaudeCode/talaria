@@ -18,12 +18,13 @@ import { atomicWriteText } from '../fs/atomic.js'
 import { mkdirUnderHome } from '../profiles/home.js'
 import type { SidecarLike } from '../sidecar/client.js'
 import { providerIcon } from './icons.js'
-import type { CatalogAvailability, ConfiguredModelRole, QuotaChipWindow, QuotaCredits, ModelAllowance, ModelFavorite, SettingsModelPicker, SettingsModelPickerQuery, PlanUsage, ProviderIcon, KeySourceKind, ResetCreditRedemption, ResetCredits, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
+import type { CatalogAvailability, ConfiguredModelRole, OffPeakStatus, QuotaChipWindow, QuotaCredits, ModelAllowance, ModelFavorite, SettingsModelPicker, SettingsModelPickerQuery, PlanUsage, ProviderIcon, KeySourceKind, ResetCreditRedemption, ResetCredits, SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { BALANCE_PROVIDERS, ModelsLiveSchema, SettingsModelPickerSchema } from '@maudecode/talaria-web-contracts'
 import { isDict, str } from '../util.js'
 import { QUOTA_THRESHOLD_DEFAULTS, type QuotaThresholds } from '../settings.js'
 import { loadEnvFile } from './env-file.js'
 import { resetCreditsView } from './reset-credits.js'
+import { OFF_PEAK_FRESH_S, OFF_PEAK_SOURCES, offPeakReading, offPeakView, type OffPeakReading } from './off-peak.js'
 import {
   ACCOUNT_USAGE_PROVIDERS, FALLBACK_MODELS, OAUTH_PROVIDERS, PORTAL_PROVIDERS, PROVIDER_DISPLAY, PROVIDER_ENV_VAR, PROVIDER_ENV_VAR_ALIASES, PROVIDER_MODELS, SELF_HOSTED_PROVIDER_IDS,
 } from './tables.js'
@@ -285,6 +286,8 @@ const PROVIDERS_TTL_S = 30
 /** The sidecar reads a balance endpoint with a 15 s timeout of its own. */
 const BALANCE_TIMEOUT_MS = 20_000
 const PLUGIN_LIST_TIMEOUT_MS = 15_000
+/** TAL-1357: a plugin's off-peak status reads the clock and its queue file. */
+const OFF_PEAK_TIMEOUT_MS = 5_000
 /** TAL-288: the card text for a plugin provider the Agent does not report ready. */
 const PLUGIN_SETUP_ERRORS: Record<Exclude<PluginProvider['setup'], 'ready'>, string> = {
   missing_cli: "This provider's CLI was not found on the server. Install it and sign in, then refresh.",
@@ -832,6 +835,8 @@ export function providerListing<T extends { providers: Dict[] }>(payload: T, q =
 
 export class ProviderCatalog {
   private readonly scopedKeyRevisions = new Map<string, string>()
+  /** TAL-1357: each profile's last off-peak read by plugin: when it was answered, whether the plugin is there, its last good reading, and whether that read gave it. */
+  private readonly offPeakReadings = new Map<string, { checked: number; present: boolean; reading: OffPeakReading | null; current: boolean }>()
   private readonly scopedKeyAuthority = new Map<string, boolean>()
   private readonly modelGenerations = new Map<string, number>()
   private readonly modelReads = new Map<string, Promise<ModelsCatalog>>()
@@ -2094,6 +2099,31 @@ export class ProviderCatalog {
   /** Python `_quota_profile_scope_id`. */
   async quotaProfileScopeId(profile: string): Promise<string> {
     return `qscope_${createHash('sha256').update(`${(await this.quotaServerScopeId())}\0${profile}`).digest('hex').slice(0, 32)}`
+  }
+
+  /**
+   * TAL-1357: `provider`'s off-peak hours in `profileHome`, read from the enabled plugin that reports them through the sidecar
+   * at most once a minute, and again as soon as the window it reported has changed. Null when no plugin reports them for the
+   * provider, or the plugin is not enabled. A plugin known to be there that fails, or a sidecar that fails, shows its last
+   * reading as stale or an unknown status, never nothing. An answer older than the kept one is dropped. `refresh` reads now.
+   */
+  async offPeak(profileHome: string, provider: string, refresh = false): Promise<OffPeakStatus | null> {
+    const source = OFF_PEAK_SOURCES[canonicaliseProviderId(provider)]
+    if (!source) return null
+    const at = this.deps.now()
+    const key = `${profileHome}\0${source.plugin}`
+    let entry = this.offPeakReadings.get(key)
+    if (refresh || !entry || at - entry.checked >= OFF_PEAK_FRESH_S || (entry.reading !== null && at >= entry.reading.next_change_s)) {
+      const sidecar = this.deps.sidecar()
+      const answer = sidecar ? await sidecar.call('plugins.off_peak_status', { profile_home: profileHome, plugin: source.plugin }, { timeoutMs: OFF_PEAK_TIMEOUT_MS }).catch(() => null) : null
+      const reading = answer?.state === 'ok' && answer.status ? offPeakReading(answer.status, at) : null
+      const latest = this.offPeakReadings.get(key)
+      entry = latest && latest.checked > at ? latest
+        : answer?.state === 'absent' ? { checked: at, present: false, reading: null, current: false }
+        : { checked: at, present: answer !== null || latest?.present === true, reading: reading ?? latest?.reading ?? null, current: reading !== null }
+      this.offPeakReadings.set(key, entry)
+    }
+    return entry.present ? offPeakView(source, entry.reading, entry.current, at) : null
   }
 
   /**

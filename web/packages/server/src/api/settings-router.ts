@@ -285,7 +285,7 @@ async function saveGroupDiscussionLimits(ctx: RequestContext, patch: Partial<Dis
 
 /**
  * TAL-1870: a quota read with the sidebar's pins projected over its rows; TAL-2151: with `provider`, also the composer chip's
- * quota for it, headlined by the `quota_chip_window` setting (TAL-2513).
+ * quota for it, headlined by the `quota_chip_window` setting (TAL-2513), and its off-peak hours (TAL-1357).
  */
 async function quotasWithSidebar(ctx: RequestContext, opts: { sourceId?: string | null; refresh?: boolean; provider?: string | null }) {
   const body = await ctx.deps.catalog.quotas(home(ctx), activeProfileName(ctx), opts)
@@ -293,7 +293,7 @@ async function quotasWithSidebar(ctx: RequestContext, opts: { sourceId?: string 
   const pick = QuotaChipWindowSchema.catch('most_constrained').parse(settings.quota_chip_window)
   return {
     ...body, ...sidebarQuotaProjection(settings.sidebar_quota_sources, body.sources, (body.availability as { authoritative: boolean }).authoritative),
-    ...(opts.provider ? { composer: composerQuota(body.sources as QuotaSourceRow[], opts.provider, pick) } : {}),
+    ...(opts.provider ? { composer: composerQuota(body.sources as QuotaSourceRow[], opts.provider, pick), off_peak: await ctx.deps.catalog.offPeak(home(ctx), opts.provider, opts.refresh === true) } : {}),
   }
 }
 

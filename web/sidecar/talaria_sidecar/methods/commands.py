@@ -485,6 +485,51 @@ def execute_plugin_command(command: str, session_id: str = "") -> str | None:
         return f"Plugin command error: {type(exc).__name__}"
 
 
+# TAL-1357: the plugins whose read-only status command reports a provider's off-peak window, by plugin key: the command,
+# its arguments, and how its JSON names the fields the server validates. Off-Peak Watch (`offpeak-bekci`) answers
+# `/offpeak-durum json` from the clock and the profile's queue file; it writes nothing.
+_OFF_PEAK_STATUS = {
+    "offpeak-bekci": {"command": "offpeak-durum", "arg": "json", "window": "pencere", "next_window": "gelecek_pencere",
+                      "next_change_at": "gelecek_gecis_utc", "queue": "kuyruk", "pending": "onay_bekleyen", "approved": "onaylı",
+                      "queue_error": "kuyruk_hata"},
+}
+
+
+def off_peak_status(plugin: str) -> dict:
+    """TAL-1357: ``plugin``'s off-peak status as it reports it, unvalidated: ``absent`` unless that enabled plugin registers its
+    status command, ``failed`` when plugin discovery or the command raises, or the command answers anything but a JSON
+    object. Only the window, its next change and the queue counts leave the sidecar; the queue's item text and paths stay
+    here. No pre-command hook fires: a status read is not a command the user typed."""
+    spec = _OFF_PEAK_STATUS.get(plugin)
+    absent = {"state": "absent", "status": None}
+    if spec is None:
+        return absent
+    try:
+        from hermes_cli.plugins import get_plugin_commands, resolve_plugin_command_result
+    except ImportError:  # an Agent without plugin commands has no status to read
+        return absent
+    try:
+        entry = (get_plugin_commands() or {}).get(spec["command"])
+    except Exception:  # noqa: BLE001 - a failed discovery says nothing about whether the plugin is there
+        log.warning("Plugin discovery failed for the off-peak status", exc_info=True)
+        return {"state": "failed", "status": None}
+    # Another plugin may register the same command name; only the named plugin's answer is its status.
+    if not isinstance(entry, dict) or plugin not in (entry.get("plugin_key"), entry.get("plugin")) or not callable(entry.get("handler")):
+        return absent
+    try:
+        raw = json.loads(str(resolve_plugin_command_result(_invoke_plugin_handler(entry["handler"], spec["arg"], ""))))
+    except Exception:  # noqa: BLE001 - a plugin failure is an unknown status, never a transport error
+        log.warning("Off-peak status of plugin %r failed", plugin, exc_info=True)
+        return {"state": "failed", "status": None}
+    if not isinstance(raw, dict):
+        return {"state": "failed", "status": None}
+    queue = raw.get(spec["queue"]) if isinstance(raw.get(spec["queue"]), dict) else {}
+    return {"state": "ok", "status": {
+        "window": raw.get(spec["window"]), "next_window": raw.get(spec["next_window"]), "next_change_at": raw.get(spec["next_change_at"]),
+        "pending": queue.get(spec["pending"]), "approved": queue.get(spec["approved"]), "queue_error": bool(raw.get(spec["queue_error"])),
+    }}
+
+
 def _profile_bundles(skill_bundles) -> dict[str, dict[str, Any]]:
     """The scoped profile's bundles keyed ``/slug``, read from disk the way ``scan_bundles`` reads them.
 
@@ -1084,6 +1129,10 @@ def register(registry) -> None:
     @registry.method("plugins.providers", scoped=True)
     def providers(ctx: CallContext, params: dict) -> dict:
         return {"providers": plugin_providers()}
+
+    @registry.method("plugins.off_peak_status", scoped=True)
+    def off_peak(ctx: CallContext, params: dict) -> dict:
+        return off_peak_status(str(params.get("plugin") or "").strip())
 
     @registry.method("plugins.list", scoped=True)
     def list_(ctx: CallContext, params: dict) -> dict:

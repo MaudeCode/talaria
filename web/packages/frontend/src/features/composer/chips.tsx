@@ -1,7 +1,7 @@
 import { ProviderQuotaPace } from '../settings/ProviderQuotaPace'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { ChevronDown, Cpu, Brain, Gauge, Wrench, FolderOpen, GitBranch, Settings, Shield, Zap } from 'lucide-react'
+import { ChevronDown, Cpu, Brain, Gauge, Moon, Wrench, FolderOpen, GitBranch, Settings, Shield, Sun, Zap } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { m } from '../../paraglide/messages.js'
 import { useContextDetailQuery, useExecutionModesQuery, useModelsQuery, useWorkspacesQuery, useToolsetsCatalogQuery } from '../../app/queries'
@@ -13,6 +13,7 @@ import { catalogEntryById } from '../../lib/modelEntry'
 import { ProviderIcon } from '../../lib/providerIcon'
 import { lockBackgroundScroll, ModelPickerContent } from './ModelPicker'
 import { useDebounced } from '../../lib/useDebounced'
+import { useVisibleCountdown } from '../../lib/useVisibleCountdown'
 import { useProviderQuotas } from '../../lib/useProviderQuotas'
 import { LEVEL_COLOR, QuotaMeter } from '../insights/QuotaMeter'
 import { IconButton } from '../../ui/Button'
@@ -89,42 +90,63 @@ export function ModelChip({ model, optionId, servedModel = null, onChange, row }
 }
 
 type ComposerQuota = NonNullable<z.infer<typeof ProviderQuotasSchema>['composer']>
+type OffPeak = NonNullable<z.infer<typeof ProviderQuotasSchema>['off_peak']>
+
+const OFF_PEAK_LEVEL = { available: 'healthy', stale: 'stale', unavailable: 'unavailable' } as const
+
+/** TAL-1357: the server's off-peak window as the chip and its detail word it, counting down from `seconds` when given. */
+function offPeakText(offPeak: OffPeak, locale: string, seconds?: number): string {
+  if (offPeak.window === null || offPeak.seconds_to_change === null) return m.composer_off_peak_unknown()
+  const remaining = formatMinutes(locale, Math.ceil((seconds ?? offPeak.seconds_to_change) / 60))
+  return offPeak.window === 'peak' ? m.composer_off_peak_starts({ remaining }) : m.composer_off_peak_ends({ remaining })
+}
 
 /**
  * TAL-2151, TAL-2513: the remaining quota of the provider the chat's model routes to, as the server's `composer` words, levels
  * and selects it (the `quota_chip_window` setting). The chip opens the windows behind it with their resets and a link to that
  * provider's Settings page; the phone's overflow row (`row`) lists them inline. Mounted only while `show_quota_chip` is on, so
- * nothing is read while it is off; renders nothing while the server has no figure for the provider.
+ * nothing is read while it is off; renders nothing while the server has neither a figure nor off-peak hours for the provider.
+ * TAL-1357: the server's `off_peak` joins the detail, and words the chip when the provider has no quota figure; its countdown
+ * runs only while the chip is on screen, and the chip reads the server again when it ends.
  */
 export function QuotaChip({ model, optionId, row }: { model: string | null; optionId: string | null; row?: boolean }) {
   const provider = useChatModelEntry(model, optionId).selected?.provider_id
   const { quotas } = useProviderQuotas({ provider, enabled: !!provider })
   const navigate = useNavigate()
+  const locale = useLocale()
   const [open, setOpen] = useState(false)
-  const quota = provider ? quotas.data?.composer : null
-  if (!provider || !quota) return null
+  const [node, setNode] = useState<HTMLElement | null>(null)
+  const quota = provider ? quotas.data?.composer ?? null : null
+  const offPeak = provider ? quotas.data?.off_peak ?? null : null
+  const seconds = useVisibleCountdown(offPeak ?? undefined, offPeak?.seconds_to_change, node, () => { void quotas.refetch() })
+  if (!provider || (!quota && !offPeak)) return null
+  const offPeakLabel = offPeak ? offPeakText(offPeak, locale, seconds) : null
+  const label = quota?.label ?? offPeakLabel ?? ''
+  const level = quota?.level ?? (offPeak ? OFF_PEAK_LEVEL[offPeak.status] : 'unavailable')
   const title = m.composer_quota_chip_title()
-  const icon = <Gauge size={16} className={cn('shrink-0', LEVEL_COLOR[quota.level].text)} aria-hidden="true" />
+  const Icon = quota ? Gauge : offPeak?.window === 'off_peak' ? Moon : Sun
+  const icon = <Icon size={16} className={cn('shrink-0', LEVEL_COLOR[level].text)} aria-hidden="true" />
   const openSettings = () => { setOpen(false); void navigate({ to: '/settings/providers/$providerId', params: { providerId: provider } }) }
+  const detail = <QuotaDetail quota={quota} offPeak={offPeak && offPeakLabel !== null ? { ...offPeak, label: offPeakLabel } : null} onSettings={openSettings} />
   if (row) {
     return (
-      <div className="composer-mobile-config-action composer-mobile-context-action" role="group" aria-label={`${title}: ${quota.label}`} data-level={quota.level}>
+      <div ref={setNode} className="composer-mobile-config-action composer-mobile-context-action" role="group" aria-label={`${title}: ${label}`} data-level={level}>
         {icon}
         <div className="composer-mobile-config-copy composer-mobile-context-copy">
           <span className="composer-mobile-config-kicker">{title}</span>
-          <span className="composer-mobile-config-value">{quota.label}</span>
-          <QuotaDetail quota={quota} onSettings={openSettings} />
+          <span className="composer-mobile-config-value">{label}</span>
+          {detail}
         </div>
       </div>
     )
   }
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger render={<Chip id="composerQuotaChip" className="composer-quota-chip" data-level={quota.level} label={quota.label} title={title} icon={icon} />} />
+      <Popover.Trigger render={<Chip ref={setNode} id="composerQuotaChip" className="composer-quota-chip" data-level={level} label={label} title={title} icon={icon} />} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="end" sideOffset={6} className="z-[1500]">
           <Popover.Popup id="composerQuotaPopup" aria-label={title} className={cn('flex w-[min(18rem,calc(100vw-2rem))] flex-col rounded-md border border-border bg-surface px-3 py-2 text-xs text-text shadow-md outline-none', POPUP_MOTION)}>
-            <QuotaDetail quota={quota} onSettings={openSettings} />
+            {detail}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -141,20 +163,24 @@ const QUOTA_WINDOWS = [
 /**
  * TAL-2513: the account's name with the provider's Settings link, which window the chip shows (the `quota_chip_window` setting,
  * saved at once and rolled back with the error toast if refused; the server then headlines it), and each window in the
- * server's order with its figure, meter and reset.
+ * server's order with its figure, meter and reset. TAL-1357: then the provider's off-peak hours: under the plugin's name, the
+ * window as `offPeak.label` words it, which the chip itself shows when there is no quota; the queue held for it; and, for a
+ * stale reading, when it was read.
  */
-function QuotaDetail({ quota, onSettings }: { quota: ComposerQuota; onSettings: () => void }) {
+function QuotaDetail({ quota, offPeak, onSettings }: { quota: ComposerQuota | null; offPeak: (OffPeak & { label: string }) | null; onSettings: () => void }) {
   const locale = useLocale()
   const { str, set } = useSettingField(['quota_chip_window'])
+  const queue = offPeak && offPeak.pending !== null && offPeak.approved !== null ? m.composer_off_peak_queue({ pending: offPeak.pending, approved: offPeak.approved }) : null
+  const read = offPeak?.status === 'stale' && offPeak.read_at ? m.composer_off_peak_read({ time: resetTime(locale, offPeak.read_at) }) : null
   return (
     <div className="flex min-w-0 flex-col gap-2 text-xs" data-quota-detail="">
       <div className="flex items-center justify-between gap-3">
-        <span className="truncate font-medium text-strong">{quota.name}</span>
+        <span className="truncate font-medium text-strong">{quota?.name ?? offPeak?.name}</span>
         <IconButton variant="ghost" label={m.composer_quota_settings()} onClick={onSettings}><Settings size={16} aria-hidden="true" /></IconButton>
       </div>
-      <Segmented label={m.composer_quota_window()} value={str('quota_chip_window', 'most_constrained')} onChange={(v) => set({ quota_chip_window: v })}
-        options={QUOTA_WINDOWS.map((o) => ({ value: o.value, label: o.label() }))} />
-      {quota.windows.length > 0 && (
+      {quota && <Segmented label={m.composer_quota_window()} value={str('quota_chip_window', 'most_constrained')} onChange={(v) => set({ quota_chip_window: v })}
+        options={QUOTA_WINDOWS.map((o) => ({ value: o.value, label: o.label() }))} />}
+      {quota && quota.windows.length > 0 && (
         <ul className="flex flex-col gap-2.5">
           {quota.windows.map((w, i) => {
             const figure = w.percent_remaining === null ? null : formatPercent(locale, w.percent_remaining)
@@ -172,6 +198,14 @@ function QuotaDetail({ quota, onSettings }: { quota: ComposerQuota; onSettings: 
             )
           })}
         </ul>
+      )}
+      {offPeak && (quota !== null || queue !== null || read !== null) && (
+        <div className="flex flex-col gap-1" data-off-peak={offPeak.status}>
+          {quota && <span className="truncate font-medium text-strong">{offPeak.name}</span>}
+          {quota && <span className={offPeak.status === 'available' ? 'text-text' : 'text-muted'}>{offPeak.label}</span>}
+          {queue !== null && <span className="text-muted">{queue}</span>}
+          {read !== null && <span className="text-muted">{read}</span>}
+        </div>
       )}
     </div>
   )
@@ -449,34 +483,10 @@ const COMPRESS_CLASS = 'self-start rounded-md bg-accent px-3 py-1.5 text-xs font
 /** Format the server's duration using elapsed monotonic time while the chip is visible. */
 function usePromptCacheLabel(status?: CacheStatus) {
   const [node, element] = useState<HTMLSpanElement | null>(null)
-  const [sample, setSample] = useState<{ status: CacheStatus; seconds: number }>()
+  const live = status?.state === 'live' ? status : undefined
+  const seconds = useVisibleCountdown(live, live?.remaining_seconds, node)
   const locale = useLocale()
-  useEffect(() => {
-    if (status?.state !== 'live' || !node) return
-    const started = performance.now()
-    let onscreen = typeof IntersectionObserver === 'undefined'
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const refresh = () => {
-      clearTimeout(timer)
-      if (!onscreen || document.visibilityState === 'hidden') return
-      const remaining = Math.max(0, status.remaining_seconds * 1000 - (performance.now() - started))
-      setSample({ status, seconds: remaining / 1000 })
-      if (remaining > 0) timer = setTimeout(refresh, remaining % 60_000 + 1)
-    }
-    const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(([entry]) => {
-      onscreen = entry?.isIntersecting === true
-      refresh()
-    })
-    observer?.observe(node)
-    document.addEventListener('visibilitychange', refresh)
-    refresh()
-    return () => {
-      clearTimeout(timer)
-      observer?.disconnect()
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [status, node])
-  return { onElement: element, label: promptCacheLabel(status, locale, sample?.status === status ? sample?.seconds : undefined) }
+  return { onElement: element, label: promptCacheLabel(status, locale, seconds) }
 }
 
 export function promptCacheLabel(status: CacheStatus | undefined, locale: string, seconds?: number) {

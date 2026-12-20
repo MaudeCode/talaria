@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, SystemHealthSchema, ErrorBodySchema, ChatEventSchema, InsightsSchema, ClarifyPendingEnvelopeSchema, MemoryWriteRefusalSchema, ModelsSchema, SettingsModelPickerSchema, ProviderQuotasSchema, SkillsSchema, SpeechPrepareSchema, TtsFailureSchema, TranscribeResponseSchema, TranscribeStreamEndSchema, TranscribeStreamEventSchema, TranscribeStreamStartSchema, UpdatesCheckSchema, UpdateNotificationsSchema, UpdateNotificationSchema, UpdateApplySchema, SteerSendNowResponseSchema, TALARIA_TOOL_NAMES, WhatsNewAnnouncementSchema, WhatsNewStateSchema } from './index.js'
+import { CronBlueprintsSchema, CronBlueprintFillSchema, AgentHealthSchema, SystemHealthSchema, ErrorBodySchema, ChatEventSchema, InsightsSchema, ClarifyPendingEnvelopeSchema, MemoryWriteRefusalSchema, ModelsSchema, SettingsModelPickerSchema, OffPeakStatusSchema, ProviderQuotasSchema, SkillsSchema, SpeechPrepareSchema, TtsFailureSchema, TranscribeResponseSchema, TranscribeStreamEndSchema, TranscribeStreamEventSchema, TranscribeStreamStartSchema, UpdatesCheckSchema, UpdateNotificationsSchema, UpdateNotificationSchema, UpdateApplySchema, SteerSendNowResponseSchema, TALARIA_TOOL_NAMES, WhatsNewAnnouncementSchema, WhatsNewStateSchema } from './index.js'
 
 const shared = (path: string): unknown => JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../contracts', path), 'utf8'))
 
@@ -333,6 +333,12 @@ describe('contracts package', () => {
     expect(quotas.availability).toEqual(models.availability)
     expect(quotas.missing_source).toBe(false)
     expect(quotas.sources.every((s) => s.status === 'stale')).toBe(true)
+  })
+
+  it('parses each off-peak status the server ships for a provider (TAL-1357)', () => {
+    const fixture = shared('fixtures/provider-off-peak.json') as Record<'available' | 'stale' | 'unavailable', unknown>
+    expect(Object.entries(fixture).map(([key, value]) => [key, OffPeakStatusSchema.parse(value).status])).toEqual([['available', 'available'], ['stale', 'stale'], ['unavailable', 'unavailable']])
+    expect(ProviderQuotasSchema.parse({ ...(shared('fixtures/provider-quotas.json') as object), off_peak: fixture.available }).off_peak?.window).toBe('peak')
   })
 
   it('accepts all five explicit background review states and additive older rows (TAL-1022)', () => {
