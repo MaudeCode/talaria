@@ -439,8 +439,18 @@ export const ActivitySceneRowSchema = z.looseObject({
 })
 export type ActivitySceneRow = z.infer<typeof ActivitySceneRowSchema>
 
-/** One file a turn changed: its normalized path as the tool reported it, and the strongest action taken on it (`added` / `deleted` / `renamed` outrank a plain `edited`). */
-export const TurnFileChangeSchema = z.looseObject({ path: z.string(), action: z.enum(['added', 'edited', 'deleted', 'renamed']) })
+/**
+ * One file a turn changed: its normalized path as the tool reported it, and the strongest action taken on it (`added` /
+ * `deleted` / `renamed` outrank a plain `edited`). TAL-2637: `additions` and `deletions` count its lines from the turn's
+ * `base_revision` to the working tree when the turn settled, so a file the turn committed keeps its counts. `diffable`
+ * says `GET /api/git/diff` with `base` set to that revision opens it; false without a base (a workspace outside Git, or
+ * one whose `HEAD` could not be read), or for a path outside the workspace, whose counts are then 0. All three are absent
+ * on a turn settled before them.
+ */
+export const TurnFileChangeSchema = z.looseObject({
+  path: z.string(), action: z.enum(['added', 'edited', 'deleted', 'renamed']),
+  additions: z.number().int().optional(), deletions: z.number().int().optional(), diffable: z.boolean().optional(),
+})
 export type TurnFileChange = z.infer<typeof TurnFileChangeSchema>
 
 /**
@@ -474,8 +484,10 @@ export const ActivitySceneSchema = z.looseObject({
   final_phase_duration: z.number().optional(),
   /** Whether any row of the whole scene (not only this preview) is a consumed steer. */
   has_consumed_steering: z.boolean().optional(),
-  /** The files the whole turn's file-mutating calls changed, in first-touch order; clients join them to `git/status` for line counts. */
+  /** The files the whole turn's file-mutating calls changed, in first-touch order, each with its line counts (TAL-2637). */
   file_changes: z.array(TurnFileChangeSchema).optional(),
+  /** TAL-2637: the full commit id `HEAD` named when the turn started in a Git workspace; the `base` its `file_changes` open with. Absent otherwise. */
+  base_revision: z.string().optional(),
   /** TAL-2339: what the whole turn changed, for its reply's footer; empty when it changed nothing, absent on an older server. */
   turn_summary: z.array(TurnSummaryPartSchema).optional(),
   /** TAL-2332: the activity groups of the shipped rows, counted over each whole group (paged-out rows included). */

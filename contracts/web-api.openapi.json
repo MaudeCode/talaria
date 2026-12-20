@@ -12613,6 +12613,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -12621,6 +12634,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -21486,6 +21502,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -21494,6 +21523,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -28436,6 +28468,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -28444,6 +28489,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -39914,6 +39962,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -39922,6 +39983,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -50317,6 +50381,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -50325,6 +50402,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -61272,6 +61352,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -61280,6 +61373,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -68166,6 +68262,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -68174,6 +68283,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -75122,6 +75234,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -75130,6 +75255,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -82076,6 +82204,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -82084,6 +82225,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -96549,6 +96693,17 @@
             },
             "allowEmptyValue": true,
             "allowReserved": true
+          },
+          {
+            "name": "base",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "TAL-2637: a turn's `base_revision`. The diff then runs from that commit to the working tree (`kind` `base`), so a file the turn committed still shows its change; an untracked file shows all added. Overrides `kind`, `staged` and `scope`."
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
           }
         ],
         "responses": {
@@ -103953,6 +104108,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -103961,6 +104129,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -111022,6 +111193,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -111030,6 +111214,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -118788,6 +118975,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -118796,6 +118996,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",
@@ -125997,6 +126200,19 @@
                                                 "renamed"
                                               ],
                                               "type": "string"
+                                            },
+                                            "additions": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "deletions": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            },
+                                            "diffable": {
+                                              "type": "boolean"
                                             }
                                           },
                                           "required": [
@@ -126005,6 +126221,9 @@
                                           ],
                                           "additionalProperties": {}
                                         }
+                                      },
+                                      "base_revision": {
+                                        "type": "string"
                                       },
                                       "turn_summary": {
                                         "type": "array",
@@ -191771,6 +191990,19 @@
                                             "renamed"
                                           ],
                                           "type": "string"
+                                        },
+                                        "additions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "deletions": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "diffable": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -191779,6 +192011,9 @@
                                       ],
                                       "additionalProperties": {}
                                     }
+                                  },
+                                  "base_revision": {
+                                    "type": "string"
                                   },
                                   "turn_summary": {
                                     "type": "array",

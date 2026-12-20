@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Each turn's file changes now carry their line counts from the commit the turn started at, and the Git diff API opens that change, so a file the agent committed in the same turn is no longer reported as unchanged.",
+      "highlight": false,
+      "components": ["web"]
+    }
+  ]
+}

@@ -712,6 +712,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     continueInterruptedChats: () => { try { return settings.peekValue('continue_interrupted_chats') === true } catch { return false } },
     recordInterruptedChats: async (chats) => { appendContinuation(config.stateDir, (await Promise.all(chats.map((chat) => continuationRun(chat.session_id, chat.stream_id)))).map((run) => ({ ...run, restart: true }))) },
     workspaceBusy: (workspace) => deps.git.workspaceBusy(workspace),
+    git,
     checkpointStoreBusy: (profile) => rollback.storeBusy(profileHome(profile ?? activeProfile())),
     syncTitle: (session, provenance) => sessions.deps.syncTitle(session, provenance),
     // Python `sync_session_usage` after a settled turn: with `sync_to_insights` on, the state.db row carries the usage.

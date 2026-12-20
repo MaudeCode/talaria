@@ -26,6 +26,8 @@ export const STATUS_FILE_LIMIT = 500
 export const STATUS_CACHE_TTL_MS = 2_000
 export const STATUS_CACHE_LIMIT = 32
 export const DIFF_SIZE_LIMIT = 512 * 1024
+/** A full commit id (SHA-1 or SHA-256), the only form a turn's `base_revision` or a diff's `base` takes. */
+const REVISION = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 export const COMMIT_MESSAGE_DIFF_LIMIT = 64 * 1024
 export const WORKSPACE_GIT_DESTRUCTIVE_ENV = 'TALARIA_WEB_WORKSPACE_GIT_DESTRUCTIVE'
 export const WORKSPACE_BUSY_MESSAGE = 'A Git operation is running in this workspace.'
@@ -1565,20 +1567,27 @@ export class GitRunner {
    * `kind` `branch` diffs the committed file against the branch's merge base, from its renamed-from path when the branch
    * renamed it, and is empty without a base (TAL-2646).
    */
-  async diff(workspace: string, path: string, kind = 'unstaged'): Promise<GitDiff> {
+  async diff(workspace: string, path: string, kind = 'unstaged', base: string | null = null): Promise<GitDiff> {
     const ctx = await this.resolveContext(workspace)
     if (!ctx) throw new GitWorkspaceError('Workspace is not a Git repository')
-    if (kind !== 'unstaged' && kind !== 'staged' && kind !== 'branch') throw new GitWorkspaceError('kind must be staged, unstaged or branch')
+    if (base !== null) {
+      kind = 'base'
+      await this.assertCommit(ctx, base)
+    } else if (kind !== 'unstaged' && kind !== 'staged' && kind !== 'branch') throw new GitWorkspaceError('kind must be staged, unstaged or branch')
     const repoRel = GitRunner.repoRel(ctx, path)
     const workspaceRel = GitRunner.workspaceRel(ctx, repoRel) ?? path
-    if (kind === 'unstaged') {
+    if (kind === 'unstaged' || kind === 'base') {
       const untracked = await this.run(ctx, ['ls-files', '-z', '--others', '--exclude-standard', '--', repoRel], { check: true })
       if (untracked.stdout.split('\0').includes(repoRel)) return { path: workspaceRel, kind, ...await GitRunner.syntheticUntrackedDiff(ctx.workspace, workspaceRel) }
     }
     const args = ['diff', '--no-ext-diff', '--no-textconv', '--unified=3']
     if (kind === 'staged') args.push('--cached')
     let read: RunOptions = { check: true, neutralizeFilterPrograms: true }
-    if (kind === 'branch') {
+    // TAL-2637: a turn's change, from the commit it started at to the working tree, its own commits included.
+    if (base !== null) {
+      read = { check: true, neutralizeFilterPrograms: true, repoPrograms: await this.discoverRepoPrograms(ctx.repoRoot, this.cleanEnv()) }
+      args.push('--no-renames', base, '--')
+    } else if (kind === 'branch') {
       const base = await this.branchBase(ctx)
       if (!base) return { path: workspaceRel, kind, ...diffFields('') }
       read = { check: true, neutralizeFilterPrograms: true, repoPrograms: await this.discoverRepoPrograms(ctx.repoRoot, this.cleanEnv()) }
@@ -1589,6 +1598,71 @@ export class GitRunner {
     const diff = (await this.run(ctx, args, read)).stdout
     const binary = diff.includes('Binary files ') || diff.includes('GIT binary patch')
     return { path: workspaceRel, kind, ...diffFields(diff, { binary }) }
+  }
+
+  /**
+   * TAL-2637: `base` names a commit by its full id. A blob or tree id would make `diff <id> -- <path>` print that object,
+   * whatever path it came from, so anything else is refused before any diff runs.
+   */
+  private async assertCommit(ctx: GitContext, base: string): Promise<void> {
+    const commit = REVISION.test(base) ? (await this.run(ctx, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`])).stdout.trim() : ''
+    if (commit !== base) throw new GitWorkspaceError('base must be a full commit id', 'invalid_base')
+  }
+
+  /** TAL-2637: the full commit id `HEAD` names, or null outside a repository, before its first commit or when Git fails. */
+  async headRevision(workspace: string): Promise<string | null> {
+    // A workspace no repository encloses needs no Git process, so its turns start without waiting for one.
+    if (!enclosingRepoRoot(workspace)) return null
+    try {
+      const ctx = await this.resolveContext(workspace)
+      const sha = ctx ? (await this.run(ctx, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])).stdout.trim() : ''
+      return REVISION.test(sha) ? sha : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * TAL-2637: each path's line counts from `base` to the working tree, as `diff` with that base counts them (an untracked
+   * file is all added), keyed by the path as given. A path outside the workspace or repository is left out.
+   */
+  async turnFileStats(workspace: string, base: string, paths: readonly string[]): Promise<Map<string, { additions: number; deletions: number }>> {
+    const ctx = await this.resolveContext(workspace)
+    if (!ctx) throw new GitWorkspaceError('Workspace is not a Git repository')
+    await this.assertCommit(ctx, base)
+    const targets: { path: string; repoRel: string; workspaceRel: string }[] = []
+    for (const path of paths) {
+      try {
+        const repoRel = GitRunner.repoRel(ctx, path)
+        const workspaceRel = GitRunner.workspaceRel(ctx, repoRel)
+        if (repoRel !== '.' && workspaceRel !== null) targets.push({ path, repoRel, workspaceRel })
+      } catch { /* outside the workspace: no count */ }
+    }
+    const stats = new Map<string, { additions: number; deletions: number }>()
+    if (!targets.length) return stats
+    const read: RunOptions = { check: true, neutralizeFilterPrograms: true, repoPrograms: await this.discoverRepoPrograms(ctx.repoRoot, this.cleanEnv()) }
+    // A few hundred paths per Git call keeps a turn that wrote thousands of files under the argument-length limit.
+    for (let at = 0; at < targets.length; at += STATUS_FILE_LIMIT) {
+      const batch = targets.slice(at, at + STATUS_FILE_LIMIT)
+      const specs = batch.map((t) => t.repoRel)
+      const [numstat, untracked] = await settleAll([
+        this.run(ctx, ['diff', '--numstat', '-z', '--no-ext-diff', '--no-textconv', '--no-renames', base, '--', ...specs], read),
+        this.run(ctx, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...specs], { check: true }),
+      ])
+      const counted = this.parseNumstat(numstat.stdout, ctx)
+      const others = new Set(untracked.stdout.split('\0'))
+      for (const { path, repoRel, workspaceRel } of batch) {
+        if (!others.has(repoRel)) {
+          const [additions, deletions] = counted.get(workspaceRel) ?? [0, 0]
+          stats.set(path, { additions, deletions })
+          continue
+        }
+        // An untracked file its diff could not read stays uncounted, so it is not offered as diffable.
+        const data = await GitRunner.readUntracked(ctx.workspace, workspaceRel)
+        if (data !== null) stats.set(path, { additions: data instanceof Buffer && !isBinary(data) ? lineCount(data) : 0, deletions: 0 })
+      }
+    }
+    return stats
   }
 
   // ── stage / unstage / discard ────────────────────────────────────────────

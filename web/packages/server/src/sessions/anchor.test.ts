@@ -689,7 +689,7 @@ describe('anchor scenes over HTTP', () => {
     ]
     await s.deps.sessionStore.save(session)
     // A client-posted scene cannot claim changes its turn never made.
-    expect((await post(s, '/api/session/anchor-scene', { session_id: sid, message_index: 6, scene: { version: 'activity_scene_v1', activity_rows: [], file_changes: [{ path: 'forged', action: 'added' }], turn_summary: [{ key: 'messages_sent', count: 9 }] } })).status).toBe(200)
+    expect((await post(s, '/api/session/anchor-scene', { session_id: sid, message_index: 6, scene: { version: 'activity_scene_v1', activity_rows: [], file_changes: [{ path: 'forged', action: 'added' }], base_revision: 'a'.repeat(40), turn_summary: [{ key: 'messages_sent', count: 9 }] } })).status).toBe(200)
     const messages = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
     expect(messages.map((m) => m._anchor_activity_scene)).toMatchObject([
       undefined, undefined, undefined, undefined,
@@ -700,6 +700,7 @@ describe('anchor scenes over HTTP', () => {
       { file_changes: [{ path: 'new.swift', action: 'renamed' }, { path: 'c.swift', action: 'deleted' }], turn_summary: [{ key: 'files_changed', count: 2 }] },
       undefined, undefined, undefined,
     ])
+    expect(messages[6]?._anchor_activity_scene).not.toHaveProperty('base_revision')
   })
 
   it('keeps full tool results in scenes, clipping them only in a limited response like raw tool rows', async () => {
