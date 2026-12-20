@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Saved chats and shared messages keep the Agent’s temporary turn information private.",
+      "components": ["web"],
+      "highlight": false,
+      "announce": false
+    }
+  ]
+}

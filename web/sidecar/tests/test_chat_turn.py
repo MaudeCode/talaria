@@ -178,6 +178,17 @@ def test_an_uncompressed_turn_returns_only_the_rows_after_the_history(monkeypatc
     assert reply["history_prefix_len"] == len(history)
 
 
+# agent-shim: live-turn-keys
+def test_turn_bookkeeping_stays_on_the_live_agent_rows(monkeypatch) -> None:
+    def transcript(agent, rows):
+        return [dict(row, _turn_token="live", _merged_turn_spans=[[0, 1]]) for row in [*rows, *FRESH_ROWS]]
+
+    history, live, reply = _reply_to_history(monkeypatch, transcript)
+    assert reply["messages"] == FRESH_ROWS
+    assert reply["history_prefix_len"] == len(history)
+    assert all(row["_turn_token"] == "live" and row["_merged_turn_spans"] == [[0, 1]] for row in live)
+
+
 def _compressed(agent, rows):
     agent.context_compressor = types.SimpleNamespace(compression_count=1)
     return [*rows, *FRESH_ROWS]
@@ -415,7 +426,7 @@ def test_interrupt_returns_the_agents_checkpoint_only_once_this_turn_published_o
             entered.set()
             publish.wait(5)
             # What the Agent's tool round republishes after a completed call.
-            self._session_messages = [*kwargs["conversation_history"], {"role": "user", "content": kwargs["user_message"]}, tool_call, tool_result]
+            self._session_messages = [*kwargs["conversation_history"], {"role": "user", "content": kwargs["user_message"], "_turn_token": "live"}, tool_call, tool_result]
             published.set()
             gate.wait(5)
             self._session_messages.append({"role": "assistant", "content": "Operation interrupted."})

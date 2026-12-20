@@ -1964,6 +1964,15 @@ type Json = Record<string, unknown>
 describe('public projections strip internal replay fields', () => {
   const message = { role: 'assistant', content: { text: 'visible', api_content: 'nested stays' }, api_content: 'provider only', _state_db_row_id: 7, _db_row_id: 8, state_db_row_id: 9 }
 
+  it('keeps Agent turn bookkeeping out of public messages even with redaction off', () => {
+    const row = { role: 'assistant', content: 'visible', _turn_id: 'turn', _turn_token: 'live', _merged_turn_spans: [[0, 1]] }
+    const out = redactSessionData({ messages: [row] }, false)
+    const projected = (out.messages as Json[])[0]
+    expect(projected).toMatchObject({ content: 'visible', _turn_id: 'turn' })
+    expect(projected).not.toHaveProperty('_turn_token')
+    expect(projected).not.toHaveProperty('_merged_turn_spans')
+  })
+
   it('redaction strips api_content and row-id aliases from messages', () => {
     const out = redactSessionData({ session_id: 'x', messages: [message] }, false)
     const m = (out.messages as Json[])[0]!

@@ -108,7 +108,7 @@ def _compression_env(monkeypatch, manual, bind):
         calls["compress"].append({"agent": agent, "history": history, "request": request, **kwargs})
         if outcome["status"] == "lock_skipped":
             return manual.CompressResult("lock_skipped", list(history), list(history), 400, 400, request, lock_holder="cli")
-        after = [history[0], {"role": "user", "content": "[CONTEXT COMPACTION — REFERENCE ONLY] summary", "_db_persisted": object()}, history[-1]]
+        after = [history[0], {"role": "user", "content": "[CONTEXT COMPACTION — REFERENCE ONLY] summary", "_db_persisted": object(), "_merged_turn_spans": [[0, 1]]}, history[-1]]
         summary = {"headline": f"Compressed: {len(history)} → 3 messages", "token_line": "Approx request size: ~400 → ~120 tokens", "note": None}
         return manual.CompressResult("compressed", list(history), after, 400, 120, request, summary=summary)
 
@@ -168,6 +168,7 @@ def test_compress_runs_the_shared_core_on_a_throwaway_agent_and_commits(agent_en
     default = chat.compress(Ctx(), _params())
     assert ThrowawayAgent.instances[-1].kwargs["enabled_toolsets"] == ["file", "web"]
     assert chat.finalize_compression(default["commit_token"], False) is True
+    assert "_merged_turn_spans" not in result["messages"][1]
 
 
 def test_a_server_that_never_finalizes_has_its_compression_discarded(stand_in_env, monkeypatch) -> None:

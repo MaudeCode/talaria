@@ -801,6 +801,17 @@ def _steer_queue_params(params: dict) -> tuple[list[str], int]:
     return [t.strip() for t in pending], index
 
 
+def _transcript_rows(messages: list) -> list[dict]:
+    """Rows the server can store, leaving the Agent's live turn attribution intact."""
+    rows = [m for m in messages if isinstance(m, dict)]
+    try:
+        from session_rules.results import without_live_turn_keys
+    except ImportError:  # agent-shim: live-turn-keys
+        keys = {"_turn_token", "_merged_turn_spans"}
+        return [row if keys.isdisjoint(row) else {k: v for k, v in row.items() if k not in keys} for row in rows]
+    return without_live_turn_keys(rows)
+
+
 def _cancel_checkpoint(run: _Run) -> list | None:
     """The Agent's canonical transcript at the stop boundary (the turn's prompt, completed tool calls and results),
     which the live frames only project. The Agent republishes ``_session_messages`` after every tool round; until it
@@ -810,7 +821,7 @@ def _cancel_checkpoint(run: _Run) -> list | None:
     if not isinstance(messages, list) or messages is run.prior_messages:
         return None
     try:
-        return json.loads(json.dumps([m for m in list(messages) if isinstance(m, dict)], default=str))
+        return json.loads(json.dumps(_transcript_rows(list(messages)), default=str))
     except Exception:  # noqa: BLE001 - a row the Agent is still mutating; Stop must not fail on it
         log.debug("cancel checkpoint snapshot failed", exc_info=True)
         return None
@@ -2544,7 +2555,7 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
             error = str(result["final_response"])
         status = "cancelled" if cancelled else ("error" if failed or (error and not result.get("messages")) else "completed")
         pending_steer = str(result.get("pending_steer") or "") if isinstance(result, dict) else ""
-        messages = [m for m in (result.get("messages") or []) if isinstance(m, dict)]
+        messages = _transcript_rows(result.get("messages") or [])
         compressed = compressions_after > compressions_before
         context_messages, context_estimate = _post_compression_context(agent, messages, system_message) if compressed and messages and status == "completed" else (None, None)
         return {
@@ -2751,7 +2762,7 @@ def compress(ctx: CallContext, params: dict) -> dict:
             message = "\n".join(render_compress_result(result)) or None
         payload = {
             "status": result.status,
-            "messages": json.loads(json.dumps([m for m in result.after_messages if isinstance(m, dict)], default=str)),
+            "messages": json.loads(json.dumps(_transcript_rows(result.after_messages), default=str)),
             "before_tokens": int(result.before_tokens or 0),
             "after_tokens": int(result.after_tokens or 0),
             "summary": json.loads(json.dumps(result.summary, default=str)) if isinstance(result.summary, dict) else None,
