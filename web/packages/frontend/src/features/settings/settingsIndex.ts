@@ -110,7 +110,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     ['settingsModel', m.settings_label_model], ['settingsModelSpeed', m.settings_model_speed, 'settingsModel'], ['settingsReasoningEffort', m.settings_reasoning_effort, 'settingsModel'], ['settingsShowThinking', m.settings_show_thinking, 'settingsModel'],
   ]),
   // TAL-2160: the profile's limits, from its config.yaml.
-  ...rows('models', m.settings_group_limits, 'profile', [['settingsMaxTokens', m.settings_label_max_tokens], [key('compression_prepare_ahead'), m.settings_label_compression_prepare_ahead, 'settingsMaxTokens']]),
+  ...rows('models', m.settings_group_limits, 'profile', [['settingsMaxTokens', m.settings_label_max_tokens], [key('compression_prepare_ahead'), m.settings_label_compression_prepare_ahead, 'settingsMaxTokens'], ['settingsSkillIndexDescLimit', m.settings_label_skill_index_desc_limit, 'settingsMaxTokens']]),
   // TAL-2135: each provider's page pins its quota to the sidebar; the search leads to the providers that have one.
   { section: 'providers', group: m.providers_group_yours, id: 'providerSidebarQuota', label: m.providers_quota_in_sidebar, scope: 'profile', item: true },
   // TAL-2136: the quota thresholds sit on Providers › Quota alerts.

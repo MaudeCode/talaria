@@ -373,6 +373,56 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     }
   })
 
+  it('reads, edits and resets skills.index_desc_limit in the active profile only, and refuses it on an Agent without the key (TAL-2728)', async () => {
+    const before = structuredClone(configs.get(s.state))
+    const sibling = join(s.state, 'profiles', 'skillwidth')
+    mkdirSync(sibling, { recursive: true })
+    writeFileSync(join(sibling, 'config.yaml'), '# sibling\n')
+    configs.set(sibling, { skills: { index_desc_limit: 300 } })
+    configs.set(s.state, { ...before, skills: { disabled: ['old-skill'] } })
+    s.deps.agentConfig.invalidate()
+    const originalList = sidecar.responderFor('profiles.list')
+    sidecar.respond('profiles.list', () => ({ profiles: [row('default', { path: s.state, is_default: true }), row('skillwidth', { path: sibling })] as never }))
+    s.deps.profiles.invalidate()
+    const read = async (headers: Record<string, string> = {}) => await json(await s.get('/api/settings', { headers }))
+    try {
+      const siblingCookie = ((await post(s, '/api/profile/switch', { name: 'skillwidth' })).headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+      expect(await read()).toMatchObject({ skill_index_desc_limit: null, skill_index_desc_limit_bounds: { default: 60, min: 60, max: 1024 } })
+      const saved = await post(s, '/api/settings', { skill_index_desc_limit: 512 })
+      expect(saved.status).toBe(200)
+      expect((await json(saved)).skill_index_desc_limit).toBe(512)
+      expect(configs.get(s.state)?.skills).toEqual({ disabled: ['old-skill'], index_desc_limit: 512 })
+      expect((await read({ cookie: siblingCookie })).skill_index_desc_limit).toBe(300)
+      expect(configs.get(sibling)).toEqual({ skills: { index_desc_limit: 300 } })
+      for (const refused of [59, 1025, 100.5, '512', true]) {
+        expect((await post(s, '/api/settings', { skill_index_desc_limit: refused })).status, String(refused)).toBe(400)
+      }
+      expect(configs.get(s.state)?.skills).toEqual({ disabled: ['old-skill'], index_desc_limit: 512 })
+      expect((await json(await post(s, '/api/settings', { skill_index_desc_limit: null }))).skill_index_desc_limit).toBeNull()
+      expect(configs.get(s.state)?.skills).toEqual({ disabled: ['old-skill'] })
+      expect(configs.get(sibling)).toEqual({ skills: { index_desc_limit: 300 } })
+      // A hand-written value reads as the Agent's `get_skill_desc_limit` does: integer strings parse, the range clamps, the rest is unset.
+      for (const [value, expected] of [[' 200 ', 200], [5000, 1024], [10, 60], ['wide', null]] as const) {
+        configs.set(s.state, { ...before, skills: { index_desc_limit: value } })
+        s.deps.agentConfig.invalidate(s.state)
+        expect((await read()).skill_index_desc_limit, String(value)).toBe(expected)
+      }
+      sidecar.respond('config.declares_key', () => ({ declared: false }))
+      expect(await read()).toMatchObject({ skill_index_desc_limit: null, skill_index_desc_limit_bounds: null })
+      const unoffered = await post(s, '/api/settings', { skill_index_desc_limit: 100 })
+      expect(unoffered.status).toBe(409)
+      expect(await json(unoffered)).toMatchObject({ condition: 'setting_unavailable' })
+      expect(configs.get(s.state)?.skills).toEqual({ index_desc_limit: 'wide' })
+    } finally {
+      sidecar.respond('config.declares_key', undefined)
+      sidecar.respond('profiles.list', originalList)
+      s.deps.profiles.invalidate()
+      configs.delete(sibling)
+      configs.set(s.state, before ?? {})
+      s.deps.agentConfig.invalidate()
+    }
+  })
+
   it('round-trips x_search.provider through the profile config, defaults to auto, keeps sibling x_search keys, and rejects invalid values (TAL-3128)', async () => {
     const before = structuredClone(configs.get(s.state))
     configs.set(s.state, { ...before, x_search: { model: 'grok-4.5', retries: 2 } })

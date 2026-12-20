@@ -1095,6 +1095,52 @@
                               ],
                               "description": "TAL-1825: the profile's `compression.prepare_ahead`; null when the Agent does not offer it."
                             },
+                            "skill_index_desc_limit": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-2728: the active profile's `skills.index_desc_limit`, the characters of each skill description the Agent's system-prompt skill index shows, as the Agent reads it (clamped to the bounds). Null when unset, so the Agent default applies, or when the Agent does not offer it. Saving null resets it."
+                            },
+                            "skill_index_desc_limit_bounds": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "default": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "min": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "max": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "default",
+                                    "min",
+                                    "max"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-2728: the Agent default and the range a save of `skill_index_desc_limit` accepts; null when the Agent does not offer the setting or the config cannot be read."
+                            },
                             "x_search_provider": {
                               "anyOf": [
                                 {
@@ -133667,6 +133713,52 @@
                       ],
                       "description": "TAL-1825: the profile's `compression.prepare_ahead`; null when the Agent does not offer it."
                     },
+                    "skill_index_desc_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2728: the active profile's `skills.index_desc_limit`, the characters of each skill description the Agent's system-prompt skill index shows, as the Agent reads it (clamped to the bounds). Null when unset, so the Agent default applies, or when the Agent does not offer it. Saving null resets it."
+                    },
+                    "skill_index_desc_limit_bounds": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "default": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "min": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "max": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "default",
+                            "min",
+                            "max"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2728: the Agent default and the range a save of `skill_index_desc_limit` accepts; null when the Agent does not offer the setting or the config cannot be read."
+                    },
                     "x_search_provider": {
                       "anyOf": [
                         {
@@ -134432,6 +134524,52 @@
                         }
                       ],
                       "description": "TAL-1825: the profile's `compression.prepare_ahead`; null when the Agent does not offer it."
+                    },
+                    "skill_index_desc_limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2728: the active profile's `skills.index_desc_limit`, the characters of each skill description the Agent's system-prompt skill index shows, as the Agent reads it (clamped to the bounds). Null when unset, so the Agent default applies, or when the Agent does not offer it. Saving null resets it."
+                    },
+                    "skill_index_desc_limit_bounds": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "default": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "min": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "max": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "default",
+                            "min",
+                            "max"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-2728: the Agent default and the range a save of `skill_index_desc_limit` accepts; null when the Agent does not offer the setting or the config cannot be read."
                     },
                     "x_search_provider": {
                       "anyOf": [
