@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Kanban tasks and comments you add from Talaria are signed with your sign-in name instead of \"webui\", and a request can no longer sign them with someone else's name.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

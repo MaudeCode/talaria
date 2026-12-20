@@ -6,6 +6,7 @@ import { requestSessionIdGuard } from './session-visibility.js'
 import type { RequestContext } from '../http/context.js'
 import { activeProfileName, ensureTrustedAuthSession, requestCanManageServer, sessionCanManageServer } from '../auth/gate.js'
 import { HttpFailure } from '../sessions/service.js'
+import { signedName } from '../auth/person.js'
 import { type Dict } from '../config/agent-config.js'
 import { dashboardScope, isAgentDashboardId } from '../tools/dashboard-plugins.js'
 import { listCronScripts } from '../tools/cron-scripts.js'
@@ -128,18 +129,19 @@ export const automationRouter = os.router({
     deleteBoard: os.kanban.deleteBoard.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.delete_board', { profile_home: home(ctx), slug: pathParam(ctx, 'slug', input.slug), delete: truthy(input.delete) }))),
     dispatch: os.kanban.dispatch.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.dispatch', { profile_home: home(ctx), board: boardOf(input.board), dry_run: truthy(input.dry_run), max: intQuery(input.max, 8, 1, 100) ?? 8 }))),
     bulk: os.kanban.bulk.handler(({ input, context: { ctx } }) => kb(() => { const { board, ...bulk } = input; return kanbanCall(ctx, 'kanban.bulk', { profile_home: home(ctx), board: boardOf(board), bulk }) })),
-    createTask: os.kanban.createTask.handler(({ input, context: { ctx } }) => kb(() => { const { board, ...task } = input; return kanbanCall(ctx, 'kanban.create_task', { profile_home: home(ctx), board: boardOf(board), task }) }) as never),
+    // TAL-3184: the server signs tasks and comments with the signed-in login; a client-sent name is ignored.
+    createTask: os.kanban.createTask.handler(({ input, context: { ctx } }) => kb(async () => { const { board, ...task } = input; return kanbanCall(ctx, 'kanban.create_task', { profile_home: home(ctx), board: boardOf(board), task: { ...task, created_by: signedName(await ensureTrustedAuthSession(ctx)) } }) }) as never),
     link: os.kanban.link.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, 'kanban.link'))),
     unlink: os.kanban.unlink.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, 'kanban.unlink'))),
     unlinkDelete: os.kanban.unlinkDelete.handler(({ input, context: { ctx } }) => kb(() => linkCall(ctx, input, 'kanban.unlink'))),
     task: os.kanban.task.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.task', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id) })) as never),
     taskLog: os.kanban.taskLog.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.task_log', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id), ...(intQuery(input.tail, null, 1, 2_000_000) !== null ? { tail: intQuery(input.tail, null, 1, 2_000_000) ?? 0 } : {}) }))),
-    comment: os.kanban.comment.handler(({ input, context: { ctx } }) => kb(() => {
-      const { board, body, author } = input
+    comment: os.kanban.comment.handler(({ input, context: { ctx } }) => kb(async () => {
+      const { board, body } = input
       const task_id = pathParam(ctx, 'task_id', input.task_id)
       if (!str(task_id).trim()) throw new HttpFailure(400, 'task_id is required')
       if (!str(body).trim()) throw new HttpFailure(400, 'body is required')
-      return kanbanCall(ctx, 'kanban.comment', { profile_home: home(ctx), board: boardOf(board), task_id: task_id.trim(), body: str(body).trim(), ...(author ? { author: str(author) } : {}) })
+      return kanbanCall(ctx, 'kanban.comment', { profile_home: home(ctx), board: boardOf(board), task_id: task_id.trim(), body: str(body).trim(), author: signedName(await ensureTrustedAuthSession(ctx)) })
     })),
     // Python: `body.get("reason") or body.get("block_reason")` — an empty reason falls through to `block_reason`.
     block: os.kanban.block.handler(({ input, context: { ctx } }) => kb(() => kanbanCall(ctx, 'kanban.task_action', { profile_home: home(ctx), board: boardOf(input.board), task_id: pathParam(ctx, 'task_id', input.task_id).trim(), action: 'block', reason: str(input.reason) || str(input.block_reason) || null, confirm_running_exit: input.confirm_running_exit === true })) as never),
