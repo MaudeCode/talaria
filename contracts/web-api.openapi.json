@@ -160737,6 +160737,51 @@
                               "show_panel"
                             ]
                           },
+                          "parallel_calls": {
+                            "type": "object",
+                            "properties": {
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "state": {
+                                "enum": [
+                                  "off",
+                                  "parallel",
+                                  "serial"
+                                ],
+                                "type": "string"
+                              },
+                              "serial_reasons": {
+                                "type": "array",
+                                "items": {
+                                  "enum": [
+                                    "stdio",
+                                    "sse",
+                                    "sampling",
+                                    "elicitation"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "can_edit": {
+                                "type": "boolean"
+                              },
+                              "show_panel": {
+                                "type": "boolean"
+                              },
+                              "endpoint_revision": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "enabled",
+                              "state",
+                              "serial_reasons",
+                              "can_edit",
+                              "show_panel",
+                              "endpoint_revision"
+                            ]
+                          },
                           "tool_filter": {
                             "type": "object",
                             "properties": {
@@ -161138,6 +161183,12 @@
                   "events": {
                     "type": "boolean"
                   },
+                  "parallel_calls": {
+                    "type": "boolean"
+                  },
+                  "endpoint_revision": {
+                    "type": "string"
+                  },
                   "tools": {
                     "anyOf": [
                       {
@@ -161503,6 +161554,51 @@
                             "counts",
                             "show_state",
                             "show_panel"
+                          ]
+                        },
+                        "parallel_calls": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "state": {
+                              "enum": [
+                                "off",
+                                "parallel",
+                                "serial"
+                              ],
+                              "type": "string"
+                            },
+                            "serial_reasons": {
+                              "type": "array",
+                              "items": {
+                                "enum": [
+                                  "stdio",
+                                  "sse",
+                                  "sampling",
+                                  "elicitation"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "can_edit": {
+                              "type": "boolean"
+                            },
+                            "show_panel": {
+                              "type": "boolean"
+                            },
+                            "endpoint_revision": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "state",
+                            "serial_reasons",
+                            "can_edit",
+                            "show_panel",
+                            "endpoint_revision"
                           ]
                         },
                         "tool_filter": {

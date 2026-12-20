@@ -1,0 +1,179 @@
+{
+  "description": "TAL-2731: one MCP server named `parallel`: its config.yaml entry and the server-derived McpServer.parallel_calls view. A `url` or `command` is a placeholder the sidecar probe points at a disposable stub server; `state: parallel` means the installed Agent runs two of its calls at once, every other state one at a time.",
+  "cases": [
+    {
+      "name": "http_opt_out",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": false,
+        "state": "off",
+        "serial_reasons": [],
+        "can_edit": true,
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
+      }
+    },
+    {
+      "name": "http_parallel",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "supports_parallel_tool_calls": true,
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "parallel",
+        "serial_reasons": [],
+        "can_edit": true,
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
+      }
+    },
+    {
+      "name": "http_native_callbacks_on",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "supports_parallel_tool_calls": true
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "sampling",
+          "elicitation"
+        ],
+        "can_edit": true,
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
+      }
+    },
+    {
+      "name": "http_sampling_on",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "supports_parallel_tool_calls": "yes",
+        "sampling": {
+          "enabled": "false"
+        },
+        "elicitation": {
+          "enabled": 0
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "sampling"
+        ],
+        "can_edit": true,
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
+      }
+    },
+    {
+      "name": "http_elicitation_on",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "supports_parallel_tool_calls": true,
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "timeout": 30
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "elicitation"
+        ],
+        "can_edit": true,
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
+      }
+    },
+    {
+      "name": "sse",
+      "config": {
+        "url": "https://parallel.invalid/sse",
+        "transport": "sse",
+        "supports_parallel_tool_calls": true,
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "sse"
+        ],
+        "can_edit": true,
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
+      }
+    },
+    {
+      "name": "stdio_opt_out",
+      "config": {
+        "command": "parallel-mcp",
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": false,
+        "state": "off",
+        "serial_reasons": [
+          "stdio"
+        ],
+        "can_edit": false,
+        "show_panel": false,
+        "endpoint_revision": "ec90fbf4272efa5be599f93c60f948f05cf59cba7740cf2e8cfa8e4e6425dedb"
+      }
+    },
+    {
+      "name": "stdio_opted_in",
+      "config": {
+        "command": "parallel-mcp",
+        "supports_parallel_tool_calls": true,
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "stdio"
+        ],
+        "can_edit": true,
+        "show_panel": true,
+        "endpoint_revision": "ec90fbf4272efa5be599f93c60f948f05cf59cba7740cf2e8cfa8e4e6425dedb"
+      }
+    }
+  ]
+}

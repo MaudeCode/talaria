@@ -376,6 +376,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         "mcp-cost-policy": "Web-only MCP cost-policy settings view; App has no model or endpoint",
         "mcp-package-servers": "sidecar mcp.package_servers result the Web server turns into McpServer.tool_filter; App has no MCP server model",
         "mcp-events": "sidecar mcp.events data plus server-derived McpServer.events view for Web settings; App has no MCP server model",
+        "mcp-parallel-calls": "config.yaml entry plus server-derived McpServer.parallel_calls view for Web settings; App has no MCP server model",
         "memory-compaction": "Web-only memory compaction preview/apply route; App's MemoryResponse/MemoryWriteResponse never call it",
         "meshy": "Web-only Meshy 3D tool cards/routes; App has no Meshy model",
         "native-captured-command": "Web terminal owner-command target/command/result; App's Terminal models (TerminalRef/TerminalSlice) have no target or command route",

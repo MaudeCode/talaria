@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Settings → MCP can let a Streamable HTTP server run several tool calls at once, and shows when SSE, sampling or elicitation keeps its calls one at a time.",
+      "highlight": false,
+      "announce": false,
+      "components": ["web"]
+    }
+  ]
+}

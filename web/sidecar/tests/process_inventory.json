@@ -3378,6 +3378,13 @@
         ""
       ]
     },
+    "tests/test_mcp_parallel_calls.py::test_native_parallel_calls_follow_the_fixture_on_disposable_transports": {
+      "layer": "compatibility",
+      "reason": "Installed Agent parallel MCP calls (TAL-2731): real discovery against test-owned stub servers over loopback Streamable HTTP, legacy SSE and stdio, and two concurrent native dispatches per shared fixture config, show where the Agent shares a session. No external endpoint, provider or paid call. Boundary fakes cannot establish the native serial fallbacks.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_delegation_settings.py::test_native_delegation_settings_and_lossless_routes": {
       "layer": "compatibility",
       "reason": "Real installed Agent delegation registry, backend selection, native route keys/parsers and managed refusal in a disposable interpreter. Synthetic registered providers never execute; socket connections are forbidden. Boundary fakes cannot establish native API compatibility.",

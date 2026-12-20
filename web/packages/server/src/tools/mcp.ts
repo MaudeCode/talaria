@@ -1,6 +1,6 @@
 /** MCP server inventory from config.yaml plus the Agent's already-known runtime status and the background health verdicts (Python MCP handlers). */
 import { createHash } from 'node:crypto'
-import { McpCostPatchSchema, McpToolsFilterSchema, type McpEventsSchema, type McpToolFilterSchema, type SidecarResult } from '@maudecode/talaria-web-contracts'
+import { McpCostPatchSchema, McpToolsFilterSchema, type McpEventsSchema, type McpParallelCallsSchema, type McpToolFilterSchema, type SidecarResult } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { dict, type AgentConfig, type Config, type Dict } from '../config/agent-config.js'
@@ -13,8 +13,11 @@ export const MASK = '••••••'
 const STDIO_LIFECYCLE_KEYS = ['idle_timeout_seconds', 'max_lifetime_seconds']
 /** TAL-1967: an HTTP server's settings bound to its host: credentials, TLS identity and trust. `null` in an update clears each. */
 export const MCP_HOST_BOUND_KEYS = ['headers', 'auth', 'oauth', 'ssl_verify', 'client_cert', 'client_key', 'skip_preflight', 'identity_header', 'strict_redirect_headers', 'trust']
-/** TAL-2207: the credentials an update drops when the server is pointed at another endpoint. */
-const MCP_CREDENTIAL_KEYS = ['headers', 'auth', 'oauth', 'client_cert', 'client_key', 'identity_header', 'env']
+/**
+ * TAL-2207: what an update drops when the server is pointed at another endpoint: its credentials, and (TAL-2731) the
+ * parallel-calls opt-in, which vouched for the old endpoint's concurrency.
+ */
+const MCP_ENDPOINT_BOUND_KEYS = ['headers', 'auth', 'oauth', 'client_cert', 'client_key', 'identity_header', 'env', 'supports_parallel_tool_calls']
 
 /** TAL-2207: where a server's credentials go: a remote URL's origin (the whole URL when it has none), or a stdio command and its argv. */
 function endpointOf(cfg: Dict): string {
@@ -24,6 +27,9 @@ function endpointOf(cfg: Dict): string {
   try { origin = new URL(url).origin } catch { /* a template or invalid URL compares whole */ }
   return JSON.stringify(['url', origin === 'null' ? url : origin])
 }
+
+/** TAL-2731: an opaque digest of where a server's calls go, so an opt-in lands only on the endpoint its view showed. */
+const endpointRevision = (cfg: Dict) => createHash('sha256').update(endpointOf(cfg)).digest('hex')
 
 /** TAL-2207: listings redact tokens in a URL or argv element. */
 const redacted = (value: unknown): unknown => typeof value === 'string' ? redactString(value) : value
@@ -111,12 +117,38 @@ export function eventsView(cfg: unknown, summary: Dict, runtime: Dict | null, da
     counts, show_state: enabled, show_panel: can_edit || enabled }
 }
 
+type McpParallelCalls = z.infer<typeof McpParallelCallsSchema>
+type SerialReason = McpParallelCalls['serial_reasons'][number]
+
+/** Native `config.get(key, {}).get("enabled", True)` truthiness: a sampling or elicitation handler is on unless set falsy. */
+function callbackOn(value: unknown): boolean {
+  if (!isDict(value) || !('enabled' in value)) return true
+  const on = value.enabled
+  return !(on === null || on === false || on === 0 || on === '' || (Array.isArray(on) && !on.length) || (isDict(on) && !Object.keys(on).length))
+}
+
+/**
+ * TAL-2731: one server's parallel tool-call opt-in, by the Agent's `_tool_call_scope`: calls share a session only on
+ * Streamable HTTP (a `url` without `transport: sse`) with neither sampling nor elicitation on.
+ */
+export function parallelCallsView(cfg: unknown, summary: Dict): McpParallelCalls {
+  const c = isDict(cfg) ? cfg : {}
+  const enabled = parseEnabled(c.supports_parallel_tool_calls, false)
+  const http = 'url' in c
+  const reasons: [SerialReason, boolean][] = [['stdio', !http], ['sse', http && c.transport === 'sse'], ['sampling', callbackOn(c.sampling)], ['elicitation', callbackOn(c.elicitation)]]
+  const serial_reasons = reasons.filter(([, applies]) => applies).map(([reason]) => reason)
+  return { enabled, state: !enabled ? 'off' : serial_reasons.length ? 'serial' : 'parallel', serial_reasons,
+    can_edit: summary.can_toggle === true && (http || enabled), show_panel: http || enabled, endpoint_revision: endpointRevision(c) }
+}
+
 function readOnlyRow(row: Dict): Dict {
   const events = row.events as McpEvents | undefined
+  const parallel = row.parallel_calls as McpParallelCalls | undefined
   const policy = row.cost_policy as Dict | undefined
   const filter = row.tool_filter as Dict | undefined
   return { ...row, can_toggle: false,
     ...(events ? { events: { ...events, can_edit: false, show_panel: events.enabled } } : {}),
+    ...(parallel ? { parallel_calls: { ...parallel, can_edit: false, show_panel: parallel.enabled } } : {}),
     ...(policy ? { cost_policy: { ...policy, can_edit: false } } : {}),
     ...(filter ? { tool_filter: { ...filter, can_edit: false } } : {}) }
 }
@@ -330,7 +362,7 @@ export class McpService {
     const summaries = new Map<string, Dict>(Object.entries(servers).map(([name, cfg]) => {
       const rt = runtime.get(name) ?? null
       const summary = serverSummary(name, cfg, rt)
-      return [name, { ...summary, events: eventsView(cfg, summary, rt, events) }]
+      return [name, { ...summary, events: eventsView(cfg, summary, rt, events), parallel_calls: parallelCallsView(cfg, summary) }]
     }))
     for (const pkg of packages?.supported ? packages.servers : []) {
       if (!summaries.has(pkg.name)) summaries.set(pkg.name, packageRow(pkg, runtime.get(pkg.name) ?? null))
@@ -442,18 +474,23 @@ export class McpService {
     return { ok: true, server: summary }
   }
 
-  /** TAL-1510: only the `events` key changes; opting out removes it (the native default). Nothing else is added. */
-  private async updateEvents(profileHome: string, name: string, body: Dict): Promise<{ ok: true; server: Dict }> {
-    if (typeof body.events !== 'boolean' || Object.keys(body).length !== 1) throw new HttpFailure(400, 'events must be the only field and a boolean')
-    const events = body.events
+  /**
+   * TAL-1510, TAL-2731: one boolean opt-in, the body's only field, sets its native `key`; opting out removes it (the
+   * native default). Nothing else changes. `admit` refuses an opt-in the server cannot take; `extra` names the other
+   * body fields it reads.
+   */
+  private async updateOptIn(profileHome: string, name: string, body: Dict, field: string, key: string, admit: (servers: Dict, server: Dict) => Promise<void> | void, extra: string[] = []): Promise<{ ok: true; server: Dict }> {
+    const on = body[field]
+    if (typeof on !== 'boolean' || Object.keys(body).some((k) => k !== field && !extra.includes(k))) throw new HttpFailure(400, `${field} must be the only field and a boolean`)
     await this.deps.config.update(profileHome, async (c) => {
       const servers = dict(c.mcp_servers)
       if (!(name in servers)) throw new HttpFailure(404, `MCP server '${name}' not found`)
       if (!serverSummary(name, servers[name], null).can_toggle) throw new HttpFailure(400, `MCP server '${name}' has invalid config`)
-      if (events && !(await this.events(profileHome, servers))?.supported) throw new HttpFailure(409, 'The installed Agent does not support MCP events')
       const server = { ...dict(servers[name]) }
-      if (events) server.events = true
-      else Reflect.deleteProperty(server, 'events')
+      if (on) {
+        await admit(servers, server)
+        server[key] = true
+      } else Reflect.deleteProperty(server, key)
       c.mcp_servers = { ...servers, [name]: server }
     })
     const summary = (await this.inventory(profileHome)).summaries.get(name)
@@ -474,7 +511,13 @@ export class McpService {
   async update(profileHome: string, name: string, body: Dict): Promise<{ ok: true; server: Dict }> {
     if (!name) throw new HttpFailure(400, 'name is required')
     if ('cost_policy' in body) return this.updatePolicy(profileHome, name, body)
-    if ('events' in body) return this.updateEvents(profileHome, name, body)
+    if ('events' in body) return this.updateOptIn(profileHome, name, body, 'events', 'events', async (servers) => {
+      if (!(await this.events(profileHome, servers))?.supported) throw new HttpFailure(409, 'The installed Agent does not support MCP events')
+    })
+    if ('parallel_calls' in body) return this.updateOptIn(profileHome, name, body, 'parallel_calls', 'supports_parallel_tool_calls', (_servers, server) => {
+      if (!('url' in server)) throw new HttpFailure(409, 'Only a Streamable HTTP server runs tool calls in parallel')
+      if (body.endpoint_revision !== endpointRevision(server)) throw new HttpFailure(409, 'MCP server endpoint changed; refresh before turning on parallel calls')
+    }, ['endpoint_revision'])
     if ('tools' in body && !body.url && !body.command) return this.updateToolFilter(profileHome, name, body)
     let summary: Dict = {}
     await this.deps.config.update(profileHome, (c) => {
@@ -498,7 +541,7 @@ export class McpService {
       } else throw new HttpFailure(400, 'url or command is required')
       // TAL-2207: credentials stay with the endpoint they were saved for; a new one gets only what the body sends.
       const moved = endpointOf(existing) !== endpointOf(server)
-      if (moved) for (const key of MCP_CREDENTIAL_KEYS) Reflect.deleteProperty(server, key)
+      if (moved) for (const key of MCP_ENDPOINT_BOUND_KEYS) Reflect.deleteProperty(server, key)
       const kept = moved ? {} : existing
       if (body.url && body.headers) server.headers = stripMasked(body.headers, kept.headers ?? {})
       if (!body.url && body.env) server.env = stripMasked(body.env, kept.env ?? {})

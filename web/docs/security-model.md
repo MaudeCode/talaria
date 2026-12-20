@@ -456,9 +456,11 @@ description and closes it. No route returns a script's contents.
 | Use Group Chat rooms (they run several profiles) | The owner | `auth/gate.ts` `isOperatorOnly` |
 
 When an MCP server's URL origin or stdio command changes, its stored headers,
-auth, OAuth, certificates and environment are dropped, and a saved-back
-redacted value keeps the stored secret (`tools/mcp.ts` `McpService.update`,
-`endpointOf`). A delegation route keeps its stored `api_key` only while its
+auth, OAuth, certificates, environment and parallel-calls opt-in are dropped,
+and a saved-back redacted value keeps the stored secret (`tools/mcp.ts`
+`McpService.update`, `endpointOf`). Turning parallel calls on echoes the
+endpoint fingerprint the Settings view showed, and the server refuses it once
+the endpoint has changed (`endpointRevision`). A delegation route keeps its stored `api_key` only while its
 `provider` and `base_url` stay the same
 (`web/sidecar/talaria_sidecar/methods/delegation.py` `clean_routes`). The main
 model, each auxiliary slot and the top-level delegation block drop their

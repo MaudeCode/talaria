@@ -430,6 +430,7 @@ export const setPluginIdleTaskPaused = (key: string, task: string, paused: boole
 export const fetchMcpServers = () => orpc().mcp.servers()
 export const saveMcpCostPolicy = (name: string, config_revision: string, cost_policy: NonNullable<Parameters<ReturnType<typeof orpc>['mcp']['update']>[0]['cost_policy']>) => orpc().mcp.update({ name, config_revision, cost_policy })
 export const saveMcpEvents = (name: string, events: boolean) => orpc().mcp.update({ name, events })
+export const saveMcpParallelCalls = (name: string, parallel_calls: boolean, endpoint_revision: string) => orpc().mcp.update({ name, parallel_calls, ...(parallel_calls ? { endpoint_revision } : {}) })
 export const saveMcpToolFilter = (name: string, tools: { include?: string[]; exclude?: string[] } | null) => orpc().mcp.update({ name, tools })
 export const fetchMcpTools = (q: string) => orpc().mcp.tools(q ? { q } : {})
 export const toggleMcpServer = (name: string, enabled: boolean) => orpc().mcp.toggle({ name, enabled })
