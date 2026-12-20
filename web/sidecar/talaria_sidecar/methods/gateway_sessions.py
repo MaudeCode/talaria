@@ -85,6 +85,9 @@ _SUPPORT_RECORD = Path(__file__).resolve().parents[2] / "agent_support.json"
 _IMAGE_MIMES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 _IMAGE_LIMIT = 10
 _CREATE_FIELDS = {"request_id", "source", "cwd", "model", "provider", "base_url", "toolsets", "safe_mode", "ignore_user_config"}
+# TAL-2729: the label each native connection announces (``client.capabilities``), which the owner stamps on every turn
+# that connection submits (``surface_v1.client``). Attribution only: it grants nothing and changes no owner policy.
+_CLIENT = {"name": "talaria"}
 
 
 def _discover(home: Path):
@@ -393,6 +396,9 @@ async def _connect(home: Path, endpoint, *, subject: str | None = None):
 
         reader = asyncio.create_task(drain())
         try:
+            # Once per connection, as the owner's own clients do. An owner older than the label refuses just this call.
+            with suppress(Exception):
+                await client.rpc("client.capabilities", client=_CLIENT)
             yield client, events
         finally:
             reader.cancel()
