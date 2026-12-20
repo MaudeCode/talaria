@@ -1946,6 +1946,13 @@ export class GatewaySessions {
               if (text.trim()) groups.close()
               await put('token', { text })
             }
+            else if (kind === 'message.interim') {
+              // TAL-3265: unstreamed commentary or a held first reply, projected as an owned turn's interim answer.
+              const text = str(data.text)
+              if (!text.trim()) return
+              groups.close()
+              if (data.already_streamed !== true) await put('interim_assistant', { text })
+            }
             else if (kind === 'reasoning.delta') {
               reasoning += str(data.text)
               reasoningChanged = true
