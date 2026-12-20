@@ -358,12 +358,17 @@ def install(name, consent_token=None, grant_capabilities=False):
     }
 
 
+def reviewed_importer_revisions():
+    """Reviewed Agent Importers revisions, each with the sha256 of every native file Talaria loads."""
+    return json.loads((Path(__file__).parents[2] / 'agent_importer.json').read_text())['revisions']
+
+
 def reviewed_importer(home):
     """Load only attested native structured APIs, sharing catalog identity and enablement policy."""
     import sys
     import types
     from . import dashboard_plugins
-    reviewed = json.loads((Path(__file__).parents[2] / 'agent_importer.json').read_text())['revisions']
+    reviewed = reviewed_importer_revisions()
     # Older Agent config imports initialize files. Check the pure in-tree catalog before importing their command owner.
     try:
         from hermes_cli import plugin_catalog as source

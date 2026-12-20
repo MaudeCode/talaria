@@ -29,7 +29,7 @@ def imports(monkeypatch, tmp_path):
     other.mkdir()
     (other / 'config.yaml').write_text('untouched')
     effects = []
-    state = {'pin': 'reviewed', 'supported': True, 'failure': None}
+    state = {'pin': 'da4bf389299e9ffa08923efe89c523efd7e0ecbf', 'supported': True, 'failure': None}
     bots = {}
 
     class Importer:
@@ -51,11 +51,12 @@ def imports(monkeypatch, tmp_path):
     def sync(agent, src, dest, overwrite, report, **kwargs):
         assert not overwrite
         effects.append('sync')
+        state['sync'] = kwargs
         (dest / 'import-sync.json').write_text('{"agents":{"cursor":{"source":"temporary"}}}')
     monkeypatch.setattr(Path, 'home', lambda: root)
     monkeypatch.setattr(subject.homes, 'scoped_home', lambda *a, **kw: nullcontext())
     def native_importer(_home):
-        return (Importer, SimpleNamespace(update_sync_manifest=sync), [state['pin']], bots) if state['supported'] else None
+        return (Importer, SimpleNamespace(update_sync_manifest=sync, compute_source_digest=lambda agent, root: 'digest:' + (root / 'AGENTS.md').read_text()), [state['pin']], bots) if state['supported'] else None
     monkeypatch.setattr(subject.plugin_catalog, 'reviewed_importer', native_importer)
     monkeypatch.setattr(subject.config, 'assert_config_writable', lambda _home: None)
     monkeypatch.setattr(subject, '_PREVIEWS', {})
@@ -90,6 +91,18 @@ def test_preview_cancel_and_explicit_apply_are_isolated_and_redacted(imports):
     assert i.effects == ['execute', 'sync']
     import json
     assert json.loads((i.target / 'import-sync.json').read_text())['agents']['cursor']['source'] == str(i.source)
+
+
+@pytest.mark.parametrize('pin, call', [
+    ('f814c83d070944b376f16b20379867d64cef3d4b', {'refresh_digest': True}),
+    ('da4bf389299e9ffa08923efe89c523efd7e0ecbf', {'source_digest': 'digest:Synthetic instructions'}),
+])
+def test_sync_manifest_call_follows_the_admitted_revision(imports, pin, call):
+    """Agent Importers 1.3.2 takes the staged source's digest; older revisions compute their own."""
+    i = imports
+    i.state['pin'] = pin
+    assert i.call('apply', receipt=i.call('preview', agent='cursor')['receipt'])['status'] == 'applied'
+    assert i.state['sync'] == call
 
 
 @pytest.mark.parametrize('change', ['source', 'target', 'pin', 'profile', 'expiry', 'symlink', 'hardlink'])
@@ -218,7 +231,7 @@ def test_openbot_extract_refuses_linked_inputs(imports, link):
 def importer_admission(imports, monkeypatch):
     from talaria_sidecar.methods import dashboard_plugins
     i = imports
-    pin = next(iter(json.loads((Path(i.subject.plugin_catalog.__file__).parents[2] / 'agent_importer.json').read_text())['revisions']))
+    pin = next(iter(i.subject.plugin_catalog.reviewed_importer_revisions()))
     plugins = i.target / 'plugins'
     (plugins / 'agent-importers').mkdir(parents=True)
     entry = SimpleNamespace(name='agent-importers', sha=pin, repo='https://example.invalid/importers', requires_hermes='')
