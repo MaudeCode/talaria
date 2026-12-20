@@ -13,8 +13,11 @@ export const MASK = '••••••'
 const STDIO_LIFECYCLE_KEYS = ['idle_timeout_seconds', 'max_lifetime_seconds']
 /** TAL-1967: an HTTP server's settings bound to its host: credentials, TLS identity and trust. `null` in an update clears each. */
 export const MCP_HOST_BOUND_KEYS = ['headers', 'auth', 'oauth', 'ssl_verify', 'client_cert', 'client_key', 'skip_preflight', 'identity_header', 'strict_redirect_headers', 'trust']
-/** TAL-2207: the credentials an update drops when the server is pointed at another endpoint. */
-const MCP_CREDENTIAL_KEYS = ['headers', 'auth', 'oauth', 'client_cert', 'client_key', 'identity_header', 'env']
+/**
+ * TAL-2207: what an update drops when the server is pointed at another endpoint: its credentials, and (TAL-2731) the
+ * parallel-calls opt-in, which vouched for the old endpoint's concurrency.
+ */
+const MCP_ENDPOINT_BOUND_KEYS = ['headers', 'auth', 'oauth', 'client_cert', 'client_key', 'identity_header', 'env', 'supports_parallel_tool_calls']
 
 /** TAL-2207: where a server's credentials go: a remote URL's origin (the whole URL when it has none), or a stdio command and its argv. */
 function endpointOf(cfg: Dict): string {
@@ -533,7 +536,7 @@ export class McpService {
       } else throw new HttpFailure(400, 'url or command is required')
       // TAL-2207: credentials stay with the endpoint they were saved for; a new one gets only what the body sends.
       const moved = endpointOf(existing) !== endpointOf(server)
-      if (moved) for (const key of MCP_CREDENTIAL_KEYS) Reflect.deleteProperty(server, key)
+      if (moved) for (const key of MCP_ENDPOINT_BOUND_KEYS) Reflect.deleteProperty(server, key)
       const kept = moved ? {} : existing
       if (body.url && body.headers) server.headers = stripMasked(body.headers, kept.headers ?? {})
       if (!body.url && body.env) server.env = stripMasked(body.env, kept.env ?? {})

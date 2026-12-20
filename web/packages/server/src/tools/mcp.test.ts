@@ -649,6 +649,16 @@ describe('MCP parallel tool calls opt-in (TAL-2731)', () => {
     await service.update('/profiles/a', 'local', { parallel_calls: false })
     expect((a.mcp_servers as Dict).local).toEqual({ command: 'local-mcp' })
   })
+
+  it('drops the opt-in when an edit points the server at another endpoint, and keeps it within the endpoint', async () => {
+    const opted = { url: 'https://parallel.invalid/mcp', supports_parallel_tool_calls: true, sampling: { enabled: false } }
+    const cfg: Dict = { mcp_servers: { parallel: { ...opted } } }
+    const service = new McpService({ config: memoryConfig(cfg), sidecar: () => noSidecar })
+    await service.update('/profiles/a', 'parallel', { url: 'https://parallel.invalid/v2/mcp' })
+    expect(cfg.mcp_servers).toEqual({ parallel: { ...opted, url: 'https://parallel.invalid/v2/mcp' } })
+    await service.update('/profiles/a', 'parallel', { url: 'https://other.invalid/mcp' })
+    expect(cfg.mcp_servers).toEqual({ parallel: { url: 'https://other.invalid/mcp', sampling: { enabled: false } } })
+  })
 })
 
 // Inventory keeps its editable mask so submitting an unchanged secret preserves the stored value.
