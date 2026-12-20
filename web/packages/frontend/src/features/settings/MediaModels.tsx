@@ -97,7 +97,7 @@ export function MediaModelsGroup() {
     resource: (input: Choice) => resource(input.kind),
     effect: (input: Choice) => ({ fields: { selected: input.model, selected_label: input.label } }),
     queryKey: keys.mediaModels,
-    mutationFn: ({ kind, model }: Choice) => setMediaModel({ kind, model }),
+    mutationFn: ({ kind, model, profile }: Choice) => setMediaModel({ kind, model, ...(profile ? { profile } : {}) }),
     onSuccess: (view) => { qc.setQueryData(keys.mediaModels, view) },
     onError: showErrorToast,
   })
@@ -112,7 +112,7 @@ export function MediaModelsGroup() {
         if (!group) return <SettingAction key={kind} label={label()} icon={icon} detail={m.media_models_no_provider()} />
         return <div key={kind} data-media-kind={kind}>
           <SettingLink id={mediaModelRowId(kind)} label={label()} icon={icon} detail={group.selected_label ? `${group.selected_label} · ${group.provider}` : group.provider} onClick={() => setPicking(kind)} disabled={!canManage} />
-          <MediaModelPicker open={picking === kind} onOpenChange={(open) => setPicking(open ? kind : null)} kind={kind} title={choose()} group={group} onChoose={(model) => { setPicking(null); if (model.id !== group.selected) mutation.mutate({ kind, model: model.id, label: model.label }) }} />
+          <MediaModelPicker open={picking === kind} onOpenChange={(open) => setPicking(open ? kind : null)} kind={kind} title={choose()} group={group} onChoose={(model) => { setPicking(null); mutation.mutate({ kind, model: model.id, label: model.label, profile: view.profile }) }} />
         </div>
       })}
     </SettingsGroup>

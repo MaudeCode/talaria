@@ -173976,6 +173976,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "profile": {
+                      "type": "string",
+                      "description": "The active profile this view was read from; a write names it back (TAL-2717)."
+                    },
                     "image": {
                       "anyOf": [
                         {
@@ -174346,6 +174350,7 @@
                     }
                   },
                   "required": [
+                    "profile",
                     "image",
                     "video"
                   ]
@@ -174357,7 +174362,7 @@
       },
       "post": {
         "operationId": "mediaModels.set",
-        "summary": "TAL-3243: Owner only. Generate `kind` with `model` (`image_gen.model` / `video_gen.model` in the active profile's config). 400 for a model the provider does not list; 409 (`media_provider_unavailable`) when no provider of that kind is active.",
+        "summary": "TAL-3243: Owner only. Generate `kind` with `model` (`image_gen.model` / `video_gen.model` in the active profile's config). 400 for a model the provider does not list; 409 (`media_provider_unavailable`) when no provider of that kind is active, or (`profile_changed`) when `profile` is no longer the active profile.",
         "tags": [
           "tools"
         ],
@@ -174379,6 +174384,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  },
+                  "profile": {
+                    "type": "string",
+                    "description": "The view's `profile`; a write naming one that is no longer active is refused unwritten (TAL-2717)."
                   }
                 },
                 "required": [
@@ -174397,6 +174406,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "profile": {
+                      "type": "string",
+                      "description": "The active profile this view was read from; a write names it back (TAL-2717)."
+                    },
                     "image": {
                       "anyOf": [
                         {
@@ -174767,8 +174780,49 @@
                     }
                   },
                   "required": [
+                    "profile",
                     "image",
                     "video"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused; nothing was written. `condition: profile_changed`: `profile` is no longer the active profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "condition": {
+                          "type": "string",
+                          "const": "profile_changed"
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "condition"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
                   ]
                 }
               }

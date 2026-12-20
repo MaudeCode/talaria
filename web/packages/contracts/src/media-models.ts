@@ -38,12 +38,17 @@ export const MediaModelGroupSchema = z.object({
   models: z.array(MediaModelRowSchema).describe('The catalog in the Agent\'s order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too.'),
 })
 export const MediaModelsSchema = z.object({
+  profile: z.string().describe('The active profile this view was read from; a write names it back (TAL-2717).'),
   image: MediaModelGroupSchema.nullable().describe('Null when the profile has no active image generation provider.'),
   video: MediaModelGroupSchema.nullable().describe('Null when the profile has no active video generation provider.'),
 })
 /** Narrows each kind's `models`: `q` matches a label or id, case-insensitively; `takes` keeps models that take it. */
 export const MediaModelsQuerySchema = z.object({ q: z.string().max(200).optional(), takes: MediaModelFilterSchema.optional() })
-export const MediaModelSetSchema = z.object({ kind: MediaKindSchema, model: z.string().trim().min(1).max(200) })
+export const MediaModelSetSchema = z.object({
+  kind: MediaKindSchema,
+  model: z.string().trim().min(1).max(200),
+  profile: z.string().optional().describe("The view's `profile`; a write naming one that is no longer active is refused unwritten (TAL-2717)."),
+})
 export type MediaKind = z.infer<typeof MediaKindSchema>
 export type MediaModel = z.infer<typeof MediaModelSchema>
 export type MediaModelRow = z.infer<typeof MediaModelRowSchema>

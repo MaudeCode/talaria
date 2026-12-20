@@ -81,12 +81,19 @@ describe('Generation models (TAL-3243)', () => {
     await vi.waitFor(() => { expect(api.fetchMediaModels).toHaveBeenLastCalledWith({ q: 'happy' }) })
   })
 
+  it('sends a choice of the model shown as selected, which another client may since have changed', async () => {
+    vi.mocked(api.setMediaModel).mockResolvedValue(view('fal'))
+    renderGroup(view('fal'))
+    await userEvent.click(await within(await openVideoPicker()).findByRole('button', { name: /^Kling 4.5 Preview/ }))
+    expect(api.setMediaModel).toHaveBeenCalledWith({ kind: 'video', model: 'kling-v4.5-preview', profile: 'default' })
+  })
+
   it('shows the chosen model at once and restores the confirmed one when the server refuses', async () => {
     const write = deferred<MediaModels>()
     vi.mocked(api.setMediaModel).mockReturnValue(write.promise)
     renderGroup(view('fal'))
     await userEvent.click(await within(await openVideoPicker()).findByRole('button', { name: /^LTX 2.5 Pro/ }))
-    expect(api.setMediaModel).toHaveBeenCalledWith({ kind: 'video', model: 'ltx-2.5-pro' })
+    expect(api.setMediaModel).toHaveBeenCalledWith({ kind: 'video', model: 'ltx-2.5-pro', profile: 'default' })
     expect(await row('Video model')).toHaveTextContent('LTX 2.5 Pro · FAL')
     write.reject(new Error('refused'))
     await vi.waitFor(() => { expect(screen.getByRole('button', { name: /^Video model/ })).toHaveTextContent('Kling 4.5 Preview · FAL') })

@@ -4,6 +4,7 @@
  */
 import type { MediaKind, MediaModel, MediaModelFilter, MediaModelRow, MediaModels, MediaModelSet, MediaModelsQuery, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { home, HttpError } from '../api/router.js'
+import { activeProfileName } from '../auth/gate.js'
 import type { RequestContext } from '../http/context.js'
 import { dict } from '../config/agent-config.js'
 
@@ -44,7 +45,7 @@ function group(found: Listing[MediaKind], query: MediaModelsQuery): MediaModels[
 
 export async function mediaModels(ctx: RequestContext, query: MediaModelsQuery = {}): Promise<MediaModels> {
   const found = await listing(ctx)
-  return { image: group(found.image, query), video: group(found.video, query) }
+  return { profile: activeProfileName(ctx), image: group(found.image, query), video: group(found.video, query) }
 }
 
 export async function setMediaModel(ctx: RequestContext, input: MediaModelSet): Promise<MediaModels> {

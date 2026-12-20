@@ -101,6 +101,7 @@
       }
     },
     "view": {
+      "profile": "default",
       "image": {
         "provider": "FAL.ai",
         "selected": "google/nano-banana-3",
@@ -260,6 +261,7 @@
       }
     },
     "view": {
+      "profile": "default",
       "image": {
         "provider": "FAL.ai",
         "selected": "fal-ai/flux-2/klein/9b",
@@ -328,6 +330,7 @@
       "video": null
     },
     "view": {
+      "profile": "default",
       "image": null,
       "video": null
     }

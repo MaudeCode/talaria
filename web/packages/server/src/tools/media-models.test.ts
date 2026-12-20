@@ -77,9 +77,11 @@ describe('image and video generation models', () => {
     expect(configs.get(s.state)?.image_gen).toEqual({ model: 'fal-ai/flux-2/klein/9b' })
   })
 
-  it('refuses a model the provider does not list, and a kind with no active provider, without writing', async () => {
+  it('refuses a model the provider does not list, a page showing another profile, and a kind with no active provider, without writing', async () => {
     const before = structuredClone(configs.get(s.state))
     expect(await json(await post(s, '/api/media-models', { kind: 'video', model: 'not-a-family' }))).toMatchObject({ error: "FAL offers no video model 'not-a-family'" })
+    const stale = await post(s, '/api/media-models', { kind: 'video', model: 'ltx-2.5-pro', profile: 'other' })
+    expect({ status: stale.status, condition: (await json(stale)).condition }).toEqual({ status: 409, condition: 'profile_changed' })
     listing.image = null
     const res = await post(s, '/api/media-models', { kind: 'image', model: 'google/nano-banana-3' })
     expect({ status: res.status, condition: (await json(res)).condition }).toEqual({ status: 409, condition: 'media_provider_unavailable' })

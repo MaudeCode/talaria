@@ -1190,7 +1190,7 @@ export const toolsRouter = os.router({
   },
   mediaModels: {
     list: os.mediaModels.list.handler(({ input, context: { ctx } }) => mediaModels(ctx, input)),
-    set: os.mediaModels.set.handler(({ input, context: { ctx } }) => setMediaModel(ctx, input)),
+    set: os.mediaModels.set.handler(({ input, context: { ctx } }) => { activeHome(ctx, input.profile); return setMediaModel(ctx, input) }),
   },
   transcribeWarm: os.transcribeWarm.handler(({ context: { ctx } }) => {
     const sidecar = ctx.deps.sidecar()
