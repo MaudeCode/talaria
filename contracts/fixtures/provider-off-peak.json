@@ -1,0 +1,38 @@
+{
+  "available": {
+    "source": "offpeak-bekci",
+    "name": "Off-Peak Watch",
+    "status": "available",
+    "window": "peak",
+    "next_window": "off_peak",
+    "next_change_at": "2026-12-21T18:00:00Z",
+    "seconds_to_change": 18000,
+    "pending": 3,
+    "approved": 1,
+    "read_at": "2026-12-21T13:00:00Z"
+  },
+  "stale": {
+    "source": "offpeak-bekci",
+    "name": "Off-Peak Watch",
+    "status": "stale",
+    "window": "peak",
+    "next_window": "off_peak",
+    "next_change_at": "2026-12-21T18:00:00Z",
+    "seconds_to_change": 17940,
+    "pending": 3,
+    "approved": 1,
+    "read_at": "2026-12-21T13:00:00Z"
+  },
+  "unavailable": {
+    "source": "offpeak-bekci",
+    "name": "Off-Peak Watch",
+    "status": "unavailable",
+    "window": null,
+    "next_window": null,
+    "next_change_at": null,
+    "seconds_to_change": null,
+    "pending": null,
+    "approved": null,
+    "read_at": "2026-12-21T13:00:00Z"
+  }
+}

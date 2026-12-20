@@ -1376,6 +1376,12 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     expect(body).not.toHaveProperty('composer')
     expect((await json(await s.get('/api/provider/quotas?provider=anthropic'))).composer).toMatchObject({ source_id: anthropicId, label: '88% left', percent_remaining: 88, level: 'healthy' })
     expect((await json(await s.get('/api/provider/quotas?provider=zai'))).composer).toBeNull()
+    // TAL-1357: `?provider=` also carries that provider's off-peak hours from the enabled plugin that reports them; null otherwise.
+    expect(body).not.toHaveProperty('off_peak')
+    expect((await json(await s.get('/api/provider/quotas?provider=anthropic'))).off_peak).toBeNull()
+    sidecar.respond('plugins.off_peak_status', () => ({ state: 'ok', status: { window: 'peak', next_window: 'off-peak', next_change_at: new Date(Date.now() + 3_600_000).toISOString(), pending: 2, approved: 1, queue_error: false } }))
+    expect((await json(await s.get('/api/provider/quotas?provider=ollama-cloud'))).off_peak).toMatchObject({ source: 'offpeak-bekci', status: 'available', window: 'peak', next_window: 'off_peak', pending: 2, approved: 1 })
+    sidecar.respond('plugins.off_peak_status', undefined)
     const missing = await json(await s.get('/api/provider/quotas?source=qsrc_unknown'))
     expect(missing).toMatchObject({ requested_source_id: 'qsrc_unknown', missing_source: true, sources: [] })
     // The scope survives restarts: a second read answers the same id.

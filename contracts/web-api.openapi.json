@@ -144392,6 +144392,139 @@
                       ],
                       "description": "TAL-2151: the composer chip's quota for `?provider=`: that provider's `provider_headline` source, headlined by the window `quota_chip_window` selects (TAL-2513): the most constrained account window, else the shortest or longest, falling back to the most constrained when an eligible window's length is unknown; model-only windows count only without an account figure. Null when it has no source or no figure. Absent without `?provider=`."
                     },
+                    "off_peak": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "description": "The key of the plugin that reports it, such as `offpeak-bekci`."
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "The plugin's name, the detail's title."
+                            },
+                            "status": {
+                              "enum": [
+                                "available",
+                                "stale",
+                                "unavailable"
+                              ],
+                              "type": "string",
+                              "description": "`available`: read within the last minute. `stale`: the last reading, kept while its window has not changed and it is under 15 minutes old because the plugin did not answer now. `unavailable`: the plugin is enabled but its status is unknown; every other field but `read_at` is null."
+                            },
+                            "window": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "peak",
+                                    "off_peak"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The provider's window now."
+                            },
+                            "next_window": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "peak",
+                                    "off_peak"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The window that starts at `next_change_at`."
+                            },
+                            "next_change_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "ISO-8601 UTC, always after `computed_at`. A client counts down to it and then reads again; it never works out the next window itself."
+                            },
+                            "seconds_to_change": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Whole seconds from `computed_at` to `next_change_at`, for a countdown on the monotonic clock."
+                            },
+                            "pending": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Queued items waiting for the user's approval; null when the plugin could not read its queue."
+                            },
+                            "approved": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Queued items the user approved to run in the off-peak window; null with `pending`."
+                            },
+                            "read_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "ISO-8601 UTC of the reading shown; null when the plugin has never answered."
+                            }
+                          },
+                          "required": [
+                            "source",
+                            "name",
+                            "status",
+                            "window",
+                            "next_window",
+                            "next_change_at",
+                            "seconds_to_change",
+                            "pending",
+                            "approved",
+                            "read_at"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "TAL-1357: the off-peak hours of `?provider=`, shown on its composer chip and detail beside its quota. Null when no enabled plugin reports them for that provider. Read only: nothing is approved, scheduled or switched. Absent without `?provider=`."
+                    },
                     "summary": {
                       "type": "object",
                       "properties": {

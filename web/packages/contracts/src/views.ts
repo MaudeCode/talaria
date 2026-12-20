@@ -1659,6 +1659,21 @@ export const ProviderQuotaSchema = z.looseObject({
   quota: QuotaCreditsSchema.nullable().describe('OpenRouter credits, else null.'),
   account_limits: QuotaAccountLimitsSchema.nullable().optional(),
 })
+/** TAL-1357: whether a provider's off-peak hours are on now, as an enabled plugin that tracks them reports it, with its queue of work held for them. */
+export const OffPeakWindowSchema = z.enum(['peak', 'off_peak'])
+export const OffPeakStatusSchema = z.object({
+  source: z.string().describe('The key of the plugin that reports it, such as `offpeak-bekci`.'),
+  name: z.string().describe("The plugin's name, the detail's title."),
+  status: z.enum(['available', 'stale', 'unavailable']).describe('`available`: read within the last minute. `stale`: the last reading, kept while its window has not changed and it is under 15 minutes old because the plugin did not answer now. `unavailable`: the plugin is enabled but its status is unknown; every other field but `read_at` is null.'),
+  window: OffPeakWindowSchema.nullable().describe("The provider's window now."),
+  next_window: OffPeakWindowSchema.nullable().describe('The window that starts at `next_change_at`.'),
+  next_change_at: NullableString.describe('ISO-8601 UTC, always after `computed_at`. A client counts down to it and then reads again; it never works out the next window itself.'),
+  seconds_to_change: z.number().int().nonnegative().nullable().describe('Whole seconds from `computed_at` to `next_change_at`, for a countdown on the monotonic clock.'),
+  pending: z.number().int().nonnegative().nullable().describe("Queued items waiting for the user's approval; null when the plugin could not read its queue."),
+  approved: z.number().int().nonnegative().nullable().describe('Queued items the user approved to run in the off-peak window; null with `pending`.'),
+  read_at: NullableString.describe('ISO-8601 UTC of the reading shown; null when the plugin has never answered.'),
+})
+export type OffPeakStatus = z.infer<typeof OffPeakStatusSchema>
 /** Python `get_provider_quotas`: the stable identity envelope the iOS quota widget persists (`scope_id`/`profile_id`). */
 export const ProviderQuotasSchema = z.looseObject({ availability: CatalogAvailabilitySchema.optional(),
   version: z.number(), computed_at: z.string().describe('ISO-8601 UTC request reference time; coalesced or stale sources retain their own computed_at.'), scope_id: z.string(), profile_id: z.string(), active_provider: NullableString, requested_source_id: NullableString,
@@ -1677,6 +1692,7 @@ export const ProviderQuotasSchema = z.looseObject({ availability: CatalogAvailab
       reset_at: NullableString.describe('ISO-8601 UTC.'), level: QuotaLevelSchema.describe('The window\'s `display_level`.'), headline: z.boolean().describe('The window the chip shows.'),
     })).describe('TAL-2513: the detail the chip opens, rendered in this order: each window with a percent or detail, account windows before model-only ones, shortest first, unknown lengths last. Empty for a credit balance.'),
   }).nullable().optional().describe('TAL-2151: the composer chip\'s quota for `?provider=`: that provider\'s `provider_headline` source, headlined by the window `quota_chip_window` selects (TAL-2513): the most constrained account window, else the shortest or longest, falling back to the most constrained when an eligible window\'s length is unknown; model-only windows count only without an account figure. Null when it has no source or no figure. Absent without `?provider=`.'),
+  off_peak: OffPeakStatusSchema.nullable().optional().describe('TAL-1357: the off-peak hours of `?provider=`, shown on its composer chip and detail beside its quota. Null when no enabled plugin reports them for that provider. Read only: nothing is approved, scheduled or switched. Absent without `?provider=`.'),
   summary: z.object({
     connected: z.number().int().describe('Configured providers.'),
     lowest: z.object({ source_id: z.string(), percent_remaining: z.number(), level: QuotaLevelSchema.describe('The window\'s `display_level`.') }).nullable().describe('The quota window with the least remaining across every source; null without a remaining percent.'),

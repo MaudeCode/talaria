@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "With the Off-Peak Watch plugin enabled, the composer's quota chip on an Ollama Cloud chat shows when off-peak hours start or end and how much queued work awaits approval.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announcement": {
+        "title": "Off-peak hours on the quota chip",
+        "description": "See when Ollama Cloud's off-peak hours start and the queued work waiting for them.",
+        "icon": "model"
+      }
+    }
+  ]
+}

@@ -217,6 +217,7 @@
       }
     ]
   },
+  "off_peak": null,
   "summary": {
     "connected": 2,
     "lowest": {
