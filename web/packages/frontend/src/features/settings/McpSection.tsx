@@ -9,6 +9,7 @@ import { Row, RowList } from '../../ui/List'
 import { Check, X } from 'lucide-react'
 import { IconButton } from '../../ui/Button'
 import { Select } from '../../ui/Select'
+import { RowContextMenu, type RowAction } from '../../ui/Menu'
 import type { z } from 'zod'
 import type { McpCostPatchSchema, McpCostPolicySchema, McpEventsSchema, McpToolFilterSchema } from '@maudecode/talaria-web-contracts'
 import { StatusDot, type DotState } from '../../ui/Badge'
@@ -117,8 +118,11 @@ const McpServerRow = memo(function McpServerRow({ server: s, effect, eventsEffec
   const health = HEALTH[s.health ?? '']
   const events = s.events
   const eventState = events?.show_state ? EVENT_STATE[events.state] : undefined
+  const canToggle = toggleSupported && s.can_toggle === true
+  const on = (effect?.value ?? s.enabled) !== false
+  const actions: RowAction[] = canToggle ? [{ label: on ? m.mcp_disable_server() : m.mcp_enable_server(), run: () => onToggle({ name: s.name, enabled: !on }) }] : []
   return (
-    <Row data-mcp-server={s.name}>
+    <RowContextMenu label={m.mcp_row_menu({ name: s.name })} actions={actions} trigger={<Row data-mcp-server={s.name}>
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 text-sm">
@@ -130,14 +134,14 @@ const McpServerRow = memo(function McpServerRow({ server: s, effect, eventsEffec
           </div>
           {typeof s.tool_count === 'number' && <div className="text-xs tabular-nums text-muted">{m.mcp_tool_count({ a0: String(s.tool_count) })}</div>}
         </div>
-        {toggleSupported && s.can_toggle === true && (
+        {canToggle && (
           <ResourceSwitch effect={effect} checked={s.enabled !== false} onCheckedChange={(enabled) => onToggle({ name: s.name, enabled })} aria-label={s.name} />
         )}
       </div>
       {events?.show_panel && <McpEventsPanel name={s.name} events={events} effect={eventsEffect} onChange={onEvents} />}
       {s.tool_filter && <McpToolFilterPanel name={s.name} filter={s.tool_filter} />}
       {s.cost_policy && <details className="text-sm"><summary className="cursor-pointer text-muted">{m.mcp_cost_title()}</summary><McpCostEditor key={s.cost_policy.revision} policy={s.cost_policy} /></details>}
-    </Row>
+    </Row>} />
   )
 })
 

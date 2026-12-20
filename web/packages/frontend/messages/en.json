@@ -1557,6 +1557,7 @@
 	"mcp_no_servers": "No MCP servers configured.",
 	"mcp_reload_hint": "Enable and disable write config.yaml; Hermes Agent picks the change up after it restarts.",
 	"mcp_restart_hint": "Server changes are read-only here for now. Edit config.yaml and restart Hermes for changes to take effect.",
+	"mcp_row_menu": "Actions for {name}",
 	"mcp_save": "Save",
 	"mcp_save_failed": "Failed to save MCP server.",
 	"mcp_saved": "MCP server saved.",

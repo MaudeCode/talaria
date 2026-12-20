@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { McpCostPolicySchema, type McpEventsSchema, type McpToolFilterSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 
@@ -148,5 +148,20 @@ describe('McpSection', () => {
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Tool names' })).toHaveValue('alpha'))
       expect(mode).toHaveTextContent('Only these')
     } finally { vi.mocked(api.fetchMcpServers).mockImplementation(original) }
+  })
+
+  it('offers a plugin server\'s switch from its row menu, through the same write (TAL-2932)', async () => {
+    const original = vi.mocked(api.fetchMcpServers).getMockImplementation()!
+    vi.mocked(api.fetchMcpServers).mockImplementation(() => Promise.resolve({ toggle_supported: true, servers: [{ name: 'pkg', transport: 'stdio', enabled: true, status: 'active', can_toggle: true }] }))
+    let finish: () => void = () => undefined
+    vi.mocked(api.toggleMcpServer).mockImplementationOnce((name, on) => new Promise((done) => { finish = () => done({ ok: true, name, enabled: on }) }))
+    try {
+      renderMcp()
+      const pkg = await screen.findByRole('switch', { name: 'pkg' })
+      fireEvent.contextMenu(pkg.closest('li')!)
+      await userEvent.click(within(await screen.findByRole('menu', { name: 'Actions for pkg' })).getByRole('menuitem', { name: 'Disable this MCP server' }))
+      expect(pkg).not.toBeChecked()
+      expect(api.toggleMcpServer).toHaveBeenLastCalledWith('pkg', false)
+    } finally { finish(); vi.mocked(api.fetchMcpServers).mockImplementation(original) }
   })
 })
