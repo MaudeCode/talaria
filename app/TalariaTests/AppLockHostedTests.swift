@@ -161,12 +161,13 @@ final class AppLockHostedTests: XCTestCase {
         await model.authentication?.value
         let url = await awaitElement(in: window) { $0.accessibilityValue == "http://100.64.9.9:8790" }
         XCTAssertNotNil(url, "Unlocking opens Add Server with the link's URL")
-        let name = await awaitElement(in: window) { $0.accessibilityValue == "Phone test" }
-        XCTAssertNotNil(name, "and its name")
         let password = await awaitElement(in: window) { $0.accessibilityValue == String(repeating: "•", count: "p+w".count) }
         XCTAssertNotNil(password, "and its password, masked")
         attachHostedScreenshot(window, name: "add-server-link-prefilled")
-        XCTAssertEqual(fixture.environment.authManager.servers, servers, "Nothing is added until Add is tapped")
+        try await openConnectionOptions(in: window)
+        let name = await awaitElement(in: window) { $0.accessibilityValue == "Phone test" }
+        XCTAssertNotNil(name, "and its name")
+        XCTAssertEqual(fixture.environment.authManager.servers, servers, "Nothing is added until Continue is tapped")
         withExtendedLifetime(window) {}
     }
 
@@ -182,8 +183,17 @@ final class AppLockHostedTests: XCTestCase {
             prefill: TalariaDeepLink.AddServer(url: account.urlString, password: "p", name: "Phone test")
         ))
 
+        try await openConnectionOptions(in: window)
         let name = await awaitElement(in: window) { $0.accessibilityValue == "Home Lab" }
         XCTAssertNotNil(name, "The listed server's name replaces the link's")
+    }
+
+    /// Pushes Add Server's Connection options page, where the server's identity is edited (TAL-2050).
+    private func openConnectionOptions(in window: UIWindow) async throws {
+        let row = try await requireElement(in: window, "Add Server has no Connection options") {
+            $0.accessibilityLabel == "Connection options" && $0.accessibilityTraits.contains(.button)
+        }
+        XCTAssertTrue(HostedAccessibility.activate(row))
     }
 
     /// TAL-2623: App Store and TestFlight builds never open a link that carries a password.

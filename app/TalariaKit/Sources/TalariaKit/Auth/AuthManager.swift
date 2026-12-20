@@ -16,7 +16,6 @@ private let authManagerLogger = Logger(
 public final class AuthManager {
     public enum State: Equatable, Sendable {
         case unconfigured
-        case loggedOut(server: URL)
         case loggedIn(server: URL)
 
         /// The server this state refers to, if any — used to scope sign-out and
@@ -24,7 +23,7 @@ public final class AuthManager {
         var server: URL? {
             switch self {
             case .unconfigured: return nil
-            case .loggedOut(let server), .loggedIn(let server): return server
+            case .loggedIn(let server): return server
             }
         }
     }
@@ -363,32 +362,43 @@ public final class AuthManager {
         return [CustomHeader].decodeFromStorage(stored)
     }
 
-    func testConnection(
-        serverURLString: String,
-        customHeaders: [CustomHeader]? = nil
-    ) async throws -> AuthStatusResponse {
-        // Apply the in-progress headers before the very first probe so the health
-        // and auth-status calls already traverse the proxy. Passing nil leaves the
-        // current headers untouched (#255).
-        if let customHeaders {
-            headerStore.replace(with: customHeaders.sanitizedForStorage())
-        }
+    /// What Add Server shows after Continue: the server's release version and how it signs in.
+    public struct ServerProbe: Sendable {
+        public let version: String?
+        public let status: AuthStatusResponse
+    }
 
+    /// Asks a server for its health and sign-in methods through a client bound to `customHeaders` (an empty list reuses
+    /// a listed server's own), never touching the active server's headers or cookies, so a probe from Settings cannot
+    /// disturb a working session.
+    public func probeServer(serverURLString: String, customHeaders: [CustomHeader]) async throws -> ServerProbe {
         let serverURL = try Self.normalizedServerURL(from: serverURLString)
-        let client = clientFactory(serverURL)
+        let probeCookies = ServerCookieStore.makeIsolatedStorage()
+        defer { probeCookies.cookies?.forEach(probeCookies.deleteCookie) }
+        let client = probeClientFactory(serverURL, headersForAdding(serverURL, customHeaders), probeCookies)
+        let (health, status) = try await probe(client: client)
+        return ServerProbe(version: health.release?.version, status: status)
+    }
 
-        return try await testConnection(client: client)
+    /// The headers an add sends: the form's, or a listed server's own when the form gives none (TAL-2623).
+    private func headersForAdding(_ serverURL: URL, _ customHeaders: [CustomHeader]) -> [CustomHeader] {
+        guard customHeaders.isEmpty else { return customHeaders.sanitizedForStorage() }
+        return serverRegistry.servers.first { $0.id == serverURL.absoluteString }.map { self.customHeaders(for: $0) } ?? []
     }
 
     /// Web serves both probe endpoints without sign-in, so a 401 here comes from something in front of it.
     private func testConnection(client: any AuthAPIClient) async throws -> AuthStatusResponse {
+        try await probe(client: client).status
+    }
+
+    private func probe(client: any AuthAPIClient) async throws -> (health: HealthResponse, status: AuthStatusResponse) {
         do {
             let health = try await client.health()
             guard health.status == "ok" else {
                 throw APIError.http(statusCode: 200, body: "Unexpected health status.")
             }
 
-            return try await client.authStatus()
+            return (health, try await client.authStatus())
         } catch APIError.unauthorized {
             throw APIError.blocked
         }
@@ -574,9 +584,7 @@ public final class AuthManager {
 
         // TAL-2623: a URL already registered signs that entry in again, keeping its headers when the form gives none.
         let existing = serverRegistry.servers.first(where: { $0.id == serverURL.absoluteString })
-        let newHeaders = customHeaders.isEmpty
-            ? existing.map { self.customHeaders(for: $0) } ?? []
-            : customHeaders.sanitizedForStorage()
+        let newHeaders = headersForAdding(serverURL, customHeaders)
         // Probe with a client scoped to the NEW server's headers, leaving the live
         // header store (and the active server's in-flight/SSE requests) untouched.
         let probeCookies = ServerCookieStore.makeIsolatedStorage()

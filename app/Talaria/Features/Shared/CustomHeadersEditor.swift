@@ -1,9 +1,8 @@
 import SwiftUI
 import TalariaKit
 
-/// Add/remove editor for custom request headers, shared by the onboarding connect
-/// screen (dark theme) and Settings (standard theme). Binds directly to the header
-/// list; the owner decides when to persist. See issue #255.
+/// Add/remove editor for custom request headers, shared by Add Server, the sign-in sheet and Settings. Binds directly to
+/// the header list; the owner decides when to persist. See issue #255.
 struct CustomHeadersEditor: View {
     @Binding var headers: [CustomHeader]
     var style: Style = .standard
@@ -32,15 +31,6 @@ struct CustomHeadersEditor: View {
             fieldStroke: Color(.separator),
             accent: .accentColor,
             removeTint: .red
-        )
-
-        static let onboarding = Style(
-            primaryText: .white,
-            secondaryText: .white.opacity(0.5),
-            fieldBackground: .white.opacity(0.08),
-            fieldStroke: .white.opacity(0.14),
-            accent: Color(red: 1.0, green: 0.74, blue: 0.10),
-            removeTint: Color(red: 1.0, green: 0.5, blue: 0.4)
         )
     }
 

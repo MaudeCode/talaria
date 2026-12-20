@@ -1019,6 +1019,25 @@ final class ScreenGalleryHostedTests: XCTestCase {
         }
     }
 
+    /// TAL-2050: Add Server, the one sheet first launch and Settings share.
+    func testAddServerSheet() async throws {
+        try await page("add-server", title: "Add server", wrapsNavigation: false) {
+            AddServerView(authManager: fixture.environment.authManager)
+        }
+    }
+
+    /// TAL-2050: Add Server's Connection options page, which holds the headers and identity.
+    func testAddServerConnectionOptionsPage() async throws {
+        try await page("add-server-connection-options", title: "Identity", wrapsNavigation: false, prepare: { window in
+            let row = try await requireElement(in: window, "Add Server has no Connection options") {
+                $0.accessibilityLabel == "Connection options" && $0.accessibilityTraits.contains(.button)
+            }
+            XCTAssertTrue(HostedAccessibility.activate(row))
+        }) {
+            AddServerView(authManager: fixture.environment.authManager)
+        }
+    }
+
     private func page<Content: View>(
         _ name: String, title: String, wrapsNavigation: Bool = true,
         variants: [HostedVariant] = HostedVariant.gallery,

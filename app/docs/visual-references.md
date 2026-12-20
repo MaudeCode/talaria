@@ -21,7 +21,7 @@ tests — `LiveActivityTests`, `SessionListMutationTests` and their peers.
 
 `ScreenGalleryHostedTests` renders every `SettingsCategory.rootCategories` page,
 the Settings directory, User Profile, Apple Account, Auxiliary Models, quota
-widget Customization and Sidebar Quotas. It also renders Tasks, Kanban, Skills,
+widget Customization, Sidebar Quotas, and Add Server with its Connection options. It also renders Tasks, Kanban, Skills,
 Memory, Decisions, and both Insights tabs using the in-process UI-test fixture.
 It needs no server or account.
 

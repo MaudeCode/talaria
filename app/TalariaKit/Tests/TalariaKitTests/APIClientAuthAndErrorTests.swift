@@ -6,25 +6,25 @@ import SwiftData
 final class APIClientAuthAndErrorTests: APIClientTestCase {
     func testOnboardingPasswordValidationOnlyRequiresKnownAuthEnabledPassword() {
         XCTAssertEqual(
-            OnboardingViewModel.passwordValidationMessage(
+            AddServerViewModel.passwordValidationMessage(
                 authStatus: AuthStatusResponse(authEnabled: true, loggedIn: false),
                 password: " \n "
             ),
-            OnboardingViewModel.emptyPasswordMessage
+            AddServerViewModel.emptyPasswordMessage
         )
         XCTAssertNil(
-            OnboardingViewModel.passwordValidationMessage(
+            AddServerViewModel.passwordValidationMessage(
                 authStatus: AuthStatusResponse(authEnabled: true, loggedIn: false),
                 password: "secret"
             )
         )
         XCTAssertNil(
-            OnboardingViewModel.passwordValidationMessage(
+            AddServerViewModel.passwordValidationMessage(
                 authStatus: AuthStatusResponse(authEnabled: false, loggedIn: false),
                 password: ""
             )
         )
-        XCTAssertNil(OnboardingViewModel.passwordValidationMessage(authStatus: nil, password: ""))
+        XCTAssertNil(AddServerViewModel.passwordValidationMessage(authStatus: nil, password: ""))
     }
 
     @MainActor
@@ -79,7 +79,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
 
         XCTAssertEqual(client.loginPasswords, [])
         XCTAssertEqual(manager.state, .unconfigured)
-        XCTAssertEqual(manager.lastErrorMessage, OnboardingViewModel.emptyPasswordMessage)
+        XCTAssertEqual(manager.lastErrorMessage, AddServerViewModel.emptyPasswordMessage)
     }
 
     @MainActor
@@ -390,8 +390,8 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
             AuthManager.unsupportedSignInMessage(for: browserOnly),
             AuthManager.oidcOnlyMessage
         )
-        XCTAssertTrue(OnboardingViewModel.canSignInWithOIDC(status: compatible))
-        XCTAssertFalse(OnboardingViewModel.canSignInWithOIDC(status: browserOnly))
+        XCTAssertTrue(AddServerViewModel.canSignInWithOIDC(status: compatible))
+        XCTAssertFalse(AddServerViewModel.canSignInWithOIDC(status: browserOnly))
     }
 
     func testUnresolvedOIDCConfigExplainsTemporaryUnavailability() throws {
@@ -406,7 +406,7 @@ final class APIClientAuthAndErrorTests: APIClientTestCase {
             AuthManager.unsupportedSignInMessage(for: unresolved),
             "Single sign-on is temporarily unavailable. Try again in a moment."
         )
-        XCTAssertFalse(OnboardingViewModel.canSignInWithOIDC(status: unresolved))
+        XCTAssertFalse(AddServerViewModel.canSignInWithOIDC(status: unresolved))
     }
 
     func testNativeOIDCFlowCreatesS256PKCEAndValidatesExactCallback() throws {

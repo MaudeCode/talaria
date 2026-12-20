@@ -6,8 +6,16 @@ public struct HealthResponse: Decodable, Sendable {
     let sessions: Int?
     let activeStreams: Int?
     let uptimeSeconds: Double?
+    /// The server's release identity; only its version is read, for Add Server's status line.
+    let release: Release?
 
-    init(status: String?, sessions: Int?, activeStreams: Int?, uptimeSeconds: Double?, sessionFind: Bool? = nil) {
+    struct Release: Decodable, Sendable {
+        let version: String?
+    }
+
+    init(status: String?, sessions: Int?, activeStreams: Int?, uptimeSeconds: Double?, sessionFind: Bool? = nil,
+         release: Release? = nil) {
+        self.release = release
         self.status = status
         self.sessions = sessions
         self.activeStreams = activeStreams

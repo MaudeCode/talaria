@@ -7,93 +7,53 @@ final class OnboardingFlowTests: XCTestCase {
         let staleClient = DeferredOnboardingAuthClient()
         let currentClient = DeferredOnboardingAuthClient()
         let authManager = makeAuthManager(staleClient: staleClient, currentClient: currentClient)
-        let viewModel = OnboardingViewModel()
+        let viewModel = AddServerViewModel()
 
         viewModel.serverURLString = "https://stale.example.test"
-        let staleProbe = Task { await viewModel.testConnection(authManager: authManager) }
+        let staleProbe = Task { await viewModel.submit(authManager: authManager) }
         await staleClient.waitUntilStarted()
 
         viewModel.serverURLString = "https://current.example.test"
-        let currentProbe = Task { await viewModel.testConnection(authManager: authManager) }
+        let currentProbe = Task { await viewModel.submit(authManager: authManager) }
         await currentClient.waitUntilStarted()
         await currentClient.complete(with: .failure(URLError(.cannotConnectToHost)))
-        await currentProbe.value
+        _ = await currentProbe.value
         let currentError = viewModel.errorMessage
 
         await staleClient.complete(
             with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false))
         )
-        await staleProbe.value
+        _ = await staleProbe.value
 
         XCTAssertNil(viewModel.authStatus)
-        XCTAssertNil(viewModel.connectionMessage)
+        XCTAssertNotNil(currentError)
         XCTAssertEqual(viewModel.errorMessage, currentError)
         XCTAssertFalse(viewModel.isWorking)
+        XCTAssertEqual(authManager.state, .unconfigured, "The stale answer added a server")
     }
 
     @MainActor
-    func testStaleConfigureCannotReplaceCurrentAuthentication() async {
-        let staleClient = DeferredOnboardingAuthClient()
-        let currentClient = DeferredOnboardingAuthClient()
-        let authManager = makeAuthManager(staleClient: staleClient, currentClient: currentClient)
-        let viewModel = OnboardingViewModel()
-        let successfulStatus = AuthStatusResponse(authEnabled: false, loggedIn: false)
+    func testEditingTheAddressOrHeadersClearsTheProbe() {
+        let viewModel = AddServerViewModel(serverURLString: "https://server.example.test")
+        viewModel.customHeaders = [CustomHeader(name: "X-Test", value: "one")]
 
-        viewModel.serverURLString = "https://stale.example.test"
-        viewModel.authStatus = successfulStatus
-        let staleConnect = Task { await viewModel.connect(authManager: authManager) }
-        await staleClient.waitUntilStarted()
+        viewModel.authStatus = AuthStatusResponse(authEnabled: true, loggedIn: false)
+        viewModel.password = "typed"
+        XCTAssertNotNil(viewModel.authStatus, "Typing the password asked for keeps its row")
 
-        viewModel.serverURLString = "https://current.example.test"
-        viewModel.authStatus = successfulStatus
-        let currentConnect = Task { await viewModel.connect(authManager: authManager) }
-        await currentClient.waitUntilStarted()
-        await currentClient.complete(with: .success(successfulStatus))
-        await currentConnect.value
-
-        await staleClient.complete(with: .success(successfulStatus))
-        await staleConnect.value
-
-        XCTAssertEqual(
-            authManager.state,
-            .loggedIn(server: URL(string: "https://current.example.test")!)
-        )
-    }
-
-    @MainActor
-    func testEditingConnectionInputsClearsSuccessfulProbeState() {
-        let viewModel = OnboardingViewModel(
-            savedServer: URL(string: "https://server.example.test"),
-            savedHeaders: [CustomHeader(name: "X-Test", value: "one")]
-        )
-
-        func recordSuccess() {
-            viewModel.authStatus = AuthStatusResponse(authEnabled: false, loggedIn: false)
-            viewModel.connectionMessage = "Connected"
-        }
-
-        recordSuccess()
         viewModel.serverURLString = "https://other.example.test"
         XCTAssertNil(viewModel.authStatus)
-        XCTAssertNil(viewModel.connectionMessage)
 
-        recordSuccess()
-        viewModel.password = "new-password"
-        XCTAssertNil(viewModel.authStatus)
-        XCTAssertNil(viewModel.connectionMessage)
-
-        recordSuccess()
+        viewModel.authStatus = AuthStatusResponse(authEnabled: true, loggedIn: false)
         viewModel.customHeaders[0].value = "two"
         XCTAssertNil(viewModel.authStatus)
-        XCTAssertNil(viewModel.connectionMessage)
     }
 
     func testPrimaryButtonTitlesFollowPagerFlow() {
         XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 0), "Get Started")
         XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 1), "Set Up")
         XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 2), "Continue")
-        XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 3), "Continue")
-        XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 4), "Connect")
+        XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 3), "Add server")
     }
 
     func testCopyReminderOnlyAppliesToAgentPromptPageWithoutCopy() {
@@ -118,7 +78,7 @@ final class OnboardingFlowTests: XCTestCase {
         )
         XCTAssertFalse(
             OnboardingFlowPolicy.shouldShowCopyReminder(
-                page: OnboardingFlowPolicy.connectPageIndex,
+                page: OnboardingFlowPolicy.lastPageIndex,
                 hasCopiedAgentPrompt: false
             )
         )
@@ -156,15 +116,10 @@ final class OnboardingFlowTests: XCTestCase {
         )
     }
 
-    func testConnectFocusClearsWhenLeavingConnectPage() {
-        XCTAssertTrue(OnboardingFlowPolicy.shouldClearConnectFocusWhenLeavingPage(3))
-        XCTAssertFalse(OnboardingFlowPolicy.shouldClearConnectFocusWhenLeavingPage(OnboardingFlowPolicy.connectPageIndex))
-    }
-
-    func testServerShortcutShowsBeforeConnectPageOnly() {
+    func testServerShortcutShowsBeforeTheLastPageOnly() {
         XCTAssertTrue(OnboardingFlowPolicy.showsServerShortcut(for: 0))
-        XCTAssertTrue(OnboardingFlowPolicy.showsServerShortcut(for: 3))
-        XCTAssertFalse(OnboardingFlowPolicy.showsServerShortcut(for: OnboardingFlowPolicy.connectPageIndex))
+        XCTAssertTrue(OnboardingFlowPolicy.showsServerShortcut(for: 2))
+        XCTAssertFalse(OnboardingFlowPolicy.showsServerShortcut(for: OnboardingFlowPolicy.lastPageIndex))
     }
 
     func testAgentSetupPromptDefaultsToSafeStateAwareTailscaleServe() {
@@ -242,8 +197,8 @@ final class OnboardingFlowTests: XCTestCase {
         )
     }
 
-    func testConnectPageIndexIsFinalPagerPage() {
-        XCTAssertEqual(OnboardingFlowPolicy.connectPageIndex, OnboardingFlowPolicy.pageCount - 1)
+    func testLastPageIndexIsFinalPagerPage() {
+        XCTAssertEqual(OnboardingFlowPolicy.lastPageIndex, OnboardingFlowPolicy.pageCount - 1)
     }
 
     @MainActor
@@ -254,7 +209,8 @@ final class OnboardingFlowTests: XCTestCase {
         let keychain = InMemoryKeychainStore()
         return AuthManager(
             keychain: keychain,
-            clientFactory: { url in
+            clientFactory: { _ in currentClient },
+            probeClientFactory: { url, _, _ in
                 url.host == "stale.example.test" ? staleClient : currentClient
             },
             headerStore: CustomHeaderStore(),

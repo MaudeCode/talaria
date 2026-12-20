@@ -96,6 +96,11 @@ struct UITestFixtureEnvironment {
     /// TAL-70: a password server that answers every API read with 401 until `/api/auth/login` gets `fixturePassword`.
     nonisolated static let authRequiredArgument = "--ui-test-auth-required"
     nonisolated static let fixturePassword = "fixture-password"
+    /// TAL-2050: a server that signs in with SSO only, and one that offers a password or SSO, for Add Server's rows.
+    nonisolated static let ssoOnlyArgument = "--ui-test-sso-only"
+    nonisolated static let ssoOrPasswordArgument = "--ui-test-sso-or-password"
+    /// The release version the fixture's `/health` reports, which Add Server shows after Continue.
+    nonisolated static let serverVersion = "0.0.0-fixture"
 
     /// The fixture's response-cache directory, emptied once per launch.
     nonisolated static let responseCacheRoot: URL? = {
@@ -847,6 +852,12 @@ final class UITestFixtureURLProtocol: URLProtocol {
     /// ponytail: one sign-in for both hosts; keep it per host when a test needs one server signed out beside another.
     private static let isSignedIn = OSAllocatedUnfairLock(initialState: false)
 
+    private static var offersSSO: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains(UITestFixtureEnvironment.ssoOnlyArgument)
+            || arguments.contains(UITestFixtureEnvironment.ssoOrPasswordArgument)
+    }
+
     private static var requiresSignIn: Bool {
         ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.authRequiredArgument)
     }
@@ -969,7 +980,11 @@ final class UITestFixtureURLProtocol: URLProtocol {
         case "/health" where ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.sessionFindArgument):
             return json(["status": "ok", "session_find": true])
         case "/health":
-            return json(["status": "ok"])
+            return json(["status": "ok", "release": ["version": UITestFixtureEnvironment.serverVersion]])
+        case "/api/auth/status" where offersSSO:
+            let ssoOnly = ProcessInfo.processInfo.arguments.contains(UITestFixtureEnvironment.ssoOnlyArgument)
+            return json(["auth_enabled": true, "logged_in": false, "password_auth_enabled": !ssoOnly,
+                         "oidc_enabled": true, "oidc_native_handoff_enabled": true])
         case "/api/auth/status" where requiresSignIn:
             let signedIn = isSignedIn.withLock { $0 }
             return json(["auth_enabled": true, "logged_in": signedIn, "password_auth_enabled": true, "can_manage_server": signedIn])

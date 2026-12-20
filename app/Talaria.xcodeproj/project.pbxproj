@@ -77,7 +77,6 @@
 		C15210000000000000000003 /* OnboardingFeaturesPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15200000000000000000003 /* OnboardingFeaturesPage.swift */; };
 		C15210000000000000000004 /* OnboardingAgentPromptPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15200000000000000000004 /* OnboardingAgentPromptPage.swift */; };
 		C15210000000000000000005 /* OnboardingTailscalePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15200000000000000000005 /* OnboardingTailscalePage.swift */; };
-		C15210000000000000000006 /* OnboardingConnectPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15200000000000000000006 /* OnboardingConnectPage.swift */; };
 		C03910000000000000000016 /* TranscriptDisplayModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C03900000000000000000016 /* TranscriptDisplayModelTests.swift */; };
 		C13000000000000000000001 /* ChatVerticalScrollAxisGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C13000000000000000000002 /* ChatVerticalScrollAxisGuardTests.swift */; };
 		C46200000000000000000001 /* SidebarEdgePanGestureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C46200000000000000000002 /* SidebarEdgePanGestureTests.swift */; };
@@ -311,8 +310,6 @@
 		C107O0000000000000000023 /* KanbanCardSummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107O0000000000000000123 /* KanbanCardSummaryView.swift */; };
 		C107O0000000000000000024 /* KanbanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107O0000000000000000124 /* KanbanView.swift */; };
 		C107N0000000000000000001 /* HeroBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000101 /* HeroBadge.swift */; };
-		C107N0000000000000000003 /* OnboardingField.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000103 /* OnboardingField.swift */; };
-		C107N0000000000000000004 /* OnboardingStatusBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000104 /* OnboardingStatusBanner.swift */; };
 		C107N0000000000000000005 /* OnboardingStepHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000105 /* OnboardingStepHeader.swift */; };
 		C107N0000000000000000006 /* OnboardingAgentPromptCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000106 /* OnboardingAgentPromptCard.swift */; };
 		C107N0000000000000000007 /* OnboardingPageIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C107N0000000000000000107 /* OnboardingPageIndicator.swift */; };
@@ -592,7 +589,6 @@
 		C15200000000000000000003 /* OnboardingFeaturesPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingFeaturesPage.swift; sourceTree = "<group>"; };
 		C15200000000000000000004 /* OnboardingAgentPromptPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingAgentPromptPage.swift; sourceTree = "<group>"; };
 		C15200000000000000000005 /* OnboardingTailscalePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingTailscalePage.swift; sourceTree = "<group>"; };
-		C15200000000000000000006 /* OnboardingConnectPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingConnectPage.swift; sourceTree = "<group>"; };
 		C03900000000000000000016 /* TranscriptDisplayModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptDisplayModelTests.swift; sourceTree = "<group>"; };
 		C13000000000000000000002 /* ChatVerticalScrollAxisGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatVerticalScrollAxisGuardTests.swift; sourceTree = "<group>"; };
 		C46200000000000000000002 /* SidebarEdgePanGestureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarEdgePanGestureTests.swift; sourceTree = "<group>"; };
@@ -811,8 +807,6 @@
 		C107O0000000000000000123 /* KanbanCardSummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanbanCardSummaryView.swift; sourceTree = "<group>"; };
 		C107O0000000000000000124 /* KanbanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanbanView.swift; sourceTree = "<group>"; };
 		C107N0000000000000000101 /* HeroBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeroBadge.swift; sourceTree = "<group>"; };
-		C107N0000000000000000103 /* OnboardingField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingField.swift; sourceTree = "<group>"; };
-		C107N0000000000000000104 /* OnboardingStatusBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingStatusBanner.swift; sourceTree = "<group>"; };
 		C107N0000000000000000105 /* OnboardingStepHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingStepHeader.swift; sourceTree = "<group>"; };
 		C107N0000000000000000106 /* OnboardingAgentPromptCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingAgentPromptCard.swift; sourceTree = "<group>"; };
 		C107N0000000000000000107 /* OnboardingPageIndicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingPageIndicator.swift; sourceTree = "<group>"; };
@@ -1228,7 +1222,6 @@
 			isa = PBXGroup;
 			children = (
 				1A2B3C4D5E6F7000000000B5 /* OnboardingView.swift */,
-				C15200000000000000000006 /* OnboardingConnectPage.swift */,
 				C15200000000000000000004 /* OnboardingAgentPromptPage.swift */,
 				C15200000000000000000003 /* OnboardingFeaturesPage.swift */,
 				C107L0000000000000000125 /* OnboardingFeatureRow.swift */,
@@ -1236,8 +1229,6 @@
 				C15200000000000000000002 /* OnboardingWelcomePage.swift */,
 				1A2B3C4D5E6F70000000411 /* OnboardingComponents.swift */,
 				C107N0000000000000000101 /* HeroBadge.swift */,
-				C107N0000000000000000103 /* OnboardingField.swift */,
-				C107N0000000000000000104 /* OnboardingStatusBanner.swift */,
 				C107N0000000000000000105 /* OnboardingStepHeader.swift */,
 				C107N0000000000000000106 /* OnboardingAgentPromptCard.swift */,
 				C107N0000000000000000107 /* OnboardingPageIndicator.swift */,
@@ -1933,7 +1924,6 @@
 				C15300000000000000000003 /* KanbanCardEditorView.swift in Sources */,
 				C10D00000000000000000016 /* AppleAccountSettingsView.swift in Sources */,
 				1A2B3C4D5E6F7000000000A5 /* OnboardingView.swift in Sources */,
-				C15210000000000000000006 /* OnboardingConnectPage.swift in Sources */,
 				C15210000000000000000004 /* OnboardingAgentPromptPage.swift in Sources */,
 				C15210000000000000000003 /* OnboardingFeaturesPage.swift in Sources */,
 				C15210000000000000000005 /* OnboardingTailscalePage.swift in Sources */,
@@ -2038,8 +2028,6 @@
 				C107O0000000000000000023 /* KanbanCardSummaryView.swift in Sources */,
 				C107O0000000000000000024 /* KanbanView.swift in Sources */,
 				C107N0000000000000000001 /* HeroBadge.swift in Sources */,
-				C107N0000000000000000003 /* OnboardingField.swift in Sources */,
-				C107N0000000000000000004 /* OnboardingStatusBanner.swift in Sources */,
 				C107N0000000000000000005 /* OnboardingStepHeader.swift in Sources */,
 				C107N0000000000000000006 /* OnboardingAgentPromptCard.swift in Sources */,
 				C107N0000000000000000007 /* OnboardingPageIndicator.swift in Sources */,
