@@ -73,6 +73,8 @@ const BACKGROUND_UNWIND_WAIT_MS = 30_000
 const SHUTDOWN_INTERRUPT_TIMEOUT_MS = 1_000
 /** TAL-3286: how long a session sits after its last turn before the password managers it unlocked lock again. */
 const VAULT_RELEASE_MS = 30 * 60_000
+/** TAL-3286: a release the sidecar refused (busy, restarting) is tried again this much later while the session stays idle. */
+const VAULT_RELEASE_RETRY_MS = 60_000
 export const SHUTTING_DOWN_MESSAGE = 'Web is shutting down. Retry after it restarts.'
 const UPDATING_MESSAGE = 'Web is updating. Retry after it restarts.'
 /**
@@ -861,13 +863,17 @@ export class TurnRunner {
   /**
    * TAL-3286: the password managers a session unlocked lock again once it sat `VAULT_RELEASE_MS` after its last turn,
    * the idle lock Agents before v1.0.8 kept themselves. A new turn restarts the wait; delete and clear release at once.
+   * A refused release is retried until it lands or a turn starts, whose settlement arms its own.
    */
-  private armVaultRelease(sessionId: string): void {
+  private armVaultRelease(sessionId: string, delayMs = VAULT_RELEASE_MS): void {
     this.cancelVaultRelease(sessionId)
     const timer = setTimeout(() => {
       this.vaultReleases.delete(sessionId)
-      this.deps.sidecar()?.call('chat.release_vault', { session_id: sessionId }).catch((error: unknown) => { this.deps.log(`[webui] password-manager release for ${sessionId} failed: ${String(error)}`) })
-    }, VAULT_RELEASE_MS)
+      this.deps.sidecar()?.call('chat.release_vault', { session_id: sessionId }).catch((error: unknown) => {
+        this.deps.log(`[webui] password-manager release for ${sessionId} failed: ${String(error)}`)
+        if (!this.vaultReleases.has(sessionId) && !this.registry.activeRunStreamForSession(sessionId)) this.armVaultRelease(sessionId, VAULT_RELEASE_RETRY_MS)
+      })
+    }, delayMs)
     timer.unref()
     this.vaultReleases.set(sessionId, timer)
   }

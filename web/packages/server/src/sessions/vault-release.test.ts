@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
+import { SidecarError } from '../sidecar/client.js'
 import { bootTestServer, chatResult, type TestServer } from '../test/harness.js'
 
 const MINUTE = 60_000
@@ -44,4 +45,22 @@ it('releases a session\'s unlocks 30 minutes after its last turn settles, restar
 
   await vi.advanceTimersByTimeAsync(20 * MINUTE)
   expect(releases()).toEqual([{ session_id: b }, { session_id: a }])
+})
+
+it('retries a release the sidecar refused while busy, until it lands', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  let busy = 2
+  sidecar.respond('chat.release_vault', () => {
+    if (busy-- > 0) throw new SidecarError('sidecar is at its concurrent call limit', { condition: 'sidecar_busy' })
+    return { released: true }
+  })
+  const sid = (await server.deps.sessionStore.newSession()).session_id
+  await settledTurn(sid)
+  await vi.advanceTimersByTimeAsync(30 * MINUTE)
+  expect(releases()).toHaveLength(1)
+
+  await vi.advanceTimersByTimeAsync(2 * MINUTE)
+  expect(releases()).toHaveLength(3)
+  await vi.advanceTimersByTimeAsync(30 * MINUTE)
+  expect(releases()).toHaveLength(3)
 })
