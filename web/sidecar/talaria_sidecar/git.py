@@ -43,10 +43,10 @@ def usable_git(candidate: str, env=None) -> bool:
         return True
     try:
         from hermes_platform.resolver.git import is_usable_git_executable
+        return is_usable_git_executable(candidate, env, platform=PLATFORM, apple_stub_path=APPLE_GIT)
     except Exception:  # before the Agent loads, an Agent without the resolver, or a torn checkout's half-written one
         developer = (os.environ if env is None else env).get("DEVELOPER_DIR", "").strip() or _xcode_select(env)
         return bool(developer) and _ships_git(developer)
-    return is_usable_git_executable(candidate, env, platform=PLATFORM, apple_stub_path=APPLE_GIT)
 
 
 def git_executable(env=None, cwd=None) -> str:

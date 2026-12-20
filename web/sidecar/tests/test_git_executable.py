@@ -66,27 +66,30 @@ def test_agent_update_and_native_source_repair_answer_missing_git_on_a_stub_only
         agent_mutation._native_source_repair(mac / "agent")
 
 
-def _torn_agent_resolver(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The repaired checkout's half-written Agent resolver after an interrupted source move: importable, then raising."""
+def _torn_agent_resolver(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, source: str) -> None:
+    """The repaired checkout's half-written Agent resolver after an interrupted source move: found by name, then
+    raising on import or when called."""
     resolver = directory / "torn" / "hermes_platform" / "resolver"
     resolver.mkdir(parents=True)
     (resolver.parent / "__init__.py").write_text("")
     (resolver / "__init__.py").write_text("")
-    (resolver / "git.py").write_text("def is_usable_git_executable(\n")
+    (resolver / "git.py").write_text(source)
     for name in ("hermes_platform", "hermes_platform.resolver", "hermes_platform.resolver.git"):
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.syspath_prepend(str(directory / "torn"))
 
 
+@pytest.mark.parametrize("torn", ["def is_usable_git_executable(\n", "def is_usable_git_executable(*_, **__): return torn\n"],
+                         ids=["import", "call"])
 @pytest.mark.parametrize("receipt_git", ["recorded", "stub", ""])
 def test_native_source_repair_and_its_receipt_name_one_usable_git(
-        mac: pathlib.Path, monkeypatch: pytest.MonkeyPatch, receipt_git: str) -> None:
+        mac: pathlib.Path, monkeypatch: pytest.MonkeyPatch, receipt_git: str, torn: str) -> None:
     """The repair launches the receipt's Git unless it is the stub, and records the Git it chose there, because the
     Agent's recorded launch repair launches the receipt's ``git=`` (or the first Git on PATH) without checking it."""
     recorded, real = _git_at(mac / "recorded"), _git_at(mac / "real")
     named = {"recorded": recorded, "stub": git.APPLE_GIT, "": ""}[receipt_git]
     expected = recorded if receipt_git == "recorded" else real
-    _torn_agent_resolver(mac, monkeypatch)
+    _torn_agent_resolver(mac, monkeypatch, torn)
     monkeypatch.setenv("PATH", f"{mac / 'stub'}:{mac / 'real'}")
     launched = []
     monkeypatch.setattr(subprocess, "run", lambda argv, **_: launched.append(argv[0]) or subprocess.CompletedProcess(argv, 0, "a" * 40, ""))
