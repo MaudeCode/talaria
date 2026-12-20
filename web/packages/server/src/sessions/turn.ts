@@ -166,6 +166,8 @@ export interface TurnRunnerDeps {
   env?: Record<string, string | undefined>
   hermesHome?: string
   homeDisplay?: () => string
+  /** TAL-3045: applies root `.env` credential edits made outside Web to the sidecar before a turn starts. */
+  syncRootDotenv?: () => Promise<void>
 }
 
 /**
@@ -1239,6 +1241,7 @@ export class TurnRunner {
       const persistentBefore = await persistentRead
       await put('context_status', { session_id: sessionId, prefill: { status: 'not_configured', source: 'none', label: '', message_count: 0 } })
       await sessionOpen
+      await deps.syncRootDotenv?.()
       // Setup awaits can outlive a gateway adoption, so the owner is rechecked right before dispatch.
       await deps.service().assertWritable(s)
       closePreparation?.()

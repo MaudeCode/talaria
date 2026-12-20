@@ -255,6 +255,8 @@ export interface CatalogDeps {
   /** TAL-1857: a profile's starred models, `null` while it has never saved any. */
   modelFavorites?: (profile: string) => Promise<ModelFavorite[] | null>
   hiddenModels?: (profile: string) => Promise<ModelFavorite[]>
+  /** TAL-3045: applies root `.env` credential edits made outside Web to the process and sidecar (`rootDotenvSync`). */
+  syncRootDotenv?: () => Promise<void>
 }
 
 /** Python `_BESPOKE_CATALOG_PROVIDERS`: cards whose catalog is resolved by their own rule, never the generic live probe. */
@@ -2040,11 +2042,12 @@ export class ProviderCatalog {
    * One shared read of pool membership and scoped key revisions before reusing catalog data. `maxAgeS` (TAL-1715) lets a
    * confirmed answer that young stand; a caller reusing an account's catalog omits it, so a rotated external key shows at once.
    */
-  private poolProviders(profileHome: string, maxAgeS?: number): Promise<CatalogLookup<SidecarResult<'usage.pool_providers'>>> {
+  private async poolProviders(profileHome: string, maxAgeS?: number): Promise<CatalogLookup<SidecarResult<'usage.pool_providers'>>> {
+    await this.deps.syncRootDotenv?.()
     const inputSource = this.sourceFingerprint(profileHome, false)
     const generation = this.modelGeneration(profileHome)
     const fresh = maxAgeS === undefined || this.scopedKeyAuthority.get(profileHome) === false ? undefined : this.lastPoolProviders.get(profileHome)
-    if (fresh?.source === inputSource && fresh.generation === generation && this.deps.now() - fresh.at < maxAgeS!) return Promise.resolve(fresh.read)
+    if (fresh?.source === inputSource && fresh.generation === generation && this.deps.now() - fresh.at < maxAgeS!) return fresh.read
     const readKey = this.sourceFingerprint(profileHome)
     const pending = this.credentialReads.get(readKey)
     if (pending) return pending

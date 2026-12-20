@@ -1,6 +1,6 @@
 import { filterAsync } from '../util.js'
 import { sessionPath, sessionDirectory, useJsonStorage } from '../test/storage.js'
-import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
@@ -82,6 +82,37 @@ describe('chat turns through the sidecar', () => {
     expect(histories).toHaveLength(2)
     expect(histories[1]?.find((m) => m.role === 'tool')).toMatchObject({ role: 'tool', tool_call_id: 'connector', content: 'private result', data_use: ['no_training'] })
     expect(histories[1]?.every((m) => !('display_metadata' in m))).toBe(true)
+  })
+
+  it('a turn after a key left the default profile .env outside Web starts once the sidecar dropped it (TAL-3045)', async () => {
+    const env = s.deps.config.env
+    const dotenv = join(s.state, '.env')
+    const previous = existsSync(dotenv) ? readFileSync(dotenv, 'utf8') : null
+    // `loadStartupEnv` copied the key into the process (and so the sidecar) at launch.
+    writeFileSync(dotenv, 'OPENAI_API_KEY=sk-from-home-dotenv-1234\n', { mode: 0o600 })
+    env.OPENAI_API_KEY = 'sk-from-home-dotenv-1234'
+    env.TALARIA_WEB_HOME_DOTENV_KEYS = 'OPENAI_API_KEY'
+    try {
+      const sid = await newSession(s)
+      // A warm catalog answers the turn's model lookups without another credential read.
+      await s.deps.catalog.warmModelOptions(s.state)
+      sidecar.respond('runtime.env', () => ({ ok: true as const }))
+      sidecar.respond('chat.start', (params) => completed([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'done' }]))
+      // `hermes config unset OPENAI_API_KEY`: an atomic rewrite without the key.
+      writeFileSync(`${dotenv}.tmp`, '# rewritten outside Web\n', { mode: 0o600 })
+      renameSync(`${dotenv}.tmp`, dotenv)
+      const before = sidecar.calls.length
+      await runTurn(s, sid, 'hi')
+      const calls = sidecar.calls.slice(before)
+      const unset = calls.findIndex((c) => c.method === 'runtime.env')
+      expect(calls[unset]?.params).toEqual({ set: {}, unset: ['OPENAI_API_KEY'] })
+      expect(unset).toBeLessThan(calls.findIndex((c) => c.method === 'chat.start'))
+      expect(env.OPENAI_API_KEY).toBeUndefined()
+    } finally {
+      for (const key of ['OPENAI_API_KEY', 'TALARIA_WEB_HOME_DOTENV_KEYS']) Reflect.deleteProperty(env, key)
+      if (previous === null) rmSync(dotenv, { force: true })
+      else writeFileSync(dotenv, previous, { mode: 0o600 })
+    }
   })
 
   it('settles a reply of only the new rows exactly like the whole transcript (TAL-1690)', async () => {

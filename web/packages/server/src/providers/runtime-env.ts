@@ -6,10 +6,10 @@
  * then, once the file is written, the process. Values supplied explicitly by
  * the process environment are never touched.
  */
-import { lstat } from 'node:fs/promises'
+import { lstat, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { homeDotenvKeys, homeEnvKeyAllowed, parseDotenv, setHomeDotenvKeys } from '../cli/dotenv.js'
-import { migrateLegacyWebEnv } from '../config.js'
+import { credentialEnvName, homeDotenvKeys, homeEnvKeyAllowed, parseDotenv, setHomeDotenvKeys } from '../cli/dotenv.js'
+import { migrateLegacyWebEnv, truthy } from '../config.js'
 import { writeProfileEnv, type WriteProfileEnvResult } from './env-file.js'
 import type { SidecarLike } from '../sidecar/client.js'
 import { str } from '../util.js'
@@ -95,8 +95,11 @@ export async function readDotenvFile(home: string): Promise<Record<string, strin
   return parseDotenv((await readFileUpToAsync(root, '.env', 1024 ** 2)).toString('utf8'))
 }
 
-/** Apply a replaced root .env to both runtimes using the same ownership and serialization as individual edits. */
-export function reconcileRuntimeCredentials(deps: RuntimeEnvDeps, home: string): Promise<void> {
+/**
+ * Apply a replaced root .env to both runtimes using the same ownership and serialization as individual edits. `only`
+ * limits the keys it touches.
+ */
+export function reconcileRuntimeCredentials(deps: RuntimeEnvDeps, home: string, only: (key: string) => boolean = () => true): Promise<void> {
   return serializeCredentialEdit(async () => {
     const { env } = deps
     const values = await readDotenvFile(home)
@@ -104,9 +107,9 @@ export function reconcileRuntimeCredentials(deps: RuntimeEnvDeps, home: string):
     const owned = homeDotenvKeys(env)
     const set: Record<string, string> = {}
     const unset: string[] = []
-    for (const key of owned) if (!Object.hasOwn(values, key)) unset.push(key)
+    for (const key of owned) if (only(key) && !Object.hasOwn(values, key)) unset.push(key)
     for (const [key, value] of Object.entries(values)) {
-      if ((!owned.has(key) && !homeEnvKeyAllowed(key)) || credentialShadowed(env, true, key)) continue
+      if (!only(key) || (!owned.has(key) && !homeEnvKeyAllowed(key)) || credentialShadowed(env, true, key)) continue
       if (value.includes('\0')) throw new RuntimeCredentialError('The restored .env contains an invalid value.')
       if (env[key] !== value) set[key] = value
     }
@@ -121,6 +124,27 @@ export function reconcileRuntimeCredentials(deps: RuntimeEnvDeps, home: string):
     for (const [key, value] of Object.entries(set)) { env[key] = value; owned.add(key) }
     setHomeDotenvKeys(env, owned)
   })
+}
+
+/**
+ * TAL-3045: credentials the root `.env` gained, changed or lost outside Web (`hermes config unset`, an editor) reach the
+ * process and the sidecar before the next credential read. The file's identity gates the reconcile, which the credential
+ * chain serializes; one that failed, or found no sidecar to apply it, runs again on the next call. `TALARIA_WEB_NO_DOTENV`
+ * never loaded the file, so there is nothing to follow.
+ */
+export function rootDotenvSync(deps: RuntimeEnvDeps, home: string): () => Promise<void> {
+  let synced: string | undefined
+  return async () => {
+    if (truthy(deps.env.TALARIA_WEB_NO_DOTENV) || !deps.sidecar()) return
+    const seen = await stat(join(home, '.env'), { bigint: true }).then((st) => `${String(st.mtimeNs)}:${String(st.ctimeNs)}:${String(st.size)}:${String(st.ino)}`, () => 'missing')
+    if (seen === synced) return
+    try {
+      await reconcileRuntimeCredentials(deps, home, credentialEnvName)
+      synced = seen
+    } catch (error) {
+      deps.log(`[webui] could not apply the changed ${join(home, '.env')}: ${str((error as Error).message)}`)
+    }
+  }
 }
 
 /**

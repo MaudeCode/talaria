@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A provider key removed from the default profile's .env outside Talaria Web, such as with hermes config unset, now leaves the model picker and new chat turns without restarting the server.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
