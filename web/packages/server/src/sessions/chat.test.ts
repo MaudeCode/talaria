@@ -2679,6 +2679,20 @@ describe('chat turns through the sidecar', () => {
     expect(reloaded.at(-1)?._anchor_activity_scene).toMatchObject({ terminal_state: 'no_response' })
   })
 
+  it('a CLI provider sign-in refusal shows the Agent sentence without API-key advice (TAL-3211)', async () => {
+    const sid = await newSession(s)
+    const sentence = "Every login in this profile's 'claude-code' credential pool is signed out or out of rotation. Sign one in again (see `hermes auth list claude-code`), then `hermes auth reset claude-code`."
+    sidecar.respond('chat.start', () => { throw new SidecarError(sentence, { condition: 'cli_login_required' }) })
+    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'hi' }))
+    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}&replay=1`, (f) => f.event === 'apperror')
+    const error = frames.find((f) => f.event === 'apperror')?.data as Json
+    expect(error).toMatchObject({ type: 'cli_login_required', message: sentence, details: sentence })
+    expect(error).not.toHaveProperty('hint')
+    const bubble = String((((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]).find((m) => m._error)?.content)
+    expect(bubble).toContain(`**Sign-in required:** ${sentence}`)
+    expect(bubble).not.toMatch(/API key|restart the WebUI/)
+  })
+
   it('refuses non-dispatchable registry commands before chat or steer reaches the Agent (TAL-1759)', async () => {
     const sid = await newSession(s)
     sidecar.respond('commands.registry', () => ({ commands: [{ name: 'agents', description: 'List agents', category: 'Session', aliases: ['agent-list'], args_hint: '', subcommands: [], cli_only: false, gateway_only: false, exec: false, prompt: null }] }))

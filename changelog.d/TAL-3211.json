@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A CLI-backed provider whose CLI is signed out now shows as needing setup, and a chat on it says to sign in to that CLI instead of asking for an API key.",
+      "highlight": false,
+      "announce": false,
+      "components": ["web"]
+    }
+  ]
+}
