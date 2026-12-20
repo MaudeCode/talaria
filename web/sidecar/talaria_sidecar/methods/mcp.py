@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 
+from ..errors import InvalidParams, RpcError
 from ..home import profile_home_param, scoped_home
 from ..rpc import CallContext
 from ..runtime import agent_mcp
@@ -120,6 +121,88 @@ def cost_policies(servers: dict) -> dict:
     return {"supported": True, "policies": rows}
 
 
+def _package_writers():
+    """The Agent's profile-scoped package policy owner (``plugins.mcp_tools.<name>``); None on an Agent without it."""
+    try:
+        from hermes_cli import config as config_mod, managed_scope, mcp_config
+
+        mcp_config.save_mcp_server_enabled, mcp_config.save_mcp_server_tools_filter, mcp_config.server_configs_with_sources
+        managed_scope.managed_config_keys, config_mod.is_managed
+        return mcp_config, managed_scope, config_mod
+    except (ImportError, AttributeError):
+        return None
+
+
+def _managed(owner, name: str) -> bool:
+    """A managed install, or an administrator pin on ``plugins.mcp_tools.<name>`` or any key under it: the Agent's
+    writer refuses only the exact key, but the managed overlay would hide a write under a pinned sub-key."""
+    _, managed_scope, config_mod = owner
+    key = f"plugins.mcp_tools.{name}"
+    return bool(config_mod.is_managed()) or any(pin == key or pin.startswith(key + ".") for pin in managed_scope.managed_config_keys())
+
+
+def package_servers() -> dict:
+    """TAL-2932: the scoped profile's plugin-owned MCP servers with their effective enabled state and tool filter, as
+    the Agent merges ``plugins.mcp_tools`` over each package, and whether its writers may change them here."""
+    owner = _package_writers()
+    if owner is None:
+        return {"supported": False, "servers": []}
+    mcp_config = owner[0]
+    mcp_server_enabled = agent_mcp("models").mcp_server_enabled
+    merged, plugins = mcp_config.server_configs_with_sources(mcp_config._get_mcp_servers())
+    rows = []
+    for name in sorted(name for name, plugin in plugins.items() if plugin):
+        cfg = merged[name]
+        try:
+            tools = mcp_config.normalize_mcp_tools_filter(cfg.get("tools"))
+        except ValueError:
+            tools = None  # the Agent ignores a malformed package filter, as here
+        rows.append({"name": str(name), "plugin": str(plugins[name]), "enabled": bool(mcp_server_enabled(cfg)), "tools": tools,
+                     "managed": _managed(owner, name)})
+    return {"supported": True, "servers": rows}
+
+
+def set_package_server(name: str, params: dict) -> dict:
+    """TAL-2932: one enabled-state or tool-filter write through the Agent's own writer, which refuses a managed
+    install or key and an unknown server, then the native reconcile of this profile's live MCP scope."""
+    has_enabled, has_tools = "enabled" in params, "tools" in params
+    if not name or has_enabled == has_tools or has_enabled and not isinstance(params["enabled"], bool):
+        raise InvalidParams("mcp.package_set requires a name and exactly one of a boolean enabled or tools")
+    owner = _package_writers()
+    if owner is None:
+        raise RpcError("The installed Agent cannot change plugin MCP servers", condition="mcp_package_unsupported")
+    mcp_config = owner[0]
+    tools = params.get("tools")
+    if _managed(owner, name):
+        raise RpcError(f"MCP setting 'plugins.mcp_tools.{name}' is administrator-managed", condition="mcp_managed")
+    try:
+        if has_enabled:
+            mcp_config.save_mcp_server_enabled(name, params["enabled"])
+        elif tools is None:
+            mcp_config.save_mcp_server_tools_filter(name)
+        elif isinstance(tools, dict):
+            mcp_config.save_mcp_server_tools_filter(name, include=tools.get("include"), exclude=tools.get("exclude"))
+        else:
+            raise ValueError("tools filter must be an object with optional 'include' or 'exclude' lists")
+    except KeyError as exc:
+        raise RpcError(f"MCP server '{name}' not found", condition="mcp_server_not_found") from exc
+    except PermissionError as exc:
+        raise RpcError(str(exc), condition="mcp_managed") from exc
+    except ValueError as exc:
+        raise RpcError(str(exc), condition="mcp_invalid_filter") from exc
+    from .commands import _reload_mcp
+
+    try:
+        _reload_mcp(log_errors=False)
+        refreshed = True
+    except RpcError:
+        # The write stands; the profile's next turn reconciles against it.
+        log.warning("MCP reconcile after a plugin server write failed", exc_info=True)
+        refreshed = False
+    row = next((row for row in package_servers()["servers"] if row["name"] == name), None)
+    return {"server": row, "refreshed": refreshed}
+
+
 # A refresh is due at 80% of the grant and the native loop wakes for it; past this grace it is overdue.
 _REFRESH_GRACE_S = 120.0
 _NO_SUBSCRIPTIONS = {"active": 0, "refresh_overdue": 0, "lapsed": 0, "pending": 0, "paused": 0}
@@ -201,6 +284,14 @@ def register(registry_) -> None:
         servers = params.get("servers")
         with scoped_home(profile_home_param(params)):
             return events(servers if isinstance(servers, dict) else {})
+
+    @registry_.method("mcp.package_servers", scoped=True)
+    def package_servers_(ctx: CallContext, params: dict) -> dict:
+        return package_servers()
+
+    @registry_.method("mcp.package_set", scoped=True)
+    def package_set(ctx: CallContext, params: dict) -> dict:
+        return set_package_server(str(params.get("name") or ""), params)
 
     @registry_.method("mcp.registry_tools", scoped=True)
     def tools(ctx: CallContext, params: dict) -> dict:

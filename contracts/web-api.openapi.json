@@ -160446,6 +160446,33 @@
                               "show_panel"
                             ]
                           },
+                          "tool_filter": {
+                            "type": "object",
+                            "properties": {
+                              "mode": {
+                                "enum": [
+                                  "all",
+                                  "include",
+                                  "exclude"
+                                ],
+                                "type": "string"
+                              },
+                              "tools": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "can_edit": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "mode",
+                              "tools",
+                              "can_edit"
+                            ]
+                          },
                           "name": {
                             "type": "string"
                           },
@@ -160460,7 +160487,7 @@
                           },
                           "can_toggle": {
                             "type": "boolean",
-                            "description": "Whether PATCH can enable or disable this server; false for invalid config."
+                            "description": "Whether PATCH can enable or disable this server; false for invalid config, and for a plugin-owned server on an older Agent or a managed install (TAL-2932)."
                           },
                           "active": {
                             "type": "boolean"
@@ -160819,6 +160846,30 @@
                   },
                   "events": {
                     "type": "boolean"
+                  },
+                  "tools": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "include": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "exclude": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": {}
@@ -161163,6 +161214,33 @@
                             "show_panel"
                           ]
                         },
+                        "tool_filter": {
+                          "type": "object",
+                          "properties": {
+                            "mode": {
+                              "enum": [
+                                "all",
+                                "include",
+                                "exclude"
+                              ],
+                              "type": "string"
+                            },
+                            "tools": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "can_edit": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "mode",
+                            "tools",
+                            "can_edit"
+                          ]
+                        },
                         "name": {
                           "type": "string"
                         },
@@ -161177,7 +161255,7 @@
                         },
                         "can_toggle": {
                           "type": "boolean",
-                          "description": "Whether PATCH can enable or disable this server; false for invalid config."
+                          "description": "Whether PATCH can enable or disable this server; false for invalid config, and for a plugin-owned server on an older Agent or a managed install (TAL-2932)."
                         },
                         "active": {
                           "type": "boolean"

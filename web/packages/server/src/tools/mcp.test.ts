@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { McpServerSchema, McpServersSchema } from '@maudecode/talaria-web-contracts'
+import { McpServerSchema, McpServersSchema, type SidecarResult } from '@maudecode/talaria-web-contracts'
 import { McpService, serverSummary } from './mcp.js'
 import { notesSources } from './notes/registry.js'
 import { FakeSidecar } from '../sidecar/fake.js'
+import { SidecarError } from '../sidecar/client.js'
 import { McpHealthProber, probeServer } from './mcp-health.js'
 import type { AgentConfig, Dict } from '../config/agent-config.js'
 import { str } from '../util.js'
@@ -543,6 +544,67 @@ describe('MCP events opt-in and subscription health (TAL-1510)', () => {
     await expect(service.update('/profiles/a', 'plain', { events: true })).rejects.toMatchObject({ status: 409 })
     await service.update('/profiles/a', 'events', { events: false })
     expect(cfg.mcp_servers).toEqual({ events: { command: 'events-mcp' }, plain: { command: 'plain-mcp' } })
+  })
+})
+
+describe('MCP plugin-owned servers (TAL-2932)', () => {
+  const packages = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/mcp-package-servers.json'), 'utf8')) as SidecarResult<'mcp.package_servers'>
+  const locked = { name: 'locked', plugin: 'pkgmcp', enabled: false, tools: null, managed: true }
+  const memoryConfig = (cfg: Dict) => ({ read: () => Promise.resolve(structuredClone(cfg)), update: async (_home: string, fn: (c: Dict) => unknown) => { const next = structuredClone(cfg); await fn(next); Object.assign(cfg, next); return next } }) as unknown as AgentConfig
+  const setup = (supported = true) => {
+    const cfg: Dict = { mcp_servers: { own: { command: 'own-mcp' } } }
+    const sidecar = new FakeSidecar()
+    sidecar.respond('mcp.status', () => ({ servers: [{ name: 'pkg', connected: true, tools: 1, transport: 'stdio' }] }))
+    // An older Agent lists a package server only through its declared cost policy.
+    const policy = { name: 'pkg', source: 'package' as const, valid: true, can_edit: false, error: null, package_revision: 'p', overrides: { tool_costs: null, spend_limit: null, cost_unit: null }, tool_costs: [], spend_limit: 0, cost_unit: 'credits', budget_enabled: false, field_sources: { tool_costs: 'default' as const, spend_limit: 'default' as const, cost_unit: 'default' as const } }
+    sidecar.respond('mcp.cost_policies', () => ({ supported: !supported, policies: supported ? [] : [policy] }))
+    sidecar.respond('mcp.package_servers', () => supported ? { ...packages, servers: [...packages.servers, locked] } : { supported: false, servers: [] })
+    sidecar.respond('mcp.package_set', () => ({ server: packages.servers[0]!, refreshed: true }))
+    return { cfg, sidecar, service: new McpService({ sidecar: () => sidecar, config: memoryConfig(cfg) }) }
+  }
+  const controls = (r: Dict): Record<string, unknown[]> => Object.fromEntries((r.servers as Dict[]).map((s) => [str(s.name), [s.enabled, s.can_toggle, s.tool_filter ?? null]]))
+  const writes = (sidecar: FakeSidecar) => sidecar.calls.filter((c) => c.method === 'mcp.package_set').map((c) => c.params)
+
+  it('offers the controls the Agent can change: plugin rows on a capable Agent, read-only when managed, for a non-owner, or on an older Agent', async () => {
+    const { service } = setup()
+    const view = await service.servers('/profiles/a')
+    expect(McpServersSchema.parse(view)).toBeTruthy()
+    expect(controls(view)).toEqual({
+      own: [true, true, null],
+      pkg: [true, true, { mode: 'exclude', tools: ['beta'], can_edit: true }],
+      locked: [false, false, { mode: 'all', tools: [], can_edit: false }],
+    })
+    expect(controls(await service.servers('/profiles/a', false)).pkg).toEqual([true, false, { mode: 'exclude', tools: ['beta'], can_edit: false }])
+    expect(controls(await setup(false).service.servers('/profiles/a'))).toEqual({ own: [true, true, null], pkg: [true, false, null] })
+  })
+
+  it('writes a plugin row through the Agent writer of its own profile and leaves config.yaml rows to config.yaml', async () => {
+    const { cfg, sidecar, service } = setup()
+    expect(await service.toggle('/profiles/b', 'pkg', false)).toEqual({ ok: true, name: 'pkg', enabled: false })
+    const saved = await service.update('/profiles/b', 'pkg', { tools: { include: ['alpha'] } })
+    expect(saved.server.tool_filter).toEqual({ mode: 'exclude', tools: ['beta'], can_edit: true })
+    await service.update('/profiles/b', 'pkg', { tools: null })
+    expect(writes(sidecar)).toEqual([
+      { profile_home: '/profiles/b', name: 'pkg', enabled: false },
+      { profile_home: '/profiles/b', name: 'pkg', tools: { include: ['alpha'] } },
+      { profile_home: '/profiles/b', name: 'pkg', tools: null },
+    ])
+    expect(cfg).toEqual({ mcp_servers: { own: { command: 'own-mcp' } } })
+    await service.toggle('/profiles/b', 'own', false)
+    expect(cfg).toEqual({ mcp_servers: { own: { command: 'own-mcp', enabled: false } } })
+    expect(writes(sidecar)).toHaveLength(3)
+  })
+
+  it('answers each Agent refusal with its status and refuses a malformed filter without writing', async () => {
+    const { sidecar, service } = setup()
+    for (const body of [{ tools: { include: 'alpha' } }, { tools: { include: ['alpha'], extra: [] } }, { tools: null, timeout: 5 }]) {
+      await expect(service.update('/profiles/a', 'pkg', body)).rejects.toMatchObject({ status: 400 })
+    }
+    expect(writes(sidecar)).toEqual([])
+    for (const [condition, status] of [['mcp_server_not_found', 404], ['mcp_managed', 409], ['mcp_package_unsupported', 409], ['mcp_invalid_filter', 400]] as const) {
+      sidecar.respond('mcp.package_set', () => { throw new SidecarError('refused', { condition }) })
+      await expect(service.toggle('/profiles/a', 'pkg', true)).rejects.toMatchObject({ status })
+    }
   })
 })
 

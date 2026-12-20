@@ -117,6 +117,7 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("mcp.status", {"profile_home": "{home}"}),
     ("mcp.registry_tools", {"profile_home": "{home}"}),
     ("mcp.events", {"profile_home": "{home}", "servers": {"events": {"command": "never-spawn", "events": True}}}),
+    ("mcp.package_servers", {"profile_home": "{home}"}),
     ("stt.capability", {"profile_home": "{home}"}),
     ("tts.voice", {"profile_home": "{home}"}),
     # TAL-2380: a home whose owner is not running has no screen; the call never starts one.
@@ -214,6 +215,9 @@ UNEXERCISED.update({"tts.dialogue_stream", "tts.dialogue_push"})
 UNEXERCISED.add("plugins.dashboard_toggle")
 # Turning a plugin on and off is covered with a synthetic profile plugin by test_plugin_set_enabled.py.
 UNEXERCISED.add("plugins.set_enabled")
+# A plugin MCP server write needs a portable package and its stdio child; test_mcp_package_policy.py covers it on two
+# disposable profiles, and the hand-written fixture is that probe's answer (TAL-2932).
+UNEXERCISED.add("mcp.package_set")
 # Pausing an idle task needs a seeded task state; test_plugin_idle_tasks.py covers it with synthetic profiles.
 UNEXERCISED.add("plugins.idle_task_set_paused")
 

@@ -91,5 +91,43 @@
         ]
       }
     }
+  ],
+  "mcp.package_servers": [
+    {
+      "params": {
+        "profile_home": "<home>"
+      },
+      "result": {
+        "supported": true,
+        "servers": []
+      }
+    }
+  ],
+  "mcp.package_set": [
+    {
+      "params": {
+        "profile_home": "<home>",
+        "name": "pkg",
+        "tools": {
+          "exclude": [
+            "beta"
+          ]
+        }
+      },
+      "result": {
+        "server": {
+          "name": "pkg",
+          "plugin": "pkgmcp",
+          "enabled": true,
+          "tools": {
+            "exclude": [
+              "beta"
+            ]
+          },
+          "managed": false
+        },
+        "refreshed": true
+      }
+    }
   ]
 }

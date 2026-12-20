@@ -91,6 +91,9 @@ async function seed(server: Awaited<ReturnType<typeof discussionServer>>['server
   sidecar.respond('plugins.list', () => ({ plugins: DEMO_PLUGINS, supported_hooks: [] }))
   sidecar.respond('plugins.settings', () => ({ supported: true, plugins: [{ key: 'meshy', fields: [{ key: 'quality', type: 'enum', label: 'Quality', description: '', required: false, choices: ['draft', 'final'], value: 'draft' }] }, { key: 'image_gen/fal', fields: [{ key: 'model', type: 'string', label: 'Model', description: '', required: false, value: 'flux-2-pro' }] }] }))
   sidecar.respond('plugins.auto_update', () => ({ supported: true, auto_apply: true, check_hours: 6 }))
+  // TAL-2932: a plugin-owned MCP server, connected, with the tool filter the Agent recorded (Settings › Tools › MCP).
+  sidecar.respond('mcp.package_servers', () => JSON.parse(readFileSync(join(import.meta.dirname, '../../../../contracts/fixtures/mcp-package-servers.json'), 'utf8')))
+  sidecar.respond('mcp.status', () => ({ servers: [{ name: 'pkg', connected: true, tools: 1, transport: 'stdio' }] }))
   // A time `hours` from now (negative: in the past).
   const resetIn = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
   // TAL-2664: team-notes' idle tasks: one ran, one failed and one no owner has seeded yet.

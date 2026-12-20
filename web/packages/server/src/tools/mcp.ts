@@ -1,8 +1,8 @@
 /** MCP server inventory from config.yaml plus the Agent's already-known runtime status and the background health verdicts (Python MCP handlers). */
 import { createHash } from 'node:crypto'
-import { McpCostPatchSchema, type McpEventsSchema, type SidecarResult } from '@maudecode/talaria-web-contracts'
+import { McpCostPatchSchema, McpToolsFilterSchema, type McpEventsSchema, type McpToolFilterSchema, type SidecarResult } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
-import type { SidecarLike } from '../sidecar/client.js'
+import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { dict, type AgentConfig, type Config, type Dict } from '../config/agent-config.js'
 import { HttpFailure } from '../sessions/service.js'
 import { isCredentialKey, redactString } from '../redact.js'
@@ -114,10 +114,29 @@ export function eventsView(cfg: unknown, summary: Dict, runtime: Dict | null, da
 function readOnlyRow(row: Dict): Dict {
   const events = row.events as McpEvents | undefined
   const policy = row.cost_policy as Dict | undefined
+  const filter = row.tool_filter as Dict | undefined
   return { ...row, can_toggle: false,
     ...(events ? { events: { ...events, can_edit: false, show_panel: events.enabled } } : {}),
-    ...(policy ? { cost_policy: { ...policy, can_edit: false } } : {}) }
+    ...(policy ? { cost_policy: { ...policy, can_edit: false } } : {}),
+    ...(filter ? { tool_filter: { ...filter, can_edit: false } } : {}) }
 }
+
+type McpPackageServer = SidecarResult<'mcp.package_servers'>['servers'][number]
+
+/** A server only a plugin package declares: no config.yaml entry, so its summary comes from the runtime and `enabled`. */
+function packageSummary(name: string, enabled: boolean, rt: Dict | null): Dict {
+  return { ...serverSummary(name, { command: '', enabled }, rt), transport: str(rt?.transport) || 'package', can_toggle: false }
+}
+
+/** TAL-2932: a plugin-owned server's row, editable through the Agent's package policy writers unless it is managed. */
+function packageRow(pkg: McpPackageServer, rt: Dict | null): Dict {
+  const filter: z.infer<typeof McpToolFilterSchema> = { mode: pkg.tools?.include ? 'include' : pkg.tools?.exclude ? 'exclude' : 'all',
+    tools: (pkg.tools?.include ?? pkg.tools?.exclude ?? []).map((tool) => safeText(tool, 200)), can_edit: !pkg.managed }
+  return { ...packageSummary(pkg.name, pkg.enabled, rt), can_toggle: !pkg.managed, tool_filter: filter }
+}
+
+/** The Agent writer's refusals, by `mcp.package_set` condition. */
+const PACKAGE_REFUSALS: Record<string, number> = { mcp_server_not_found: 404, mcp_managed: 409, mcp_package_unsupported: 409, mcp_invalid_filter: 400, invalid_params: 400 }
 
 /**
  * TAL-1845: the Agent's own word on a server, which outranks a probe: a probe races its connects, evicts a single-session
@@ -279,6 +298,23 @@ export class McpService {
       cost_unit: safeText(view.cost_unit, 32), tool_costs: view.tool_costs.map((tool) => ({ ...tool, name: safeText(tool.name, 200), note: safeText(tool.note, 2000) })) }
   }
 
+  private async packages(profileHome: string): Promise<SidecarResult<'mcp.package_servers'> | null> {
+    try { return await this.deps.sidecar()?.call('mcp.package_servers', { profile_home: profileHome }) ?? null }
+    catch { return null }
+  }
+
+  /** TAL-2932: one change through the Agent's package policy writer, which also reconciles the profile's live MCP scope. */
+  private async setPackage(profileHome: string, name: string, change: { enabled: boolean } | { tools: z.infer<typeof McpToolsFilterSchema> | null }): Promise<void> {
+    const sidecar = this.deps.sidecar()
+    if (!sidecar) throw new HttpFailure(503, 'Hermes Agent sidecar is not running')
+    try { await sidecar.call('mcp.package_set', { profile_home: profileHome, name, ...change }, { timeoutMs: 0 }) }
+    catch (error) {
+      const status = error instanceof SidecarError ? PACKAGE_REFUSALS[error.condition] : undefined
+      if (status) throw new HttpFailure(status, (error as Error).message)
+      throw error
+    }
+  }
+
   private async events(profileHome: string, servers: Dict): Promise<McpEventsData | null> {
     const sidecar = this.deps.sidecar()
     if (!sidecar) return null
@@ -289,18 +325,21 @@ export class McpService {
   private async inventory(profileHome: string): Promise<{ servers: Dict; runtime: Map<string, Dict>; summaries: Map<string, Dict> }> {
     const config = await this.deps.config.read(profileHome)
     const servers = dict(config.mcp_servers)
-    const [status, policies, events] = await Promise.all([this.status(profileHome), this.policies(profileHome, config), this.events(profileHome, servers)])
+    const [status, policies, events, packages] = await Promise.all([this.status(profileHome), this.policies(profileHome, config), this.events(profileHome, servers), this.packages(profileHome)])
     const runtime = await this.runtime(profileHome, servers, status)
     const summaries = new Map<string, Dict>(Object.entries(servers).map(([name, cfg]) => {
       const rt = runtime.get(name) ?? null
       const summary = serverSummary(name, cfg, rt)
       return [name, { ...summary, events: eventsView(cfg, summary, rt, events) }]
     }))
+    for (const pkg of packages?.supported ? packages.servers : []) {
+      if (!summaries.has(pkg.name)) summaries.set(pkg.name, packageRow(pkg, runtime.get(pkg.name) ?? null))
+    }
     if (policies?.supported) {
       const revisionOf = policyRevisions(profileHome, config)
       for (const policy of policies.policies) {
         const rt = runtime.get(policy.name) ?? null
-        const summary = summaries.get(policy.name) ?? { ...serverSummary(policy.name, { command: '', enabled: rt?.disabled !== true }, rt), transport: str(rt?.transport) || 'package', can_toggle: false }
+        const summary = summaries.get(policy.name) ?? packageSummary(policy.name, rt?.disabled !== true, rt)
         summary.cost_policy = this.policyView(revisionOf, policy)
         summaries.set(policy.name, summary)
       }
@@ -361,6 +400,11 @@ export class McpService {
     if (!name) throw new HttpFailure(400, 'name is required')
     if (enabledRaw === undefined) throw new HttpFailure(400, 'enabled field is required')
     const enabled = Boolean(enabledRaw)
+    // TAL-2932: a server only a plugin declares goes through the Agent's package writer; config.yaml entries stay here.
+    if (!(name in dict((await this.deps.config.read(profileHome)).mcp_servers))) {
+      await this.setPackage(profileHome, name, { enabled })
+      return { ok: true, name, enabled }
+    }
     await this.deps.config.update(profileHome, (c) => {
       const servers = dict(c.mcp_servers)
       if (!(name in servers)) throw new HttpFailure(404, `MCP server '${name}' not found`)
@@ -417,10 +461,21 @@ export class McpService {
     return { ok: true, server: summary }
   }
 
+  /** TAL-2932: `tools` (an include or exclude list, or null to clear) is the only field, written by the Agent's filter writer. */
+  private async updateToolFilter(profileHome: string, name: string, body: Dict): Promise<{ ok: true; server: Dict }> {
+    const parsed = McpToolsFilterSchema.strict().nullable().safeParse(body.tools)
+    if (!parsed.success || Object.keys(body).length !== 1) throw new HttpFailure(400, 'tools must be the only field and an include or exclude list, or null')
+    await this.setPackage(profileHome, name, { tools: parsed.data })
+    const summary = (await this.inventory(profileHome)).summaries.get(name)
+    if (!summary) throw new HttpFailure(404, `MCP server '${name}' not found`)
+    return { ok: true, server: summary }
+  }
+
   async update(profileHome: string, name: string, body: Dict): Promise<{ ok: true; server: Dict }> {
     if (!name) throw new HttpFailure(400, 'name is required')
     if ('cost_policy' in body) return this.updatePolicy(profileHome, name, body)
     if ('events' in body) return this.updateEvents(profileHome, name, body)
+    if ('tools' in body && !body.url && !body.command) return this.updateToolFilter(profileHome, name, body)
     let summary: Dict = {}
     await this.deps.config.update(profileHome, (c) => {
       const servers = dict(c.mcp_servers)
