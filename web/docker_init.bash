@@ -575,10 +575,24 @@ else
       || error_exit "Failed to make staged hermes-agent source writable (rsync/cp preserved :ro mount perms)"
     _agent_python="$(python3 /apptoo/scripts/lib/agent_python.py "$_stage_src")" \
       || error_exit "Failed to determine the Agent's Python version"
-    ( cd "$_stage_src" && uv venv venv --python "$_agent_python" --no-python-downloads ) \
-      || error_exit "Failed to create the Agent virtual environment"
-    uv pip install --project "$_stage_src" --python "$_stage_src/venv/bin/python" -e "$_stage_src[all]" \
-      || error_exit "Failed to install hermes-agent's requirements"
+    # The sidecar never installs an Agent extra on use (HERMES_DISABLE_LAZY_INSTALLS), so its venv carries every
+    # extra it may need. Since v1.0.7 the Agent's own builder ships --all-extras minus its opt-in extras, as the
+    # official image does; this is that build's uv command from the Agent's lock. PM itself cannot run here: the
+    # staged install stamp names the Agent container's PM runtime. Older Agents keep [all] (TAL-3267).
+    if grep -qF -- 'for --all-extras' "$_stage_src/pm/build_env.py" 2>/dev/null; then
+      _opt_in="$(python3 -c 'import sys, tomllib; print("\n".join(tomllib.load(open(sys.argv[1], "rb")).get("tool", {}).get("hermes", {}).get("opt-in-extras", [])))' \
+        "$_stage_src/pyproject.toml")" || error_exit "Failed to read the Agent's opt-in extras"
+      _no_extra=()
+      while IFS= read -r _extra; do if [ -n "$_extra" ]; then _no_extra+=(--no-extra "$_extra"); fi; done <<< "$_opt_in"
+      ( cd "$_stage_src" && UV_PROJECT_ENVIRONMENT="$_stage_src/venv" uv sync --frozen --all-packages --all-extras \
+          "${_no_extra[@]}" --python "$_agent_python" --no-python-downloads ) \
+        || error_exit "Failed to install hermes-agent's requirements"
+    else
+      ( cd "$_stage_src" && uv venv venv --python "$_agent_python" --no-python-downloads ) \
+        || error_exit "Failed to create the Agent virtual environment"
+      uv pip install --project "$_stage_src" --python "$_stage_src/venv/bin/python" -e "$_stage_src[all]" \
+        || error_exit "Failed to install hermes-agent's requirements"
+    fi
     touch "$_stage_src/venv/.deps_installed"
     export TALARIA_WEB_AGENT_DIR="$_stage_src"
   else

@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In the Talaria Web container, the Anthropic provider, Firecrawl and other web search backends, FAL image generation and Edge TTS now work with Hermes Agent v1.0.7 and newer.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
