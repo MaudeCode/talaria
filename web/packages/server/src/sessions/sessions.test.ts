@@ -3139,6 +3139,23 @@ describe('session detail transcript cursor (TAL-316)', () => {
     }
   })
 
+  it.each([['journaled', true], ['unjournaled', false]])('branches a %s running chat at its completed turns, in display and model context (TAL-3263)', async (_label, journaled) => {
+    const { sid, streamId, release } = await runningTurn()
+    const findRunSummary = journaled ? null : vi.spyOn(s.deps.journal, 'findRunSummary').mockResolvedValue(null)
+    try {
+      const startedAt = Number((await s.deps.sessionStore.get(sid)).pending_started_at)
+      const branch = await json(await post(s, '/api/session/branch', { session_id: sid }))
+      const child = await s.deps.sessionStore.get(String(branch.session_id))
+      for (const rows of [child.messages, child.context_messages]) {
+        expect(rows.map((m) => m.content)).toEqual(['earlier', 'earlier reply'])
+        expect(rows.every((m) => m._turn_id !== streamId && Number(m.timestamp ?? 0) < startedAt)).toBe(true)
+      }
+    } finally {
+      findRunSummary?.mockRestore()
+      release()
+    }
+  })
+
   it('ships a running turn without a journal as an open running scene of its persisted rows, in every window (TAL-374)', async () => {
     const { sid, release } = await runningTurn()
     const findRunSummary = vi.spyOn(s.deps.journal, 'findRunSummary').mockResolvedValue(null)
