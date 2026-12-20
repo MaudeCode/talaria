@@ -13,7 +13,7 @@ const WIDTHS = [[382, 580], [385, 571], [669, 867], [951, 585]] as const
 // card, the server applies it through the settings route, and the session hears the outcome.
 test('shows a proposal on its tool card and applies it once approved', async ({ page }) => {
   const sidecar = new FakeSidecar()
-  const handed: string[] = []
+  const handed: unknown[] = []
   sidecar.respond('chat.start', (params) => {
     handed.push(params.user_message)
     return { status: 'completed', failed: false, partial: false, error: null, compression_exhausted: false, tool_limit_reached: false, max_iterations_summary_request: '',

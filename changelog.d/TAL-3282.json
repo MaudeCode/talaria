@@ -1,0 +1,1 @@
+{"skip": "Web end-to-end tests only; the Skills panel stub sends the sidecar's source and toggleable, and e2e specs typecheck against the full contracts."}
