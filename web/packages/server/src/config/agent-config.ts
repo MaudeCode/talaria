@@ -453,18 +453,17 @@ function declaredProviderIds(config: Config): string[] {
  * TAL-2738: `@<provider>:<model>` whose provider id has its own colon (`openrouter:eu`) and is declared by one of the
  * saved profile's config views. The longest declared prefix owns the route, before `parseProviderQualifiedModel` splits
  * an unknown prefix at its first colon. The provider is kept as written, which the Agent normalises the same way.
+ * Each declared id is compared once against the id's own prefix, so the work grows with the config, never with the typed id.
  */
 function declaredQualifiedModel(modelId: string, views: Config[]): [string, string] | null {
   if (!modelId.startsWith('@')) return null
   const inner = modelId.slice(1)
-  const declared = new Set(views.flatMap(declaredProviderIds))
-  for (let cut = inner.lastIndexOf(':'); cut > 0; cut = inner.lastIndexOf(':', cut - 1)) {
-    const provider = inner.slice(0, cut)
-    if (!provider.includes(':')) break
-    const model = inner.slice(cut + 1)
-    if (model && declared.has(provider.trim().toLowerCase().replaceAll(' ', '-'))) return [model, provider]
+  let cut = 0
+  for (const id of new Set(views.flatMap(declaredProviderIds))) {
+    if (id.length <= cut || !id.includes(':') || inner[id.length] !== ':' || id.length + 1 >= inner.length) continue
+    if (inner.slice(0, id.length).toLowerCase().replaceAll(' ', '-') === id) cut = id.length
   }
-  return null
+  return cut ? [inner.slice(cut + 1), inner.slice(0, cut)] : null
 }
 
 const DISABLED_WORDS = new Set(['false', '0', 'no', 'off'])
