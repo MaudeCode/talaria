@@ -123,8 +123,21 @@ describe('PluginWatch (TAL-3134)', () => {
 })
 
 describe('PluginWatch in the server runtime (TAL-3134)', () => {
+  it('a booted test server runs no plugin watch unless its test opts in, so a later profile home never recycles a shared sidecar (TAL-3278)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    onTestFinished(() => { vi.useRealTimers() })
+    const sidecar = new FakeSidecar()
+    const s = await bootTestServer({ sidecar })
+    onTestFinished(() => s.close())
+    // An earlier test in the same file made a profile home and left it.
+    mkdirSync(join(s.state, 'profiles', 'left-behind'), { recursive: true })
+    await vi.advanceTimersByTimeAsync(POLL + DEBOUNCE)
+    expect(sidecar.recycled).toEqual([])
+    expect(sidecar.status).toBe('ready')
+  })
+
   it('a stream, run, cron job or profile operation holds the restart back; a browser terminal does not', async () => {
-    const s = await bootTestServer({ sidecar: new FakeSidecar() })
+    const s = await bootTestServer({ sidecar: new FakeSidecar(), pluginWatch: true })
     onTestFinished(() => s.close())
     const watch = s.deps.pluginWatch!
     const runtime = s.deps.sessions.deps.runtime
@@ -147,7 +160,7 @@ describe('PluginWatch in the server runtime (TAL-3134)', () => {
 
   it("Web's own plugin update checks the plugins on disk at once", async () => {
     const sidecar = new FakeSidecar()
-    const s = await bootTestServer({ sidecar })
+    const s = await bootTestServer({ sidecar, pluginWatch: true })
     onTestFinished(() => s.close())
     sidecar.respond('plugins.update_all', () => ({ results: [], current: 0, restart_required: false }))
     const check = vi.spyOn(s.deps.pluginWatch!, 'check')
