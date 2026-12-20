@@ -28,7 +28,7 @@ import { TranscriptSkeleton } from './TranscriptSkeleton'
 import { Composer, turnRequest, type DraftHandover } from '../composer/Composer'
 import { promptCacheLabel, reasoningLevelLabel, speedTierLabel, type ChatSpeed, type ServiceTier } from '../composer/chips'
 import { currentLocale } from '../../i18n/runtime'
-import { composerStateId, useQueuedTurns, type QueuedTurn } from '../composer/queue'
+import { composerStateId, enqueue, useQueuedTurns, type QueuedTurn } from '../composer/queue'
 import { returnToComposer } from '../composer/composerReturn'
 import { ApprovalCards } from './ApprovalCard'
 import { ClarifyCard } from './ClarifyCard'
@@ -137,7 +137,7 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
   }), [sessionId, qc])
   const { sidePanelOpen } = useShellState()
   const [queued, setQueued] = useQueuedTurns(composerStateId(session))
-  const onQueue = (entry: QueuedTurn) => setQueued((q) => [...q, entry])
+  const onQueue = (entry: QueuedTurn) => setQueued((q) => enqueue(q, entry))
   const draining = useRef(false)
   const [failedQueued, setFailedQueued] = useState<string | null>(null)
   // Choices made on the unsaved chat (no session yet) apply when the session is created.

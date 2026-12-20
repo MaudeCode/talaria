@@ -8,6 +8,7 @@ import * as toast from '../toast/toast'
 import { keys } from '../../api/queryKeys'
 import { sessionFixture, testQueryClient } from '../../test/fixtures'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
+import { contractOutput } from '../../test/responses'
 import { dispatch, resetStreamStoreForTests } from '../../stream/store'
 import { resetConnectionsForTests } from '../../stream/connection'
 
@@ -297,6 +298,45 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: chip }))
   await screen.findByRole('menu')
   expect(!!screen.queryByRole('menuitemradio', { name: 'Standard' })).toBe(speedRows)
+  view.unmount()
+  qc.clear()
+})
+
+it.each([
+  ['the interrupt busy mode', { chat: 'interrupt-mode', interrupt: (text: string) => ({ value: text, keys: { altKey: true } }), queue: (text: string) => ({ value: text, keys: { ctrlKey: true } }) }],
+  ['/interrupt', { chat: 'interrupt-command', interrupt: (text: string) => ({ value: `/interrupt ${text}`, keys: {} }), queue: (text: string) => ({ value: `/queue ${text}`, keys: {} }) }],
+] as const)('%s sends its message next, after earlier interrupts and ahead of queued messages (TAL-3264)', async (_, send) => {
+  const session = sessionFixture({ session_id: send.chat, messages: [{ id: 1, role: 'user', content: 'Question' }] })
+  const qc = testQueryClient({ staleTime: Infinity })
+  vi.mocked(api.fetchSession).mockResolvedValue({ session })
+  qc.setQueryData(keys.sessions.detail(session.session_id), { session })
+  localStorage.setItem(`hermes-queue:${send.chat}`, JSON.stringify(['A', 'B'].map((text) => ({ id: text, text, attachments: [], request: { profile: 'default' } }))))
+  let cancelled!: () => void
+  vi.spyOn(api, 'cancelChat').mockReturnValue(new Promise((resolve) => { cancelled = () => resolve({ ok: true, cancelled: true }) }))
+  vi.spyOn(api, 'fetchStreamStatus').mockResolvedValue(contractOutput('chat.streamStatus', { active: false, stream_id: 'interrupted-run', blocking_stream_id: null }))
+  const startChat = vi.spyOn(api, 'startChat').mockReturnValue(new Promise(() => undefined))
+  vi.mocked(api.classifyCommand).mockImplementation((text) => {
+    const [, name, args = ''] = /^\/(interrupt|queue) (.*)$/.exec(text) ?? []
+    return Promise.resolve(contractOutput('commands.classify', name ? { kind: 'client', name, args } : { kind: 'text' }))
+  })
+  dispatch({ type: 'start', sessionId: session.session_id, streamId: 'interrupted-run', turnId: null, userMessageId: null, userText: 'Question', now: Date.now() })
+  const view = render(<QueryClientProvider client={qc}><ChatView sessionId={session.session_id} /></QueryClientProvider>)
+  await waitFor(() => expect(qc.isFetching()).toBe(0))
+  const box = screen.getByRole('textbox')
+  const queuedTexts = () => (JSON.parse(localStorage.getItem(`hermes-queue:${send.chat}`) ?? '[]') as { text: string }[]).map((q) => q.text)
+  const submit = async ({ value, keys: held }: { value: string; keys: object }, expected: string[]) => {
+    fireEvent.change(box, { target: { value } })
+    fireEvent.keyDown(box, { key: 'Enter', code: 'Enter', ...held })
+    await waitFor(() => expect(queuedTexts()).toEqual(expected))
+  }
+  await submit(send.interrupt('C'), ['C', 'A', 'B'])
+  await submit(send.interrupt('D'), ['C', 'D', 'A', 'B'])
+  await submit(send.queue('E'), ['C', 'D', 'A', 'B', 'E'])
+  expect(api.cancelChat).toHaveBeenCalledOnce()
+  cancelled()
+  act(() => dispatch({ type: 'event', sessionId: session.session_id, streamId: 'interrupted-run', event: { event: 'cancel', data: {} }, lastEventId: 'interrupted-run:1', now: Date.now() }))
+  await waitFor(() => expect(startChat).toHaveBeenCalledOnce())
+  expect(startChat.mock.calls[0]?.[0].message).toBe('C')
   view.unmount()
   qc.clear()
 })

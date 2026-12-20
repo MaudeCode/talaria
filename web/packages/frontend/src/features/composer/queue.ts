@@ -7,6 +7,13 @@ import type { Session } from '@maudecode/talaria-web-contracts'
 /** A message waiting for the live turn to settle. */
 export type QueuedTurn = z.infer<typeof QueuedTurnSchema>
 
+/** Add a message to the queue: an interrupt goes after the interrupts already at its head, anything else at the end (TAL-3264). */
+export function enqueue(queued: QueuedTurn[], entry: QueuedTurn): QueuedTurn[] {
+  if (!entry.interrupt) return [...queued, entry]
+  const at = queued.findIndex((q) => !q.interrupt)
+  return at < 0 ? [...queued, entry] : [...queued.slice(0, at), entry, ...queued.slice(at)]
+}
+
 const key = (sid: string) => `hermes-queue:${sid}`
 const read = (sid: string | null) => (sid ? readPersistedJson(key(sid), QueuedTurnsSchema) ?? [] : [])
 const listeners = new Map<string, Set<() => void>>()
