@@ -215,7 +215,12 @@ def _setup_state(profile: Any) -> str:
     if status.get("error"):
         return "unavailable"
     if profile.auth_type == "external_process":
-        return "ready" if status.get("configured") else "missing_cli"
+        if not status.get("configured"):
+            return "missing_cli"
+        # TAL-3211: a CLI that resolves but reports no verified sign-in needs its own login; an ``acp+tcp://`` endpoint
+        # has no local CLI login to verify.
+        endpoint = str(status.get("base_url") or "").startswith("acp+tcp://")
+        return "needs_setup" if status.get("auth_verified") is False and not endpoint else "ready"
     if profile.auth_type in ("oauth_external", "oauth_device_code"):
         # The Agent's ``configured`` only means registered here; a pooled token, live or refreshable on use, means signed in.
         return "ready" if status.get("logged_in") or status.get("needs_refresh") else "needs_setup"
@@ -415,10 +420,22 @@ def _requests_local_runtime(requested: str | None) -> bool:
         return False
 
 
+def _cli_login_refusal(exc: Exception) -> bool:
+    """TAL-3211: the Agent's refusal of a CLI provider whose CLI is missing or whose pooled logins are all signed out;
+    its message names the CLI's own install or sign-in step, so it is no missing API key."""
+    try:
+        from hermes_cli.auth_constants import CLI_LOGIN_REFUSAL_CODES, AuthError
+    except Exception:  # noqa: BLE001 - the failure being classified must surface, not this lookup's
+        return False
+    return isinstance(exc, AuthError) and exc.code in CLI_LOGIN_REFUSAL_CODES
+
+
 def runtime_failure(exc: Exception, requested: str | None, message: str | None = None) -> RpcError:
     """The typed error for a runtime that did not resolve. The local llama.cpp provider has no credential to add: it
-    fails because its server is off or still starting, and the Agent's message says which (TAL-798)."""
-    condition = "local_runtime_unavailable" if _requests_local_runtime(requested) else "credential_missing"
+    fails because its server is off or still starting, and the Agent's message says which (TAL-798). A CLI provider's
+    sign-in refusal is ``cli_login_required``."""
+    condition = ("local_runtime_unavailable" if _requests_local_runtime(requested)
+                 else "cli_login_required" if _cli_login_refusal(exc) else "credential_missing")
     return RpcError(message or str(exc), condition=condition, data={"error_type": type(exc).__name__})
 
 

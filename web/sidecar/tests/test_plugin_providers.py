@@ -182,6 +182,29 @@ def test_a_named_profiles_plugin_reads_the_same_whichever_profile_lists_first(tm
     assert seen[0] == seen[1], seen
 
 
+def _chat_runtime_sidecar(home: pathlib.Path, model: str) -> SidecarProcess:
+    """A sidecar whose ``test.chat_runtime`` runs the real chat/aux resolver for ``params.requested`` and *model*, without
+    constructing an Agent or spawning the plugin CLI."""
+    script = textwrap.dedent(f"""
+        from pathlib import Path
+        from talaria_sidecar import __main__ as main
+        from talaria_sidecar.home import scoped_home
+        from talaria_sidecar.methods.chat import _resolve_runtime
+        build = main.build_methods
+        def methods(runtime):
+            handlers = build(runtime)
+            def chat_runtime(ctx, params):
+                runtime.load()
+                with scoped_home(Path(params["profile_home"])):
+                    return _resolve_runtime(params["requested"], {model!r})
+            handlers["test.chat_runtime"] = chat_runtime
+            return handlers
+        main.build_methods = methods
+        raise SystemExit(main.main())
+    """)
+    return SidecarProcess(home, command=[AGENT_PYTHON, "-c", script])
+
+
 @requires_agent
 def test_runtime_resolution_refuses_another_profiles_plugin(tmp_path: pathlib.Path) -> None:
     home = tmp_path / "home" / ".hermes"
@@ -194,25 +217,7 @@ def test_runtime_resolution_refuses_another_profiles_plugin(tmp_path: pathlib.Pa
     cli.chmod(0o755)
     _plugin(other / "plugins", "fake-other", "fake-other-provider", name="fake-other", display="Fake Other",
             command=str(cli), models=("other-1",))
-    # Expose the actual chat/aux resolver without constructing an Agent or spawning the plugin CLI.
-    script = textwrap.dedent("""
-        from pathlib import Path
-        from talaria_sidecar import __main__ as main
-        from talaria_sidecar.home import scoped_home
-        from talaria_sidecar.methods.chat import _resolve_runtime
-        build = main.build_methods
-        def methods(runtime):
-            handlers = build(runtime)
-            def chat_runtime(ctx, params):
-                runtime.load()
-                with scoped_home(Path(params["profile_home"])):
-                    return _resolve_runtime(params["requested"], "other-1")
-            handlers["test.chat_runtime"] = chat_runtime
-            return handlers
-        main.build_methods = methods
-        raise SystemExit(main.main())
-    """)
-    sidecar = SidecarProcess(home, command=[AGENT_PYTHON, "-c", script])
+    sidecar = _chat_runtime_sidecar(home, "other-1")
     try:
         rows = sidecar.result("plugins.providers", {"profile_home": str(other)})["providers"]
         denied, _ = sidecar.call("test.chat_runtime", {"profile_home": str(home), "requested": "fake-other"})
@@ -366,6 +371,79 @@ def test_an_oauth_plugin_is_ready_only_once_the_agent_holds_a_sign_in(tmp_path: 
         assert setup()["fake-oauth"] == "needs_setup"
         (home / ".env").write_text("FAKE_KEY_API_KEY=synthetic-key\n")
         assert setup()["fake-key"] == "ready"
+    finally:
+        sidecar.close()
+
+
+# TAL-3211: a CLI profile that reads its own token store answers ``external_auth_evidence``; this one is signed in
+# while the home holds a ``signed-in`` marker. The endpoint row has no local CLI login, so its evidence never decides.
+CLI_LOGIN_PROFILES = textwrap.dedent(
+    """
+    from pathlib import Path
+    from hermes_constants import get_hermes_home
+    from providers import register_provider
+    from providers.base import ProviderProfile
+
+    class Profile(ProviderProfile):
+        def external_auth_evidence(self):
+            return (True, "marker") if (Path(get_hermes_home()) / "signed-in").exists() else (False, None)
+
+    register_provider(Profile(name="fake-cli", display_name="Fake CLI", auth_type="external_process", base_url="acp://fake-cli",
+                              process_command={command!r}, fallback_models=("cli-1",)))
+    register_provider(Profile(name="fake-endpoint", display_name="Fake Endpoint", auth_type="external_process",
+                              base_url="acp+tcp://127.0.0.1:9", fallback_models=("endpoint-1",)))
+    """
+)
+
+
+@requires_agent
+def test_an_external_process_plugin_is_ready_only_with_sign_in_evidence(tmp_path: pathlib.Path) -> None:
+    """A CLI that resolves but reports no verified sign-in needs setup; an ``acp+tcp://`` endpoint stays ready."""
+    home = tmp_path / "home" / ".hermes"
+    root = home / "plugins" / "fake-cli"
+    root.mkdir(parents=True)
+    cli = tmp_path / "fake-cli"
+    cli.write_text("#!/bin/sh\nexit 97\n")  # Listing must never run it.
+    cli.chmod(0o755)
+    (root / "plugin.yaml").write_text("name: fake-cli-provider\nkind: model-provider\nversion: 0.0.1\n")
+    (root / "__init__.py").write_text(CLI_LOGIN_PROFILES.format(command=str(cli)))
+    (home / "config.yaml").write_text("plugins:\n  isolation: in_process\n")
+    sidecar = SidecarProcess(home)
+    try:
+        def setup() -> dict:
+            result = sidecar.result("plugins.providers", {"profile_home": str(home)})
+            assert validate(result, load_schema("plugins.providers")) == []
+            return {row["name"]: row["setup"] for row in result["providers"]}
+
+        assert setup() == {"fake-cli": "needs_setup", "fake-endpoint": "ready"}
+        (home / "signed-in").touch()
+        assert setup() == {"fake-cli": "ready", "fake-endpoint": "ready"}
+    finally:
+        sidecar.close()
+
+
+@requires_agent
+def test_a_signed_out_cli_login_refuses_the_turn_with_the_agents_sign_in_sentence(tmp_path: pathlib.Path) -> None:
+    """Every pooled login of a CLI provider signed out: resolution refuses with ``cli_login_required`` and the Agent's
+    own sentence, while a provider with no credential at all stays ``credential_missing``."""
+    home = tmp_path / "home" / ".hermes"
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("plugins:\n  isolation: in_process\n")
+    cli = tmp_path / "fake-cli"
+    cli.write_text("#!/bin/sh\nexit 97\n")  # Resolution must never run it.
+    cli.chmod(0o755)
+    _plugin(home / "plugins", "fake-sub", "fake-sub-provider", name="fake-sub", display="Fake Subscription", command=str(cli), models=("sub-1",))
+    login = {"id": "synthetic", "label": "work", "auth_type": "api_key", "source": "manual", "priority": 0,
+             "access_token": "synthetic-login", "last_status": "dead"}
+    (home / "auth.json").write_text(json.dumps({"version": 1, "credential_pool": {"fake-sub": [login]}}))
+    sidecar = _chat_runtime_sidecar(home, "sub-1")
+    try:
+        refused, _ = sidecar.call("test.chat_runtime", {"profile_home": str(home), "requested": "fake-sub"})
+        error = refused.get("error", {})
+        assert error.get("data", {}).get("condition") == "cli_login_required", refused
+        assert "signed out" in error["message"] and "hermes auth list fake-sub" in error["message"], refused
+        missing, _ = sidecar.call("test.chat_runtime", {"profile_home": str(home), "requested": "anthropic"})
+        assert missing.get("error", {}).get("data", {}).get("condition") == "credential_missing", missing
     finally:
         sidecar.close()
 

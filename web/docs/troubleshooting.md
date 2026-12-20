@@ -336,6 +336,24 @@ failed`, or if a downloaded model is missing from the **Local** group after
 
 ---
 
+## "Sign-in required"
+
+**Symptom.** A chat on a CLI-backed provider (such as Claude Code or Codex CLI)
+ends with `Sign-in required`, and the details name the CLI's install or sign-in
+step. The provider's card says it is not set up yet.
+
+**Why.** The provider runs its own CLI, which has no API key in Hermes
+(`condition: cli_login_required`). Hermes Agent found the CLI missing, every
+login in its credential pool signed out, or no verified sign-in for the CLI.
+
+**Fix.** Run the step the details name, such as the CLI's own login command or
+`hermes auth list <provider>` then `hermes auth reset <provider>`, and refresh.
+
+**When it's a bug.** It is a bug if the CLI is signed in and its card still says
+it is not set up, or if a CLI-backed provider's refusal asks for an API key.
+
+---
+
 ## Installed PWA opens to a blank screen after an update
 
 **Symptom.** The installed PWA or home-screen app opens to a blank screen after a WebUI update, while the same URL often works again in a normal browser tab.

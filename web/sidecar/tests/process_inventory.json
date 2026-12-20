@@ -2155,6 +2155,20 @@
         "[oauth_device_code]"
       ]
     },
+    "tests/test_plugin_providers.py::test_an_external_process_plugin_is_ready_only_with_sign_in_evidence": {
+      "layer": "compatibility",
+      "reason": "TAL-3211: the real Agent's get_auth_status and a profile's external_auth_evidence decide when a CLI-backed plugin provider reads ready: needs_setup while its CLI resolves without verified sign-in evidence, and an acp+tcp endpoint stays ready. Synthetic CLI is never spawned.",
+      "cases": [
+        ""
+      ]
+    },
+    "tests/test_plugin_providers.py::test_a_signed_out_cli_login_refuses_the_turn_with_the_agents_sign_in_sentence": {
+      "layer": "compatibility",
+      "reason": "TAL-3211: only the real Agent's credential pool and runtime resolution raise the pool_signed_out AuthError for a CLI provider whose pooled logins are all signed out; the sidecar must map it to cli_login_required with the Agent's sentence while a provider with no credential stays credential_missing. Synthetic pool and CLI; nothing is spawned.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_plugin_providers.py::test_an_updated_plugin_is_attributed_through_its_current_native_generation": {
       "layer": "compatibility",
       "reason": "Supported-Agent API compatibility: the real Agent's native plugin reload imports each generation from a frozen copy; only its own registration ownership attributes the current generation, keeps a failed update's prior generation, and rejects stale profile objects. Synthetic plugin CLI is never spawned.",
