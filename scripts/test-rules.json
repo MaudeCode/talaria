@@ -385,6 +385,15 @@
       },
       "message": "test-audit leak: the Agent's launch-file paths follow pwd's account home, not HOME; run a launch-file proof under launch_file_env(...), which points pwd at the disposable home in every process (docs/testing.md)"
     },
+    "host-account-agent": {
+      "paths": [
+        "web/packages/"
+      ],
+      "patterns": [
+        "\\bhomedir\\(\\)\\s*,\\s*['\"`]\\.hermes"
+      ],
+      "message": "test-audit host: run a real Agent from the pinned release the suite provisions through pinnedAgent() (src/test/pinned-agent.ts) or an explicit TALARIA_WEB_AGENT_DIR, never the account's ~/.hermes install (docs/testing.md)"
+    },
     "ready-send": {
       "paths": [
         "app/TalariaTests/"

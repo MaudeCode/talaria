@@ -1,8 +1,7 @@
 import { StartupTiming } from '../startup-timing.js'
 import type { ChildProcess } from 'node:child_process'
 import { delimiter } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { EventEmitter, getEventListeners } from 'node:events'
 import { PassThrough, Writable } from 'node:stream'
@@ -12,6 +11,7 @@ import { redactText } from '../redact.js'
 import { launchSidecar } from './discover.js'
 import { FakeSidecar } from './fake.js'
 import { tempDir } from '../test/temp-dir.js'
+import { pinnedAgent } from '../test/pinned-agent.js'
 
 /** `spawnBoundary.next` replaces the next spawned child with an in-process fake; every other test spawns for real. */
 const spawnBoundary = vi.hoisted(() => ({ next: null as (() => ChildProcess) | null }))
@@ -25,10 +25,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, spawn }
 })
 
-const agentDir = process.env.TALARIA_WEB_AGENT_DIR ?? resolve(homedir(), '.hermes/hermes-agent')
-const python = process.env.TALARIA_WEB_PYTHON ?? resolve(agentDir, 'venv/bin/python')
-const sidecarDir = resolve(import.meta.dirname, '../../../../sidecar')
-const agentAvailable = existsSync(resolve(agentDir, 'run_agent.py')) && existsSync(python)
+const { agentDir, python, sidecarDir, available: agentAvailable } = pinnedAgent()
 
 const handshake = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json'), 'utf8')) as Record<string, { result: Record<string, unknown> }[]>)['runtime.handshake']![0]!.result
 

@@ -1,16 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { SidecarClient } from '../sidecar/client.js'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { tempDir } from '../test/temp-dir.js'
+import { pinnedAgent } from '../test/pinned-agent.js'
 
-const agentDir = process.env.TALARIA_WEB_AGENT_DIR ?? resolve(homedir(), '.hermes/hermes-agent')
-const python = process.env.TALARIA_WEB_PYTHON ?? [resolve(agentDir, 'venv/bin/python'), resolve(agentDir, '.venv/bin/python')].find((p) => existsSync(p)) ?? ''
-const sidecarDir = resolve(import.meta.dirname, '../../../../sidecar')
-const agentAvailable = existsSync(resolve(agentDir, 'run_agent.py')) && existsSync(python)
+const { agentDir, python, sidecarDir, available: agentAvailable } = pinnedAgent()
 // Agents before v0.21.6 have no `.env` lock for a concurrent write to wait on.
 const agentLocksEnv = agentAvailable && spawnSync(python, ['-c', 'import sys; sys.path.insert(0, sys.argv[1]); from hermes_cli import config; print(hasattr(config, "_env_write_lock"))', agentDir], { encoding: 'utf8' }).stdout.trim() === 'True'
 
