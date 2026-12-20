@@ -3,6 +3,7 @@
  * (issuer + subject recorded on its auth session); request fields, names and headers never name a person.
  */
 import { createHash } from 'node:crypto'
+import { userInfo } from 'node:os'
 import { truthy, type Env } from '../config.js'
 import type { SessionInfo } from './store.js'
 import { str } from '../util.js'
@@ -31,6 +32,20 @@ export function personIdentity(info: SessionInfo | null | undefined): { id: stri
   if (!issuer || !subject.trim()) return null
   const id = `oidc:${createHash('sha256').update(JSON.stringify([issuer, subject]), 'utf8').digest('hex')}`
   return { id, display_name: str(info?.username).trim() || subject }
+}
+
+/**
+ * TAL-3184: the name a login signs Kanban tasks and comments with, which becomes worker task context sent to model
+ * providers: the OIDC person's display name, else the login's username, else the host account, else `webui`. An
+ * email-shaped name keeps only its local part.
+ */
+export function signedName(info: SessionInfo | null | undefined): string {
+  const name = personIdentity(info)?.display_name || str(info?.username).trim() || hostAccount() || 'webui'
+  return name.split('@', 1)[0] || name
+}
+
+function hostAccount(): string {
+  try { return userInfo().username.trim() } catch { return '' }
 }
 
 /** A request's session authority while isolation is on; absent means isolation is off (or no request is in scope). */

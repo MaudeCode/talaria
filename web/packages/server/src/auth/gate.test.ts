@@ -1,3 +1,4 @@
+import { userInfo } from 'node:os'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bootTestServer, type TestServer } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
@@ -61,6 +62,7 @@ describe('owner-only routes (TAL-2201)', () => {
   let server: TestServer
   let open: TestServer
   const sidecar = new FakeSidecar()
+  const openSidecar = new FakeSidecar()
   const sessions: Record<'bound' | 'person' | 'owner', Record<string, string>> = { bound: {}, person: {}, owner: {} }
   const issuer = 'https://identity.invalid'
 
@@ -70,7 +72,7 @@ describe('owner-only routes (TAL-2201)', () => {
       TALARIA_WEB_OIDC_ISSUER: issuer, TALARIA_WEB_OIDC_CLIENT_ID: 'synthetic-client',
       TALARIA_WEB_OIDC_OWNER_CLAIM: 'groups', TALARIA_WEB_OIDC_OWNER_VALUES: 'admins',
     }, deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) } })
-    open = await bootTestServer({ sidecar: new FakeSidecar() })
+    open = await bootTestServer({ sidecar: openSidecar })
     const cookie = (value: string) => `${server.deps.auth.cookieName()}=${value}`
     sessions.bound = { cookie: cookie(server.deps.auth.createSession({ authType: 'trusted', username: 'scoped-user', boundProfile: 'default' })), 'X-Remote-User': 'scoped-user' }
     sessions.person = { cookie: cookie(server.deps.auth.createSession({ authType: 'oidc', username: 'alice', oidcBinding: { issuer, subject: 'alice' } })) }
@@ -115,6 +117,32 @@ describe('owner-only routes (TAL-2201)', () => {
     expect(sidecar.calls.slice(after).find(call => call.method === 'kanban.create_task')?.params)
       .toMatchObject({ task: { assignee: 'default' } })
     await response.text()
+  })
+
+  it('signs Kanban tasks and comments with the signed-in login, never a client-sent name (TAL-3184)', async () => {
+    const task = { id: 'task', title: 'Synthetic task', status: 'todo', priority: 0, claim_live: false, has_completion_evidence: false, agent_move_targets: null }
+    for (const fake of [sidecar, openSidecar]) {
+      fake.respond('kanban.create_task', () => ({ task, read_only: false }))
+      fake.respond('kanban.comment', () => ({ ok: true as const, comment_id: 1, read_only: false }))
+    }
+    const signed = async (target: TestServer, fake: FakeSidecar, headers: Record<string, string>) => {
+      const after = fake.calls.length
+      const write = (path: string, body: object) => target.get(path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((res) => res.text())
+      await write('/api/kanban/tasks', { title: 'Synthetic task', created_by: 'mallory' })
+      await write('/api/kanban/tasks/task/comments', { body: 'Synthetic comment', author: 'mallory' })
+      const calls = fake.calls.slice(after)
+      const created = calls.find((call) => call.method === 'kanban.create_task')?.params as { task: { created_by?: unknown } } | undefined
+      const comment = calls.find((call) => call.method === 'kanban.comment')?.params as { author?: unknown } | undefined
+      return [created?.task.created_by, comment?.author]
+    }
+    const cookie = (value: string) => ({ cookie: `${server.deps.auth.cookieName()}=${value}` })
+    const ada = cookie(server.deps.auth.createSession({ authType: 'oidc', username: 'ada@example.test', oidcBinding: { issuer, subject: 'ada' } }))
+    const named = cookie(server.deps.auth.createSession({ authType: 'password', username: 'grace' }))
+    // An email-shaped name signs with its local part; a login without a name, and a server without sign-in, sign as the host account.
+    expect(await signed(server, sidecar, ada)).toEqual(['ada', 'ada'])
+    expect(await signed(server, sidecar, named)).toEqual(['grace', 'grace'])
+    expect(await signed(server, sidecar, sessions.owner)).toEqual([userInfo().username, userInfo().username])
+    expect(await signed(open, openSidecar, {})).toEqual([userInfo().username, userInfo().username])
   })
 
   it('lists the terminal command for no client of a session without owner authority', async () => {
