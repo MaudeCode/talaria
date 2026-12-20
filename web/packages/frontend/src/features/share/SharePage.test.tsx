@@ -1,10 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
 import { configureClient, resetClientForTests } from '../../api/client'
 import { createMemoryAdapter } from '../../schemas/adapters/memory'
 import { m } from '../../paraglide/messages.js'
 import { SharePage } from './SharePage'
+import { preloadMarkdownRenderer } from '../chat/render/Markdown'
 import { testQueryClient } from '../../test/fixtures'
 
 const token = 'sample-share'
@@ -15,6 +16,8 @@ function renderShare() {
   render(<QueryClientProvider client={client}><SharePage token={token} /></QueryClientProvider>)
 }
 
+// A shared transcript waits for the lazily loaded renderer; load it here so no test's wait pays the cold import.
+beforeAll(() => preloadMarkdownRenderer())
 afterEach(resetClientForTests)
 
 it.each(['network', 'server-marked'])('retries a %s failure and shows the recovered transcript', async (failure) => {
