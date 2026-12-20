@@ -3,6 +3,7 @@ Synthetic platform, PATH and Agent resolver; nothing is launched."""
 
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -65,17 +66,39 @@ def test_agent_update_and_native_source_repair_answer_missing_git_on_a_stub_only
         agent_mutation._native_source_repair(mac / "agent")
 
 
-def test_native_source_repair_launches_the_git_its_receipt_names(mac: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    recorded = _git_at(mac / "recorded")
-    _git_at(mac / "real")
+def _torn_agent_resolver(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The repaired checkout's half-written Agent resolver after an interrupted source move: importable, then raising."""
+    resolver = directory / "torn" / "hermes_platform" / "resolver"
+    resolver.mkdir(parents=True)
+    (resolver.parent / "__init__.py").write_text("")
+    (resolver / "__init__.py").write_text("")
+    (resolver / "git.py").write_text("def is_usable_git_executable(\n")
+    for name in ("hermes_platform", "hermes_platform.resolver", "hermes_platform.resolver.git"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.syspath_prepend(str(directory / "torn"))
+
+
+@pytest.mark.parametrize("receipt_git", ["recorded", "stub", ""])
+def test_native_source_repair_and_its_receipt_name_one_usable_git(
+        mac: pathlib.Path, monkeypatch: pytest.MonkeyPatch, receipt_git: str) -> None:
+    """The repair launches the receipt's Git unless it is the stub, and records the Git it chose there, because the
+    Agent's recorded launch repair launches the receipt's ``git=`` (or the first Git on PATH) without checking it."""
+    recorded, real = _git_at(mac / "recorded"), _git_at(mac / "real")
+    named = {"recorded": recorded, "stub": git.APPLE_GIT, "": ""}[receipt_git]
+    expected = recorded if receipt_git == "recorded" else real
+    _torn_agent_resolver(mac, monkeypatch)
     monkeypatch.setenv("PATH", f"{mac / 'stub'}:{mac / 'real'}")
     launched = []
-    monkeypatch.setattr(subprocess, "run", lambda argv, **_: launched.append(argv[0]) or subprocess.CompletedProcess(argv, 0, "", ""))
-    _pull_receipt(mac / "agent", f"git={recorded}\n")
+    monkeypatch.setattr(subprocess, "run", lambda argv, **_: launched.append(argv[0]) or subprocess.CompletedProcess(argv, 0, "a" * 40, ""))
+    _pull_receipt(mac / "agent", f"git={named}\n" if named else "")
+    receipt = mac / "agent" / ".git" / "hermes-update-pull"
+    os.utime(receipt, ns=(0, 1_000_000_000))  # a stale receipt: the Agent hands a fresh one to a live updater
 
-    with pytest.raises(RuntimeError, match="no longer matches"):
+    with pytest.raises(RuntimeError, match="no complete native launch-repair procedure"):
         agent_mutation._native_source_repair(mac / "agent")
-    assert launched == [recorded]
+    assert set(launched) == {expected}
+    assert receipt.read_text().splitlines() == ["pid=1", f"pre={'a' * 40}", f"target={'b' * 40}", f"git={expected}"]
+    assert receipt.stat().st_mtime_ns == 1_000_000_000
 
 
 def test_a_usable_git_later_on_path_is_launched_instead_of_the_stub(mac: pathlib.Path) -> None:

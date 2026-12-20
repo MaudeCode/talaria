@@ -123,6 +123,19 @@ def _native_source_repair(root):
     head = subprocess.run([executable, '--no-replace-objects', '-C', str(root), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=15, check=True).stdout.strip()
     if head not in {fields['pre'], fields['target']} or not fields.get('pid', '').isdecimal():
         raise RuntimeError('Native source recovery no longer matches the recorded checkout identity; its receipt is retained.')
+    if executable != fields.get('git') and os.path.isabs(executable):
+        # The recorded launch repair below launches the receipt's git=, or else the first Git on PATH, unchecked: record
+        # the Git chosen here so it never launches the macOS Tools stub (TAL-3259). Atomic, so the receipt survives, and
+        # with its mtime, which the Agent reads to decide whether the updater that wrote it still owns the move.
+        fields['git'] = executable
+        written = marker.stat()
+        temporary = marker.with_name(f'{marker.name}.{uuid.uuid4().hex}.tmp')
+        with temporary.open('w', encoding='utf-8') as handle:
+            handle.write(''.join(f'{key}={value}\n' for key, value in fields.items() if key))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.utime(temporary, ns=(written.st_atime_ns, written.st_mtime_ns))
+        os.replace(temporary, marker)
     # Read the native launch-repair procedure from the immutable baseline, never the damaged tree.
     def constants(path, names):
         found = subprocess.run([executable, '--no-replace-objects', '-C', str(root), 'show', fields['pre'] + ':' + path],
