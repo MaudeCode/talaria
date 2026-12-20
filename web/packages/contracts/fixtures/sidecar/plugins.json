@@ -636,6 +636,18 @@
       }
     }
   ],
+  "plugins.off_peak_status": [
+    {
+      "params": {
+        "profile_home": "<home>",
+        "plugin": "offpeak-bekci"
+      },
+      "result": {
+        "state": "absent",
+        "status": null
+      }
+    }
+  ],
   "plugins.isolation": [
     {
       "params": {

@@ -53,6 +53,7 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("plugins.dashboard_asset", {"profile_home": "{home}", "name": "not-installed", "path": "dist/index.html"}),
     ("plugins.dashboard_request", {"profile_home": "{home}", "name": "not-installed", "path": "/", "method": "GET", "query": "", "headers": {}, "body": "", "authenticated": True, "websocket": False}),
     ("plugins.providers", {"profile_home": "{home}"}),
+    ("plugins.off_peak_status", {"profile_home": "{home}", "plugin": "offpeak-bekci"}),
     ("plugins.isolation", {"base_home": "{home}"}),
     # profiles
     ("profiles.list", {"base_home": "{home}"}),

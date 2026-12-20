@@ -384,6 +384,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         "nous-account": "providers nous_account field rendered by Web; App's provider models do not decode nous_account",
         "outbound-drafts": "Web-only outbound draft cards; no App model",
         "plan-allowance": "server-internal Nous plan allowance projection (plan-allowance.test.ts); no App model",
+        "provider-off-peak": "App has no off-peak model yet; its display is TAL-1358",
         "prompt-queues": "Web-only prompt queue (automation) view; no App model",
         "publisher-server-notice": "Web-to-Relay publish body; the App never decodes it",
         "publisher-session-started": "Web-to-Relay publish body; the App never decodes it",
