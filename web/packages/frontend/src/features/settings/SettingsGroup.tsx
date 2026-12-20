@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronRight } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import type { SettingsSection } from '../../schemas/url'
 import { BackButton } from '../../ui/Button'
+import { cn } from '../../ui/cn'
 import { FieldRow, HelpTip, RowIcon, type RowIconSource } from '../../ui/Field'
 import { Figure, SectionHeader, StatLabel, type FigureTone } from '../../ui/List'
 import { Monogram } from '../../ui/Monogram'
@@ -68,16 +69,17 @@ declare module '@tanstack/react-router' {
 /**
  * TAL-2081: a row that is itself the control: an external page in a new tab (`href`, ending in §12's Open symbol), a dialog
  * (`onClick`, a chevron), or a Settings sub-page (`link`, a chevron; TAL-2138). `detail` (TAL-2136) is muted text before the symbol, such as the value the page holds.
- * `id`: the control id of a dialog row that changes a setting, which `settingsIndex.ts` lists (TAL-3243).
+ * `id`: the control id of a dialog row that changes a setting, which `settingsIndex.ts` lists (TAL-3243); `disabled` for an
+ * owner-only one in another session (§12).
  */
-export function SettingLink({ id, label, icon: Icon, detail, ...target }: { id?: string; label: string; icon?: RowIconSource; detail?: string } & ({ href: string } | { onClick: () => void } | { link: LinkProps })) {
+export function SettingLink({ id, label, icon: Icon, detail, ...target }: { id?: string; label: string; icon?: RowIconSource; detail?: string } & ({ href: string } | { onClick: () => void; disabled?: boolean } | { link: LinkProps })) {
   const className = 'flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left text-sm text-text transition-colors hover:text-accent-text focus-visible:outline-2 focus-visible:outline-accent'
   const icon = { size: 14, 'aria-hidden': true, className: 'shrink-0 text-muted' } as const
   const text = Icon ? <span className="flex min-w-0 items-center gap-2.5"><RowIcon icon={Icon} />{label}</span> : label
   const end = (symbol: ReactNode) => detail ? <span className="flex min-w-0 items-center gap-3"><span className="truncate text-xs text-muted">{detail}</span>{symbol}</span> : symbol
   if ('href' in target) return <a className={className} href={target.href} target="_blank" rel="noopener noreferrer">{text}{end(<ArrowUpRight {...icon} />)}</a>
   if ('link' in target) return <Link {...target.link} state={{ settingsParent: true }} className={className}>{text}{end(<ChevronRight {...icon} />)}</Link>
-  return <button type="button" id={id} data-setting-link={id ? '' : undefined} className={className} onClick={target.onClick}>{text}{end(<ChevronRight {...icon} />)}</button>
+  return <button type="button" id={id} data-setting-link={id ? '' : undefined} className={cn(className, 'disabled:pointer-events-none disabled:opacity-50')} disabled={target.disabled} onClick={target.onClick}>{text}{end(<ChevronRight {...icon} />)}</button>
 }
 
 /**

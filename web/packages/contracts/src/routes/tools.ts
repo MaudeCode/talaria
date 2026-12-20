@@ -254,7 +254,7 @@ export const toolsContract = {
   /** TAL-3243: the image and video generation model of the active profile. */
   mediaModels: {
     list: oc.route({ method: 'GET', path: '/api/media-models', tags, summary: 'TAL-3243: the active image and video generation providers\' models (name, price, clip lengths, end frame, camera and reference support) and the one each generates with. `q` and `takes` narrow each kind\'s `models`. A kind is null when the profile has no active provider for it.' }).input(MediaModelsQuerySchema).output(MediaModelsSchema),
-    set: oc.route({ method: 'POST', path: '/api/media-models', tags, summary: 'TAL-3243: generate `kind` with `model` (`image_gen.model` / `video_gen.model` in the active profile\'s config). 400 for a model the provider does not list; 409 (`media_provider_unavailable`) when no provider of that kind is active.' })
+    set: oc.route({ method: 'POST', path: '/api/media-models', tags, summary: 'TAL-3243: Owner only. Generate `kind` with `model` (`image_gen.model` / `video_gen.model` in the active profile\'s config). 400 for a model the provider does not list; 409 (`media_provider_unavailable`) when no provider of that kind is active.' })
       .input(MediaModelSetSchema).output(MediaModelsSchema),
   },
   transcribeWarm: oc.route({ method: 'POST', path: '/api/transcribe/warm', tags, summary: 'Start loading the profile\'s speech-to-text engine in the background and answer at once (TAL-916). Send when a recording starts and the capability has warm_supported.' }).output(z.object({ ok: z.literal(true) })),

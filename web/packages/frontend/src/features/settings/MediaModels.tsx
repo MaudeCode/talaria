@@ -8,6 +8,7 @@ import { keys } from '../../api/queryKeys'
 import { useDebounced } from '../../lib/useDebounced'
 import { FilterChips, FilterMenu, FilterRadioItem, FilterSearch } from '../../shell/FilterMenu'
 import { mediaModelRowId } from './settingsIndex'
+import { useBootstrap } from '../../app/bootstrap'
 import { Dialog } from '../../ui/Dialog'
 import { MenuGroupLabel, MenuRadioGroup, RowContextMenu } from '../../ui/Menu'
 import { EmptyState, ErrorState, LoadingState } from '../../ui/States'
@@ -90,6 +91,8 @@ export function MediaModelsGroup() {
   const query = useQuery({ queryKey: keys.mediaModels, queryFn: () => fetchMediaModels() })
   const effects = useResourceEffects()
   const [picking, setPicking] = useState<MediaKind | null>(null)
+  // Owner only (`OPERATOR_ONLY_WRITES`): another session sees the model it cannot change.
+  const canManage = useBootstrap().auth.can_manage_server
   const mutation = useResourceMutation({
     resource: (input: Choice) => resource(input.kind),
     effect: (input: Choice) => ({ fields: { selected: input.model, selected_label: input.label } }),
@@ -108,7 +111,7 @@ export function MediaModelsGroup() {
         const group = view[kind] && withEffect(view[kind], effects[resource(kind)])
         if (!group) return <SettingAction key={kind} label={label()} icon={icon} detail={m.media_models_no_provider()} />
         return <div key={kind} data-media-kind={kind}>
-          <SettingLink id={mediaModelRowId(kind)} label={label()} icon={icon} detail={group.selected_label ? `${group.selected_label} · ${group.provider}` : group.provider} onClick={() => setPicking(kind)} />
+          <SettingLink id={mediaModelRowId(kind)} label={label()} icon={icon} detail={group.selected_label ? `${group.selected_label} · ${group.provider}` : group.provider} onClick={() => setPicking(kind)} disabled={!canManage} />
           <MediaModelPicker open={picking === kind} onOpenChange={(open) => setPicking(open ? kind : null)} kind={kind} title={choose()} group={group} onChoose={(model) => { setPicking(null); if (model.id !== group.selected) mutation.mutate({ kind, model: model.id, label: model.label }) }} />
         </div>
       })}

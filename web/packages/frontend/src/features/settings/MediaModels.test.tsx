@@ -8,6 +8,8 @@ import { deferred, testQueryClient } from '../../test/fixtures'
 import { contractOutput } from '../../test/responses'
 
 vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchMediaModels: vi.fn(), setMediaModel: vi.fn() }))
+const auth = vi.hoisted(() => ({ can_manage_server: true }))
+vi.mock('../../app/bootstrap', () => ({ useBootstrap: () => ({ auth }) }))
 vi.mock('../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { showErrorToast } from '../toast/errorToast'
@@ -28,7 +30,7 @@ async function openVideoPicker() {
   return screen.findByRole('dialog', { name: 'Choose a video model' })
 }
 
-afterEach(() => { cleanup(); vi.mocked(showErrorToast).mockReset(); vi.mocked(api.setMediaModel).mockReset() })
+afterEach(() => { cleanup(); vi.mocked(showErrorToast).mockReset(); vi.mocked(api.setMediaModel).mockReset(); auth.can_manage_server = true })
 
 describe('Generation models (TAL-3243)', () => {
   it('shows each kind\'s model and provider, and lists every model with its price, lengths and what it takes', async () => {
@@ -62,6 +64,13 @@ describe('Generation models (TAL-3243)', () => {
     renderGroup(view('none'))
     expect(await screen.findByText('No image or video generation provider is set up.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /model/ })).toBeNull()
+  })
+
+  it('shows each model read-only to anyone but the server owner', async () => {
+    auth.can_manage_server = false
+    renderGroup(view('fal'))
+    for (const name of ['Image model', 'Video model']) expect(await row(name)).toBeDisabled()
+    expect(await row('Video model')).toHaveTextContent('Kling 4.5 Preview · FAL')
   })
 
   it('asks the server for the models that match a search', async () => {

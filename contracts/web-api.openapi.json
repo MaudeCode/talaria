@@ -174357,7 +174357,7 @@
       },
       "post": {
         "operationId": "mediaModels.set",
-        "summary": "TAL-3243: generate `kind` with `model` (`image_gen.model` / `video_gen.model` in the active profile's config). 400 for a model the provider does not list; 409 (`media_provider_unavailable`) when no provider of that kind is active.",
+        "summary": "TAL-3243: Owner only. Generate `kind` with `model` (`image_gen.model` / `video_gen.model` in the active profile's config). 400 for a model the provider does not list; 409 (`media_provider_unavailable`) when no provider of that kind is active.",
         "tags": [
           "tools"
         ],
