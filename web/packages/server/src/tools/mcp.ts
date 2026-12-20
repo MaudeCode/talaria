@@ -28,6 +28,9 @@ function endpointOf(cfg: Dict): string {
   return JSON.stringify(['url', origin === 'null' ? url : origin])
 }
 
+/** TAL-2731: an opaque digest of where a server's calls go, so an opt-in lands only on the endpoint its view showed. */
+const endpointRevision = (cfg: Dict) => createHash('sha256').update(endpointOf(cfg)).digest('hex')
+
 /** TAL-2207: listings redact tokens in a URL or argv element. */
 const redacted = (value: unknown): unknown => typeof value === 'string' ? redactString(value) : value
 /** The masks `redactString` writes: `***`, a `[REDACTED …]` label, or a token cut to its ends (`sk-abc...wxyz`). */
@@ -135,7 +138,7 @@ export function parallelCallsView(cfg: unknown, summary: Dict): McpParallelCalls
   const reasons: [SerialReason, boolean][] = [['stdio', !http], ['sse', http && c.transport === 'sse'], ['sampling', callbackOn(c.sampling)], ['elicitation', callbackOn(c.elicitation)]]
   const serial_reasons = reasons.filter(([, applies]) => applies).map(([reason]) => reason)
   return { enabled, state: !enabled ? 'off' : serial_reasons.length ? 'serial' : 'parallel', serial_reasons,
-    can_edit: summary.can_toggle === true && (http || enabled), show_panel: http || enabled }
+    can_edit: summary.can_toggle === true && (http || enabled), show_panel: http || enabled, endpoint_revision: endpointRevision(c) }
 }
 
 function readOnlyRow(row: Dict): Dict {
@@ -473,11 +476,12 @@ export class McpService {
 
   /**
    * TAL-1510, TAL-2731: one boolean opt-in, the body's only field, sets its native `key`; opting out removes it (the
-   * native default). Nothing else changes. `admit` refuses an opt-in the server cannot take.
+   * native default). Nothing else changes. `admit` refuses an opt-in the server cannot take; `extra` names the other
+   * body fields it reads.
    */
-  private async updateOptIn(profileHome: string, name: string, body: Dict, field: string, key: string, admit: (servers: Dict, server: Dict) => Promise<void> | void): Promise<{ ok: true; server: Dict }> {
+  private async updateOptIn(profileHome: string, name: string, body: Dict, field: string, key: string, admit: (servers: Dict, server: Dict) => Promise<void> | void, extra: string[] = []): Promise<{ ok: true; server: Dict }> {
     const on = body[field]
-    if (typeof on !== 'boolean' || Object.keys(body).length !== 1) throw new HttpFailure(400, `${field} must be the only field and a boolean`)
+    if (typeof on !== 'boolean' || Object.keys(body).some((k) => k !== field && !extra.includes(k))) throw new HttpFailure(400, `${field} must be the only field and a boolean`)
     await this.deps.config.update(profileHome, async (c) => {
       const servers = dict(c.mcp_servers)
       if (!(name in servers)) throw new HttpFailure(404, `MCP server '${name}' not found`)
@@ -512,7 +516,8 @@ export class McpService {
     })
     if ('parallel_calls' in body) return this.updateOptIn(profileHome, name, body, 'parallel_calls', 'supports_parallel_tool_calls', (_servers, server) => {
       if (!('url' in server)) throw new HttpFailure(409, 'Only a Streamable HTTP server runs tool calls in parallel')
-    })
+      if (body.endpoint_revision !== endpointRevision(server)) throw new HttpFailure(409, 'MCP server endpoint changed; refresh before turning on parallel calls')
+    }, ['endpoint_revision'])
     if ('tools' in body && !body.url && !body.command) return this.updateToolFilter(profileHome, name, body)
     let summary: Dict = {}
     await this.deps.config.update(profileHome, (c) => {

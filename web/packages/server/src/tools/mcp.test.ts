@@ -473,7 +473,7 @@ describe('MCP view round trips (TAL-1734)', () => {
     const policy = (name: string) => ({ ...policyFields, name, revision: revision(name), provenance: 'declared_estimate', reload_required: true, runtime_state: 'unknown' })
     const noEvents = { supported: true, enabled: false, can_edit: true, state: 'off', detail: '', utilities: 0, counts: [], show_state: false, show_panel: true }
     const shared = { timeout: 120, connect_timeout: 60, enabled: true, can_toggle: true, health_detail: '', health_checked_at: null, health_pending: false, events: noEvents }
-    const serial = (reasons: string[], http: boolean) => ({ enabled: false, state: 'off', serial_reasons: reasons, can_edit: http, show_panel: http })
+    const serial = (reasons: string[], http: boolean) => ({ enabled: false, state: 'off', serial_reasons: reasons, can_edit: http, show_panel: http, endpoint_revision: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown })
     expect(await service(sidecar, config).servers('/profiles/a')).toEqual({
       servers: [
         { ...shared, name: 'one', transport: 'stdio', command: 'one-mcp', args: [], active: true, status: 'active', tool_count: 2, health: 'healthy', cost_policy: policy('one'), parallel_calls: serial(['stdio', 'sampling', 'elicitation'], false) },
@@ -614,6 +614,9 @@ describe('MCP parallel tool calls opt-in (TAL-2731)', () => {
   interface Case { name: string; config: Dict; expected: Dict }
   const fixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/mcp-parallel-calls.json'), 'utf8')) as { cases: Case[] }
   const noSidecar = sidecarFor({ '/profiles/a': { runtime: [], data: null }, '/profiles/b': { runtime: [], data: null } })
+  /** The endpoint fingerprint the Settings view shows for server `name`, which an opt-in echoes. */
+  const revisionOf = async (service: McpService, name = 'parallel') =>
+    ((((await service.servers('/profiles/a')).servers as Dict[]).find((s) => s.name === name)!.parallel_calls) as { endpoint_revision: string }).endpoint_revision
 
   it.each(fixture.cases)('derives $name from config.yaml', async ({ config, expected }) => {
     const service = new McpService({ config: memoryConfig({ mcp_servers: { parallel: config } }), sidecar: () => noSidecar })
@@ -632,7 +635,7 @@ describe('MCP parallel tool calls opt-in (TAL-2731)', () => {
     const homes: Record<string, AgentConfig> = { '/profiles/a': memoryConfig(a), '/profiles/b': memoryConfig(b) }
     const config = { read: (home: string) => homes[home]!.read(home), update: (home: string, fn: (c: Dict) => unknown) => homes[home]!.update(home, fn) } as unknown as AgentConfig
     const service = new McpService({ config, sidecar: () => noSidecar })
-    const on = await service.update('/profiles/a', 'parallel', { parallel_calls: true })
+    const on = await service.update('/profiles/a', 'parallel', { parallel_calls: true, endpoint_revision: await revisionOf(service) })
     expect(a.mcp_servers).toEqual({ parallel: { ...retained, supports_parallel_tool_calls: true }, local: { command: 'local-mcp' } })
     expect(b.mcp_servers).toEqual({ parallel: retained })
     expect(on.server.parallel_calls).toMatchObject({ enabled: true, state: 'parallel', serial_reasons: [] })
@@ -648,6 +651,17 @@ describe('MCP parallel tool calls opt-in (TAL-2731)', () => {
     ;(a.mcp_servers as Dict).local = { command: 'local-mcp', supports_parallel_tool_calls: true }
     await service.update('/profiles/a', 'local', { parallel_calls: false })
     expect((a.mcp_servers as Dict).local).toEqual({ command: 'local-mcp' })
+  })
+
+  it('turns on only for the endpoint the owner saw and refuses a view of a replaced one', async () => {
+    const cfg: Dict = { mcp_servers: { parallel: { url: 'https://first.invalid/mcp' } } }
+    const service = new McpService({ config: memoryConfig(cfg), sidecar: () => noSidecar })
+    const seen = await revisionOf(service)
+    await service.update('/profiles/a', 'parallel', { url: 'https://second.invalid/mcp' })
+    for (const body of [{ parallel_calls: true, endpoint_revision: seen }, { parallel_calls: true }]) await expect(service.update('/profiles/a', 'parallel', body)).rejects.toMatchObject({ status: 409 })
+    expect(cfg.mcp_servers).toEqual({ parallel: { url: 'https://second.invalid/mcp' } })
+    await service.update('/profiles/a', 'parallel', { parallel_calls: true, endpoint_revision: await revisionOf(service) })
+    expect(cfg.mcp_servers).toEqual({ parallel: { url: 'https://second.invalid/mcp', supports_parallel_tool_calls: true } })
   })
 
   it('drops the opt-in when an edit points the server at another endpoint, and keeps it within the endpoint', async () => {

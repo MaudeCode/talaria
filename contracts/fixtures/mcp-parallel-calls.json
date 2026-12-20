@@ -17,7 +17,8 @@
         "state": "off",
         "serial_reasons": [],
         "can_edit": true,
-        "show_panel": true
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
       }
     },
     {
@@ -37,7 +38,8 @@
         "state": "parallel",
         "serial_reasons": [],
         "can_edit": true,
-        "show_panel": true
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
       }
     },
     {
@@ -54,7 +56,8 @@
           "elicitation"
         ],
         "can_edit": true,
-        "show_panel": true
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
       }
     },
     {
@@ -76,7 +79,8 @@
           "sampling"
         ],
         "can_edit": true,
-        "show_panel": true
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
       }
     },
     {
@@ -98,7 +102,8 @@
           "elicitation"
         ],
         "can_edit": true,
-        "show_panel": true
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
       }
     },
     {
@@ -121,7 +126,8 @@
           "sse"
         ],
         "can_edit": true,
-        "show_panel": true
+        "show_panel": true,
+        "endpoint_revision": "9ef4af0940b69efe5ae7b4b30d1a74ac99aea6e5ba58fa9fd1585aa579617d3f"
       }
     },
     {
@@ -142,7 +148,8 @@
           "stdio"
         ],
         "can_edit": false,
-        "show_panel": false
+        "show_panel": false,
+        "endpoint_revision": "ec90fbf4272efa5be599f93c60f948f05cf59cba7740cf2e8cfa8e4e6425dedb"
       }
     },
     {
@@ -164,7 +171,8 @@
           "stdio"
         ],
         "can_edit": true,
-        "show_panel": true
+        "show_panel": true,
+        "endpoint_revision": "ec90fbf4272efa5be599f93c60f948f05cf59cba7740cf2e8cfa8e4e6425dedb"
       }
     }
   ]

@@ -160477,6 +160477,9 @@
                               },
                               "show_panel": {
                                 "type": "boolean"
+                              },
+                              "endpoint_revision": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -160484,7 +160487,8 @@
                               "state",
                               "serial_reasons",
                               "can_edit",
-                              "show_panel"
+                              "show_panel",
+                              "endpoint_revision"
                             ]
                           },
                           "tool_filter": {
@@ -160891,6 +160895,9 @@
                   "parallel_calls": {
                     "type": "boolean"
                   },
+                  "endpoint_revision": {
+                    "type": "string"
+                  },
                   "tools": {
                     "anyOf": [
                       {
@@ -161289,6 +161296,9 @@
                             },
                             "show_panel": {
                               "type": "boolean"
+                            },
+                            "endpoint_revision": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -161296,7 +161306,8 @@
                             "state",
                             "serial_reasons",
                             "can_edit",
-                            "show_panel"
+                            "show_panel",
+                            "endpoint_revision"
                           ]
                         },
                         "tool_filter": {

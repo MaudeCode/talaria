@@ -189,7 +189,7 @@ describe('McpSection', () => {
       expect(toggle).not.toBeChecked()
       await userEvent.click(toggle)
       expect(toggle).toBeChecked()
-      expect(api.saveMcpParallelCalls).toHaveBeenLastCalledWith('remote', true)
+      expect(api.saveMcpParallelCalls).toHaveBeenLastCalledWith('remote', true, remote.endpoint_revision)
       settle.reject(new Error('refused'))
       await waitFor(() => expect(toggle).not.toBeChecked())
       expect(showToast).toHaveBeenLastCalledWith("Couldn't change parallel tool calls.", 5000, 'error')

@@ -57,6 +57,7 @@ const PARALLEL_STATE: Record<Exclude<McpParallelCalls['state'], 'off'>, { label:
 const SERIAL_REASONS: Record<McpParallelCalls['serial_reasons'][number], () => string> = {
   stdio: m.mcp_parallel_reason_stdio, sse: m.mcp_parallel_reason_sse, sampling: m.mcp_parallel_reason_sampling, elicitation: m.mcp_parallel_reason_elicitation,
 }
+interface ParallelChange { name: string; parallel_calls: boolean; endpoint_revision: string }
 const serialReasons = (parallel: McpParallelCalls) => parallel.serial_reasons.map((reason) => SERIAL_REASONS[reason]()).join(' · ')
 
 function StatusBadge({ status }: { status: string | undefined }) {
@@ -79,10 +80,10 @@ export function McpSection() {
     onError: () => showToast(m.mcp_events_save_failed(), 5000, 'error'),
   })
   const saveParallel = useResourceMutation({
-    resource: ({ name }: { name: string; parallel_calls: boolean }) => `mcp-parallel:${name}`,
+    resource: ({ name }: ParallelChange) => `mcp-parallel:${name}`,
     effect: ({ parallel_calls }) => ({ value: parallel_calls }),
     queryKey: keys.mcp.all,
-    mutationFn: ({ name, parallel_calls }: { name: string; parallel_calls: boolean }) => api.saveMcpParallelCalls(name, parallel_calls),
+    mutationFn: ({ name, parallel_calls, endpoint_revision }: ParallelChange) => api.saveMcpParallelCalls(name, parallel_calls, endpoint_revision),
     onError: () => showToast(m.mcp_parallel_save_failed(), 5000, 'error'),
   })
   const toggle = useResourceMutation({
@@ -132,7 +133,7 @@ const McpServerRow = memo(function McpServerRow({ server: s, effect, eventsEffec
   toggleSupported: boolean
   onToggle: (value: { name: string; enabled: boolean }) => void
   onEvents: (value: { name: string; events: boolean }) => void
-  onParallel: (value: { name: string; parallel_calls: boolean }) => void
+  onParallel: (value: ParallelChange) => void
 }) {
   const health = HEALTH[s.health ?? '']
   const events = s.events
@@ -163,7 +164,7 @@ const McpServerRow = memo(function McpServerRow({ server: s, effect, eventsEffec
       {events?.show_panel && <McpEventsPanel name={s.name} events={events} effect={eventsEffect} onChange={onEvents} />}
       {parallel?.show_panel && (
         <McpOptInPanel title={m.mcp_parallel_title()} label={m.mcp_parallel_switch()} help={m.mcp_parallel_help()} switchLabel={m.mcp_parallel_switch_label({ name: s.name })}
-          checked={parallel.enabled} canEdit={parallel.can_edit} effect={parallelEffect} onChange={(on) => onParallel({ name: s.name, parallel_calls: on })}>
+          checked={parallel.enabled} canEdit={parallel.can_edit} effect={parallelEffect} onChange={(on) => onParallel({ name: s.name, parallel_calls: on, endpoint_revision: parallel.endpoint_revision })}>
           {parallel.serial_reasons.length > 0 && <p className="text-xs text-muted">{m.mcp_parallel_serial_reasons({ reasons: serialReasons(parallel) })}</p>}
         </McpOptInPanel>
       )}

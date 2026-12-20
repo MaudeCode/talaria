@@ -15,6 +15,8 @@ export const McpParallelSerialReasonSchema = z.enum(['stdio', 'sse', 'sampling',
  * - `serial_reasons`: the config that keeps or would keep calls serial, whether or not the server opted in.
  * - `can_edit`: PUT `{parallel_calls}` may change the opt-in (an HTTP config.yaml server, or an opted-in one to turn off).
  * - `show_panel`: the row offers the parallel-calls disclosure (an HTTP server, or one already opted in).
+ * - `endpoint_revision`: an opaque digest of the endpoint this view describes. PUT `{parallel_calls: true}` echoes it and
+ *   is refused (409) once the server points elsewhere, so an opt-in never lands on an endpoint the owner did not see.
  */
 export const McpParallelCallsSchema = z.object({
   enabled: z.boolean(),
@@ -22,4 +24,5 @@ export const McpParallelCallsSchema = z.object({
   serial_reasons: z.array(McpParallelSerialReasonSchema),
   can_edit: z.boolean(),
   show_panel: z.boolean(),
+  endpoint_revision: z.string(),
 })
