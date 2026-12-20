@@ -1794,6 +1794,8 @@
 	"skill_enabled": "Đã bật",
 	"skill_file_load_failed": "Không thể tải file: ",
 	"skill_load_failed": "Không thể tải kỹ năng: ",
+	"skill_managed": "Được quản lý",
+	"skill_managed_hint": "Từ các ứng dụng đã kết nối của bạn",
 	"skill_metadata": "Metadata",
 	"skill_name": "Tên",
 	"skill_name_required": "Tên kỹ năng là bắt buộc",

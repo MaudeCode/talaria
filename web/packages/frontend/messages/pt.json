@@ -1706,6 +1706,8 @@
 	"skill_enabled": "Habilitado",
 	"skill_file_load_failed": "Não foi possível carregar arquivo: ",
 	"skill_load_failed": "Não foi possível carregar skill: ",
+	"skill_managed": "Gerenciado",
+	"skill_managed_hint": "Dos seus apps conectados",
 	"skill_metadata": "Metadados",
 	"skill_name": "Nome",
 	"skill_rename_not_supported": "Renomear skill não suportado. Crie nova e exclua antiga.",

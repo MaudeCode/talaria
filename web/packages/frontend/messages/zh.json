@@ -1771,6 +1771,8 @@
 	"skill_enabled": "已启用",
 	"skill_file_load_failed": "加载文件失败：",
 	"skill_load_failed": "加载技能失败：",
+	"skill_managed": "托管",
+	"skill_managed_hint": "来自你已连接的应用",
 	"skill_metadata": "元数据",
 	"skill_name": "名称",
 	"skill_name_required": "技能名称不能为空",

@@ -112,6 +112,13 @@ export class SkillsService {
   /** `?file=` mode: one linked file inside the skill directory; a binary file carries only its size. */
   async linkedFile(profileHome: string, name: string, file: string): Promise<{ content: string; path: string } | { path: string; size: number; binary: true }> {
     if (/[*?[\]]/.test(name)) throw new HttpFailure(400, 'Invalid skill name')
+    // TAL-3253: like the Agent's `skill_view`, a managed `gateway:` guide answers before a local skill of that name,
+    // and its refusal stands; only a name the gateway does not manage falls through to the local lookup.
+    if (isGatewayGuide(name)) {
+      const managed = await this.sidecar().call('skills.view', { profile_home: profileHome, name, file_path: file })
+      if (managed.success) return { content: managed.content, path: file }
+      if (managed.managed) throw new HttpFailure(404, managed.error)
+    }
     const found = await this.sidecar().call('skills.find', { profile_home: profileHome, name })
     if (!found.found || !found.skill_dir) throw new HttpFailure(404, 'Skill not found')
     const skillDir = resolvePathLikePython(found.skill_dir)
@@ -182,6 +189,7 @@ export class SkillsService {
   }
 
   async toggle(profileHome: string, name: string, enabled: boolean): Promise<{ ok: true; name: string; enabled: boolean }> {
+    if (isGatewayGuide(name)) throw new HttpFailure(400, `'${name}' is a guide from your connected apps; it cannot be turned off here`)
     const found = await this.sidecar().call('skills.find', { profile_home: profileHome, name })
     if (!found.found) throw new HttpFailure(404, `Skill '${name}' not found`)
     name = found.load_name ?? name
@@ -222,6 +230,11 @@ export class SkillsService {
       case 'failed': throw new HttpFailure(409, 'skills/.usage.json could not be written')
     }
   }
+}
+
+/** The connector gateway's managed guides (`gateway:<slug>`, `source: 'gateway'` on a skills row). */
+function isGatewayGuide(name: string): boolean {
+  return name.startsWith('gateway:')
 }
 
 function localSkillName(raw: string): string {

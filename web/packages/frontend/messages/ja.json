@@ -1796,6 +1796,8 @@
 	"skill_enabled": "有効",
 	"skill_file_load_failed": "ファイルを読み込めませんでした: ",
 	"skill_load_failed": "スキルを読み込めませんでした: ",
+	"skill_managed": "管理対象",
+	"skill_managed_hint": "接続済みアプリから提供",
 	"skill_metadata": "メタデータ",
 	"skill_name": "名前",
 	"skill_name_required": "スキル名は必須です",

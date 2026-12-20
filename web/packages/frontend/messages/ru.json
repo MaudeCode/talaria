@@ -1961,6 +1961,8 @@
 	"skill_enabled": "Включено",
 	"skill_file_load_failed": "Не удалось загрузить файл: ",
 	"skill_load_failed": "Не удалось загрузить навык: ",
+	"skill_managed": "Управляется",
+	"skill_managed_hint": "Из подключённых приложений",
 	"skill_metadata": "Метаданные",
 	"skill_name": "Имя",
 	"skill_name_required": "Требуется имя навыка",

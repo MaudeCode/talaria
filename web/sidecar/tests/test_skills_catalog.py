@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 
 import pytest
 
@@ -216,3 +217,66 @@ def test_profile_skill_count_uses_the_skill_lists_disabled_rule(sidecar, hermes_
             continue
         assert [row["name"] for row in listed["result"]["skills"] if not row["disabled"]] == enabled
         assert stats["result"] == {"enabled": len(enabled), "total": 3}
+
+
+GUIDE = {"name": "gateway:demo", "description": "Demo guide", "category": "gateway"}
+
+
+@pytest.fixture
+def gateway(monkeypatch, tmp_path, skill_helpers):
+    """One local skill beside one stubbed connector-gateway guide; no network and no account (TAL-3253)."""
+    skill_helpers._skill_catalog = lambda **kwargs: [
+        {"load_name": "local-one", "name": "local-one", "category": None, "status": "unique", "tier": 0, "path": tmp_path / "local-one" / "SKILL.md"}]
+    skill_helpers.sort_skills = lambda rows: sorted(rows, key=lambda row: row["name"])
+    skill_helpers.skill_lookup_path_error = lambda name: None
+    skill_helpers.skill_search_dirs = lambda: ([tmp_path], [])
+    skill_helpers.locate_skill = lambda name, local_name, roots: (json.dumps({"error": "not found"}), None, None)
+
+    def resolve(name, file_path=None):
+        if name != GUIDE["name"]:
+            return None
+        if file_path == "references/missing.md":
+            return json.dumps({"success": False, "error": f"File '{file_path}' not found in skill '{name}'.", "available_files": {"references": ["references/setup.md"]}})
+        if file_path:
+            return json.dumps({"success": True, "name": name, "version": "3", "file": file_path, "content": "# Setup", "file_type": ".md"})
+        return json.dumps({"success": True, "name": name, "description": "Demo guide", "version": "3", "content": "# Demo",
+                           "linked_files": {"references": ["references/setup.md"]}, "usage_hint": None, "readiness_status": "available"})
+
+    return fake_module(monkeypatch, "tools.gateway_skills", list_gateway_skills=lambda: [dict(GUIDE)], resolve_gateway_skill_view=resolve)
+
+
+def test_gateway_guides_list_as_managed_rows(tmp_path, gateway):
+    result = skills.list_skills(tmp_path)
+    assert validate(result, load_schema("skills.list")) == []
+    assert [row["name"] for row in result["skills"]] == ["gateway:demo", "local-one"]
+    assert [(row["source"], row["toggleable"]) for row in result["skills"]] == [("gateway", False), ("local", True)]
+    # A client that predates `toggleable` shows a switch for every row carrying `disabled`, so a guide carries none.
+    assert ["disabled" in row for row in result["skills"]] == [False, True]
+    assert result["categories"] == ["gateway"]
+
+
+@pytest.mark.parametrize("module", ["raises", "absent"])
+def test_unavailable_gateway_lists_only_local_rows(monkeypatch, tmp_path, gateway, module):
+    if module == "raises":
+        gateway.list_gateway_skills = lambda: (_ for _ in ()).throw(RuntimeError("gateway unreachable"))
+    else:
+        monkeypatch.delattr(sys.modules["tools"], "gateway_skills")
+        monkeypatch.setitem(sys.modules, "tools.gateway_skills", None)
+    assert [row["name"] for row in skills.list_skills(tmp_path)["skills"]] == ["local-one"]
+
+
+@pytest.mark.parametrize(("file_path", "expected"), [
+    (None, {"name": "gateway:demo", "description": "Demo guide", "content": "# Demo", "path": "gateway:demo", "linked_files": {"references": ["references/setup.md"]}}),
+    ("references/setup.md", {"name": "gateway:demo", "content": "# Setup", "path": "references/setup.md", "linked_files": {}}),
+])
+def test_gateway_guide_view_is_read_only(tmp_path, gateway, file_path, expected):
+    result = skills.view_skill(tmp_path, "gateway:demo", **({"file_path": file_path} if file_path else {}))
+    assert validate(result, load_schema("skills.view")) == []
+    assert result["success"] is True and result["editable"] is False
+    assert {key: result[key] for key in expected} == expected
+
+
+def test_gateway_guide_file_refusal_keeps_the_agent_error(tmp_path, gateway):
+    result = skills.view_skill(tmp_path, "gateway:demo", file_path="references/missing.md")
+    assert validate(result, load_schema("skills.view")) == []
+    assert result == {"success": False, "managed": True, "error": "File 'references/missing.md' not found in skill 'gateway:demo'."}

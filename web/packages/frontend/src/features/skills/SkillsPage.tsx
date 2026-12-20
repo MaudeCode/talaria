@@ -59,7 +59,7 @@ export function SkillsPage({ initialSkill }: { initialSkill?: string | undefined
       {skills.isError && <ErrorState error={skills.error} onRetry={() => { void skills.refetch() }} />}
       {skills.isSuccess && list.length === 0 && <EmptyState>{m.skills_no_skills()}</EmptyState>}
       <ul className="skills-list flex flex-col divide-y divide-border-subtle" id="skillsList">
-        {list.map((s) => <SkillRow key={s.name} skill={s} uses={usage.data?.usage[s.name]?.use_count ?? 0} effect={effects[`skill:${s.name}`]} lockEffect={effects[`skill-lock:${s.name}`]} onSelect={setSelected} onToggle={toggle.mutate} onLock={lock.mutate} />)}
+        {list.map((s) => <SkillRow key={s.name} skill={s} uses={usage.data?.usage[s.name]?.use_count ?? 0} effect={effects[`skill:${s.name}`]} lockEffect={effects[`skill-lock:${s.name}`]} onSelect={setSelected} {...(s.toggleable !== false && { onToggle: toggle.mutate, onLock: lock.mutate })} />)}
       </ul>
     </HubPage>
   )

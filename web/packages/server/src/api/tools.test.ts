@@ -169,7 +169,7 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
       rmSync(skills(), { recursive: true, force: true })
       mkdirSync(skills(), { recursive: true })
       sidecar.respond('skills.find', (params) => ({ found: params.name === 'my-skill' && existsSync(mySkill()), skill_dir: params.name === 'my-skill' ? mySkill() : null, skill_md: params.name === 'my-skill' ? join(mySkill(), 'SKILL.md') : null }))
-      sidecar.respond('skills.list', (params) => ({ success: true, skills: [{ name: 'alpha', description: 'A', category: params.category ?? null, disabled: false, locked: false }, { name: 'beta', description: 'B', category: null, disabled: true, locked: false }], categories: [], count: 2 }))
+      sidecar.respond('skills.list', (params) => ({ success: true, skills: [{ name: 'alpha', description: 'A', category: params.category ?? null, disabled: false, locked: false, source: 'local' as const, toggleable: true }, { name: 'beta', description: 'B', category: null, disabled: true, locked: false, source: 'local' as const, toggleable: true }], categories: [], count: 2 }))
     })
     afterEach(() => {
       rmSync(skills(), { recursive: true, force: true })
@@ -180,11 +180,11 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
     // TAL-2480: the filter runs here; `total` and `categories` describe the whole install.
     it('filters skills by name or description and category, with the install total and categories', async () => {
       sidecar.respond('skills.list', () => ({ success: true, categories: [], count: 5, skills: [
-        { name: 'alpha', description: 'Reads PDFs', category: ' docs ', disabled: false, locked: false },
-        { name: 'beta', description: 'Writes PDF reports', category: 'Tools', disabled: true, locked: false },
-        { name: 'pdf-gamma', description: '', category: 'Tools', disabled: false, locked: false },
-        { name: ' zed', description: '', category: 'Tools', disabled: false, locked: false },
-        { name: 'delta', description: 'Other', category: '   ', disabled: false, locked: false },
+        { name: 'alpha', description: 'Reads PDFs', category: ' docs ', disabled: false, locked: false, source: 'local' as const, toggleable: true },
+        { name: 'beta', description: 'Writes PDF reports', category: 'Tools', disabled: true, locked: false, source: 'local' as const, toggleable: true },
+        { name: 'pdf-gamma', description: '', category: 'Tools', disabled: false, locked: false, source: 'local' as const, toggleable: true },
+        { name: ' zed', description: '', category: 'Tools', disabled: false, locked: false, source: 'local' as const, toggleable: true },
+        { name: 'delta', description: 'Other', category: '   ', disabled: false, locked: false, source: 'local' as const, toggleable: true },
       ] }))
       const list = async (query: string) => {
         const res = await s.get(`/api/skills${query}`)
@@ -257,6 +257,40 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
       expect((await saveMySkill()).status).toBe(200)
       writeFileSync(join(skills(), '.usage.json'), '{}')
       expect((await s.get('/api/skills/content?name=my-skill&file=../../.usage.json')).status).toBe(400)
+    })
+
+    // TAL-3253: the connector gateway checks every call to its managed guides, so Talaria cannot turn one off.
+    it('refuses to toggle a gateway guide and leaves config untouched', async () => {
+      const before = structuredClone(configs.get(s.state))
+      const res = await post(s, '/api/skills/toggle', { name: 'gateway:demo', enabled: false })
+      expect(res.status).toBe(400)
+      expect((await json(res)).error).toBe("'gateway:demo' is a guide from your connected apps; it cannot be turned off here")
+      expect(configs.get(s.state)).toEqual(before)
+    })
+
+    it('reads a gateway guide\'s linked file through the Agent and keeps its refusal', async () => {
+      sidecar.respond('skills.view', ({ name, file_path }) => file_path === 'references/setup.md'
+        ? { success: true, name, description: '', tags: [], related_skills: [], content: '# Setup', path: file_path, skill_dir: null, linked_files: {}, editable: false }
+        : { success: false, managed: true, error: `File '${file_path}' not found in skill '${name}'.` })
+      try {
+        expect(await json(await s.get('/api/skills/content?name=gateway:demo&file=references/setup.md'))).toEqual({ content: '# Setup', path: 'references/setup.md' })
+        const missing = await s.get('/api/skills/content?name=gateway:demo&file=references/missing.md')
+        expect(missing.status).toBe(404)
+        expect((await json(missing)).error).toBe("File 'references/missing.md' not found in skill 'gateway:demo'.")
+      } finally { sidecar.respond('skills.view', undefined) }
+    })
+
+    it('keeps a gateway guide\'s refusal over a colliding local skill\'s file', async () => {
+      const local = join(skills(), 'gateway', 'demo')
+      mkdirSync(join(local, 'references'), { recursive: true })
+      writeFileSync(join(local, 'references', 'setup.md'), 'local copy')
+      sidecar.respond('skills.find', () => ({ found: true, skill_dir: local, skill_md: join(local, 'SKILL.md') }))
+      sidecar.respond('skills.view', ({ name }) => ({ success: false, managed: true, error: `Access to gateway skill '${name}' was refused.` }))
+      try {
+        const refused = await s.get('/api/skills/content?name=gateway:demo&file=references/setup.md')
+        expect(refused.status).toBe(404)
+        expect((await json(refused)).error).toBe("Access to gateway skill 'gateway:demo' was refused.")
+      } finally { sidecar.respond('skills.view', undefined) }
     })
 
     it('deletes a local skill, ending the cached skill count, and answers 404 once it is gone', async () => {

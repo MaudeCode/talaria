@@ -88,3 +88,33 @@ test('skill names stay readable beside long categories', async ({ page }, testIn
   }
   await page.screenshot({ path: testInfo.outputPath(`skills-${testInfo.project.name}.png`) })
 })
+
+// TAL-3253: a connector-gateway guide is marked Managed (a phone leads its description line with the word), has no switch
+// or lock, and opens read-only with its linked files.
+test('a gateway guide shows as managed and opens read-only', async ({ page }, testInfo) => {
+  const guide = { name: 'gateway:demo', description: 'Set up the demo connector', category: 'gateway', locked: null, source: 'gateway', toggleable: false }
+  await page.route('**/api/skills', (route) => route.fulfill({ json: { skills: [guide, { ...catalog.skills[0], source: 'local', toggleable: true }] } }))
+  await page.route('**/api/skills/usage', (route) => route.fulfill({ json: { usage: {} } }))
+  await page.route('**/api/skills/content?**', (route) => route.fulfill({ json: new URL(route.request().url()).searchParams.get('file')
+    ? { content: '# Setup steps', path: 'references/setup.md' }
+    : { success: true, name: guide.name, content: '# Demo guide', path: guide.name, editable: false, linked_files: { references: ['references/setup.md'] } } }))
+  await page.goto('/skills')
+  await settle(page)
+  const row = page.locator('#skillsList > li').filter({ hasText: guide.name })
+  await expect(row.getByRole('switch')).toHaveCount(0)
+  await expect(row.getByRole('button', { name: `Lock ${guide.name}` })).toHaveCount(0)
+  if (testInfo.project.name === 'mobile') {
+    await expect(row.getByTitle('From your connected apps')).toBeHidden()
+    expect(await row.getByText(guide.description).innerText()).toBe(`Managed · gateway · ${guide.description}`)
+  } else {
+    await expect(row.getByTitle('From your connected apps')).toHaveText('Managed')
+  }
+  await page.screenshot({ path: testInfo.outputPath(`gateway-list-${testInfo.project.name}.png`) })
+  await row.getByRole('button', { name: new RegExp(`^${guide.name}`) }).click()
+  await expect(page.getByLabel('Skill content')).toHaveValue('# Demo guide')
+  await expect(page.getByLabel('Skill content')).toHaveAttribute('readonly', '')
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath(`gateway-detail-${testInfo.project.name}.png`) })
+  await page.getByRole('button', { name: 'references/setup.md' }).click()
+  await expect(page.getByText('# Setup steps')).toBeVisible()
+})

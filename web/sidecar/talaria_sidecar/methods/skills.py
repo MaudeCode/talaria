@@ -62,6 +62,49 @@ def set_skill_lock(name: str, locked: bool) -> dict:
     return {"status": "ok" if skill_usage.set_locked(skill_dir.name, locked) else "failed"}
 
 
+def _gateway_module():
+    """The Agent's connector-gateway guides (``tools.gateway_skills``, Agent v1.0.6+); None on an older Agent."""
+    try:
+        from tools import gateway_skills
+    except ImportError:
+        return None
+    return gateway_skills
+
+
+def _gateway_rows() -> list[dict]:
+    """Managed ``gateway:<slug>`` guides for the served profile. The gateway checks every call, so Talaria cannot turn
+    one off: a row carries no ``disabled``, because a client that predates ``toggleable`` shows a switch for every row
+    that has one. An unreachable gateway or a refused account lists none."""
+    if (module := _gateway_module()) is None:
+        return []
+    try:
+        rows = module.list_gateway_skills()
+    except Exception:  # noqa: BLE001
+        return []
+    return [{"name": row["name"], "description": row.get("description") or "", "category": row.get("category"),
+             "locked": None, "source": "gateway", "toggleable": False} for row in rows]
+
+
+def _gateway_view(name: str, file_path: str | None) -> dict | None:
+    """The Agent's view of a managed guide, or one of its linked files, in ``skills.view``'s shape; None when the
+    gateway does not manage ``name``."""
+    if not name.startswith("gateway:") or (module := _gateway_module()) is None:
+        return None
+    try:
+        raw = module.resolve_gateway_skill_view(name, file_path)
+    except Exception:  # noqa: BLE001
+        return None
+    if raw is None:
+        return None
+    result = json.loads(raw)
+    if not result.get("success"):
+        # `managed`: the gateway owns this name and refused, so no local skill of the same name answers instead.
+        return {"success": False, "managed": True, "error": str(result.get("error") or f"Skill '{name}' not found.")}
+    return {"success": True, "name": result.get("name") or name, "description": result.get("description") or "",
+            "tags": [], "related_skills": [], "content": result.get("content") or "", "path": file_path or name,
+            "skill_dir": None, "linked_files": result.get("linked_files") or {}, "editable": False}
+
+
 def list_skills(profile_home: Path, category: str | None = None) -> dict:
     from agent.skill_utils import get_disabled_skill_names, is_disabled_entry
     from tools.skills_tool import _skill_catalog
@@ -72,8 +115,13 @@ def list_skills(profile_home: Path, category: str | None = None) -> dict:
     out = [{"name": entry["load_name"], "load_name": entry["load_name"],
             "declared_name": entry["name"], "status": entry["status"], "tier": entry["tier"],
             "description": entry.get("description") or "", "category": entry.get("category"),
-            "disabled": is_disabled_entry(entry, disabled), "locked": _row_locked(locked, entry["path"])}
+            "disabled": is_disabled_entry(entry, disabled), "locked": _row_locked(locked, entry["path"]),
+            "source": "local", "toggleable": True}
            for entry in _skill_catalog(skip_disabled=True) if entry["load_name"]]
+    # The Agent's skills_list: a managed guide replaces a local row of the same name.
+    if managed := _gateway_rows():
+        names = {row["name"] for row in managed}
+        out = [row for row in out if row["name"] not in names] + managed
     if category:
         out = [s for s in out if s.get("category") == category]
     out = _sort_skills(out)
@@ -151,7 +199,12 @@ def view_from_file(skill_dir: Path | None, skill_md: Path) -> dict:
     }
 
 
-def view_skill(profile_home: Path, name: str) -> dict:
+def view_skill(profile_home: Path, name: str, file_path: str | None = None) -> dict:
+    """``file_path`` opens one linked file of a managed guide; local linked files are read by the server."""
+    if (managed := _gateway_view(name, file_path)) is not None:
+        return managed
+    if file_path is not None:
+        return {"success": False, "error": f"Skill '{name}' not found."}
     skills_dir = profile_home / "skills"
     try:
         skill_dir, skill_md = find_skill(name)
@@ -235,8 +288,11 @@ def register(registry) -> None:
     def view(ctx: CallContext, params: dict) -> dict:
         home = profile_home_param(params)
         name = required_text(params, "name")
+        file_path = params.get("file_path")
+        if file_path is not None and not isinstance(file_path, str):
+            raise InvalidParams("file_path must be a string")
         with scoped_home(home):
-            return view_skill(home, name)
+            return view_skill(home, name, file_path or None)
 
     @registry.method("skills.find")
     def find(ctx: CallContext, params: dict) -> dict:

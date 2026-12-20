@@ -1903,6 +1903,8 @@
 	"skill_enabled": "Włączone",
 	"skill_file_load_failed": "Nie można załadować pliku: ",
 	"skill_load_failed": "Nie można załadować umiejętności: ",
+	"skill_managed": "Zarządzane",
+	"skill_managed_hint": "Z Twoich połączonych aplikacji",
 	"skill_metadata": "Metadane",
 	"skill_name": "Nazwa",
 	"skill_name_required": "Nazwa umiejętności jest wymagana",
