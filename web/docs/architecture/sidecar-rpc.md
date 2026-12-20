@@ -902,6 +902,7 @@ the cache input APIs retain their original uncached behavior.
 | `models` | `context_length`, `estimate_tokens`, `reasoning_efforts`, `speed_tiers` | |
 | `aux` | `complete` | `complete`: `token` |
 | `text` | `image_mode` | |
+| `report_export` | `preflight`, `plan`, `export` (TAL-3242: the Agent's bundled `report_export.py` under the profile's documents interpreter, never built; the server checks `plan` before `export`) | |
 | `process` | `drain`, `recover`, `requeue`, `mark_consumed`, `consumed`, `format_notification` | |
 | `usage` | `account`, `pool`, `pool_providers`, `balance` | |
 | `gateway` | `control`, `restart` | `control`, `restart`: `progress` |

@@ -6,7 +6,7 @@ import { ApiError } from '../../schemas/common'
 
 vi.mock(import('../../api/endpoints'), () => ({
   listDir: vi.fn(), fetchGitInfo: vi.fn(), readFile: vi.fn(), saveFile: vi.fn(), createFile: vi.fn(), createDir: vi.fn(), renameEntry: vi.fn(),
-  deleteEntry: vi.fn(), moveEntry: vi.fn(), revealEntry: vi.fn(), openInVsCode: vi.fn(), fileAccess: vi.fn(),
+  deleteEntry: vi.fn(), moveEntry: vi.fn(), exportReport: vi.fn(), revealEntry: vi.fn(), openInVsCode: vi.fn(), fileAccess: vi.fn(),
   rawFileUrl: vi.fn((sid: string, path: string, inline?: boolean) => `api/file/raw?session_id=${sid}&path=${encodeURIComponent(path)}${inline ? '&inline=1' : ''}`), mediaFileUrl: vi.fn((sid: string, path: string, inline?: boolean) => `api/media?path=${encodeURIComponent(path)}&session_id=${encodeURIComponent(sid)}${inline ? '&inline=1' : ''}`), folderDownloadUrl: vi.fn(() => '/zip'),
 }))
 const toast = vi.hoisted(() => vi.fn())
@@ -259,6 +259,27 @@ describe('the open file', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(!!screen.queryByRole('link', { name: 'Download a.txt' })).toBe(allowed)
+  })
+
+  it('exports a Markdown report in an available format and links the written file (TAL-3242)', async () => {
+    const revision = 'a'.repeat(64)
+    vi.mocked(api.listDir).mockResolvedValue({ ...tree, entries: [{ name: 'report.md', path: 'report.md', size: 10, workspace_sort_rank: 2 }] })
+    vi.mocked(api.readFile).mockImplementation((_sid, path) => Promise.resolve(contractOutput('files.read', { source: 'workspace', content: '# Findings', size: 10, preview: path === 'report.md' ? 'markdown' : 'text', preview_too_large: false, download_allowed: true, open_allowed: true, revision,
+      export: { supported: true, formats: [{ format: 'md', available: true, reason: null }, { format: 'docx', available: false, reason: 'documents_env_missing' }, { format: 'pdf', available: false, reason: 'libreoffice_missing' }] } })))
+    vi.mocked(api.exportReport).mockResolvedValue(contractOutput('files.exportReport', { ok: true, folder: 'report-export', files: [{ format: 'md', path: 'report-export/report.md' }] }))
+
+    renderFiles()
+    await userEvent.click(await screen.findByRole('treeitem', { name: row('report.md') }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Export report' }))
+    expect(await screen.findByRole('menuitem', { name: /Word \(\.docx\)/ })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('menuitem', { name: /Word/ })).toHaveTextContent("Needs the Agent's documents environment")
+    expect(screen.getByRole('menuitem', { name: /PDF/ })).toHaveTextContent('Needs LibreOffice')
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Markdown (.md)' }))
+
+    expect(api.exportReport).toHaveBeenCalledWith('s1', 'report.md', ['md'], revision)
+    expect(await screen.findByRole('status')).toHaveTextContent('Exported to report-export')
+    await userEvent.click(screen.getByRole('button', { name: 'report.md' }))
+    await waitFor(() => expect(api.readFile).toHaveBeenCalledWith('s1', 'report-export/report.md'))
   })
 })
 

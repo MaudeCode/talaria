@@ -25,6 +25,7 @@ import { fileAccess } from './raw-routes.js'
 import { officeFilePreview, previewUrl, readFilePreview } from '../workspace/preview.js'
 import { mediaAccessFor, mediaAccessResolver, mediaTarget, resolveMediaAccess } from '../workspace/media.js'
 import { OfficeError, officeFormat, saveDocx } from '../workspace/office.js'
+import { exportReport, reportExportCapability } from '../workspace/report-export.js'
 import { dirSignature, FileExistsError, FileRevisionConflict, HardLinkError, listDirPage, makeAnchoredDir, MAX_FILE_BYTES, NotFoundError, openAnchoredCreateFd, readFileSnapshot, replaceAnchoredFile, PathTraversalError, renameAnchored, rmtreeAnchored, safeResolve, serializeEntriesForBrowser, unlinkAnchored, FileTooLargeError } from '../workspace/fs.js'
 import { randomUUID } from 'node:crypto'
 import { pyOsError, pyRepr, storageFull, str } from '../util.js'
@@ -871,6 +872,24 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
         throw fileError(error)
       }
     }),
+    /** TAL-3242: the report's formats written into a fresh folder beside it; see `workspace/report-export.ts`. */
+    exportReport: os.files.exportReport.handler(async ({ input, context: { ctx } }) => {
+      requireFields(input, 'session_id', 'path')
+      const s = (await fileOpsSession(ctx, input.session_id))
+      const sidecar = ctx.deps.sidecar()
+      const profileHome = sessionProfileHome(ctx, s)
+      if (!(await reportExportCapability(sidecar, profileHome)).supported || !sidecar) throw new HttpError(409, 'This Hermes Agent cannot export reports', { condition: 'report_export_unsupported' })
+      try {
+        const root = s.workspace
+        assertWorkspaceFree(ctx.deps, root)
+        return await ctx.deps.git.holdWrite(root, () => exportReport({
+          sidecar, profileHome, root, rel: input.path, formats: input.formats, baseRevision: input.base_revision,
+          guard: (path) => workspaceFileTarget(ctx, root, path),
+        }))
+      } catch (error) {
+        throw fileError(error, 404)
+      }
+    }),
     create: os.files.create.handler(async ({ input, context: { ctx } }) => {
       requireFields(input, 'session_id', 'path')
       const s = (await fileOpsSession(ctx, input.session_id))
@@ -1133,6 +1152,7 @@ async function readFileView(ctx: RequestContext, input: { session_id: string; pa
   try {
     workspaceFileTarget(ctx, s.workspace, input.path)
     const file = { ...readFilePreview(s.workspace, input.path, { revision: true }), source: 'workspace' as const }
+    if (file.preview === 'markdown') return { ...file, export: await reportExportCapability(ctx.deps.sidecar(), sessionProfileHome(ctx, s)) }
     return (file.preview === 'html' ? { ...file, preview_url: previewUrl(ctx.deps.auth.signingKey(), s.workspace, input.path) } : file)
   } catch (error) {
     if (error instanceof FileTooLargeError) throw workspaceTextSizeError('read')
@@ -1178,6 +1198,10 @@ export function fileError(error: unknown, notFoundStatus = 400): Error {
 }
 
 export interface FileOpsSession { workspace: string; profile: string | null; recovered: boolean; session: Session | null }
+
+function sessionProfileHome(ctx: RequestContext, s: FileOpsSession): string {
+  return ctx.deps.profileHome(s.profile || ctx.deps.activeProfile())
+}
 
 /**
  * Python `get_session_for_file_ops` + `_file_ops_session_or_error`. A session the Agent owns in the active profile's

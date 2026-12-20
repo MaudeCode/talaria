@@ -1,0 +1,118 @@
+/**
+ * TAL-3242: export a workspace Markdown report as Markdown, Word and PDF through the Agent's bundled `report_export.py`,
+ * which the sidecar runs under the profile's documents interpreter. The server owns the write rules: the report is a
+ * workspace file the session may read, every image the helper reads stays inside the workspace, and every file it writes
+ * lands in a fresh `<stem>-export` folder beside the report. An existing folder is never reused or overwritten.
+ */
+import { randomBytes } from 'node:crypto'
+import { existsSync, lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { REPORT_EXPORT_FORMATS, type ReportExportCapability, type ReportExportFormat, type ReportExportResult } from '@maudecode/talaria-web-contracts'
+import { HttpError } from '../api/router.js'
+import type { SidecarLike } from '../sidecar/client.js'
+import { FileRevisionConflict, HardLinkError, PathTraversalError, readFileContent, readFileSnapshot } from './fs.js'
+import { resolvePathLikePython } from './paths.js'
+
+/** One preflight per profile per minute: a Markdown preview asks on every read, and each answer may start a process. */
+const CAPABILITY_TTL_MS = 60_000
+const PREFLIGHT_TIMEOUT_MS = 10_000
+/** The helper's own limit is 300 s per run. */
+const HELPER_TIMEOUT_MS = 330_000
+const MARKDOWN = new Set(['.md', '.markdown', '.mdown'])
+const UNSUPPORTED: ReportExportCapability = { supported: false, formats: [] }
+
+const capabilities = new Map<string, { expires: number; value: Promise<ReportExportCapability> }>()
+
+/** Which formats this profile can write; unsupported without a sidecar, a helper, or an answer. */
+export function reportExportCapability(sidecar: SidecarLike | null, profileHome: string, now = Date.now()): Promise<ReportExportCapability> {
+  if (!sidecar) return Promise.resolve(UNSUPPORTED)
+  const cached = capabilities.get(profileHome)
+  if (cached && cached.expires > now) return cached.value
+  const value = sidecar.call('report_export.preflight', { profile_home: profileHome }, { timeoutMs: PREFLIGHT_TIMEOUT_MS }).then(
+    ({ supported, unavailable_codes: codes }) => supported
+      ? { supported, formats: REPORT_EXPORT_FORMATS.map((format) => ({ format, available: !(format in codes), reason: codes[format] ?? null })) }
+      : UNSUPPORTED,
+    () => {
+      if (capabilities.get(profileHome)?.value === value) capabilities.delete(profileHome)
+      return UNSUPPORTED
+    },
+  )
+  capabilities.set(profileHome, { expires: now + CAPABILITY_TTL_MS, value })
+  return value
+}
+
+export function isMarkdownReport(rel: string): boolean {
+  return MARKDOWN.has(extname(rel).toLowerCase())
+}
+
+export interface ReportExportJob {
+  sidecar: SidecarLike
+  profileHome: string
+  root: string
+  rel: string
+  formats: ReportExportFormat[]
+  baseRevision?: string | undefined
+  /** The workspace's path check: resolves `path` inside the workspace or throws. */
+  guard: (path: string) => string
+}
+
+/** `<stem>-export` beside the report, or a new suffixed name when anything already sits there. */
+function freshFolder(dir: string, stem: string): string {
+  const folder = join(dir, `${stem}-export`)
+  return existsSync(folder) || isLink(folder) ? join(dir, `${stem}-export-${randomBytes(5).toString('hex')}`) : folder
+}
+
+function isLink(path: string): boolean {
+  try { return lstatSync(path).isSymbolicLink() } catch { return false }
+}
+
+function workspacePath(root: string, path: string): string {
+  return relative(root, path).split(sep).join('/')
+}
+
+export async function exportReport(job: ReportExportJob): Promise<ReportExportResult> {
+  if (!isMarkdownReport(job.rel)) throw new HttpError(400, 'Only Markdown reports can be exported')
+  const source = job.guard(job.rel)
+  const snapshot = readFileSnapshot(job.root, job.rel)
+  if (job.baseRevision !== undefined && snapshot.revision !== job.baseRevision) throw new FileRevisionConflict()
+  const root = resolvePathLikePython(job.root)
+  const dir = dirname(source)
+  const stem = basename(source, extname(source))
+  // The helper reads the bytes checked here, never the live file, so a swap after this read cannot change what is written.
+  const staging = mkdtempSync(join(tmpdir(), 'talaria-report-export-'))
+  try {
+    const report = join(staging, `${stem}.md`)
+    writeFileSync(report, snapshot.bytes, { mode: 0o600 })
+    const params = { profile_home: job.profileHome, report, base_dir: dir, formats: job.formats }
+    const plan = await job.sidecar.call('report_export.plan', params, { timeoutMs: HELPER_TIMEOUT_MS })
+    if (!plan.ok) throw new HttpError(422, plan.error || 'This report cannot be exported')
+    for (const image of plan.reads) {
+      // Python joins an absolute image path as itself, which `resolve` matches.
+      try {
+        const target = job.guard(resolve(dir, image))
+        readFileContent(root, workspacePath(root, target), { statOnly: true, denyHardLinks: true })
+      } catch (error) {
+        if (!(error instanceof PathTraversalError || error instanceof HardLinkError || (error instanceof HttpError && error.status === 403))) throw error
+        throw new HttpError(403, `The report reads an image outside the workspace: ${image}`)
+      }
+    }
+    const folder = freshFolder(dir, stem)
+    job.guard(folder)
+    for (const name of plan.writes) {
+      const target = resolve(folder, name)
+      if (!target.startsWith(folder + sep)) throw new HttpError(403, `The export would write outside its folder: ${name}`)
+      job.guard(target)
+    }
+    const result = await job.sidecar.call('report_export.export', { ...params, out_dir: folder }, { timeoutMs: HELPER_TIMEOUT_MS })
+    if (!result.ok) throw new HttpError(422, result.error || 'This report cannot be exported')
+    const outputs = result.outputs ?? {}
+    return {
+      ok: true,
+      folder: workspacePath(root, folder),
+      files: REPORT_EXPORT_FORMATS.flatMap((format) => outputs[format] ? [{ format, path: workspacePath(root, outputs[format].path) }] : []),
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}

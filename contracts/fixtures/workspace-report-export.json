@@ -1,0 +1,16 @@
+{
+  "capability": {
+    "supported": true,
+    "formats": [
+      { "format": "md", "available": true, "reason": null },
+      { "format": "docx", "available": false, "reason": "documents_env_missing" },
+      { "format": "pdf", "available": false, "reason": "documents_env_missing" }
+    ]
+  },
+  "unsupported": { "supported": false, "formats": [] },
+  "result": {
+    "ok": true,
+    "folder": "notes/report-export",
+    "files": [{ "format": "md", "path": "notes/report-export/report.md" }]
+  }
+}

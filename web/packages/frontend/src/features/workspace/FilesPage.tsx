@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type Dispatch, type DragEvent, type KeyboardEvent, type ReactElement, type ReactNode, type SetStateAction } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { ArrowUp, ChevronsDown, Download, Eye, EyeOff, File as FileIcon, FilePlus, Folder, FolderPlus, MoreHorizontal, RefreshCw, X } from 'lucide-react'
-import { FileAccessErrorSchema, WorkspaceTextSizeErrorSchema } from '@maudecode/talaria-web-contracts'
+import { ArrowUp, ChevronsDown, Download, Eye, EyeOff, File as FileIcon, FileOutput, FilePlus, Folder, FolderPlus, LoaderCircle, MoreHorizontal, RefreshCw, X } from 'lucide-react'
+import { FileAccessErrorSchema, WorkspaceTextSizeErrorSchema, type ReportExportCapability, type ReportExportFormat, type ReportExportResult } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
@@ -287,6 +287,13 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
     qc.removeQueries({ queryKey: keys.files.contents(workspace) })
     return Promise.all([qc.invalidateQueries({ queryKey: keys.files.lists(workspace) }), qc.invalidateQueries({ queryKey: keys.files.git(sessionId) })])
   }
+  // TAL-3242: an export writes generated files, so only its own button shows it running; the result links each file.
+  const [exported, setExported] = useState<{ source: string; result: ReportExportResult } | null>(null)
+  const exportReport = useMutation({
+    mutationFn: ({ path, format, revision }: { path: string; format: ReportExportFormat; revision: string | undefined }) => api.exportReport(sessionId, path, [format], revision),
+    onSuccess: (result, { path }) => { setExported({ source: path, result }); void refresh() },
+    onError: (e) => showErrorToast(e),
+  })
   // Reveal and Open in VS Code act on the host; the server's refusal shows inline above the tree.
   const op = useMutation({ mutationFn: (call: () => Promise<unknown>) => call(), onMutate: () => setNotice(null), onError: (e) => setNotice(errorText(e)), onSettled: refresh })
   // Tree writes show at once: a moved or deleted entry leaves, a renamed one takes its new name, a new one appears.
@@ -400,6 +407,12 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
           saving={saving}
           onDraftChange={setDraft}
           onSave={(office) => { if (draft !== null && file) save.mutate({ path: file, draft, office }) }}
+          {...(managed ? {} : { exportReport: {
+            busy: exportReport.isPending,
+            result: exported?.source === file ? exported.result : null,
+            onExport: (format: ReportExportFormat) => exportReport.mutate({ path: file, format, revision: content.data?.revision }),
+            onOpen: (path: string) => { navigate(parentOf(path), showHidden); setFile(path) },
+          } })}
           onBack={() => setFile(null)}
         />
       ) : (
@@ -476,7 +489,7 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
 }
 
 /** Shared preview pane for workspace, managed, and read-only local files. */
-function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, local, atLine, opened, rawUrl, draft, saving, onDraftChange, onSave, onBack }: {
+function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, local, atLine, opened, rawUrl, draft, saving, onDraftChange, onSave, exportReport, onBack }: {
   active: boolean
   file: string
   fileName: string
@@ -492,6 +505,7 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
   saving: Draft | undefined
   onDraftChange?: (text: string | null) => void
   onSave?: (office: boolean) => void
+  exportReport?: { busy: boolean; result: ReportExportResult | null; onExport: (format: ReportExportFormat) => void; onOpen: (path: string) => void }
   onBack: () => void
 }) {
   // TAL-2323: the line a read, search result, or file link opened the file at, selected and scrolled to once its text shows.
@@ -531,8 +545,15 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
       <div className="flex items-center gap-1 border-b border-border-subtle px-2 py-1 text-xs">
         <Button variant="ghost" onClick={onBack}><ArrowUp size={12} aria-hidden="true" /> {m.back()}</Button>
         <span className="min-w-0 flex-1 truncate font-mono text-muted" title={fileTitle}>{fileName}</span>
+        {exportReport && kind === 'markdown' && content.data?.export?.supported && <ReportExportMenu capability={content.data.export} busy={exportReport.busy} onExport={exportReport.onExport} />}
         {canDownload && <Tooltip label={downloadLabel}><a className={iconButtonClass('ghost', 'h-7 w-7')} href={appUrl(rawUrl()).href} download aria-label={downloadLabel}><Download aria-hidden="true" /></a></Tooltip>}
       </div>
+      {exportReport?.result && (
+        <div role="status" className="flex flex-wrap items-center gap-x-2 border-b border-border-subtle px-2 py-1 text-[11px] text-muted">
+          <span className="min-w-0 truncate">{m.ws_panel_exported({ folder: exportReport.result.folder })}</span>
+          {exportReport.result.files.map(({ path }) => <button key={path} type="button" className="text-accent-text underline" onClick={() => exportReport.onOpen(path)}>{path.split('/').pop()}</button>)}
+        </div>
+      )}
       {content.isPending && <LoadingState />}
       {sizeError ? <ErrorState><span className="break-words">{sizeError.error}</span></ErrorState>
         : accessRefusal ? <FileAccessErrorState kind={accessRefusal.access_error} name={fileName} onRetry={() => { void content.refetch() }} />
@@ -569,6 +590,33 @@ function FilePreviewPane({ active, file, fileName, fileTitle, content, managed, 
         </div>
       )}
     </div>
+  )
+}
+
+const EXPORT_FORMAT_LABELS: Record<ReportExportFormat, () => string> = { md: m.ws_panel_export_format_md, docx: m.ws_panel_export_format_docx, pdf: m.ws_panel_export_format_pdf }
+const EXPORT_REASONS: Record<string, () => string> = {
+  documents_env_missing: m.ws_panel_export_reason_documents_env_missing,
+  python_docx_missing: m.ws_panel_export_reason_python_docx_missing,
+  needs_word: m.ws_panel_export_reason_needs_word,
+  libreoffice_missing: m.ws_panel_export_reason_libreoffice_missing,
+}
+
+/** TAL-3242: the server's formats for a Markdown report; one it cannot write here stays disabled with its reason. */
+function ReportExportMenu({ capability, busy, onExport }: { capability: ReportExportCapability; busy: boolean; onExport: (format: ReportExportFormat) => void }) {
+  const label = m.ws_panel_export_report()
+  return (
+    <Menu label={label} align="end" trigger={<IconButton variant="ghost" label={label} className="h-7 w-7" aria-busy={busy} disabled={busy}>
+      {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <FileOutput aria-hidden="true" />}
+    </IconButton>}>
+      {capability.formats.map(({ format, available, reason }) => (
+        <MenuItem key={format} disabled={!available} onClick={() => onExport(format)}>
+          <span className="flex min-w-0 flex-col">
+            <span>{EXPORT_FORMAT_LABELS[format]()}</span>
+            {!available && <span className="text-[11px] text-muted">{(reason ? EXPORT_REASONS[reason] : undefined)?.() ?? m.ws_panel_export_reason_other()}</span>}
+          </span>
+        </MenuItem>
+      ))}
+    </Menu>
   )
 }
 
