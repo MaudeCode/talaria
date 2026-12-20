@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "On short landscape screens, Web's composer settings panel now stays below the header and scrolls, so the model picker is always reachable.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

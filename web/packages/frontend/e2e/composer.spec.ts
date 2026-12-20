@@ -534,6 +534,43 @@ test('the slash palette stays below the header and keeps the active row in view 
   await expect.poll(() => onTop(last), 'the active last row scrolls into view').toBe(true)
 })
 
+/** TAL-3275: on the Duo outer display the phone config panel fits below the header, scrolls its rows there, and refits on resize. */
+test('the phone config panel stays below the header and scrolls every row into reach on a short landscape viewport (TAL-3275)', async ({ page }) => {
+  // A chat with usage figures and reasoning fills the panel with the model, reasoning, terminal and context rows.
+  const usage = { context_used_tokens: 96_000, context_window_tokens: 128_000, context_usage_percent: 75, context_threshold_percent: 50, input_tokens: 412_000, output_tokens: 18_500, can_compress: true }
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'duo', title: 'Duo', messages: transcript('duo', 2), ...usage } } }))
+  await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
+  await page.route('**/api/reasoning**', (route) => route.fulfill({ json: { supports_reasoning_effort: true, reasoning_effort: 'medium', supported_efforts: ['low', 'medium', 'high'], effort_options: ['low', 'medium', 'high'] } }))
+  await page.setViewportSize({ width: 594, height: 368 })
+  await page.goto('/session/duo')
+  await page.locator('#msg').click()
+  await page.locator('#composerMobileConfigBtn').click()
+  const panel = page.locator('#composerMobileConfigPanel')
+  const rows = panel.locator('> *')
+  await expect(rows.first()).toBeVisible()
+  /** Whether the panel's top is below the header, and the row, scrolled into the panel's view, is on top at its centre. */
+  const reach = (row: number) => panel.evaluate((el, row) => {
+    const kid = el.children[row] as HTMLElement
+    el.scrollTop = Math.min(Math.max(el.scrollTop, kid.offsetTop + kid.offsetHeight - el.clientHeight), kid.offsetTop)
+    const header = document.querySelector('.app-titlebar')!.getBoundingClientRect().bottom
+    const r = kid.getBoundingClientRect()
+    return el.getBoundingClientRect().top >= header && r.top >= header && r.bottom <= window.innerHeight && kid.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+  }, row)
+  const count = await rows.count()
+  for (let row = count - 1; row >= 0; row--) await expect.poll(() => reach(row), `row ${String(row)} is reachable below the header`).toBe(true)
+  // The model picker, first, opens from its row.
+  await rows.first().click()
+  const picker = page.getByRole('dialog', { name: 'Conversation model' })
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+  await expect(panel).toBeVisible()
+  // A taller viewport, with the panel still open, lifts the cap so the panel shows every row unscrolled.
+  await page.setViewportSize({ width: 594, height: 900 })
+  await expect.poll(() => panel.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
+  await expect(panel).toBeVisible()
+})
+
 /** TAL-1078: a running turn and its queue float as separate chips a gap above the card, inside the measured dock. */
 for (const size of ['default', 'xlarge'] as const) {
   test(`the run status and the queue float as separate chips over the composer: ${size} text (TAL-1078)`, async ({ page, liveStream }) => {
