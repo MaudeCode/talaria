@@ -497,20 +497,22 @@ _OFF_PEAK_STATUS = {
 
 def off_peak_status(plugin: str) -> dict:
     """TAL-1357: ``plugin``'s off-peak status as it reports it, unvalidated: ``absent`` unless that enabled plugin registers its
-    status command, ``failed`` when the command raises or answers anything but a JSON object. Only the window, its next
-    change and the queue counts leave the sidecar; the queue's item text and paths stay here. No pre-command hook fires: a
-    status read is not a command the user typed."""
+    status command, ``failed`` when plugin discovery or the command raises, or the command answers anything but a JSON
+    object. Only the window, its next change and the queue counts leave the sidecar; the queue's item text and paths stay
+    here. No pre-command hook fires: a status read is not a command the user typed."""
     spec = _OFF_PEAK_STATUS.get(plugin)
     absent = {"state": "absent", "status": None}
     if spec is None:
         return absent
     try:
         from hermes_cli.plugins import get_plugin_commands, resolve_plugin_command_result
-
-        entry = (get_plugin_commands() or {}).get(spec["command"])
-    except Exception:  # noqa: BLE001 - an Agent without plugin commands, or a failed discovery, has no status to read
-        log.debug("Plugin commands unavailable for the off-peak status", exc_info=True)
+    except ImportError:  # an Agent without plugin commands has no status to read
         return absent
+    try:
+        entry = (get_plugin_commands() or {}).get(spec["command"])
+    except Exception:  # noqa: BLE001 - a failed discovery says nothing about whether the plugin is there
+        log.warning("Plugin discovery failed for the off-peak status", exc_info=True)
+        return {"state": "failed", "status": None}
     # Another plugin may register the same command name; only the named plugin's answer is its status.
     if not isinstance(entry, dict) or plugin not in (entry.get("plugin_key"), entry.get("plugin")) or not callable(entry.get("handler")):
         return absent

@@ -45,3 +45,10 @@ def test_a_missing_plugin_or_another_plugins_command_is_absent(monkeypatch: pyte
 def test_a_failing_or_non_object_answer_is_failed(monkeypatch: pytest.MonkeyPatch, handler) -> None:
     _plugins(monkeypatch, {"offpeak-durum": {"plugin_key": "offpeak-bekci", "handler": handler}}, [])
     assert commands.off_peak_status("offpeak-bekci") == {"state": "failed", "status": None}
+
+
+def test_a_plugin_discovery_that_raises_is_failed_not_absent(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken() -> dict:
+        raise RuntimeError("discovery failed")
+    fake_module(monkeypatch, "hermes_cli.plugins", get_plugin_commands=broken, resolve_plugin_command_result=lambda result: result)
+    assert commands.off_peak_status("offpeak-bekci") == {"state": "failed", "status": None}
