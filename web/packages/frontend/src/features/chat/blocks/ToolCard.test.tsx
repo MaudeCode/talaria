@@ -235,7 +235,7 @@ describe('media and analysis results (TAL-2325)', () => {
   ]
 
   it('shows a generated image inline and speech and video as players, without opening the call', () => {
-    const view = render(<ToolCard call={{ ...call, name: 'image_generate', kind: 'image', target: '', resultView: { text: '{}', media } }} sessionId="s1" />)
+    const view = render(<ToolCard call={{ ...call, name: 'image_generate', kind: 'image', target: '', resultView: { text: '{}', media } }} sessionId="s1" />, { wrapper: queryWrapper() })
     const shown = view.container.querySelector('.tool-card-media')!
     expect(view.container.querySelector('.tool-card-detail')).toBeNull()
     expect(within(shown as HTMLElement).getByRole('img', { name: 'cat.png' })).toHaveAttribute('src', expect.stringMatching(/\/api\/media\?path=%2Fsrv%2Fcat\.png&session_id=s1$/) as string)

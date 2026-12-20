@@ -233,7 +233,11 @@ export function openAnchoredFd(root: string, target: string, opts: { wantDir: bo
   }
   const { dir, leaf } = openAnchoredParent(root, target)
   try {
-    try { return dir.anchored(() => openSync(dir.child(leaf), constants.O_RDONLY | O_NOFOLLOW | O_NONBLOCK | (opts.wantDir ? O_DIRECTORY : 0))) } catch { throw new NotFoundError(`Not found: ${target}`) }
+    try { return dir.anchored(() => openSync(dir.child(leaf), constants.O_RDONLY | O_NOFOLLOW | O_NONBLOCK | (opts.wantDir ? O_DIRECTORY : 0))) } catch (error) {
+      // TAL-2652: a refusal stays a NotFoundError for every caller, but keeps its errno so access verdicts can name it.
+      const code = (error as NodeJS.ErrnoException).code
+      throw Object.assign(new NotFoundError(`Not found: ${target}`), code === 'EACCES' || code === 'EPERM' ? { code } : {})
+    }
   } finally {
     dir.close()
   }

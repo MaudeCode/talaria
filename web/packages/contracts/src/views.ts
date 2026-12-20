@@ -1777,6 +1777,16 @@ export const FileSourceSchema = z.enum(['workspace', 'managed'])
 export const FileReadSourceSchema = z.enum(['workspace', 'managed', 'local'])
 const ManagedFileFields = { source: FileSourceSchema.describe('Which store the reply reads: workspace files or the session\'s managed buffers.'), read_only: z.boolean().optional(), write_semantics: z.literal('unconditional').optional() }
 export const DirListingSchema = z.looseObject({ ...ManagedFileFields, unavailable: z.boolean().optional(), path: z.string().optional(), entries: z.array(FileEntrySchema), signature: z.string().optional(), workspace: z.string().optional(), workspace_recovered: z.boolean().optional(), is_git: z.boolean().optional() })
+/** TAL-2652: why the server refuses one file's bytes: it is missing, or this viewer or the server process may not read it. */
+export const FileAccessErrorKindSchema = z.enum(['not_found', 'forbidden'])
+export type FileAccessErrorKind = z.infer<typeof FileAccessErrorKindSchema>
+/** TAL-2652: the server's verdict on one file's bytes: the refusal, if any, and the byte actions it serves. */
+export const FileAccessSchema = z.object({
+  access_error: FileAccessErrorKindSchema.nullable().describe('Why the bytes are refused; null when the server serves them.'),
+  download_allowed: z.boolean().describe('The raw or media route serves the file as a download.'),
+  open_allowed: z.boolean().describe('The raw or media route serves the bytes inline for preview or playback.'),
+})
+export type FileAccess = z.infer<typeof FileAccessSchema>
 /** `table` is a `csv` preview's leading rows (header first); `table_truncated` says the file has more. `preview_url` is an
  * `html` preview's app-relative frame URL, under which the page's relative assets also resolve. */
 export const FileContentSchema = z.looseObject({ ...ManagedFileFields, name: z.string().optional(),

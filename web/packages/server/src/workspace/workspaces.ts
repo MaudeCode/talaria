@@ -12,6 +12,7 @@ import { basename, isAbsolute, posix, resolve, sep } from 'node:path'
 import type { DocumentBackend } from '../sessions/storage/backend.js'
 import { updateDocument } from '../sessions/storage/document.js'
 import { expandHome, isWithin, resolvePathLikePython } from './paths.js'
+import type { FileAccessErrorKind } from '@maudecode/talaria-web-contracts'
 
 export const PROFILE_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
 export const REMOTE_WORKSPACE_UNSUPPORTED_CODE = 'remote_workspace_unsupported'
@@ -391,9 +392,8 @@ export class WorkspaceRegistry {
     try {
       st = statSync(candidate)
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      if (code === 'ENOENT') return `${missingLabel}: ${candidate}`
-      if (code === 'EACCES' || code === 'EPERM') {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return `${missingLabel}: ${candidate}`
+      if (accessErrorKind(error) === 'forbidden') {
         return `Cannot access path: ${candidate}. The server process could not inspect this directory (${pyOsError(error, candidate)}). On macOS, grant Full Disk Access or Files and Folders permission to the Hermes/WebUI app or server process, then try again.`
       }
       return `Cannot access path: ${candidate}. The server process could not inspect this path (${pyOsError(error, candidate)}).`
@@ -594,6 +594,22 @@ export class WorkspaceRegistry {
     if (isBlockedWorkspacePath(candidate, cleaned)) throw new Error(`Path points to a system directory: ${candidate}`)
     return candidate
   }
+}
+
+/**
+ * TAL-2652: the access-error kind a failed stat or open names, shared by `accessError` and the byte routes' open
+ * (`openServedFile`) so a file's preview, bytes and access verdict agree. Null for a failure that is not about access.
+ */
+export function accessErrorKind(error: unknown): FileAccessErrorKind | null {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  if (code === 'EACCES' || code === 'EPERM') return 'forbidden'
+  if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR' || code === 'ELOOP') return 'not_found'
+  return null
+}
+
+/** TAL-2652: the kind a byte or file route's refusal status names. */
+export function accessStatusKind(status: number): FileAccessErrorKind | null {
+  return status === 403 ? 'forbidden' : status === 404 ? 'not_found' : null
 }
 
 export function isDir(path: string): boolean {

@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A file Talaria Web can't open no longer offers a download that would fail: Files and chat audio and video say whether it was moved, deleted or can't be read, offer Retry, and keep the download when only the browser can't play it.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

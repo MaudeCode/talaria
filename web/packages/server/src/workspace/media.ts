@@ -11,6 +11,7 @@ import type { RequestContext } from '../http/context.js'
 import { NotFoundError, openAnchoredFd } from './fs.js'
 import { isWithin, resolvePathLikePython } from './paths.js'
 import { str } from '../util.js'
+import { accessErrorKind } from './workspaces.js'
 import type { Session } from '../sessions/session.js'
 import { TOOL_PRESENTATIONS } from '@maudecode/talaria-web-contracts'
 import { toolName } from '../sessions/tool-display.js'
@@ -140,29 +141,46 @@ export interface ServeFileOptions {
   inspect?: (fd: number, size: number) => string | null
 }
 
-/** Serve a file with MIME/disposition, weak ETag revalidation, and single byte ranges. */
-export async function serveFileBytes(ctx: RequestContext, target: string, opts: ServeFileOptions): Promise<void> {
+/** An opened served file, or the refusal the byte routes answer instead. */
+export type ServedFile = { fd: number; st: BigIntStats } | { status: 403 | 404 | 500; error: string }
+
+/**
+ * TAL-2652: `serveFileBytes`'s open of a regular file under its anchor and the media hard-link rule, shared with
+ * `files.access` so its verdict is the one the bytes would get. The caller closes a returned descriptor.
+ */
+export function openServedFile(target: string, opts: Pick<ServeFileOptions, 'anchorRoot' | 'denyHardLinks'>): ServedFile {
   let fd: number | null = null
-  let fileSize: number
-  let etag: string | null
   try {
     fd = opts.anchorRoot ? openAnchoredFd(opts.anchorRoot, resolvePathLikePython(target), { wantDir: false }) : openSync(target, fsConstants.O_RDONLY)
     const st = fstatSync(fd, { bigint: true })
     if (!st.isFile()) throw Object.assign(new Error('not a file'), { code: 'EISDIR' })
-    if (opts.denyHardLinks && st.nlink > 1n) { closeSync(fd); fd = null; (await ctx.json({ error: 'Path not in allowed location' }, { status: 403 })); return }
-    fileSize = Number(st.size)
-    etag = opts.cacheControl.includes('no-store') ? null : signatureValidator(st)
-    const refusal = opts.inspect?.(fd, fileSize)
-    if (refusal) { closeSync(fd); fd = null; (await ctx.json({ error: refusal }, { status: 403 })); return }
+    if (opts.denyHardLinks && st.nlink > 1n) { closeSync(fd); return { status: 403, error: 'Path not in allowed location' } }
+    return { fd, st }
   } catch (error) {
     if (fd !== null) closeSync(fd)
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'EACCES' || code === 'EPERM') { (await ctx.json({ error: 'Permission denied' }, { status: 403 })); return }
-    if (error instanceof NotFoundError || code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR' || code === 'ELOOP') { (await ctx.json({ error: 'not found' }, { status: 404 })); return }
-    if (error instanceof Error && !code) { (await ctx.json({ error: sanitizeError(error) }, { status: 403 })); return }
-    await ctx.json({ error: 'Could not stat file' }, { status: 500 })
-    return
+    return servedFileRefusal(error)
   }
+}
+
+/** The answer a byte route gives a failed open or read: 403 for access, 404 for a missing or non-file target, else 500. */
+function servedFileRefusal(error: unknown): Exclude<ServedFile, { fd: number }> {
+  const kind = accessErrorKind(error) ?? (error instanceof NotFoundError ? 'not_found' : null)
+  if (kind === 'forbidden') return { status: 403, error: 'Permission denied' }
+  if (kind === 'not_found') return { status: 404, error: 'not found' }
+  if (error instanceof Error && !(error as NodeJS.ErrnoException).code) return { status: 403, error: sanitizeError(error) }
+  return { status: 500, error: 'Could not stat file' }
+}
+
+/** Serve a file with MIME/disposition, weak ETag revalidation, and single byte ranges. */
+export async function serveFileBytes(ctx: RequestContext, target: string, opts: ServeFileOptions): Promise<void> {
+  const opened = openServedFile(target, opts)
+  if ('error' in opened) { (await ctx.json({ error: opened.error }, { status: opened.status })); return }
+  let fd = opened.fd
+  const fileSize = Number(opened.st.size)
+  const etag = opts.cacheControl.includes('no-store') ? null : signatureValidator(opened.st)
+  let refusal: string | null | undefined
+  try { refusal = opts.inspect?.(fd, fileSize) } catch (error) { closeSync(fd); throw error }
+  if (refusal) { closeSync(fd); (await ctx.json({ error: refusal }, { status: 403 })); return }
   try {
     const rangeHeader = ctx.header('range')
     const baseHeaders: Record<string, string> = { 'Cache-Control': opts.cacheControl }
@@ -239,11 +257,8 @@ export async function serveInlineHtmlPreview(ctx: RequestContext, target: string
       closeSync(fd)
     }
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'EACCES' || code === 'EPERM') { (await ctx.json({ error: 'Permission denied' }, { status: 403 })); return }
-    if (error instanceof NotFoundError || code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR' || code === 'ELOOP') { (await ctx.json({ error: 'not found' }, { status: 404 })); return }
-    if (error instanceof Error && !code) { (await ctx.json({ error: sanitizeError(error) }, { status: 403 })); return }
-    await ctx.json({ error: 'Could not read file' }, { status: 500 })
+    const refusal = servedFileRefusal(error)
+    await ctx.json({ error: refusal.status === 500 ? 'Could not read file' : refusal.error }, { status: refusal.status })
     return
   }
   if (!body) {

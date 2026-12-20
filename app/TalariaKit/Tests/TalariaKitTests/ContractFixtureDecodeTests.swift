@@ -366,6 +366,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         "context-detail": "App never calls /api/session/context-detail; its prompt_cache is PromptCacheWindowSchema, not the session PromptCacheStatus",
         "delegation-settings": "App has no delegation settings screen or route; Web Auxiliary Models only",
         "env-keys": "App has no /api/env-keys client or model yet (tracked by TAL-1621)",
+        "file-access": "Web files.read byte actions and the files.access verdict (TAL-2652); App adoption is TAL-1133",
         "feedback-attachment-limits": "Relay/Web limits table; the App reads FeedbackOptions from the server, a different shape",
         "feedback-report": "request body the App sends (FeedbackRequest is Encodable only)",
         "feedback-report-agent": "report body the Agent sends; the App never decodes it",

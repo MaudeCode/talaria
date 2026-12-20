@@ -275,6 +275,8 @@ export const listDir = (session_id: string, path = '.', showHidden = false, sour
 export const readFile = (session_id: string, path: string, source?: 'workspace' | 'managed' | 'local') => orpc().files.read({ session_id, path, ...(source ? { source } : {}) })
 /** `inline` asks for the sandboxed, frameable preview response (HTML, PDF). */
 export const rawFileUrl = (session_id: string, path: string, inline?: boolean) => `api/file/raw${qs({ session_id, path, inline: flag(inline) })}`
+/** TAL-2652: the server's access verdict for a raw or media URL it shipped, asked after a media element fails to load. */
+export const fileAccess = (url: string, signal?: AbortSignal) => orpc().files.access({ url }, signal ? { signal } : {})
 /** TAL-3093: read-only local file previews stream binary/image/PDF bytes through `/api/media`. */
 export const mediaFileUrl = (session_id: string, path: string, inline?: boolean) => `api/media${qs({ path, session_id, inline: flag(inline) })}`
 export const saveFile = (session_id: string, path: string, content: string, options: { source?: 'workspace' | 'managed'; base_revision?: string | undefined } = {}) => orpc().files.save({ session_id, path, content, ...options })

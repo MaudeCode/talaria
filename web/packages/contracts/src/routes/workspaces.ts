@@ -1,6 +1,6 @@
 import { oc, type OpenAPI } from '@orpc/contract'
 import { z } from 'zod'
-import { WorkspaceEntrySchema, WorkspacesSchema, DirListingSchema, FileContentSchema, FileEntrySchema, FileReadSourceSchema, FileSourceSchema } from '../views.js'
+import { WorkspaceEntrySchema, WorkspacesSchema, DirListingSchema, FileAccessErrorKindSchema, FileAccessSchema, FileContentSchema, FileEntrySchema, FileReadSourceSchema, FileSourceSchema } from '../views.js'
 
 const Json = z.unknown()
 const tags = ['workspaces']
@@ -21,6 +21,7 @@ const FileRead = FileContentSchema.extend({
   source: FileReadSourceSchema.describe("Which store the reply reads: workspace files, the session's managed buffers, or an authorized read-only local file."),
   display_path: z.string().optional().describe('Display path for a read-only local file preview.'),
   revision: FileRevision.optional().describe('Opaque revision of this editable workspace file. Send it back as base_revision when saving.'),
+  ...FileAccessSchema.pick({ download_allowed: true, open_allowed: true }).shape,
 })
 export const WorkspaceTextSizeErrorSchema = z.object({
   error: z.string(),
@@ -34,6 +35,19 @@ const workspaceTextSizeResponse = {
   content: { 'application/json': { schema: z.toJSONSchema(WorkspaceTextSizeErrorSchema, { target: 'openapi-3.0' }) as Record<string, unknown> } },
 }
 const workspaceTextSizeSpec = (op: OpenAPI.OperationObject): OpenAPI.OperationObject => ({ ...op, responses: { ...op.responses, 413: workspaceTextSizeResponse } })
+/** TAL-2652: a read refused because the file is missing (404) or unreadable (403) names why and allows no byte action. */
+export const FileAccessErrorSchema = z.object({
+  error: z.string(),
+  access_error: FileAccessErrorKindSchema,
+  download_allowed: z.literal(false),
+  open_allowed: z.literal(false),
+})
+export type FileAccessError = z.infer<typeof FileAccessErrorSchema>
+const fileAccessResponse = (description: string) => ({ description, content: { 'application/json': { schema: z.toJSONSchema(FileAccessErrorSchema, { target: 'openapi-3.0' }) as Record<string, unknown> } } })
+const fileReadSpec = (op: OpenAPI.OperationObject): OpenAPI.OperationObject => ({
+  ...workspaceTextSizeSpec(op),
+  responses: { ...workspaceTextSizeSpec(op).responses, 403: fileAccessResponse('The viewer or the server process may not read the file.'), 404: fileAccessResponse('The file or its session is missing.') },
+})
 const OkPath = z.object({ ok: z.literal(true), path: z.string() })
 /** TAL-263: `token` is the grant from `files.escapeAuthorize`; `path` is workspace-relative and must sit under the granted symlink. */
 const EscapeQuery = z.object({ session_id: z.string().optional(), token: z.string().optional(), path: z.string().optional() })
@@ -68,7 +82,13 @@ export const workspacesContract = {
     })).output(DirListingSchema.extend({
       next_cursor: DirectoryCursor.optional().describe('Continuation for the next workspace page. Omitted when there are no more rows.'),
     })),
-    read: oc.route({ method: 'GET', path: '/api/file', tags: ['files'], spec: workspaceTextSizeSpec }).input(SessionPath.extend({ source: FileReadSource })).output(FileRead),
+    read: oc.route({ method: 'GET', path: '/api/file', tags: ['files'], spec: fileReadSpec }).input(SessionPath.extend({ source: FileReadSource })).output(FileRead),
+    /**
+     * TAL-2652: the access verdict for a `/api/file/raw` or `/api/media` URL the server shipped, decided by the same
+     * resolution and open that route serves bytes through. Clients ask after a media element fails to load, because its
+     * error event carries no status. Any other URL is refused with 400; nothing is fetched.
+     */
+    access: oc.route({ method: 'GET', path: '/api/file/access', tags: ['files'] }).input(z.object({ url: z.string().max(8192) })).output(FileAccessSchema),
     save: oc.route({ method: 'POST', path: '/api/file/save', tags: ['files'], spec: workspaceTextSizeSpec }).input(FileReplacement.extend({ source: FileSource })).output(OkPath.extend({ size: z.number().int(), source: FileSource, revision: SavedFileRevision })),
     /** TAL-262: saves an editable `.docx` preview's text as its paragraphs; `.xlsx` and `.pptx` are preview-only (400). */
     officeSave: oc.route({ method: 'POST', path: '/api/file/office-save', tags: ['files'] }).input(FileReplacement).output(FileContentSchema.extend({ ok: z.literal(true), path: z.string(), size: z.number().int(), revision: SavedFileRevision })),
