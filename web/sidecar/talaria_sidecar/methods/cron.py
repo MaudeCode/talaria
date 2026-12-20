@@ -849,8 +849,12 @@ def register(registry) -> None:
     @registry.method("cron.list")
     def list_(ctx: CallContext, params: dict) -> dict:
         """Jobs of one store, shaped for the API; the server merges profiles. ``probe_store`` adds the store's write health."""
-        jobs = _jobs()
         home = profile_home_param(params)
+        from .profiles import dead_named_profile_home
+        if dead_named_profile_home(home):
+            # TAL-2740: a profile deleted after the caller resolved it has no jobs, and reading its store would recreate it.
+            return {"jobs": [], "wrap_response_supported": True, "completions": []}
+        jobs = _jobs()
         from .cron_execution import pending_jobs
         with _store(home, transaction=True):
             pending = {job["id"]: job for job in pending_jobs(home)}

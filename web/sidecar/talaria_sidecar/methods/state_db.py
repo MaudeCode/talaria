@@ -470,5 +470,9 @@ def register(registry) -> None:
     @registry.method("state_db.prune_advice")
     def prune_advice_(ctx: CallContext, params: dict) -> dict:
         home = profile_home_param(params)
+        from .profiles import dead_named_profile_home
+        if dead_named_profile_home(home):
+            # TAL-2740: the server's sweep walks profiles/* as it finds them; entering a dead home would rebuild it.
+            return {"advice": None}
         with scoped_home(home):
             return {"advice": prune_advice(home)}

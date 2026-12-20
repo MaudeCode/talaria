@@ -227,10 +227,13 @@ def _row(home: Path, name: str, is_default: bool) -> dict:
 
 
 def named_profile_homes(base_home: Path) -> list[tuple[str, Path]]:
-    """(name, home) for the ``profiles/*`` directories named like profiles, skipping any that resolve outside the resolved
-    profiles root (a symlink leading elsewhere is never read as a profile; TAL-579). A contained symlink answers the
-    target it was checked against, so retargeting the link afterwards cannot redirect the caller."""
+    """(name, home) for the live ``profiles/*`` profiles, skipping any that resolve outside the resolved profiles root (a
+    symlink leading elsewhere is never read as a profile; TAL-579). Live is the Agent's ``named_profile_is_live``, checked
+    under the entry's own name: a markerless shell or a ``profiles/.deleted`` tombstone is no profile (TAL-2740). A
+    contained symlink answers the target it was checked against, so retargeting the link afterwards cannot redirect the
+    caller. An entry that cannot be read is skipped alone."""
     from hermes_cli.profiles import _PROFILE_ID_RE as UPSTREAM_ID_RE
+    from hermes_constants import named_profile_is_live
 
     profiles_root = base_home / "profiles"
     if not profiles_root.is_dir():
@@ -238,12 +241,33 @@ def named_profile_homes(base_home: Path) -> list[tuple[str, Path]]:
     root = profiles_root.resolve()
     homes = []
     for entry in sorted(profiles_root.iterdir()):
-        if not (entry.is_dir() and UPSTREAM_ID_RE.match(entry.name)):
-            continue
-        real = entry.resolve()
-        if real.is_relative_to(root):
-            homes.append((entry.name, real if entry.is_symlink() else entry))
+        try:
+            if not (UPSTREAM_ID_RE.match(entry.name) and named_profile_is_live(entry)):
+                continue
+            real = entry.resolve()
+            if real.is_relative_to(root):
+                homes.append((entry.name, real if entry.is_symlink() else entry))
+        except (OSError, RuntimeError):
+            log.debug("skipping unreadable profile entry %s", entry, exc_info=True)
     return homes
+
+
+def dead_named_profile_home(home: Path) -> bool:
+    """TAL-2740: ``home`` is a named profile home (the Agent's ``named_profile_home``) that is no live profile of its
+    root, as a request that resolved its profile before a delete sees. The sidecar's launch home is never dead."""
+    if home.parent.name != "profiles":  # never a named profile home, and the check stays free of Agent imports
+        return False
+    from hermes_constants import named_profile_home
+
+    from ..home import _PROCESS_HOME
+
+    try:
+        real = home.resolve()
+        if real == _PROCESS_HOME.resolve() or named_profile_home(home) != home:
+            return False
+        return all(real != live.resolve() for _, live in named_profile_homes(home.parent.parent))
+    except (OSError, RuntimeError):
+        return True
 
 
 def list_profiles(base_home: Path) -> list[dict]:
@@ -357,7 +381,8 @@ def set_profile_meta(base_home: Path, name: str, *, display_name: str | None, de
         validate_name(name)
         home = dict(named_profile_homes(base_home)).get(name)
         if home is None:
-            if (base_home / "profiles" / name).exists():
+            profiles_root = base_home / "profiles"
+            if (profiles_root / name).exists() and not (profiles_root / name).resolve().is_relative_to(profiles_root.resolve()):
                 raise InvalidParams(f"Profile '{name}' resolves outside the profiles directory.")
             raise RpcError(f"Profile '{name}' does not exist.", condition="not_found")
     if not home.is_dir():
