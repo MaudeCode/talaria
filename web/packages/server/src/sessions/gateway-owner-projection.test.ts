@@ -627,6 +627,29 @@ describe('canonical owner attachment', () => {
     expect(frames.at(-1)?.group).toMatchObject({ group_id: 'group:1', failed: 1, running: false })
   })
 
+  it('shows a held native interim answer live once, as the transcript keeps it (TAL-3265)', async () => {
+    const prompt = admission()
+    const user = { role: 'user', content: prompt.text, message_id: prompt.admission_id }
+    const watch = await observeOwner(snapshot({ running: true, pending: [prompt], messages: [user], message_count: 1 }))
+    watch.event('tool.start', { tool_id: 'a', name: 'terminal', args: { command: 'npm test' } })
+    watch.event('message.interim', { text: 'held', already_streamed: false })
+    watch.event('tool.start', { tool_id: 'b', name: 'terminal', args: { command: 'npm run lint' } })
+    watch.event('message.delta', { text: 'streamed' })
+    watch.event('message.interim', { text: 'streamed', already_streamed: true })
+    watch.event('message.interim', { text: '  ', already_streamed: false })
+    watch.snapshot({ messages: [user, { role: 'assistant', content: 'held', message_id: 'held-answer' }, { role: 'assistant', content: 'streamed', message_id: 'final' }], message_count: 3 }, false, false)
+    watch.finish()
+    const frames = await watch.read
+    const interim = frames.filter((frame) => frame.event === 'interim_assistant').map((frame) => (frame.data as { text: string }).text)
+    expect(interim).toEqual(['held'])
+    expect(frames.filter((frame) => frame.event === 'token').map((frame) => (frame.data as { text: string }).text)).toEqual(['streamed'])
+    // The held answer is prose: it ends the open tool group as an owned turn's interim does.
+    expect(frames.filter((frame) => frame.event === 'tool').map((frame) => (frame.data as { group_id?: string }).group_id)).toEqual(['group:0', 'group:1'])
+    // The turn's closing snapshot replaces the live rows: the held answer is the same single transcript row.
+    const transcript = (frames.find((frame) => frame.event === 'done')?.data as { session: { messages: { role: string; content: string }[] } }).session.messages
+    expect(transcript.filter((message) => message.role === 'assistant').map((message) => message.content)).toEqual([...interim, 'streamed'])
+  })
+
   it('carries native MCP progress on one tool row through completion', async () => {
     const watch = await observeOwner(snapshot({ running: true, pending: [admission()] }))
     watch.event('tool.start', { tool_id: 'index-a', name: 'mcp__index', args: {} })

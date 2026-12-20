@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In chats a native Hermes Agent owns, a reply it sends between steps without streaming, such as a held first answer taken over by a later steer, now appears while the turn runs instead of only after it ends.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
