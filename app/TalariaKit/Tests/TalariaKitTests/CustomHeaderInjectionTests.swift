@@ -470,7 +470,8 @@ final class CrossOriginRedirectHeaderTests: XCTestCase {
         bodyStream: InputStream? = nil,
         requestHeaders: [String: String] = [:]
     ) throws -> URLRequest? {
-        let stripper = CrossOriginHeaderStripper(baseURL: baseURL, customHeaderProvider: { guardHeaders })
+        var applied = URLRequest(url: baseURL)
+        let stripper = CrossOriginHeaderStripper(baseURL: baseURL, appliedHeaderNames: guardHeaders.apply(to: &applied))
         var newRequest = URLRequest(url: try XCTUnwrap(URL(string: destination)))
         newRequest.httpMethod = method
         if let body { newRequest.httpBody = body }
@@ -535,7 +536,7 @@ final class CrossOriginRedirectHeaderTests: XCTestCase {
     }
 
     // AC4: end-to-end via a redirect-emitting URLProtocol — the production guard,
-    // wired into the client's session, strips the custom header so the actual
+    // which the client puts on the task, strips the custom header so the actual
     // second hop on the wire (cross-origin) never carries it. Exercises the real
     // `downloadData` path: the header is applied on the same-origin first hop and
     // removed when the server redirects off-origin.
@@ -549,11 +550,7 @@ final class CrossOriginRedirectHeaderTests: XCTestCase {
         let client = APIClient(baseURL: baseURL, customHeaderProvider: {
             [CustomHeader(name: "X-Api-Key", value: "k1")]
         })
-        let session = URLSession(
-            configuration: configuration,
-            delegate: client.redirectHeaderStripper,
-            delegateQueue: nil
-        )
+        let session = URLSession(configuration: configuration)
 
         _ = try? await client.downloadData(
             from: try XCTUnwrap(URL(string: "https://example.test/api/media?path=/x.png")),
@@ -640,6 +637,36 @@ final class CrossOriginRedirectHeaderTests: XCTestCase {
         XCTAssertEqual(hop.method, "GET")
         XCTAssertNil(hop.header("X-Api-Key"))
         XCTAssertNil(hop.header(AppConfig.clientIdentityHeaderName))
+    }
+
+    /// TAL-2874: a server switch, sign-out or header edit while a request is in flight must not change which names its
+    /// redirect guard strips. The origin clears the connection's headers as it receives the request, then redirects.
+    func testCrossOriginRedirectStripsHeadersAppliedToTheRequestAfterConfigurationChanges() async throws {
+        let paths: [(name: String, send: @Sendable (APIClient, LoopbackHTTPServer) async throws -> Void)] = [
+            ("API request", { client, _ in
+                _ = try await client.sendDataReturningResponse(endpoint: .health, method: "GET", encodedBody: nil)
+            }),
+            ("media download", { client, origin in
+                _ = try await client.downloadData(from: origin.url("/api/media"), using: client.session, mapsUnauthorized: true)
+            })
+        ]
+        for path in paths {
+            let headers = LockedTestValue([CustomHeader(name: "X-Api-Key", value: "synthetic-key-2874")])
+            let destination = try LoopbackHTTPServer { _ in .json("{}") }
+            let origin = try LoopbackHTTPServer { _ in
+                headers.value = []
+                return .redirect(302, to: destination.url("/capture"))
+            }
+            let client = APIClient(baseURL: origin.baseURL, cookieStorage: HTTPCookieStorage(), customHeaderProvider: {
+                headers.value
+            })
+
+            try? await path.send(client, origin)
+
+            XCTAssertEqual(origin.requests.first?.header("X-Api-Key"), "synthetic-key-2874", path.name)
+            let hop = try XCTUnwrap(destination.requests.first, path.name)
+            XCTAssertNil(hop.header("X-Api-Key"), path.name)
+        }
     }
 
     func testRefusesCrossOriginRedirectCarryingBodyBearingMethod() throws {

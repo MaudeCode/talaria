@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "category": "Security",
+      "summary": "Custom connection headers stay on their server when a request is redirected while you edit headers, sign out or switch servers.",
+      "highlight": false,
+      "components": ["app"]
+    }
+  ]
+}

@@ -8,9 +8,9 @@ extension APIClient {
     /// finished reply instead.
     public func openSpeechStream(sessionID: String, turnID: String) async throws -> TalkSpeechStream {
         let url = Endpoint.sessionSpeech(sessionID: sessionID, turnID: turnID).url(relativeTo: baseURL)
-        let request = downloadRequest(from: url, accept: "audio/pcm, audio/mpeg")
+        let (request, redirectGuard) = downloadRequest(from: url, accept: "audio/pcm, audio/mpeg")
         let (parts, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
-        let delegate = SpeechStreamDelegate(parts: continuation, redirects: redirectHeaderStripper)
+        let delegate = SpeechStreamDelegate(parts: continuation, redirects: redirectGuard)
         let task = session.dataTask(with: request)
         task.delegate = delegate
         continuation.onTermination = { _ in task.cancel() }

@@ -31,8 +31,7 @@ extension APIClient {
         // Custom headers first, then built-ins so the multipart Content-Type
         // always wins. Without them the upload is rejected by auth reverse
         // proxies that every other request path already passes (#61).
-        customHeaderProvider().apply(to: &request)
-        AppConfig.applyClientIdentity(to: &request)
+        let redirectGuard = applyConnectionHeaders(to: &request)
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
 
         var body = Data()
@@ -43,7 +42,7 @@ extension APIClient {
         body.appendMultipartClosingBoundary(boundary)
         request.httpBody = body
 
-        let (responseData, response) = try await session.data(for: request, delegate: redirectHeaderStripper)
+        let (responseData, response) = try await session.data(for: request, delegate: redirectGuard)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw APIError.http(statusCode: -1, body: nil)
         }
