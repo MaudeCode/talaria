@@ -1,7 +1,7 @@
 /** Revision-owned transcript summaries and coordinates. No derived transcript is retained. */
 import { createHash } from 'node:crypto'
 import { str } from '../util.js'
-import { assistantAnchorSceneMessageRef, messageTurnId, terminalStateOf } from './anchor.js'
+import { assistantAnchorSceneMessageRef, nextTurn, terminalStateOf, TURN_START, type TurnCursor } from './anchor.js'
 import { isConversationalAssistant, agentRowKind, markerKind, finalAnswerOf, agentSteerText, ApiMessageSummary, normalizeAssistantDisplay, normalizeUserDisplay, withAttachmentObjects } from './merge.js'
 import { isEmptyPartialActivityMessage, messageTimestamp, type Message } from './session.js'
 import { messageTodoSnapshot, tsFloat } from './todo.js'
@@ -30,22 +30,23 @@ export class SessionPrefixIndex {
   private readonly rowHashes: string[] = []
   private toolCallsHash = ''
   private readonly ids: string[] = []
+  private readonly stops: boolean[] = []
   private readonly refs = new Map<string, number[]>()
   private callIndices: number[] = []
   private readonly calls = new Map<number, Record<string, unknown>[]>()
-  private current: string
+  private current: TurnCursor
   readonly model = new ApiMessageSummary()
   length = 0
 
   readonly baseIndex: number
   private readonly parent: { index: SessionPrefixIndex; end: number } | undefined
-  constructor(public rows: Message[], public revision: string | null, readonly generation: string | null, opts: { baseIndex?: number; initialTurn?: string; toolCalls?: unknown[]; timestampFloor?: number; todoFloor?: number; parent?: { index: SessionPrefixIndex; end: number } } = {}) {
+  constructor(public rows: Message[], public revision: string | null, readonly generation: string | null, opts: { baseIndex?: number; initialTurn?: TurnCursor; toolCalls?: unknown[]; timestampFloor?: number; todoFloor?: number; parent?: { index: SessionPrefixIndex; end: number } } = {}) {
     this.baseIndex = opts.baseIndex ?? 0
     this.parent = opts.parent
     this.setToolCalls(opts.toolCalls ?? [])
     this.snapshots[0]!.maxTimestamp = opts.timestampFloor ?? 0
     this.snapshots[0]!.maxTodoTimestamp = opts.todoFloor ?? 0
-    this.current = opts.initialTurn ?? 'legacy:start'
+    this.current = opts.initialTurn ?? TURN_START
     this.extend()
   }
 
@@ -68,10 +69,11 @@ export class SessionPrefixIndex {
       const raw = this.rows[local]!
       this.rowHashes.push(this.hash(raw))
       this.model.add(raw)
-      const id = messageTurnId(raw, index, this.current)
-      if (!local || id !== this.current) this.turnStarts.push(index)
-      this.current = id
+      const cursor = nextTurn(raw, index, this.current), id = cursor.id
+      if (!local || id !== this.current.id) this.turnStarts.push(index)
+      this.current = cursor
       this.ids.push(id)
+      this.stops.push(cursor.stopped)
       const callId = (call: unknown): string => call && typeof call === 'object' ? str((call as Message).id || (call as Message).call_id || (call as Message).tool_call_id) : ''
       const declare = (call: string) => { if (call) { const entries = this.declarations.get(call) ?? []; entries.push(index); this.declarations.set(call, entries) } }
       const answer = (call: string) => {
@@ -146,6 +148,8 @@ export class SessionPrefixIndex {
   }
 
   turnId(index: number): string { return this.ids[index - this.baseIndex] ?? 'legacy:start' }
+  /** The turn walk's state after `index`, to seed a walk that starts at the next row. */
+  turnCursor(index: number): TurnCursor { return { id: this.turnId(index), stopped: this.stops[index - this.baseIndex] ?? false } }
   turnStart(index: number): number { return this.turns.get(this.turnId(index))?.first ?? this.baseIndex }
   turnEnd(index: number): number { return (this.turns.get(this.turnId(index))?.last ?? index) + 1 }
   previousTurn(index: number): number { return this.turnStarts[Math.max(0, upperBound(this.turnStarts, index - 1) - 1)] ?? this.baseIndex }

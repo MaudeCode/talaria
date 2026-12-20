@@ -164,6 +164,40 @@ describe('withTurnIds', () => {
     expect((scene.activity_rows as Json[]).filter((r) => r.role === 'steering').map((r) => r.text)).toEqual(['Mention the weekday', 'Plain steer text'])
     expect(scene.final_answer).toBe('Thursday.')
   })
+
+  // TAL-3232: the Agent's hidden prompts (goal control, inline-preview decisions, kickoffs) are turns of their own.
+  const hiddenPrompt = { role: 'user', content: 'Continue toward the goal.', display_kind: 'hidden' }
+  const hiddenTurn = [
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c1', function: { name: 'read_file', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'c1', content: 'A' },
+    { role: 'assistant', content: 'Second answer.' },
+  ]
+
+  it('opens a turn at a hidden prompt, so the answer before it stays its own reply', () => {
+    const rows = hydrateAnchorActivityScenes(withTurnIds<Json>([
+      { role: 'user', content: 'First question' }, { role: 'assistant', content: 'First answer.' }, hiddenPrompt, ...hiddenTurn,
+    ]), {}) as Json[]
+    const scene = rows[5]!._anchor_activity_scene as Json
+    expect((scene.activity_rows as Json[]).map((r) => [r.role, r.text ?? null])).toEqual([['tool', null]])
+    expect(rows.map((m) => m._turn_id)).toEqual(['legacy:0', 'legacy:0', 'legacy:2', 'legacy:2', 'legacy:2', 'legacy:2'])
+  })
+
+  it('keeps a [System: nudge after a hidden prompt inside the turn the prompt opened', () => {
+    const rows = withTurnIds<Json>([
+      { role: 'user', content: 'First question' }, { role: 'assistant', content: 'First answer.' }, hiddenPrompt,
+      { role: 'user', content: '[System: the previous reply was empty. Continue.]', display_kind: 'hidden' }, ...hiddenTurn,
+    ])
+    expect(rows.map((m) => m._turn_id)).toEqual(['legacy:0', 'legacy:0', 'legacy:2', 'legacy:2', 'legacy:2', 'legacy:2', 'legacy:2'])
+  })
+
+  it('keeps a hidden prompt that continues a stopped reply inside that reply\'s turn', () => {
+    const rows = withTurnIds<Json>([
+      { role: 'user', content: 'First question' },
+      { role: 'assistant', content: 'Half an', finish_reason: 'interrupted', display_metadata: { interrupted: true } },
+      hiddenPrompt, ...hiddenTurn,
+    ])
+    expect(rows.map((m) => m._turn_id)).toEqual(['legacy:0', 'legacy:0', 'legacy:0', 'legacy:0', 'legacy:0', 'legacy:0'])
+  })
 })
 
 const turnOf = (rows: Json[]): [Json, number][] => rows.map((m, i) => [m, i])

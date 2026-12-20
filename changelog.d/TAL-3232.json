@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A reply stays on screen as its own answer when the Agent runs a hidden prompt after it, such as a goal step or an onboarding kickoff, instead of folding into the next reply's worklog.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

@@ -728,15 +728,28 @@ export function readAnchorSceneRows(session: Session, query: { messageRef: strin
   return { scene_ref: sceneRef, rows: page, activity_groups: groupsOf(page, groups), start, end: before, total, complete: start === 0 }
 }
 
-/** A turn opens at a user message the reader sees (text or attachments); hidden prompts, the Agent's hidden rows and marker rows do not. */
-export function opensTurn(m: Record<string, unknown>): boolean {
-  if (m.role !== 'user' || markerKind(m) || isDict(m._steer) || agentRowKind(m)) return false
+/** Where a turn walk stands after a row: its turn, and whether the reply before it stopped with only hidden rows since. */
+export interface TurnCursor { readonly id: string; readonly stopped: boolean }
+export const TURN_START: TurnCursor = { id: 'legacy:start', stopped: false }
+
+/**
+ * A turn opens at a user message the reader sees (text or attachments), and at a hidden prompt the Agent wrote (goal
+ * control, inline-preview decisions, kickoffs; TAL-3232) unless it is a `[System:` recovery nudge or continues a
+ * `stopped` reply, as Desktop's `startsHiddenTurn` decides. Marker rows, steers and the Agent's other hidden rows do not.
+ */
+export function opensTurn(m: Record<string, unknown>, stopped = false): boolean {
+  if (m.role !== 'user' || markerKind(m) || isDict(m._steer)) return false
+  if (m.display_kind === 'hidden') return !stopped && !/^\s*\[System:/.test(messageText(m.content))
+  if (agentRowKind(m)) return false
   return messageText(m.content).trim() !== '' || (Array.isArray(m.attachments) && m.attachments.length > 0)
 }
 
-/** Shared turn boundary for full builds and the revision index. */
-export function messageTurnId(message: Record<string, unknown>, index: number, current: string): string {
-  return str(message._turn_id) || (agentSteerText(message) === null && opensTurn(message) ? `legacy:${index}` : current)
+/** Shared turn boundary for full builds, the revision index and completion alerts. */
+export function nextTurn(message: Record<string, unknown>, index: number, cursor: TurnCursor): TurnCursor {
+  const id = str(message._turn_id) || (agentSteerText(message) === null && opensTurn(message, cursor.stopped) ? `legacy:${index}` : cursor.id)
+  // A stopped mark lasts through hidden rows only: other output, or a row the reader sees, stands between (Desktop's `stoppedBubble`).
+  const stopped = (isDict(message.display_metadata) && message.display_metadata.interrupted === true) || (cursor.stopped && message.display_kind === 'hidden')
+  return { id, stopped }
 }
 
 /**
@@ -744,15 +757,15 @@ export function messageTurnId(message: Record<string, unknown>, index: number, c
  * that (older files, state.db/CLI rows) take `legacy:<index of their opening user row>`, or `legacy:start`, computed
  * over the full transcript so a window boundary never changes a key. Returns copies; stored rows are untouched.
  */
-export function withTurnIds<T>(messages: T[], baseIndex = 0, initialTurn = 'legacy:start'): T[] {
+export function withTurnIds<T>(messages: T[], baseIndex = 0, initialTurn = TURN_START): T[] {
   let current = initialTurn
   return messages.map((raw, index) => {
     if (!isDict(raw)) return raw
     // The Agent's own record of a delivered steer shows as the steer it is, inside its turn, never as a prompt.
     const agentSteer = agentSteerText(raw)
     const m = agentSteer === null ? raw : { ...raw, content: agentSteer, _steer: { steer_id: `agent:${String(baseIndex + index)}` } }
-    current = messageTurnId(m, baseIndex + index, current)
+    current = nextTurn(m, baseIndex + index, current)
     if (str(m._turn_id)) return m
-    return { ...m, _turn_id: current }
+    return { ...m, _turn_id: current.id }
   })
 }

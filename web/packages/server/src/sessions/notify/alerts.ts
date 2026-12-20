@@ -5,7 +5,7 @@
 import type { ActivityTool, WebAudioCompletion, WebPushPreferences } from '@maudecode/talaria-web-contracts'
 import { redactString } from '../../redact.js'
 import { markdownPlainText } from '../../text/markdown.js'
-import { messageTurnId } from '../anchor.js'
+import { nextTurn, TURN_START } from '../anchor.js'
 import { bodyExcerpt, finalAnswerOf, isConversationalAssistant } from '../merge.js'
 import { isDict } from '../../util.js'
 
@@ -42,12 +42,14 @@ function completedReply(messages: readonly unknown[], turn: CompletedTurn): Reco
   const start = messages.findIndex((row) => isDict(row) && row.role === 'user' && row.message_id === turn.promptId)
   const prompt = messages[start]
   if (!isDict(prompt)) return undefined
-  const id = messageTurnId(prompt, start, 'legacy:start')
+  let cursor = nextTurn(prompt, start, TURN_START)
+  const id = cursor.id
   let reply: Record<string, unknown> | undefined
   for (let i = start + 1; i < messages.length; i++) {
     const row = messages[i]
     if (!isDict(row)) continue
-    if (messageTurnId(row, i, id) !== id) break
+    cursor = nextTurn(row, i, cursor)
+    if (cursor.id !== id) break
     if (isConversationalAssistant(row)) reply = row
   }
   return reply
