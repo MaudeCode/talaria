@@ -3345,6 +3345,13 @@
         ""
       ]
     },
+    "tests/test_mcp_package_policy.py::test_plugin_mcp_policy_writes_reach_only_their_profile": {
+      "layer": "compatibility",
+      "reason": "Installed Agent package policy writers (TAL-2932) must store a plugin-owned server's enabled state and tool filter in only the scoped profile's plugins.mcp_tools, keep the filter across disable and re-enable, refuse managed installs, pinned keys and unknown servers, and the native reconcile must apply each write to that profile's live stdio child while the other profile's child keeps its tools. Fakes cannot establish supported-Agent writer or connection-scope behavior.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_mcp_events.py::test_native_mcp_events_utilities_consent_and_subscription_state": {
       "layer": "compatibility",
       "reason": "Installed Agent MCP events owner (TAL-1510): real discovery against a test-owned stub stdio server registers the event utilities without an advertised capability, they dispatch through the native consent gate with a synthetic answer, and native route/grant writes drive subscribe, refresh, lapse and revoke observations. No public endpoint, webhook delivery or external subscription. Boundary fakes cannot establish native API compatibility.",

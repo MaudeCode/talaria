@@ -253,6 +253,12 @@ Reload MCP reconciles the profile's servers with its config through the Agent's 
 unchanged server keeps its connection, a tool filter or other view setting applies to the live
 session, and only edited, removed, failed or parked servers restart. Other profiles are untouched.
 
+A server a plugin package declares has no config.yaml entry, so its row's switch and **Tool filter**
+write the profile's `plugins.mcp_tools.<name>` through the Agent's own writers, then reconcile that
+profile's live MCP servers. A filter survives turning the server off and on. A managed install, an
+administrator-pinned `plugins.mcp_tools.<name>` or a session without owner authority shows the row
+read-only; an Agent without these writers keeps package rows read-only.
+
 The first MCP discovery for a profile waits for its tools before chat starts. Later turns wait at most
 two seconds for discovery, then use the registered tools while connections finish in the background.
 The composer shows a notice while that turn is waiting for more tools.

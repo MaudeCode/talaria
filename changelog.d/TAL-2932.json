@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "Settings › MCP now turns plugin-provided MCP servers on or off and filters their tools for the current profile.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announcement": {
+        "title": "Plugin MCP server controls",
+        "description": "Turn plugin-provided MCP servers on or off and choose which of their tools load.",
+        "icon": "settings"
+      }
+    }
+  ]
+}

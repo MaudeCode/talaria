@@ -1,0 +1,4 @@
+{
+  "supported": true,
+  "servers": [{"name": "pkg", "plugin": "pkgmcp", "enabled": true, "tools": {"exclude": ["beta"]}, "managed": false}]
+}

@@ -4,6 +4,7 @@ import { PlanGaugeSchema, ModelAllowanceSnapshotSchema } from '../plan-usage.js'
 import { OutboundDraftRefSchema, OutboundDraftFieldsSchema, OutboundDraftResultSchema } from '../outbound-drafts.js'
 import { McpCostPolicyDataSchema } from '../mcp-cost-policy.js'
 import { McpEventsDataSchema } from '../mcp-events.js'
+import { McpPackageServerSchema, McpToolsFilterSchema } from '../mcp-package.js'
 import { ContextDetailSchema, ContextWindowSourceSchema, PromptCacheUsageFields } from '../context-detail.js'
 import { z } from 'zod'
 import { AGENT_IMPORT_EXPORT_MAX_CHARS, AgentImportSourceSchema, AgentImportResultSchema } from '../agent-imports.js'
@@ -304,6 +305,10 @@ export const MCP_METHODS = {
   'mcp.status': { params: ProfileHomeParams, result: z.object({ servers: z.array(z.object({ name: z.string() }).catchall(Json)) }) },
   'mcp.registry_tools': { params: ProfileHomeParams, result: z.object({ tools: z.array(z.object({ name: z.string(), server: z.string(), schema: Loose })) }) },
   'mcp.events': { params: ProfileHomeParams.extend({ servers: Loose }), result: McpEventsDataSchema },
+  /** TAL-2932: plugin-owned servers and their `plugins.mcp_tools` policy; `supported` false on an Agent without its writers. */
+  'mcp.package_servers': { params: ProfileHomeParams, result: z.object({ supported: z.boolean(), servers: z.array(McpPackageServerSchema) }) },
+  /** TAL-2932: exactly one of `enabled` or `tools` (null clears the filter) through the Agent's writer, then the profile's live MCP reconcile. */
+  'mcp.package_set': { params: ProfileHomeParams.extend({ name: z.string().min(1), enabled: z.boolean().optional(), tools: McpToolsFilterSchema.nullable().optional() }), result: z.object({ server: McpPackageServerSchema.nullable(), refreshed: z.boolean() }) },
 } as const
 
 // ── connectors (TAL-818) ───────────────────────────────────────────────

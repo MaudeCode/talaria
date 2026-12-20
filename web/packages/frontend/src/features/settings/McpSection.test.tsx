@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { McpCostPolicySchema, type McpEventsSchema } from '@maudecode/talaria-web-contracts'
+import { McpCostPolicySchema, type McpEventsSchema, type McpToolFilterSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -15,6 +15,7 @@ vi.mock(import('../../api/endpoints'), async () => {
   return {
   saveMcpCostPolicy: vi.fn(),
   saveMcpEvents: vi.fn(),
+  saveMcpToolFilter: vi.fn(),
   fetchMcpServers: vi.fn(() => Promise.resolve(contractOutput('mcp.servers', { toggle_supported: true, reload_required: true, servers: Object.entries(enabled).map(([name, on]) => ({ name, transport: 'stdio', enabled: on, status: on ? 'active' : 'disabled', can_toggle: true, health: on ? 'unhealthy' : 'not_checked', tool_count: on ? 2 : null })) }))),
   fetchMcpTools: vi.fn((q: string) => Promise.resolve(contractOutput('mcp.tools', { tools: TOOLS.filter((t) => !q || t.name.includes(q)), total: TOOLS.length }))),
   toggleMcpServer: vi.fn((name: string, on: boolean) => { enabled[name] = on; return Promise.resolve(contractOutput('mcp.toggle', { ok: true, name, enabled: on })) }),
@@ -109,6 +110,43 @@ describe('McpSection', () => {
       await waitFor(() => expect(within(hooksRow).getByText('Subscribed')).toBeInTheDocument())
       expect(within(hooksRow).getByText('1 active · 1 paused')).toBeInTheDocument()
       expect(toggle).toBeChecked()
+    } finally { vi.mocked(api.fetchMcpServers).mockImplementation(original) }
+  })
+
+  it('saves a plugin server\'s tool filter optimistically, rolls a refusal back and settles on the server filter (TAL-2932)', async () => {
+    const original = vi.mocked(api.fetchMcpServers).getMockImplementation()!
+    let filter: z.infer<typeof McpToolFilterSchema> = { mode: 'exclude', tools: ['beta'], can_edit: true }
+    vi.mocked(api.fetchMcpServers).mockImplementation(() => Promise.resolve({ toggle_supported: true, servers: [{ name: 'pkg', transport: 'stdio', enabled: true, status: 'active', can_toggle: true, tool_filter: filter }] }))
+    let settle: { resolve: () => void; reject: (error: Error) => void } = { resolve: () => undefined, reject: () => undefined }
+    vi.mocked(api.saveMcpToolFilter).mockImplementation(() => new Promise((done, fail) => { settle = { resolve: () => done({ ok: true, server: { name: 'pkg' } }), reject: fail } }))
+    try {
+      renderMcp()
+      expect(await screen.findByRole('switch', { name: 'pkg' })).toBeChecked()
+      await userEvent.click(screen.getByText('Tool filter'))
+      const mode = screen.getByRole('combobox', { name: 'Tools' })
+      const save = async () => {
+        await userEvent.click(mode)
+        await userEvent.click(await screen.findByRole('option', { name: 'Only these' }))
+        const names = screen.getByRole('textbox', { name: 'Tool names' })
+        await userEvent.clear(names)
+        await userEvent.type(names, 'alpha, gamma')
+        await userEvent.click(screen.getByRole('button', { name: 'Save tool filter for pkg' }))
+        expect(mode).toHaveTextContent('Only these')
+        expect(api.saveMcpToolFilter).toHaveBeenLastCalledWith('pkg', { include: ['alpha', 'gamma'] })
+      }
+      expect(mode).toHaveTextContent('All but these')
+      expect(screen.getByRole('textbox', { name: 'Tool names' })).toHaveValue('beta')
+      await save()
+      settle.reject(new Error('refused'))
+      await waitFor(() => expect(mode).toHaveTextContent('All but these'))
+      expect(screen.getByRole('textbox', { name: 'Tool names' })).toHaveValue('beta')
+      expect(showToast).toHaveBeenLastCalledWith("Couldn't change the tool filter.", 5000, 'error')
+
+      await save()
+      filter = { mode: 'include', tools: ['alpha'], can_edit: true }
+      settle.resolve()
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Tool names' })).toHaveValue('alpha'))
+      expect(mode).toHaveTextContent('Only these')
     } finally { vi.mocked(api.fetchMcpServers).mockImplementation(original) }
   })
 })

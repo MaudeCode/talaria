@@ -10,7 +10,7 @@ import { Check, X } from 'lucide-react'
 import { IconButton } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 import type { z } from 'zod'
-import type { McpCostPatchSchema, McpCostPolicySchema, McpEventsSchema } from '@maudecode/talaria-web-contracts'
+import type { McpCostPatchSchema, McpCostPolicySchema, McpEventsSchema, McpToolFilterSchema } from '@maudecode/talaria-web-contracts'
 import { StatusDot, type DotState } from '../../ui/Badge'
 import { HelpTip, TextInput } from '../../ui/Field'
 import { SettingRow, SettingsGroup } from './SettingsRows'
@@ -135,6 +135,7 @@ const McpServerRow = memo(function McpServerRow({ server: s, effect, eventsEffec
         )}
       </div>
       {events?.show_panel && <McpEventsPanel name={s.name} events={events} effect={eventsEffect} onChange={onEvents} />}
+      {s.tool_filter && <McpToolFilterPanel name={s.name} filter={s.tool_filter} />}
       {s.cost_policy && <details className="text-sm"><summary className="cursor-pointer text-muted">{m.mcp_cost_title()}</summary><McpCostEditor key={s.cost_policy.revision} policy={s.cost_policy} /></details>}
     </Row>
   )
@@ -153,6 +154,42 @@ function McpEventsPanel({ name, events, effect, onChange }: { name: string; even
       {events.counts.length > 0 && <p className="text-xs text-muted">{events.counts.map(({ state, count }) => EVENT_COUNTS[state]({ n: count.toLocaleString(currentLocale()) })).join(' · ')}</p>}
       {events.detail && <p className="text-xs break-words text-muted">{events.detail}</p>}
     </div>
+  </details>
+}
+
+type ToolFilter = z.infer<typeof McpToolFilterSchema>
+const FILTER_MODES: Record<ToolFilter['mode'], () => string> = { all: m.mcp_tool_filter_all, include: m.mcp_tool_filter_include, exclude: m.mcp_tool_filter_exclude }
+
+/** TAL-2932: a plugin-owned server's tool filter, saved through the Agent's package policy writer. */
+function McpToolFilterPanel({ name, filter }: { name: string; filter: ToolFilter }) {
+  const id = useId()
+  const effects = useResourceEffects<ToolFilter>()
+  const shown = effects[`mcp-filter:${name}`]?.value ?? filter
+  const [draft, setDraft] = useState<{ mode: ToolFilter['mode']; text: string } | null>(null)
+  const mode = draft?.mode ?? shown.mode
+  const text = draft?.text ?? shown.tools.join(', ')
+  const save = useResourceMutation({
+    resource: () => `mcp-filter:${name}`,
+    effect: (next: ToolFilter) => ({ value: next }),
+    queryKey: keys.mcp.all,
+    mutationFn: (next: ToolFilter) => api.saveMcpToolFilter(name, next.mode === 'all' ? null : { [next.mode]: next.tools }),
+    onError: () => showToast(m.mcp_tool_filter_save_failed(), 5000, 'error'),
+  })
+  const submit = () => {
+    setDraft(null)
+    save.mutate({ mode, tools: mode === 'all' ? [] : text.split(',').map((tool) => tool.trim()).filter(Boolean), can_edit: filter.can_edit })
+  }
+  return <details className="text-sm" data-mcp-tool-filter={name}>
+    <summary className="cursor-pointer text-muted">{m.mcp_tool_filter_title()}</summary>
+    <form className="mt-2 flex min-w-0 flex-col gap-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
+      <SettingRow label={m.mcp_tool_filter_mode()} htmlFor={`${id}-mode`}>
+        <Select id={`${id}-mode`} value={mode} disabled={!filter.can_edit} onValueChange={(v) => setDraft({ mode: v as ToolFilter['mode'], text })}>{Object.entries(FILTER_MODES).map(([key, label]) => <option key={key} value={key}>{label()}</option>)}</Select>
+      </SettingRow>
+      {mode !== 'all' && <SettingRow label={m.mcp_tool_filter_names()} hint={m.mcp_tool_filter_names_hint()} htmlFor={`${id}-tools`} stacked>
+        <TextInput id={`${id}-tools`} value={text} disabled={!filter.can_edit} onChange={(e) => setDraft({ mode, text: e.target.value })} autoComplete="off" />
+      </SettingRow>}
+      {filter.can_edit && <div className="flex justify-end"><IconButton type="submit" variant="default" label={m.mcp_tool_filter_save({ name })}><Check aria-hidden="true" /></IconButton></div>}
+    </form>
   </details>
 }
 
