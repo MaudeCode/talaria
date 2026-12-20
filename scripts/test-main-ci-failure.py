@@ -702,24 +702,59 @@ class RepairPathTests(unittest.TestCase):
 
 class SupersededRunTests(unittest.TestCase):
     """A newer main push cancels the run it supersedes (TAL-2461), so its run tests every change since the last main
-    run that completed, through the `base` command CI's path detection runs."""
+    run that completed, through the `base` command CI's path detection runs. Experimental Web publishes every Web change
+    since the revision it names (TAL-1986), so it waits for a run whose Web checks cover them (TAL-3161)."""
+
+    ROUTER = SCRIPT.with_name("changed-components.py")
+    # The Web artifact's jobs in ci.yml (TAL-2848) and the router suites each one runs.
+    WEB_JOBS = {"web": {"web_server", "web_frontend", "web_sidecar"}, "web-agent-image": {"web_agent_image"},
+                "web-docker": {"docker"}, "contracts": {"contracts"}}
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="talaria-superseded-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.git("init", "-b", "main")
 
     def git(self, *args):
         return subprocess.check_output(["git", "-c", "user.name=Synthetic", "-c", "user.email=test@example.invalid",
                                         "-c", "commit.gpgsign=false", *args], cwd=self.root, text=True,
                                        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}).strip()
 
-    def commit(self, path):
+    def commit(self, path, text=None):
         (self.root / path).parent.mkdir(parents=True, exist_ok=True)
-        (self.root / path).write_text(path)
+        (self.root / path).write_text(path if text is None else text)
         self.git("add", ".")
         self.git("commit", "-m", path)
         return self.git("rev-parse", "HEAD")
 
     def selected(self, base, head):
-        output = subprocess.run([os.sys.executable, str(SCRIPT.with_name("changed-components.py")), f"--base={base}",
+        output = subprocess.run([os.sys.executable, str(self.ROUTER), f"--base={base}",
                                  f"--head={head}"], cwd=self.root, text=True, capture_output=True, check=True).stdout
         return {line.split("=")[0] for line in output.splitlines() if line.endswith("=true")}
+
+    def passes(self, published, head, selected, image_base="all", **results):
+        """Whether web-experimental.yml's check passes for `head` after a run that selected these suites, with the
+        range since `published` (status 3 skips publication). Each selected Web job passes and each other one is skipped
+        unless `results` names its outcome; App, App tooling and Relay are not among the jobs the publication waits for.
+        The Agent image job verified the releases since `image_base`."""
+        outputs = {suite: str(suite in selected).lower() for suite in (
+            "app", "app_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
+            "contracts", "tooling")} | {"web_agent_image_base": image_base}
+        needs = {"changes": {"result": "success", "outputs": outputs}, "tooling": {"result": "success"}}
+        needs.update({job: {"result": results.get(job.replace("-", "_"), "success" if suites & selected else "skipped")}
+                      for job, suites in self.WEB_JOBS.items()})
+        checks = subprocess.run([os.sys.executable, str(self.ROUTER), "--check-results=web", f"--base={published}",
+                                 f"--head={head}"], cwd=self.root, text=True, capture_output=True,
+                                env={**os.environ, "CI_NEEDS": json.dumps(needs)})
+        self.assertIn(checks.returncode, (0, 3), checks.stderr)
+        return checks.returncode == 0
+
+    def publishes(self, published, head, selected, image_base="all", **results):
+        """Whether Experimental Web publishes `head`: its check passes and the range changes the Web artifact."""
+        artifact = subprocess.run([os.sys.executable, str(self.ROUTER), "--web-artifact", f"--base={published}",
+                                   f"--head={head}"], cwd=self.root, text=True, capture_output=True, check=True).stdout
+        return self.passes(published, head, selected, image_base, **results) and artifact == "web_artifact=true\n"
 
     def base(self, runs, run_number):
         output = io.StringIO()
@@ -729,10 +764,6 @@ class SupersededRunTests(unittest.TestCase):
         return output.getvalue().strip()
 
     def test_a_push_that_cancelled_a_web_change_runs_the_web_suites(self):
-        temporary = tempfile.TemporaryDirectory(prefix="talaria-superseded-")
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.git("init", "-b", "main")
         tested = self.commit("README.md")
         web = self.commit("web/packages/server/src/index.ts")  # Commit A: its run was cancelled by B's.
         app = self.commit("app/Talaria/App.swift")  # Commit B: changes only the App.
@@ -747,6 +778,79 @@ class SupersededRunTests(unittest.TestCase):
         later = {"id": 4, "run_number": 14, "head_sha": "e" * 40, "conclusion": "success"}
         self.assertEqual(self.base([later, {**cancelled, "conclusion": "failure"}], 13), NEWER)
         self.assertEqual(self.base([later, cancelled], 13), "")
+
+    def test_a_failed_web_change_publishes_only_with_a_run_that_passes_its_web_checks(self):
+        published = self.commit("README.md")
+        web = self.commit("web/packages/server/src/runtime.ts")  # Reaches every suite of the Web job.
+        runs = [{"id": 2, "run_number": 11, "head_sha": published, "conclusion": "success"}]
+        self.assertEqual(self.base(runs, 12), published)
+        self.assertFalse(self.publishes(published, web, self.selected(published, web), web="failure"))
+        # Its run failed and completed, so the docs-only push after it tests from it and skips every Web job.
+        docs = self.commit("docs/guide.md")
+        runs.insert(0, {"id": 3, "run_number": 12, "head_sha": web, "conclusion": "failure"})
+        base = self.base(runs, 13)
+        self.assertEqual((base, self.selected(base, docs) & {"web_server", "web_frontend", "contracts"}), (web, set()))
+        self.assertFalse(self.publishes(published, docs, self.selected(base, docs)))
+        # A frontend change runs only part of the Web job's suites, which leaves the sidecar's unchecked.
+        frontend = self.commit("web/packages/frontend/src/main.tsx")
+        runs.insert(0, {"id": 4, "run_number": 13, "head_sha": docs, "conclusion": "success"})
+        base = self.base(runs, 14)
+        self.assertEqual(self.selected(base, frontend) & {"web_server", "web_sidecar"}, set())
+        self.assertFalse(self.publishes(published, frontend, self.selected(base, frontend)))
+        # The repair reaches every outstanding suite: it publishes once they pass, never while one fails or is cancelled.
+        repair = self.commit("web/packages/server/src/runtime.ts", "repaired")
+        runs.insert(0, {"id": 5, "run_number": 14, "head_sha": frontend, "conclusion": "success"})
+        selected = self.selected(self.base(runs, 15), repair)
+        for result in ("failure", "cancelled"):
+            with self.subTest(result=result):
+                self.assertFalse(self.publishes(published, repair, selected, web=result))
+        self.assertTrue(self.publishes(published, repair, selected))
+
+    def test_an_agent_image_run_must_verify_every_unpublished_release(self):
+        published = self.commit("README.md")
+        support = self.commit("web/sidecar/agent_support.json", "first release")
+        later = self.commit("web/sidecar/agent_support.json", "second release")
+        runs = [{"id": 3, "run_number": 12, "head_sha": support, "conclusion": "failure"},
+                {"id": 2, "run_number": 11, "head_sha": published, "conclusion": "success"}]
+        base = self.base(runs, 13)
+        selected = self.selected(base, later)
+        self.assertEqual((base, "web_agent_image" in selected), (support, True))
+        # The image job verified only the releases added since the failed run, never the first one.
+        self.assertFalse(self.publishes(published, later, selected, image_base=base))
+        for image_base in (published, "all"):
+            with self.subTest(image_base=image_base):
+                self.assertTrue(self.publishes(published, later, selected, image_base=image_base))
+
+    def test_a_cancelled_web_change_publishes_with_the_push_that_tests_it(self):
+        published = self.commit("README.md")
+        web = self.commit("web/packages/server/src/runtime.ts")
+        docs = self.commit("docs/guide.md")
+        runs = [{"id": 3, "run_number": 12, "head_sha": web, "conclusion": "cancelled"},
+                {"id": 2, "run_number": 11, "head_sha": published, "conclusion": "success"}]
+        selected = self.selected(self.base(runs, 13), docs)
+        self.assertTrue(self.publishes(published, docs, selected))
+        self.assertFalse(self.publishes(published, docs, selected, contracts="cancelled"))
+
+    def test_an_unknown_publication_base_needs_every_web_suite_and_an_empty_range_none(self):
+        tested = self.commit("README.md")
+        head = self.commit("web/packages/frontend/src/main.tsx")
+        for base in ("", "0" * 40):
+            with self.subTest(base=base):
+                self.assertFalse(self.publishes(base, head, self.selected(tested, head)))
+                self.assertTrue(self.publishes(base, head, self.selected("", head)))
+        # A rerun at the published revision changes nothing, so its skipped jobs are enough and nothing publishes.
+        self.assertTrue(self.passes(head, head, set()))
+        self.assertFalse(self.publishes(head, head, set()))
+
+    def test_a_web_release_fragment_publishes_without_web_suites_or_app_and_relay_checks(self):
+        published = self.commit("README.md")
+        fragment = self.commit("changelog.d/TAL-1.json", json.dumps({"entries": [
+            {"category": "Added", "summary": "x", "highlight": False, "components": ["web"]}]}))
+        self.assertTrue(self.publishes(published, fragment, self.selected(published, fragment)))
+        # An unpublished App or Relay change needs only the Web artifact's own jobs.
+        self.commit("relay/convex/x.ts")
+        app = self.commit("app/Talaria/App.swift")
+        self.assertTrue(self.publishes(published, app, self.selected(published, app)))
 
 
 LATER = "2026-11-17T10:05:00Z"

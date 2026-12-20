@@ -11,7 +11,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from build import CONTRACTS, bundled_peers, experimental_component, require_bundled_contracts
-from experimental import AGENT_SUPPORT, MOVING, NIGHTLY, moves_forward, newest_published, pruned, publish_base, push
+from experimental import (AGENT_SUPPORT, MOVING, NIGHTLY, moves_forward, newest_published, pruned, publish_base, push,
+                          verified_base)
 from plan import git
 
 
@@ -114,6 +115,27 @@ class ExperimentalTests(unittest.TestCase):
         self.assertEqual(newest_published(self.root, third, published, third), third)
         self.assertEqual(newest_published(self.root, first, published, second), second)
         self.assertEqual(newest_published(self.root, side, [first, second], third), side)
+
+    def test_checks_cover_the_changes_since_the_newest_published_build(self):
+        """TAL-3161: every sha- build passed its own run's Web checks, so a build whose advance failed still counts, and
+        the next push need not run its checks again to publish and move the tag on."""
+        first = self.git("rev-parse", "HEAD")
+        second = self.commit("built, but its advance failed")
+        third = self.commit("docs-only push")
+        self.git("checkout", "-q", "-b", "side", first)
+        side = self.commit("unmerged")
+
+        def verified(head, experimental, builds):
+            with patch("experimental.ROOT", self.root), patch("experimental.publish_base", return_value=experimental), \
+                    patch("experimental.published_sources", return_value=([], set(builds))):
+                return verified_base(head, "")
+
+        self.assertEqual(verified(third, first, {first, second, side, "e" * 40}), second)
+        self.assertEqual(verified(first, first, {second, side}), first)
+        self.assertEqual(verified(third, "", {second}), second)
+        self.assertEqual(verified(third, "", set()), "")
+        # A base that cannot be ordered against the builds is kept, never narrowed.
+        self.assertEqual(verified(third, "d" * 40, {second}), "d" * 40)
 
     def test_publish_decision_diffs_from_the_revision_experimental_names(self):
         """TAL-1986: a Web change whose own CI failed ships with the next green commit, so the base is the published

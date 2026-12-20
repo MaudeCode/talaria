@@ -75,6 +75,25 @@ def publish_base(fallback):
     return current_revision(MOVING) or fallback
 
 
+def published_sources():
+    """The package's versions and every commit that has a sha- build among them."""
+    pages = json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", f"{PACKAGE}/versions?per_page=100"]))
+    versions = [version for page in pages for version in page]
+    return versions, {tag.removeprefix("sha-") for version in versions for tag in version["metadata"]["container"]["tags"]
+                      if re.fullmatch(r"sha-[a-f0-9]{40}", tag)}
+
+
+def verified_base(head, fallback):
+    """The revision Experimental's checks must cover the changes since (TAL-3161): the newest sha- build on `head`'s
+    history from the one `experimental` names. Each build passed its own run's Web checks, so one whose advance failed
+    still counts and the next push publishes and moves the tag on, rather than waiting for those checks to run again."""
+    base = publish_base(fallback)
+    try:
+        return newest_published(ROOT, base or None, sorted(published_sources()[1]), head) or base
+    except ValueError:  # The base cannot be ordered against the builds, so nothing narrows it.
+        return base
+
+
 def push(build):
     result = load(build / "build-result.json")
     source, version = result["sourceRevision"], result["version"]
@@ -99,10 +118,8 @@ def advance(source, moving=MOVING):
         raise ValueError("advance requires a 40-hex source revision")
     # Main may have moved past this run's checkout; later published commits must be orderable.
     subprocess.run(["git", "-C", str(ROOT), "fetch", "--quiet", "origin", "main"], check=True)
-    pages = json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", f"{PACKAGE}/versions?per_page=100"]))
-    versions = [version for page in pages for version in page]
-    published = {tag.removeprefix("sha-") for version in versions for tag in version["metadata"]["container"]["tags"]
-                 if re.fullmatch(r"sha-[a-f0-9]{40}", tag)} | ({source} if moving == MOVING else set())
+    versions, published = published_sources()
+    published |= {source} if moving == MOVING else set()
     current = current_revision(moving)
     target = newest_published(ROOT, current, sorted(published), "FETCH_HEAD" if moving == MOVING else source)
     if target is None:
@@ -122,8 +139,10 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("push", help="Push the build as its immutable sha- tag.").add_argument(
         "build", type=Path, help="The build.py web --experimental output directory.")
-    commands.add_parser("base", help="Print the revision a publish decision diffs from.").add_argument(
-        "--fallback", default="", help="The push's base, used only while experimental is missing.")
+    base = commands.add_parser("base", help="Print the revision a publish decision diffs from.")
+    base.add_argument("--fallback", default="", help="The push's base, used only while experimental is missing.")
+    base.add_argument("--verified-on", metavar="HEAD",
+                      help="Print instead the newest published build on HEAD's history, which the Web checks cover.")
     forward = commands.add_parser("advance", help="Move a tag forward to the newest build up to a source; experimental also prunes.")
     forward.add_argument("source")
     forward.add_argument("--tag", choices=(MOVING, NIGHTLY), default=MOVING)
@@ -131,7 +150,7 @@ def main():
     if args.action == "push":
         push(args.build)
     elif args.action == "base":
-        print(publish_base(args.fallback))
+        print(verified_base(args.verified_on, args.fallback) if args.verified_on else publish_base(args.fallback))
     else:
         advance(args.source, args.tag)
 
