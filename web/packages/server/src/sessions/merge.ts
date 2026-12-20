@@ -79,6 +79,25 @@ function withoutMemoryContext(text: string): string {
   return stripped !== text && !stripped.trim() ? '' : stripped
 }
 
+/**
+ * TAL-2946: the user row the Agent's compactor writes for the model when no human turn is left (`session_rules/turns.py`
+ * `COMPRESSION_CONTINUATION_USER_CONTENT`, then its legacy wording). Nobody typed it, so no transcript shows it.
+ */
+const CONTINUATION_MARKERS = [
+  'Continue from the compressed conversation context above. This marker exists because no human user turn was available.',
+  'Continue from the compressed conversation context above. This marker exists because the compacted transcript contained no preserved user turn.',
+]
+
+/**
+ * `text` without a continuation marker an alternation repair merged in front of the prompt (Agent
+ * `_without_merged_continuation_marker`): only the merge separator goes, so the prompt's own indentation stays.
+ */
+function withoutMergedContinuationMarker(text: string): string {
+  const start = text.trimStart()
+  const marker = CONTINUATION_MARKERS.find((m) => start.startsWith(`${m}\n`))
+  return marker ? start.slice(marker.length).replace(/^\n+/, '') : text
+}
+
 /** A user row's `display_metadata[key]` when it is a string. */
 function userDisplayString(message: unknown, key: string): string | null {
   if (!isDict(message) || message.role !== 'user' || !isDict(message.display_metadata)) return null
@@ -125,7 +144,8 @@ export function normalizeUserDisplay<T>(message: T): T {
   if (!isDict(message) || message.role !== 'user') return message
   const typed = typedAskText(message)
   const content = withheldPromptText(message) ?? (typed === null ? message.content : withTypedAsk(message.content, typed))
-  if (typeof content === 'string') return { ...message, content: withoutMemoryContext(content) }
+  // ponytail: the Agent merges only plain-text rows, so a multimodal row never carries a merged marker.
+  if (typeof content === 'string') return { ...message, content: withoutMemoryContext(withoutMergedContinuationMarker(content)) }
   if (!Array.isArray(content)) return message
   return { ...message, content: content.flatMap((part: unknown) => {
     if (!isDict(part) || part.type !== 'text' || typeof part.text !== 'string') return [part]
@@ -308,12 +328,14 @@ const isInterruptNotice = (msg: Record<string, unknown>): boolean => {
  * TAL-815: rows the Agent writes outside the conversation, by its `display_kind` and its own read-side rules.
  * `failed_turn`: the assistant boundary closing a turn that failed, never the model's reply. `hidden`: a row the Agent
  * never renders, such as the empty interrupt placeholder or an untyped `[System:` scaffold notice in a user row, or the
- * late language-server `[System note:` (TAL-1261, `agent/turn_stop_gates.py`), or its interrupt notice (TAL-2620).
+ * late language-server `[System note:` (TAL-1261, `agent/turn_stop_gates.py`), its interrupt notice (TAL-2620), or a
+ * compaction continuation marker (TAL-2946).
  */
 export function agentRowKind(msg: unknown): 'failed_turn' | 'hidden' | null {
   if (!isDict(msg)) return null
   if (msg.display_kind === 'hidden' || isInterruptNotice(msg)) return 'hidden'
   if (msg.role === 'assistant' && (msg.display_kind === 'failed_turn' || (!msg.display_kind && typeof msg.content === 'string' && FAILED_TURN_NOTICES.has(msg.content.trim())))) return 'failed_turn'
+  if (msg.role === 'user' && CONTINUATION_MARKERS.includes(messageText(msg.content).trim())) return 'hidden'
   return msg.role === 'user' && !msg.display_kind && typeof msg.content === 'string' && /^\[System( note)?:/.test(msg.content.trimStart()) ? 'hidden' : null
 }
 

@@ -1,4 +1,5 @@
-"""Generate state.db rows for a request compaction re-states mid-turn, as a released, unmodified Agent stores them (TAL-2818).
+"""Generate state.db rows for the model-only text compaction leaves on user rows, as a released, unmodified Agent stores them:
+a request re-stated mid-turn (TAL-2818) and the continuation marker, alone or merged into a prompt (TAL-2946).
 
 Usage: <agent-python> generate-compaction-restatement.py <agent-checkout>
 No model calls, account data or live store; fixed IDs and clock make the fixture reproducible. Every row is written by the
@@ -71,6 +72,26 @@ with tempfile.TemporaryDirectory(prefix="tal2818-restatement-") as home, patch("
     store.sessions.create(NewSession(session_id="lookalike", source="cli"))
     lookalike = f"{_INFLIGHT_TASK_REPLAY_HEADER}\n{request}"
     store.messages.append("lookalike", NewMessage.from_live({"role": "user", "content": lookalike, "timestamp": 1000, "message_uid": "lookalike-1"}))
+    # TAL-2946: builds before Agent v1.0.0 put the compactor's continuation marker after a finished reply, in either wording
+    # (`marker`, `legacy-marker`), and a later compaction's alternation repair merged it into the next user row (`merged`).
+    # `quoted` is a person quoting the marker. The Agent's own test of the stored shape writes the same rows.
+    from agent.context_compressor import COMPRESSION_CONTINUATION_USER_CONTENT
+    from session_rules.turns import _LEGACY_COMPRESSION_CONTINUATION_USER_CONTENT, _merge_consecutive_users
+    prompt = "  Any shards left?\n    Keep the indentation."
+    quoted = f"Why does the chat say \"{COMPRESSION_CONTINUATION_USER_CONTENT}\"?"
+    for sid, marker in (("marker", COMPRESSION_CONTINUATION_USER_CONTENT), ("legacy-marker", _LEGACY_COMPRESSION_CONTINUATION_USER_CONTENT),
+                        ("merged", COMPRESSION_CONTINUATION_USER_CONTENT), ("quoted", None)):
+        store.sessions.create(NewSession(session_id=sid, source="cli"))
+        for i, msg in enumerate(({"role": "user", "content": "Older request"}, {"role": "assistant", "content": "Older request done."})):
+            store.messages.append(sid, NewMessage.from_live({**msg, "timestamp": 1000 + i, "message_uid": f"{sid}-{i + 1}"}))
+        rows = [summary(sid, "user", "Older request handled.", 2000), {"role": "assistant", "content": "Older request done.", "timestamp": 1001, "message_uid": f"{sid}-2"},
+                *([{"role": "user", "content": marker, "timestamp": 2000, "message_uid": f"{sid}-marker"}] if marker else []),
+                {"role": "user", "content": quoted if sid == "quoted" else prompt, "timestamp": 2001, "message_uid": f"{sid}-3"},
+                {"role": "assistant", "content": "No shards left.", "timestamp": 2002, "message_uid": f"{sid}-4"}]
+        if sid == "merged":
+            rows, _ = _merge_consecutive_users(rows)
+        with patch("time.time", return_value=2000):
+            store.messages.compact(sid, [NewMessage.from_live(m) for m in rows])
     store.close()
 
     def sql_value(value):
@@ -90,5 +111,6 @@ with tempfile.TemporaryDirectory(prefix="tal2818-restatement-") as home, patch("
         definitions = [row[0] for row in conn.execute("SELECT sql FROM sqlite_master WHERE tbl_name IN (?, ?, ?) AND type IN ('table', 'index') AND sql IS NOT NULL ORDER BY type DESC, name", tables)]
         inserts = [f'INSERT INTO "{table}" VALUES({",".join(sql_value(v) for v in row)});' for table in tables for row in conn.execute(f'SELECT * FROM "{table}"')]
     fixture = {"agentRevision": revision, "agentRelease": f"v{get_version_info().base_version}", "request": request, "lookalike": lookalike,
+               "prompt": prompt, "quoted": quoted, "markers": [COMPRESSION_CONTINUATION_USER_CONTENT, _LEGACY_COMPRESSION_CONTINUATION_USER_CONTENT],
                "schema": (";\n".join(definitions) + ";").splitlines(), "inserts": inserts}
     Path(__file__).with_name("compaction-restatement.json").write_text(json.dumps(fixture, indent=2) + "\n")

@@ -455,6 +455,35 @@ describe('a re-stated in-flight request reads once, as typed, on a detached impo
   })
 })
 
+// TAL-2946: builds before Agent v1.0.0 put the compactor's continuation marker after a finished reply, alone or merged into
+// the next prompt by a later compaction; the marker is written for the model and typed by nobody.
+describe('a compaction continuation marker stays out of an imported transcript', () => {
+  const said = (m: Record<string, unknown>): boolean => restatement.markers.some((marker) => JSON.stringify(m.content).includes(marker))
+
+  it('was recorded by a supported Agent release', () => {
+    expect(supportedAgents(WEB_ROOT)).toContainEqual(expect.objectContaining({ releaseTag: restatement.agentRelease, sourceRevision: restatement.agentRevision }))
+  })
+
+  it('shows each prompt once as typed with no marker on the API, while the model keeps the marker', async () => {
+    const server = await bootTestServer()
+    const path = join(server.state, 'state.db'), store = openStateDb(path)
+    try {
+      store.exec([...restatement.schema, ...restatement.inserts].join('\n'))
+      for (const [sid, prompt] of [['marker', restatement.prompt], ['legacy-marker', restatement.prompt], ['merged', restatement.prompt], ['quoted', restatement.quoted]] as const) {
+        const res = await server.get(`/api/session?session_id=${sid}`)
+        expect(res.status).toBe(200)
+        const shown = ((await res.json()) as { session: { messages: Record<string, unknown>[] } }).session.messages.filter((m) => m._display !== 'hidden')
+        expect.soft(shown.filter((m) => m.role === 'user' && !m._marker_kind).map((m) => m.content), sid).toEqual(['Older request', prompt])
+        expect.soft(shown.filter(said).length, sid).toBe(sid === 'quoted' ? 1 : 0)
+        expect(stateDbSessionRead(path, sid).rows.some(said), sid).toBe(true)
+      }
+      // The merged prompt keeps its stored row's identity: the transcript shows the row, not a new message.
+      const merged = store.prepare("SELECT id FROM messages WHERE session_id = 'merged' AND message_uid = 'merged-marker' AND active = 1").get()!.id
+      expect(stateDbSessionRead(path, 'merged', { display: true }).rows.find((m) => m.role === 'user' && said(m))?._state_db_row_id).toBe(merged)
+    } finally { store.close(); await server.close() }
+  })
+})
+
 // TAL-2947: a steer written while the turn's anchor sat on it holds the opening prompt in `content` and its words only in
 // the `api_content` marker; an older build also stored it in the prompt's display slot (`legacy`).
 describe('a steer stored with the turn\'s prompt reads as its own words after the prompt', () => {
