@@ -6,7 +6,8 @@
  * then, once the file is written, the process. Values supplied explicitly by
  * the process environment are never touched.
  */
-import { lstat, stat } from 'node:fs/promises'
+import { statSync } from 'node:fs'
+import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { credentialEnvName, homeDotenvKeys, homeEnvKeyAllowed, parseDotenv, setHomeDotenvKeys } from '../cli/dotenv.js'
 import { migrateLegacyWebEnv, truthy } from '../config.js'
@@ -140,7 +141,8 @@ export function rootDotenvSync(deps: RuntimeEnvDeps, home: string): () => Promis
   let synced: string | undefined
   return async () => {
     if (truthy(deps.env.TALARIA_WEB_NO_DOTENV) || !deps.sidecar()) return
-    const seen = await stat(join(home, '.env'), { bigint: true }).then((st) => `${String(st.mtimeNs)}:${String(st.ctimeNs)}:${String(st.size)}:${String(st.ino)}`, () => 'missing')
+    let seen = 'missing'
+    try { const st = statSync(join(home, '.env'), { bigint: true }); seen = `${String(st.mtimeNs)}:${String(st.ctimeNs)}:${String(st.size)}:${String(st.ino)}` } catch { /* missing */ }
     if (seen === synced) return
     try {
       await reconcileRuntimeCredentials(deps, home, credentialEnvName)
