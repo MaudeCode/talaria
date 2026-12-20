@@ -155,12 +155,20 @@ final class ComposerDropHostedTests: XCTestCase {
         operation = try await drop([imageProvider(named: "dropped-photo.png")], in: window)
         XCTAssertEqual(operation, .copy)
         let photo = try await requireElement(in: window, label: "Remove attachment dropped-photo.png", "The dropped image was not staged")
+        let quietPhotoFrame = await awaitQuiet {
+            window.convert(photo.accessibilityFrame, from: window.screen.coordinateSpace)
+        }
+        let settledPhotoFrame = try XCTUnwrap(quietPhotoFrame, "The staged attachment strip did not settle")
+        XCTAssertGreaterThan(settledPhotoFrame.height, 0)
 
         // A file URL is staged like an imported file, dropped on the photo strip above the card.
         operation = try await drop(
             [fileURLProvider(try temporaryFile(named: "dropped-notes.txt"))],
             in: window,
-            at: CGPoint(x: photo.accessibilityFrame.midX, y: photo.accessibilityFrame.midY)
+            at: {
+                let frame = window.convert(photo.accessibilityFrame, from: window.screen.coordinateSpace)
+                return CGPoint(x: frame.midX, y: frame.midY)
+            }
         )
         XCTAssertEqual(operation, .copy)
         _ = try await requireElement(in: window, label: "Remove attachment dropped-notes.txt", "The dropped file was not staged")
@@ -177,22 +185,21 @@ final class ComposerDropHostedTests: XCTestCase {
 
     // MARK: - Drop session
 
-    /// Delivers `providers` as one drop at `point`, or the composer's centre wherever it is when the destination asks,
+    /// Delivers `providers` as one drop at `target`, or the composer's centre wherever it is when the destination asks,
     /// and returns the operation its destination proposed. `hoverScreenshot` names an image of the window while the drop
     /// hovers; `hovering` runs after the drop enters, before its destination proposes.
     private func drop(
         _ providers: [NSItemProvider],
         in window: UIWindow,
-        at point: CGPoint? = nil,
+        at target: (() throws -> CGPoint)? = nil,
         isLocal: Bool = false,
         hoverScreenshot: String? = nil,
         hovering: (() async -> Void)? = nil
     ) async throws -> UIDropOperation {
-        // A staged attachment's strip slides in above the card; aim once it has. Focusing the editor raises the
-        // keyboard, which lifts the composer whenever its frame arrives, on a slow runner after this aim (TAL-1614),
-        // so a drop on the composer follows it.
-        settle(0.3)
-        let aim = { try point ?? self.composerCentre(in: window) }
+        // Focusing the editor raises the keyboard, which lifts the composer whenever its frame arrives, on a slow
+        // runner after this aim (TAL-1614), so a drop aims live when its destination asks.
+        commitDisplay(of: window)
+        let aim: () throws -> CGPoint = target ?? { try self.composerCentre(in: window) }
         // The chat holds its composer transparent until its first appearance completes, while its editor is already laid
         // out and takes typing; SwiftUI targets no drop at a transparent view, so a drop then proposes .cancel (TAL-1662).
         let ready = await awaitCondition { (try? aim()).map { self.proposal(for: providers, at: $0, in: window, isLocal: isLocal) != .cancel } ?? false }

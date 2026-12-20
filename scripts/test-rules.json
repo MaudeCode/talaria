@@ -588,6 +588,15 @@
       },
       "message": "test-audit ready: a raw contentOffset write is measured only after a display update lays out the new offset; move the transcript through dragTranscript(_:coordinator:in:to:) (docs/testing.md)"
     },
+    "ready-frozen-drop-frame": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "patterns": [
+        "\\bat:\\s*CGPoint\\([^)]*accessibilityFrame"
+      ],
+      "message": "test-audit ready: wait for a newly inserted element's converted accessibilityFrame to settle with awaitQuiet and pass a live aiming closure to at:, never a frozen CGPoint read straight after requireElement (docs/testing.md)"
+    },
     "clock-advance-unwaited": {
       "paths": [
         "app/"

@@ -52,7 +52,7 @@ enum VisualReference {
             dynamicTypeSize: dynamicTypeSize,
             background: background
         )
-        let referenceURL = referencesDirectory.appendingPathComponent("\(name).png")
+        let referenceURL = resolveReferenceURL(named: name)
 
         if isRecording {
             try record(rendered, to: referenceURL, name: name)
@@ -75,7 +75,7 @@ enum VisualReference {
                 """
                 No visual reference named "\(name)". Record it with \
                 TALARIA_RECORD_VISUAL_REFERENCES=1 scripts/test-ios and commit \
-                TalariaTests/VisualReferences/\(name).png.
+                TalariaTests/VisualReferences/\(referenceURL.lastPathComponent).
                 """,
                 file: file,
                 line: line
@@ -178,6 +178,48 @@ enum VisualReference {
             previous = current
         }
         return nil
+    }
+
+    /// Picks `<name>@ios<major>.<minor>.png` with the highest version at or below `runtimeVersion`
+    /// when a system framework (such as Swift Charts on iOS 27.3) shifts subpixel rendering across OS
+    /// runtimes, falling back to `<name>.png`.
+    static func resolveReferenceFilename(
+        named name: String,
+        runtimeVersion: OperatingSystemVersion,
+        existingFilenames: [String]
+    ) -> String {
+        let prefix = "\(name)@ios"
+        let suffix = ".png"
+        let current = (runtimeVersion.majorVersion, runtimeVersion.minorVersion)
+        let best = existingFilenames
+            .compactMap { filename -> ((Int, Int), String)? in
+                guard filename.hasPrefix(prefix), filename.hasSuffix(suffix) else { return nil }
+                let versionText = filename.dropFirst(prefix.count).dropLast(suffix.count)
+                let rawParts = versionText.split(separator: ".", omittingEmptySubsequences: false)
+                guard rawParts.count == 2,
+                      let major = Int(rawParts[0]),
+                      let minor = Int(rawParts[1]),
+                      major >= 0, minor >= 0
+                else { return nil }
+                let version = (major, minor)
+                guard version <= current else { return nil }
+                return (version, filename)
+            }
+            .max { $0.0 < $1.0 }
+        return best?.1 ?? "\(name).png"
+    }
+
+    private static func resolveReferenceURL(
+        named name: String,
+        runtimeVersion: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+    ) -> URL {
+        let existing = (try? FileManager.default.contentsOfDirectory(atPath: referencesDirectory.path)) ?? []
+        let filename = resolveReferenceFilename(
+            named: name,
+            runtimeVersion: runtimeVersion,
+            existingFilenames: existing
+        )
+        return referencesDirectory.appendingPathComponent(filename)
     }
 
     private static var isRecording: Bool {
@@ -334,5 +376,46 @@ final class VisualReferenceSettleTests: XCTestCase {
         let settled = VisualReference.settle(reads: samples.count, read: { samples.removeFirst() }, wait: {})
 
         XCTAssertEqual(settled, opaque)
+    }
+
+    func testRuntimeVersionedReferenceLookupSelectsHighestMatchingRuntime() {
+        let candidates = [
+            "insights-daily-chart-light.png",
+            "insights-daily-chart-light@ios27.3.png",
+            "insights-daily-chart-light@ios27.foo.3.png",
+            "insights-daily-chart-light@ios28.0.png",
+        ]
+        XCTAssertEqual(
+            VisualReference.resolveReferenceFilename(
+                named: "insights-daily-chart-light",
+                runtimeVersion: OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0),
+                existingFilenames: candidates
+            ),
+            "insights-daily-chart-light.png"
+        )
+        XCTAssertEqual(
+            VisualReference.resolveReferenceFilename(
+                named: "insights-daily-chart-light",
+                runtimeVersion: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0),
+                existingFilenames: candidates
+            ),
+            "insights-daily-chart-light@ios27.3.png"
+        )
+        XCTAssertEqual(
+            VisualReference.resolveReferenceFilename(
+                named: "insights-daily-chart-light",
+                runtimeVersion: OperatingSystemVersion(majorVersion: 27, minorVersion: 4, patchVersion: 0),
+                existingFilenames: candidates
+            ),
+            "insights-daily-chart-light@ios27.3.png"
+        )
+        XCTAssertEqual(
+            VisualReference.resolveReferenceFilename(
+                named: "insights-daily-chart-light",
+                runtimeVersion: OperatingSystemVersion(majorVersion: 28, minorVersion: 0, patchVersion: 0),
+                existingFilenames: candidates
+            ),
+            "insights-daily-chart-light@ios28.0.png"
+        )
     }
 }
