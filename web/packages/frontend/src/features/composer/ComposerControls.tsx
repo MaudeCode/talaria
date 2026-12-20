@@ -1,4 +1,4 @@
-import { type Dispatch, type SetStateAction } from 'react'
+import { useRef, type Dispatch, type SetStateAction } from 'react'
 import { Monitor, SlidersHorizontal, TerminalSquare } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import { cn } from '../../ui/cn'
@@ -6,6 +6,7 @@ import { ProfileMenu } from '../../shell/ProfileMenu'
 import { ContextRow, ExecutionModeChip, ModelChip, QuotaChip, ReasoningChip, ToolsetsChip, WorkspaceChip, type ContextFigures } from './chips'
 import type { ComposerProps } from './Composer'
 import { requestOpenScreen } from '../screen/openScreenRequest'
+import { useRoomAbove } from './useRoomAbove'
 
 type ControlsProps = Pick<ComposerProps, 'sessionId' | 'session' | 'settings' | 'pendingChoices' | 'onModelChange' | 'onReasoningChange' | 'reasoning' | 'reasoningLevels' | 'reasoningSupported' | 'speed' | 'onWorkspaceChange' | 'onNewWorktreeChat' | 'onRemoveWorktree' | 'onToolsetsChange' | 'terminalOpen' | 'onToggleTerminal'> & {
   onExecutionModeChange: ComposerProps['onExecutionModeChange']
@@ -40,6 +41,9 @@ export function ComposerControls({ placement, sessionId, session, settings, pend
   const reasoningShown = (!session?.read_only || session.owner_attachment?.reasoning_control?.actions.includes('set')) && !hide('hide_composer_reasoning') && (reasoningSupported || !!speed)
   const traits = { value: reasoning, levels: reasoningLevels, onChange: onReasoningChange, speed, effort: reasoningSupported }
   const modelChoice = { ...chatModelChoice(session, pendingChoices), servedModel: session?.served_model ?? null }
+  // TAL-3275: the open panel is capped by the room above the card, less its 6px gap and a 6px margin, and scrolls there.
+  const panel = useRef<HTMLDivElement>(null)
+  const panelRoom = useRoomAbove(panel, 12, placement === 'panel' && configOpen)
   const modeChip = !sessionId && onExecutionModeChange ? <ExecutionModeChip value={pendingChoices?.execution_mode ?? 'normal'} onChange={onExecutionModeChange} />
     : session?.execution_mode && session.execution_mode !== 'normal' ? <ExecutionModeChip value={session.execution_mode} /> : null
   if (placement === 'footer') return (
@@ -52,7 +56,7 @@ export function ComposerControls({ placement, sessionId, session, settings, pend
     </div>
   )
   if (placement === 'panel') return (
-    <div className={cn('composer-mobile-config-panel', configOpen && 'open')} id="composerMobileConfigPanel" role="group" aria-label={m.composer_config_title()}>
+    <div ref={panel} className={cn('composer-mobile-config-panel', configOpen && 'open')} style={panelRoom === undefined ? undefined : { maxHeight: `min(70dvh, 36rem, ${String(panelRoom)}px)` }} id="composerMobileConfigPanel" role="group" aria-label={m.composer_config_title()}>
       {stage === 'burger' && !hide('hide_composer_model') && <ModelChip row {...modelChoice} onChange={onModelChange} />}
       {stage === 'burger' && reasoningShown && <ReasoningChip row {...traits} />}
       {/* The chat header carries the terminal toggle above phone width. */}

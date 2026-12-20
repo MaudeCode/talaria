@@ -6,6 +6,7 @@ import { keys } from '../../api/queryKeys'
 import { useDebounced } from '../../lib/useDebounced'
 import { toSuggestion, type CommandSuggestion } from './commands'
 import { cn } from '../../ui/cn'
+import { useRoomAbove } from './useRoomAbove'
 
 const PATH_ICONS = { file: File, folder: Folder, reference: AtSign }
 
@@ -81,25 +82,14 @@ export function useCommandPalette(text: string, sessionId: string | null, paths:
 export function CommandPaletteList({ items, stale, active, listId, onPick, onHover, listRef, onPointerDown }: { items: CommandSuggestion[]; stale: boolean; active: number; listId: string; onPick: (s: CommandSuggestion) => void; onHover: (i: number) => void; listRef?: RefObject<HTMLUListElement | null>; onPointerDown?: () => void }) {
   const fallback = useRef<HTMLUListElement>(null)
   const list = listRef ?? fallback
-  const [room, setRoom] = useState<number>()
-  // TAL-2627: the list opens upward, so it is capped by the room between the card and the top of the chat stage (the
-  // area under the header; `main` outside a chat), less its 4px margin and a 4px gap, and scrolls its rows there.
-  // Measured after every render and resize.
-  useLayoutEffect(() => {
-    const el = list.current
-    if (!el?.parentElement) return
-    const card = el.parentElement
-    const fit = () => setRoom(Math.max(0, Math.floor(card.getBoundingClientRect().top - (el.closest('.chat-stage, main')?.getBoundingClientRect().top ?? 0) - 8)))
-    fit()
-    window.addEventListener('resize', fit)
-    window.visualViewport?.addEventListener('resize', fit)
-    return () => { window.removeEventListener('resize', fit); window.visualViewport?.removeEventListener('resize', fit) }
-  })
+  // TAL-2627: the list opens upward, so it is capped by the room above the card, less its 4px margin and a 4px gap, and
+  // scrolls its rows there.
+  const room = useRoomAbove(list, 8)
   // The active row stays in view. Only the list scrolls: scrollIntoView would also scroll the clipped area under the header.
   useLayoutEffect(() => {
     const el = list.current
     const row = el?.children[active] as HTMLElement | undefined
-    if (el && row) el.scrollTop = Math.min(Math.max(el.scrollTop, row.offsetTop + row.offsetHeight - el.clientHeight), row.offsetTop)
+    if (el && row) el.scrollTo({ top: Math.min(Math.max(el.scrollTop, row.offsetTop + row.offsetHeight - el.clientHeight), row.offsetTop) })
   }, [active, list, room])
   if (items.length === 0) return null
   return (
