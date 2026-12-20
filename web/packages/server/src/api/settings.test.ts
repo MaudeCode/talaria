@@ -1705,6 +1705,69 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
     expect((configs.get(s.state)?.auxiliary as Json).vision).toEqual({ provider: 'auto', model: '' })
   })
 
+  it('a typed `@<declared colon provider>:<model>` keeps the declared route on both model-write routes (TAL-2738)', async () => {
+    const before = structuredClone(configs.get(s.state))
+    const originalGet = sidecar.responderFor('config.get')
+    const other = join(s.state, 'profiles', 'tal-2738-other')
+    const api = 'https://eu.invalid/v1'
+    // Each declaration shape the Agent routes `openrouter:eu` to, judged against the pinned Agent's `custom_provider_aliases`.
+    const declarations: [string, Json][] = [
+      ['record key', { providers: { 'openrouter:eu': { api } } }],
+      ['record name', { providers: { eu: { name: 'openrouter:eu', api } } }],
+      ['a `custom:` key\'s suffix', { providers: { 'custom:openrouter:eu': { api } } }],
+      ['a legacy entry\'s name', { custom_providers: [{ name: 'openrouter:eu', base_url: api }] }],
+      ['a disabled record', { providers: { 'openrouter:eu': { api, enabled: false } } }],
+    ]
+    const save = async (route: string, model: string): Promise<Json> => {
+      const res = route === 'set' ? await post(s, '/api/model/set', { scope: 'main', model }) : await post(s, '/api/default-model', { model })
+      expect(res.status).toBe(200)
+      return json(res)
+    }
+    const seed = (extra: Json): void => {
+      configs.set(s.state, { model: { default: 'claude-sonnet-4-6', provider: 'anthropic' }, ...extra })
+      s.deps.agentConfig.invalidate(s.state)
+    }
+    try {
+      for (const route of ['set', 'default']) {
+        for (const [shape, declaration] of declarations) {
+          seed(declaration)
+          expect(await save(route, '@openrouter:eu:demo'), `${route}: ${shape}`).toEqual({ ok: true, model: 'demo', provider: 'openrouter:eu' })
+          expect(configs.get(s.state)?.model, `${route}: ${shape}`).toEqual({ default: 'demo', provider: 'openrouter:eu' })
+          // Identity only: a disabled declaration stays disabled, so the Agent refuses the saved route.
+          expect(configs.get(s.state)?.providers ?? configs.get(s.state)?.custom_providers, `${route}: ${shape}`).toEqual(declaration.providers ?? declaration.custom_providers)
+        }
+        // A model tag after the declared route stays on the model; an Agent spelling with spaces matches its hyphen form.
+        seed(declarations[0]![1])
+        expect(await save(route, '@openrouter:eu:demo:free')).toMatchObject({ model: 'demo:free', provider: 'openrouter:eu' })
+        seed({ custom_providers: [{ name: 'OpenRouter EU:west', base_url: api }] })
+        expect(await save(route, '@openrouter-eu:west:demo')).toMatchObject({ model: 'demo', provider: 'openrouter-eu:west' })
+        // Declarations the profile's `${VAR}`-expanded view or the administrator overlay hold count too.
+        for (const view of ['resolved', 'managed']) {
+          seed({})
+          sidecar.respond('config.get', async (params, emit, opts) => {
+            const base = await originalGet!(params, emit, opts)
+            return { ...base, [view]: view === 'resolved' ? { ...base.config, providers: { eu: { name: 'openrouter:eu', api } } } : { providers: { 'openrouter:eu': { api } } } }
+          })
+          s.deps.agentConfig.invalidate(s.state)
+          expect(await save(route, '@openrouter:eu:demo'), `${route}: ${view}`).toMatchObject({ model: 'demo', provider: 'openrouter:eu' })
+          sidecar.respond('config.get', originalGet)
+        }
+        // Another profile's declaration leaves this save to the generic split, as does no declaration at all.
+        mkdirSync(other, { recursive: true })
+        writeFileSync(join(other, 'config.yaml'), '# other profile\n')
+        configs.set(other, declarations[0]![1])
+        seed({})
+        expect(await save(route, '@openrouter:eu:demo')).toMatchObject({ model: 'eu:demo', provider: 'openrouter' })
+        expect(await save(route, '@openrouter:meta-llama/llama-3:free')).toMatchObject({ model: 'meta-llama/llama-3:free', provider: 'openrouter' })
+      }
+    } finally {
+      sidecar.respond('config.get', originalGet)
+      configs.delete(other)
+      configs.set(s.state, before ?? {})
+      s.deps.agentConfig.invalidate(s.state)
+    }
+  })
+
   describe('auxiliary slots are typed, server-matched against the catalog, written one at a time, and profile-scoped (TAL-388)', () => {
     interface Task { task: string; provider: string; model: string; is_auto: boolean; value_label: string | null; provider_label: string | null; selected_option_id: string | null; in_catalog: boolean }
     interface Group { provider: string; provider_id: string; models: { id: string; label: string }[] }

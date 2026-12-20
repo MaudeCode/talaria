@@ -422,6 +422,51 @@ export function parseProviderQualifiedModel(modelId: unknown): [string, string] 
   return [bareModel, providerHint]
 }
 
+/**
+ * Agent `custom_provider_aliases`: every provider id the Agent routes to one record. Each of its name and key, lower-cased,
+ * in its space-to-hyphen form and as a `custom:` slug, plus a `custom:` name's suffix.
+ */
+function providerRecordAliases(displayName: string, providerKey = ''): string[] {
+  const aliases: string[] = []
+  for (const value of [displayName, providerKey]) {
+    const raw = value.trim().toLowerCase()
+    if (!raw) continue
+    const normalized = raw.replaceAll(' ', '-')
+    aliases.push(raw, normalized, normalized.startsWith('custom:') ? normalized : `custom:${normalized}`)
+    const suffix = normalized.startsWith('custom:') ? normalized.slice('custom:'.length) : ''
+    if (suffix) aliases.push(suffix, `custom:${normalized}`)
+  }
+  return aliases
+}
+
+/**
+ * Provider ids a config declares, disabled records included: a disabled record still owns its id, so a save keeps it and
+ * the Agent refuses it, never rerouting to the built-in its prefix names. A legacy entry routes by its `name` alone.
+ */
+function declaredProviderIds(config: Config): string[] {
+  const native = Object.entries(dict(config.providers)).flatMap(([key, record]) => providerRecordAliases(str(dict(record).name).trim() || key, key))
+  const legacy = Array.isArray(config.custom_providers) ? config.custom_providers.filter(isDict).flatMap((entry) => providerRecordAliases(str(entry.name))) : []
+  return [...native, ...legacy]
+}
+
+/**
+ * TAL-2738: `@<provider>:<model>` whose provider id has its own colon (`openrouter:eu`) and is declared by one of the
+ * saved profile's config views. The longest declared prefix owns the route, before `parseProviderQualifiedModel` splits
+ * an unknown prefix at its first colon. The provider is kept as written, which the Agent normalises the same way.
+ */
+function declaredQualifiedModel(modelId: string, views: Config[]): [string, string] | null {
+  if (!modelId.startsWith('@')) return null
+  const inner = modelId.slice(1)
+  const declared = new Set(views.flatMap(declaredProviderIds))
+  for (let cut = inner.lastIndexOf(':'); cut > 0; cut = inner.lastIndexOf(':', cut - 1)) {
+    const provider = inner.slice(0, cut)
+    if (!provider.includes(':')) break
+    const model = inner.slice(cut + 1)
+    if (model && declared.has(provider.trim().toLowerCase().replaceAll(' ', '-'))) return [model, provider]
+  }
+  return null
+}
+
 const DISABLED_WORDS = new Set(['false', '0', 'no', 'off'])
 /** A config switch that is on unless it says `false`, `0`, `no` or `off`, as a word or a value. */
 const flagOn = (flag: unknown): boolean => (typeof flag === 'string' ? !DISABLED_WORDS.has(flag.trim().toLowerCase()) : Boolean(flag))
@@ -1451,10 +1496,12 @@ export async function setDefaultModel(store: AgentConfig, home: string, modelId:
   await store.update(home, async (config) => {
     const modelCfg = modelSection(config)
     const written = { ...modelFields(config) }
-    const shown = modelFields(await store.readResolved(home))
+    const resolved = await store.readResolved(home)
+    const shown = modelFields(resolved)
     const previousProvider = str(shown.provider).trim()
     const requested = str(providerRaw).trim()
-    const parsed = parseProviderQualifiedModel(selected)
+    // The Agent resolves providers from this profile's file, `${VAR}`-expanded, with the administrator overlay merged over it.
+    const parsed = declaredQualifiedModel(selected, [config, resolved, store.peekManaged(home) ?? {}]) ?? parseProviderQualifiedModel(selected)
     let resolvedModel = selected
     let resolvedProvider = ''
     let resolvedBase: string | null = null
