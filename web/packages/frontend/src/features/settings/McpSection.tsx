@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useState } from 'react'
+import { memo, useEffect, useId, useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useDebounced } from '../../lib/useDebounced'
 import { m } from '../../paraglide/messages.js'
@@ -11,7 +11,7 @@ import { IconButton } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 import { RowContextMenu, type RowAction } from '../../ui/Menu'
 import type { z } from 'zod'
-import type { McpCostPatchSchema, McpCostPolicySchema, McpEventsSchema, McpToolFilterSchema } from '@maudecode/talaria-web-contracts'
+import type { McpCostPatchSchema, McpCostPolicySchema, McpEventsSchema, McpParallelCallsSchema, McpToolFilterSchema } from '@maudecode/talaria-web-contracts'
 import { StatusDot, type DotState } from '../../ui/Badge'
 import { HelpTip, TextInput } from '../../ui/Field'
 import { SettingRow, SettingsGroup } from './SettingsRows'
@@ -49,6 +49,16 @@ const EVENT_COUNTS: Record<McpEvents['counts'][number]['state'], (v: { n: string
   active: m.mcp_events_count_active, refresh_overdue: m.mcp_events_count_refresh_overdue, lapsed: m.mcp_events_count_lapsed, pending: m.mcp_events_count_pending, paused: m.mcp_events_count_paused,
 }
 
+type McpParallelCalls = z.infer<typeof McpParallelCallsSchema>
+const PARALLEL_STATE: Record<Exclude<McpParallelCalls['state'], 'off'>, { label: () => string; state: DotState }> = {
+  parallel: { label: m.mcp_parallel_state_parallel, state: 'ok' },
+  serial: { label: m.mcp_parallel_state_serial, state: 'warning' },
+}
+const SERIAL_REASONS: Record<McpParallelCalls['serial_reasons'][number], () => string> = {
+  stdio: m.mcp_parallel_reason_stdio, sse: m.mcp_parallel_reason_sse, sampling: m.mcp_parallel_reason_sampling, elicitation: m.mcp_parallel_reason_elicitation,
+}
+const serialReasons = (parallel: McpParallelCalls) => parallel.serial_reasons.map((reason) => SERIAL_REASONS[reason]()).join(' · ')
+
 function StatusBadge({ status }: { status: string | undefined }) {
   const known = STATUS[status ?? '']
   return <StatusDot state={known?.state ?? 'idle'}>{known ? known.label() : status ?? m.mcp_status_unknown()}</StatusDot>
@@ -68,6 +78,13 @@ export function McpSection() {
     mutationFn: ({ name, events }: { name: string; events: boolean }) => api.saveMcpEvents(name, events),
     onError: () => showToast(m.mcp_events_save_failed(), 5000, 'error'),
   })
+  const saveParallel = useResourceMutation({
+    resource: ({ name }: { name: string; parallel_calls: boolean }) => `mcp-parallel:${name}`,
+    effect: ({ parallel_calls }) => ({ value: parallel_calls }),
+    queryKey: keys.mcp.all,
+    mutationFn: ({ name, parallel_calls }: { name: string; parallel_calls: boolean }) => api.saveMcpParallelCalls(name, parallel_calls),
+    onError: () => showToast(m.mcp_parallel_save_failed(), 5000, 'error'),
+  })
   const toggle = useResourceMutation({
     resource: ({ name }: { name: string; enabled: boolean }) => `mcp:${name}`,
     effect: ({ enabled }) => ({ value: enabled }),
@@ -82,7 +99,7 @@ export function McpSection() {
       <SettingsGroup id="mcp-servers" section="mcp-servers" title={m.mcp_servers_title()} hint={<>{m.mcp_servers_desc()}{servers.data?.reload_required ? ` ${m.mcp_reload_hint()}` : ''}</>}>
         {servers.isPending ? <LoadingState /> : servers.isError && !servers.data ? <ErrorState error={servers.error} onRetry={() => { void servers.refetch() }} /> : servers.data.servers.length === 0 ? <EmptyState compact>{m.mcp_no_servers()}</EmptyState> : (
           <RowList aria-label={m.mcp_servers_title()}>
-            {servers.data.servers.map((s) => <McpServerRow key={s.name} server={s} effect={effects[`mcp:${s.name}`]} eventsEffect={effects[`mcp-events:${s.name}`]} toggleSupported={servers.data.toggle_supported === true} onToggle={toggle.mutate} onEvents={saveEvents.mutate} />)}
+            {servers.data.servers.map((s) => <McpServerRow key={s.name} server={s} effect={effects[`mcp:${s.name}`]} eventsEffect={effects[`mcp-events:${s.name}`]} parallelEffect={effects[`mcp-parallel:${s.name}`]} toggleSupported={servers.data.toggle_supported === true} onToggle={toggle.mutate} onEvents={saveEvents.mutate} onParallel={saveParallel.mutate} />)}
           </RowList>
         )}
       </SettingsGroup>
@@ -107,17 +124,21 @@ function McpToolSearch({ onSearch }: { onSearch: (query: string) => void }) {
   return <TextInput type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={m.mcp_tools_search()} aria-label={m.mcp_tools_search()} title={m.mcp_tools_search_placeholder()} autoComplete="off" />
 }
 
-const McpServerRow = memo(function McpServerRow({ server: s, effect, eventsEffect, toggleSupported, onToggle, onEvents }: {
+const McpServerRow = memo(function McpServerRow({ server: s, effect, eventsEffect, parallelEffect, toggleSupported, onToggle, onEvents, onParallel }: {
   server: Awaited<ReturnType<typeof api.fetchMcpServers>>['servers'][number]
   effect: ResourceEffect<boolean> | undefined
   eventsEffect: ResourceEffect<boolean> | undefined
+  parallelEffect: ResourceEffect<boolean> | undefined
   toggleSupported: boolean
   onToggle: (value: { name: string; enabled: boolean }) => void
   onEvents: (value: { name: string; events: boolean }) => void
+  onParallel: (value: { name: string; parallel_calls: boolean }) => void
 }) {
   const health = HEALTH[s.health ?? '']
   const events = s.events
   const eventState = events?.show_state ? EVENT_STATE[events.state] : undefined
+  const parallel = s.parallel_calls
+  const parallelState = parallel && parallel.state !== 'off' ? PARALLEL_STATE[parallel.state] : undefined
   const canToggle = toggleSupported && s.can_toggle === true
   const on = (effect?.value ?? s.enabled) !== false
   const actions: RowAction[] = canToggle ? [{ label: on ? m.mcp_disable_server() : m.mcp_enable_server(), run: () => onToggle({ name: s.name, enabled: !on }) }] : []
@@ -131,6 +152,7 @@ const McpServerRow = memo(function McpServerRow({ server: s, effect, eventsEffec
             <StatusBadge status={s.status} />
             {health && <StatusDot state={health.state} title={s.health_detail}>{health.label()}</StatusDot>}
             {eventState && <StatusDot state={eventState.state} title={events?.detail || undefined}>{eventState.label()}</StatusDot>}
+            {parallel && parallelState && <StatusDot state={parallelState.state} title={serialReasons(parallel) || undefined}>{parallelState.label()}</StatusDot>}
           </div>
           {typeof s.tool_count === 'number' && <div className="text-xs tabular-nums text-muted">{m.mcp_tool_count({ a0: String(s.tool_count) })}</div>}
         </div>
@@ -139,26 +161,43 @@ const McpServerRow = memo(function McpServerRow({ server: s, effect, eventsEffec
         )}
       </div>
       {events?.show_panel && <McpEventsPanel name={s.name} events={events} effect={eventsEffect} onChange={onEvents} />}
+      {parallel?.show_panel && (
+        <McpOptInPanel title={m.mcp_parallel_title()} label={m.mcp_parallel_switch()} help={m.mcp_parallel_help()} switchLabel={m.mcp_parallel_switch_label({ name: s.name })}
+          checked={parallel.enabled} canEdit={parallel.can_edit} effect={parallelEffect} onChange={(on) => onParallel({ name: s.name, parallel_calls: on })}>
+          {parallel.serial_reasons.length > 0 && <p className="text-xs text-muted">{m.mcp_parallel_serial_reasons({ reasons: serialReasons(parallel) })}</p>}
+        </McpOptInPanel>
+      )}
       {s.tool_filter && <McpToolFilterPanel name={s.name} filter={s.tool_filter} />}
       {s.cost_policy && <details className="text-sm"><summary className="cursor-pointer text-muted">{m.mcp_cost_title()}</summary><McpCostEditor key={s.cost_policy.revision} policy={s.cost_policy} /></details>}
     </Row>} />
   )
 })
 
-/** TAL-1510: the experimental events opt-in and the server's native subscription status for one row. */
-function McpEventsPanel({ name, events, effect, onChange }: { name: string; events: McpEvents; effect: ResourceEffect<boolean> | undefined; onChange: (value: { name: string; events: boolean }) => void }) {
-  return <details className="text-sm" data-mcp-events={name}>
-    <summary className="cursor-pointer text-muted">{m.mcp_events_title()}</summary>
+/** One server opt-in behind a disclosure: the switch with its help, then the server's native state lines. */
+function McpOptInPanel({ title, label, help, switchLabel, checked, canEdit, effect, onChange, children }: {
+  title: string; label: string; help: string; switchLabel: string
+  checked: boolean; canEdit: boolean; effect: ResourceEffect<boolean> | undefined; onChange: (on: boolean) => void; children?: ReactNode
+}) {
+  return <details className="text-sm">
+    <summary className="cursor-pointer text-muted">{title}</summary>
     <div className="mt-2 flex min-w-0 flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-text">{m.mcp_events_switch()}</span>
-        <HelpTip label={m.field_help_about({ label: m.mcp_events_switch() })}>{m.mcp_events_help()}</HelpTip>
-        <ResourceSwitch effect={effect} checked={events.enabled} disabled={!events.can_edit} onCheckedChange={(on) => onChange({ name, events: on })} aria-label={m.mcp_events_switch_label({ name })} />
+        <span className="text-text">{label}</span>
+        <HelpTip label={m.field_help_about({ label })}>{help}</HelpTip>
+        <ResourceSwitch effect={effect} checked={checked} disabled={!canEdit} onCheckedChange={onChange} aria-label={switchLabel} />
       </div>
-      {events.counts.length > 0 && <p className="text-xs text-muted">{events.counts.map(({ state, count }) => EVENT_COUNTS[state]({ n: count.toLocaleString(currentLocale()) })).join(' · ')}</p>}
-      {events.detail && <p className="text-xs break-words text-muted">{events.detail}</p>}
+      {children}
     </div>
   </details>
+}
+
+/** TAL-1510: the experimental events opt-in and the server's native subscription status for one row. */
+function McpEventsPanel({ name, events, effect, onChange }: { name: string; events: McpEvents; effect: ResourceEffect<boolean> | undefined; onChange: (value: { name: string; events: boolean }) => void }) {
+  return <McpOptInPanel title={m.mcp_events_title()} label={m.mcp_events_switch()} help={m.mcp_events_help()} switchLabel={m.mcp_events_switch_label({ name })}
+    checked={events.enabled} canEdit={events.can_edit} effect={effect} onChange={(on) => onChange({ name, events: on })}>
+    {events.counts.length > 0 && <p className="text-xs text-muted">{events.counts.map(({ state, count }) => EVENT_COUNTS[state]({ n: count.toLocaleString(currentLocale()) })).join(' · ')}</p>}
+    {events.detail && <p className="text-xs break-words text-muted">{events.detail}</p>}
+  </McpOptInPanel>
 }
 
 type ToolFilter = z.infer<typeof McpToolFilterSchema>

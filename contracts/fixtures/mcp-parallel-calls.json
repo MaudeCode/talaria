@@ -1,0 +1,171 @@
+{
+  "description": "TAL-2731: one MCP server named `parallel`: its config.yaml entry and the server-derived McpServer.parallel_calls view. A `url` or `command` is a placeholder the sidecar probe points at a disposable stub server; `state: parallel` means the installed Agent runs two of its calls at once, every other state one at a time.",
+  "cases": [
+    {
+      "name": "http_opt_out",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": false,
+        "state": "off",
+        "serial_reasons": [],
+        "can_edit": true,
+        "show_panel": true
+      }
+    },
+    {
+      "name": "http_parallel",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "supports_parallel_tool_calls": true,
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "parallel",
+        "serial_reasons": [],
+        "can_edit": true,
+        "show_panel": true
+      }
+    },
+    {
+      "name": "http_native_callbacks_on",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "supports_parallel_tool_calls": true
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "sampling",
+          "elicitation"
+        ],
+        "can_edit": true,
+        "show_panel": true
+      }
+    },
+    {
+      "name": "http_sampling_on",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "supports_parallel_tool_calls": "yes",
+        "sampling": {
+          "enabled": "false"
+        },
+        "elicitation": {
+          "enabled": 0
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "sampling"
+        ],
+        "can_edit": true,
+        "show_panel": true
+      }
+    },
+    {
+      "name": "http_elicitation_on",
+      "config": {
+        "url": "https://parallel.invalid/mcp",
+        "supports_parallel_tool_calls": true,
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "timeout": 30
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "elicitation"
+        ],
+        "can_edit": true,
+        "show_panel": true
+      }
+    },
+    {
+      "name": "sse",
+      "config": {
+        "url": "https://parallel.invalid/sse",
+        "transport": "sse",
+        "supports_parallel_tool_calls": true,
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "sse"
+        ],
+        "can_edit": true,
+        "show_panel": true
+      }
+    },
+    {
+      "name": "stdio_opt_out",
+      "config": {
+        "command": "parallel-mcp",
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": false,
+        "state": "off",
+        "serial_reasons": [
+          "stdio"
+        ],
+        "can_edit": false,
+        "show_panel": false
+      }
+    },
+    {
+      "name": "stdio_opted_in",
+      "config": {
+        "command": "parallel-mcp",
+        "supports_parallel_tool_calls": true,
+        "sampling": {
+          "enabled": false
+        },
+        "elicitation": {
+          "enabled": false
+        }
+      },
+      "expected": {
+        "enabled": true,
+        "state": "serial",
+        "serial_reasons": [
+          "stdio"
+        ],
+        "can_edit": true,
+        "show_panel": true
+      }
+    }
+  ]
+}

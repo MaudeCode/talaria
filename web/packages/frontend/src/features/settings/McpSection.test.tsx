@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { McpCostPolicySchema, type McpEventsSchema, type McpToolFilterSchema } from '@maudecode/talaria-web-contracts'
+import { McpCostPolicySchema, type McpEventsSchema, type McpParallelCallsSchema, type McpToolFilterSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -16,6 +16,7 @@ vi.mock(import('../../api/endpoints'), async () => {
   saveMcpCostPolicy: vi.fn(),
   saveMcpEvents: vi.fn(),
   saveMcpToolFilter: vi.fn(),
+  saveMcpParallelCalls: vi.fn(),
   fetchMcpServers: vi.fn(() => Promise.resolve(contractOutput('mcp.servers', { toggle_supported: true, reload_required: true, servers: Object.entries(enabled).map(([name, on]) => ({ name, transport: 'stdio', enabled: on, status: on ? 'active' : 'disabled', can_toggle: true, health: on ? 'unhealthy' : 'not_checked', tool_count: on ? 2 : null })) }))),
   fetchMcpTools: vi.fn((q: string) => Promise.resolve(contractOutput('mcp.tools', { tools: TOOLS.filter((t) => !q || t.name.includes(q)), total: TOOLS.length }))),
   toggleMcpServer: vi.fn((name: string, on: boolean) => { enabled[name] = on; return Promise.resolve(contractOutput('mcp.toggle', { ok: true, name, enabled: on })) }),
@@ -163,5 +164,41 @@ describe('McpSection', () => {
       expect(pkg).not.toBeChecked()
       expect(api.toggleMcpServer).toHaveBeenLastCalledWith('pkg', false)
     } finally { finish(); vi.mocked(api.fetchMcpServers).mockImplementation(original) }
+  })
+
+  it('shows the server-derived parallel-calls state and rolls a refused optimistic opt-in back (TAL-2731)', async () => {
+    const cases = Object.fromEntries((JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/mcp-parallel-calls.json'), 'utf8')) as { cases: { name: string; expected: z.infer<typeof McpParallelCallsSchema> }[] }).cases.map((c) => [c.name, c.expected]))
+    const original = vi.mocked(api.fetchMcpServers).getMockImplementation()!
+    let remote = cases.http_opt_out!
+    vi.mocked(api.fetchMcpServers).mockImplementation(() => Promise.resolve({ servers: [
+      { name: 'remote', parallel_calls: remote },
+      { name: 'held', parallel_calls: cases.http_native_callbacks_on },
+      { name: 'local', parallel_calls: cases.stdio_opt_out },
+    ] }))
+    let settle: { resolve: () => void; reject: (error: Error) => void } = { resolve: () => undefined, reject: () => undefined }
+    vi.mocked(api.saveMcpParallelCalls).mockImplementation(() => new Promise((done, fail) => { settle = { resolve: () => done({ ok: true, server: { name: 'remote' } }), reject: fail } }))
+    try {
+      renderMcp()
+      const heldRow = (await screen.findByText('held')).closest('li')!
+      expect(within(heldRow).getByText('Serial calls')).toBeInTheDocument()
+      expect(within(heldRow).getByText('One call at a time: sampling is on · elicitation is on')).toBeInTheDocument()
+      expect(within(screen.getByText('local').closest('li')!).queryByText('Parallel calls')).not.toBeInTheDocument()
+      const remoteRow = screen.getByText('remote').closest('li')!
+      await userEvent.click(within(remoteRow).getByText('Tool calls'))
+      const toggle = within(remoteRow).getByRole('switch', { name: 'Parallel tool calls for remote' })
+      expect(toggle).not.toBeChecked()
+      await userEvent.click(toggle)
+      expect(toggle).toBeChecked()
+      expect(api.saveMcpParallelCalls).toHaveBeenLastCalledWith('remote', true)
+      settle.reject(new Error('refused'))
+      await waitFor(() => expect(toggle).not.toBeChecked())
+      expect(showToast).toHaveBeenLastCalledWith("Couldn't change parallel tool calls.", 5000, 'error')
+
+      await userEvent.click(toggle)
+      remote = cases.http_parallel!
+      settle.resolve()
+      await waitFor(() => expect(within(remoteRow).getByText('Parallel calls')).toBeInTheDocument())
+      expect(toggle).toBeChecked()
+    } finally { vi.mocked(api.fetchMcpServers).mockImplementation(original) }
   })
 })

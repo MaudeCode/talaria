@@ -1,6 +1,6 @@
 /** MCP server inventory from config.yaml plus the Agent's already-known runtime status and the background health verdicts (Python MCP handlers). */
 import { createHash } from 'node:crypto'
-import { McpCostPatchSchema, McpToolsFilterSchema, type McpEventsSchema, type McpToolFilterSchema, type SidecarResult } from '@maudecode/talaria-web-contracts'
+import { McpCostPatchSchema, McpToolsFilterSchema, type McpEventsSchema, type McpParallelCallsSchema, type McpToolFilterSchema, type SidecarResult } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 import { SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { dict, type AgentConfig, type Config, type Dict } from '../config/agent-config.js'
@@ -111,12 +111,38 @@ export function eventsView(cfg: unknown, summary: Dict, runtime: Dict | null, da
     counts, show_state: enabled, show_panel: can_edit || enabled }
 }
 
+type McpParallelCalls = z.infer<typeof McpParallelCallsSchema>
+type SerialReason = McpParallelCalls['serial_reasons'][number]
+
+/** Native `config.get(key, {}).get("enabled", True)` truthiness: a sampling or elicitation handler is on unless set falsy. */
+function callbackOn(value: unknown): boolean {
+  if (!isDict(value) || !('enabled' in value)) return true
+  const on = value.enabled
+  return !(on === null || on === false || on === 0 || on === '' || (Array.isArray(on) && !on.length) || (isDict(on) && !Object.keys(on).length))
+}
+
+/**
+ * TAL-2731: one server's parallel tool-call opt-in, by the Agent's `_tool_call_scope`: calls share a session only on
+ * Streamable HTTP (a `url` without `transport: sse`) with neither sampling nor elicitation on.
+ */
+export function parallelCallsView(cfg: unknown, summary: Dict): McpParallelCalls {
+  const c = isDict(cfg) ? cfg : {}
+  const enabled = parseEnabled(c.supports_parallel_tool_calls, false)
+  const http = 'url' in c
+  const reasons: [SerialReason, boolean][] = [['stdio', !http], ['sse', http && c.transport === 'sse'], ['sampling', callbackOn(c.sampling)], ['elicitation', callbackOn(c.elicitation)]]
+  const serial_reasons = reasons.filter(([, applies]) => applies).map(([reason]) => reason)
+  return { enabled, state: !enabled ? 'off' : serial_reasons.length ? 'serial' : 'parallel', serial_reasons,
+    can_edit: summary.can_toggle === true && (http || enabled), show_panel: http || enabled }
+}
+
 function readOnlyRow(row: Dict): Dict {
   const events = row.events as McpEvents | undefined
+  const parallel = row.parallel_calls as McpParallelCalls | undefined
   const policy = row.cost_policy as Dict | undefined
   const filter = row.tool_filter as Dict | undefined
   return { ...row, can_toggle: false,
     ...(events ? { events: { ...events, can_edit: false, show_panel: events.enabled } } : {}),
+    ...(parallel ? { parallel_calls: { ...parallel, can_edit: false, show_panel: parallel.enabled } } : {}),
     ...(policy ? { cost_policy: { ...policy, can_edit: false } } : {}),
     ...(filter ? { tool_filter: { ...filter, can_edit: false } } : {}) }
 }
@@ -330,7 +356,7 @@ export class McpService {
     const summaries = new Map<string, Dict>(Object.entries(servers).map(([name, cfg]) => {
       const rt = runtime.get(name) ?? null
       const summary = serverSummary(name, cfg, rt)
-      return [name, { ...summary, events: eventsView(cfg, summary, rt, events) }]
+      return [name, { ...summary, events: eventsView(cfg, summary, rt, events), parallel_calls: parallelCallsView(cfg, summary) }]
     }))
     for (const pkg of packages?.supported ? packages.servers : []) {
       if (!summaries.has(pkg.name)) summaries.set(pkg.name, packageRow(pkg, runtime.get(pkg.name) ?? null))
@@ -442,18 +468,22 @@ export class McpService {
     return { ok: true, server: summary }
   }
 
-  /** TAL-1510: only the `events` key changes; opting out removes it (the native default). Nothing else is added. */
-  private async updateEvents(profileHome: string, name: string, body: Dict): Promise<{ ok: true; server: Dict }> {
-    if (typeof body.events !== 'boolean' || Object.keys(body).length !== 1) throw new HttpFailure(400, 'events must be the only field and a boolean')
-    const events = body.events
+  /**
+   * TAL-1510, TAL-2731: one boolean opt-in, the body's only field, sets its native `key`; opting out removes it (the
+   * native default). Nothing else changes. `admit` refuses an opt-in the server cannot take.
+   */
+  private async updateOptIn(profileHome: string, name: string, body: Dict, field: string, key: string, admit: (servers: Dict, server: Dict) => Promise<void> | void): Promise<{ ok: true; server: Dict }> {
+    const on = body[field]
+    if (typeof on !== 'boolean' || Object.keys(body).length !== 1) throw new HttpFailure(400, `${field} must be the only field and a boolean`)
     await this.deps.config.update(profileHome, async (c) => {
       const servers = dict(c.mcp_servers)
       if (!(name in servers)) throw new HttpFailure(404, `MCP server '${name}' not found`)
       if (!serverSummary(name, servers[name], null).can_toggle) throw new HttpFailure(400, `MCP server '${name}' has invalid config`)
-      if (events && !(await this.events(profileHome, servers))?.supported) throw new HttpFailure(409, 'The installed Agent does not support MCP events')
       const server = { ...dict(servers[name]) }
-      if (events) server.events = true
-      else Reflect.deleteProperty(server, 'events')
+      if (on) {
+        await admit(servers, server)
+        server[key] = true
+      } else Reflect.deleteProperty(server, key)
       c.mcp_servers = { ...servers, [name]: server }
     })
     const summary = (await this.inventory(profileHome)).summaries.get(name)
@@ -474,7 +504,12 @@ export class McpService {
   async update(profileHome: string, name: string, body: Dict): Promise<{ ok: true; server: Dict }> {
     if (!name) throw new HttpFailure(400, 'name is required')
     if ('cost_policy' in body) return this.updatePolicy(profileHome, name, body)
-    if ('events' in body) return this.updateEvents(profileHome, name, body)
+    if ('events' in body) return this.updateOptIn(profileHome, name, body, 'events', 'events', async (servers) => {
+      if (!(await this.events(profileHome, servers))?.supported) throw new HttpFailure(409, 'The installed Agent does not support MCP events')
+    })
+    if ('parallel_calls' in body) return this.updateOptIn(profileHome, name, body, 'parallel_calls', 'supports_parallel_tool_calls', (_servers, server) => {
+      if (!('url' in server)) throw new HttpFailure(409, 'Only a Streamable HTTP server runs tool calls in parallel')
+    })
     if ('tools' in body && !body.url && !body.command) return this.updateToolFilter(profileHome, name, body)
     let summary: Dict = {}
     await this.deps.config.update(profileHome, (c) => {

@@ -473,26 +473,28 @@ describe('MCP view round trips (TAL-1734)', () => {
     const policy = (name: string) => ({ ...policyFields, name, revision: revision(name), provenance: 'declared_estimate', reload_required: true, runtime_state: 'unknown' })
     const noEvents = { supported: true, enabled: false, can_edit: true, state: 'off', detail: '', utilities: 0, counts: [], show_state: false, show_panel: true }
     const shared = { timeout: 120, connect_timeout: 60, enabled: true, can_toggle: true, health_detail: '', health_checked_at: null, health_pending: false, events: noEvents }
+    const serial = (reasons: string[], http: boolean) => ({ enabled: false, state: 'off', serial_reasons: reasons, can_edit: http, show_panel: http })
     expect(await service(sidecar, config).servers('/profiles/a')).toEqual({
       servers: [
-        { ...shared, name: 'one', transport: 'stdio', command: 'one-mcp', args: [], active: true, status: 'active', tool_count: 2, health: 'healthy', cost_policy: policy('one') },
-        { ...shared, name: 'two', transport: 'http', url: 'https://two.invalid/mcp', active: false, status: 'configured', tool_count: null, health: 'unknown', health_pending: true, cost_policy: policy('two') },
+        { ...shared, name: 'one', transport: 'stdio', command: 'one-mcp', args: [], active: true, status: 'active', tool_count: 2, health: 'healthy', cost_policy: policy('one'), parallel_calls: serial(['stdio', 'sampling', 'elicitation'], false) },
+        { ...shared, name: 'two', transport: 'http', url: 'https://two.invalid/mcp', active: false, status: 'configured', tool_count: null, health: 'unknown', health_pending: true, cost_policy: policy('two'), parallel_calls: serial(['sampling', 'elicitation'], true) },
       ],
       toggle_supported: true, reload_required: true, health_pending: true,
     })
   })
 })
 
+const memoryConfig = (cfg: Dict) => ({ read: () => Promise.resolve(structuredClone(cfg)), update: async (_home: string, fn: (c: Dict) => unknown) => { const next = structuredClone(cfg); await fn(next); for (const key of Object.keys(cfg)) Reflect.deleteProperty(cfg, key); Object.assign(cfg, next); return next } }) as unknown as AgentConfig
+const sidecarFor = (byHome: Record<string, { runtime: Dict[]; data: Dict | null }>) => ({ call: (method: string, params: { profile_home: string }) => {
+  const home = byHome[params.profile_home]!
+  if (method === 'mcp.status') return Promise.resolve({ servers: home.runtime })
+  if (method === 'mcp.events' && home.data) return Promise.resolve(home.data)
+  return Promise.reject(new Error(`${method} unavailable`))
+} }) as unknown as FakeSidecar
+
 describe('MCP events opt-in and subscription health (TAL-1510)', () => {
   interface Case { name: string; config: Dict; runtime: Dict; data: Dict | null; expected: Dict }
   const fixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/mcp-events.json'), 'utf8')) as { cases: Case[] }
-  const memoryConfig = (cfg: Dict) => ({ read: () => Promise.resolve(structuredClone(cfg)), update: async (_home: string, fn: (c: Dict) => unknown) => { const next = structuredClone(cfg); await fn(next); for (const key of Object.keys(cfg)) Reflect.deleteProperty(cfg, key); Object.assign(cfg, next); return next } }) as unknown as AgentConfig
-  const sidecarFor = (byHome: Record<string, { runtime: Dict[]; data: Dict | null }>) => ({ call: (method: string, params: { profile_home: string }) => {
-    const home = byHome[params.profile_home]!
-    if (method === 'mcp.status') return Promise.resolve({ servers: home.runtime })
-    if (method === 'mcp.events' && home.data) return Promise.resolve(home.data)
-    return Promise.reject(new Error(`${method} unavailable`))
-  } }) as unknown as FakeSidecar
 
   it.each(fixture.cases)('derives $name from native state', async ({ config, runtime, data, expected }) => {
     const service = new McpService({ config: memoryConfig({ mcp_servers: { events: config } }), sidecar: () => sidecarFor({ '/profiles/a': { runtime: [{ name: 'events', ...runtime }], data } }) })
@@ -605,6 +607,47 @@ describe('MCP plugin-owned servers (TAL-2932)', () => {
       sidecar.respond('mcp.package_set', () => { throw new SidecarError('refused', { condition }) })
       await expect(service.toggle('/profiles/a', 'pkg', true)).rejects.toMatchObject({ status })
     }
+  })
+})
+
+describe('MCP parallel tool calls opt-in (TAL-2731)', () => {
+  interface Case { name: string; config: Dict; expected: Dict }
+  const fixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/mcp-parallel-calls.json'), 'utf8')) as { cases: Case[] }
+  const noSidecar = sidecarFor({ '/profiles/a': { runtime: [], data: null }, '/profiles/b': { runtime: [], data: null } })
+
+  it.each(fixture.cases)('derives $name from config.yaml', async ({ config, expected }) => {
+    const service = new McpService({ config: memoryConfig({ mcp_servers: { parallel: config } }), sidecar: () => noSidecar })
+    const row = ((await service.servers('/profiles/a')).servers as Dict[])[0]!
+    expect(row.parallel_calls).toEqual(expected)
+    expect(McpServerSchema.parse(row).parallel_calls).toEqual(expected)
+    // TAL-2201: a session without owner authority sees the opt-in and edits nothing.
+    const readOnly = ((await service.servers('/profiles/a', false)).servers as Dict[])[0]!
+    expect(readOnly.parallel_calls).toEqual({ ...expected, can_edit: false, show_panel: expected.enabled })
+  })
+
+  it('round-trips only the native key in the edited profile and refuses what the Agent would ignore', async () => {
+    const retained = { url: 'https://parallel.invalid/mcp', headers: { Authorization: 'Bearer synthetic-secret' }, sampling: { enabled: false }, elicitation: { enabled: false }, events: true, enabled: false, future: { keep: true } }
+    const a: Dict = { mcp_servers: { parallel: { ...retained }, local: { command: 'local-mcp' } } }
+    const b: Dict = { mcp_servers: { parallel: { ...retained } } }
+    const homes: Record<string, AgentConfig> = { '/profiles/a': memoryConfig(a), '/profiles/b': memoryConfig(b) }
+    const config = { read: (home: string) => homes[home]!.read(home), update: (home: string, fn: (c: Dict) => unknown) => homes[home]!.update(home, fn) } as unknown as AgentConfig
+    const service = new McpService({ config, sidecar: () => noSidecar })
+    const on = await service.update('/profiles/a', 'parallel', { parallel_calls: true })
+    expect(a.mcp_servers).toEqual({ parallel: { ...retained, supports_parallel_tool_calls: true }, local: { command: 'local-mcp' } })
+    expect(b.mcp_servers).toEqual({ parallel: retained })
+    expect(on.server.parallel_calls).toMatchObject({ enabled: true, state: 'parallel', serial_reasons: [] })
+    expect(JSON.stringify(on)).not.toContain('synthetic-secret')
+    const off = await service.update('/profiles/a', 'parallel', { parallel_calls: false })
+    expect(a.mcp_servers).toEqual({ parallel: retained, local: { command: 'local-mcp' } })
+    expect(off.server.parallel_calls).toMatchObject({ enabled: false, state: 'off' })
+    for (const body of [{ parallel_calls: 'yes' }, { parallel_calls: true, url: 'https://x.example' }]) await expect(service.update('/profiles/a', 'parallel', body)).rejects.toMatchObject({ status: 400 })
+    await expect(service.update('/profiles/a', 'missing', { parallel_calls: true })).rejects.toMatchObject({ status: 404 })
+    await expect(service.update('/profiles/a', 'local', { parallel_calls: true })).rejects.toMatchObject({ status: 409 })
+    expect(a.mcp_servers).toEqual({ parallel: retained, local: { command: 'local-mcp' } })
+    // A stdio server opted in by hand can still opt out.
+    ;(a.mcp_servers as Dict).local = { command: 'local-mcp', supports_parallel_tool_calls: true }
+    await service.update('/profiles/a', 'local', { parallel_calls: false })
+    expect((a.mcp_servers as Dict).local).toEqual({ command: 'local-mcp' })
   })
 })
 
