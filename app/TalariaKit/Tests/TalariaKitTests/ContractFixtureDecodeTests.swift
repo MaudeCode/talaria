@@ -407,7 +407,8 @@ final class ContractFixtureDecodeTests: XCTestCase {
         "web-native-launches": "SideLaunch verdicts {state, task_id}; no Swift model reads launch",
         "web-path-completions": "Web composer @-path completion; the App has no completion client or model",
         "worklog-sessions": "Web browser-test transcripts keyed by case (stored rows and their served projection), pinned by redact.test.ts; the App decodes sessions from web-session.json",
-        "workspace-list-visibility": "Server test spec (query to expected names); the App always lists with show_hidden=1 and the fixture holds no response body",
+        "workspace-report-export": "Web-only Files report export (TAL-3242); the App has no export route or FileRead export field",
+        "workspace-list-visibility":"Server test spec (query to expected names); the App always lists with show_hidden=1 and the fixture holds no response body",
     ]
 
     func testEveryFixtureIsMappedOrSkipped() throws {

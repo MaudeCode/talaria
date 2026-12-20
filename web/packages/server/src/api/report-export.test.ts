@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ReportExportCapability, ReportExportResult } from '@maudecode/talaria-web-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -84,6 +84,39 @@ describe('Markdown report export (TAL-3242)', () => {
     expect(response.status).toBe(403)
     expect(helperCalls()).toEqual(['report_export.plan'])
     expect(readdirSync(join(ws, 'notes'))).toEqual(['report.md'])
+  })
+
+  it('hands the helper the image it checked, not one swapped in after the check', async () => {
+    const { sidecar, exportReport, ws } = await fixture({ writes: ['report.md', 'chart.png'], reads: ['chart.png'] })
+    const chart = join(ws, 'notes', 'chart.png')
+    writeFileSync(chart, 'checked')
+    writeFileSync(join(ws, '..', 'secret.png'), 'secret')
+    sidecar.respond('report_export.export', (params) => {
+      rmSync(chart)
+      symlinkSync(join(ws, '..', 'secret.png'), chart)
+      mkdirSync(params.out_dir)
+      writeFileSync(join(params.out_dir, 'chart.png'), readFileSync(join(params.base_dir, 'chart.png')))
+      return { ok: true, out_dir: params.out_dir, outputs: {} }
+    })
+    expect((await exportReport('notes/report.md')).status).toBe(200)
+    expect(readFileSync(join(ws, 'notes', 'report-export', 'chart.png'), 'utf8')).toBe('checked')
+  })
+
+  it('refuses a second export while one runs, and takes one again once it ends', async () => {
+    const { sidecar, exportReport, helperCalls } = await fixture()
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    sidecar.respond('report_export.plan', async () => {
+      await held
+      return { ok: true, writes: ['report.md'], reads: [], unavailable_codes: {} }
+    })
+    const first = exportReport('notes/report.md')
+    await expect.poll(helperCalls).toEqual(['report_export.plan'])
+    expect((await exportReport('notes/report.md')).status).toBe(429)
+    expect(helperCalls()).toEqual(['report_export.plan'])
+    release()
+    expect((await first).status).toBe(200)
+    expect((await exportReport('notes/report.md')).status).toBe(200)
   })
 
   it('offers no export and runs no helper on an Agent without one', async () => {

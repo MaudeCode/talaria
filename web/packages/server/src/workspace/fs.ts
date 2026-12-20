@@ -770,10 +770,11 @@ export async function readFileContentAsync(root: string, rel: string): Promise<F
 
 /**
  * The bytes of the regular file `rel` under the resolved `root`, read off the event loop through the anchored walk: a
- * symlink is followed only while it stays inside `root`. A file over `limit` bytes throws `FileTooLargeError`. Where no
- * descriptor or inode path exists to anchor the walk, the synchronous walk does it.
+ * symlink is followed only while it stays inside `root`. A file over `limit` bytes throws `FileTooLargeError`, and with
+ * `denyHardLinks` a file with a second link throws `HardLinkError`. Where no descriptor or inode path exists to anchor the
+ * walk, the synchronous walk does it.
  */
-export async function readFileUpToAsync(root: string, rel: string, limit: number): Promise<Buffer> {
+export async function readFileUpToAsync(root: string, rel: string, limit: number, opts: { denyHardLinks?: boolean } = {}): Promise<Buffer> {
   const refuse = (): NotFoundError => new NotFoundError(`Not a file: ${rel}`)
   if (!POLICY.supported) throw refuse()
   const target = await resolvePathLikePythonAsync(resolve(root, rel))
@@ -784,6 +785,7 @@ export async function readFileUpToAsync(root: string, rel: string, limit: number
     try {
       const opened = fstatSync(fd)
       if (!opened.isFile()) throw refuse()
+      if (opts.denyHardLinks && opened.nlink > 1) throw new HardLinkError('Path not in allowed location')
       if (opened.size > limit) throw tooLarge(opened.size)
       return readFdUpTo(fd, limit + 1)
     } finally {
@@ -795,6 +797,7 @@ export async function readFileUpToAsync(root: string, rel: string, limit: number
   try {
     const opened = await handle.stat()
     if (!opened.isFile()) throw refuse()
+    if (opts.denyHardLinks && opened.nlink > 1) throw new HardLinkError('Path not in allowed location')
     if (opened.size > limit) throw tooLarge(opened.size)
     return await readHandleUpTo(handle, limit + 1)
   } finally {

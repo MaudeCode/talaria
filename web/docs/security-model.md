@@ -371,12 +371,16 @@ that `workspace/media.ts` `mediaAccessFor` derives from authority:
   temporary folder, so a swap after the read cannot change what is exported.
   Before the helper writes anything, the server checks its `--plan`: each image
   it would read must resolve inside the workspace as a regular, unlinked file,
-  and each file it would write must stay inside a fresh `<stem>-export` folder
+  and is copied through the anchored walk into that private folder, which is
+  the helper's base folder, so the helper never opens a live workspace image.
+  Each file it would write must stay inside a fresh `<stem>-export` folder
   beside the report. An existing folder of that name, or a link there, gets a
   new suffixed name instead, and the helper's `--fresh` refuses one that appears
   meanwhile, so an export never writes into or replaces an existing folder. The
   helper runs under the profile's documents interpreter, which the export never
-  builds, with `build_subprocess_env(strip_launch_profile=True)`.
+  builds, with `build_subprocess_env(strip_launch_profile=True)`. One export
+  runs at a time per server; a second is refused with 429
+  (`report_export_busy`), so a looping caller cannot hold every sidecar slot.
 - A share embeds `MEDIA:` images only from its own session's workspace and
   attachment folder: PNG, JPEG, GIF or WebP up to 512 KiB, checked by magic
   bytes (`sessions/shares.ts` `shareAllowedRoots`, `embedShareMedia`), and

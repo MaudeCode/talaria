@@ -5,13 +5,13 @@
  * lands in a fresh `<stem>-export` folder beside the report. An existing folder is never reused or overwritten.
  */
 import { randomBytes } from 'node:crypto'
-import { existsSync, lstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { REPORT_EXPORT_FORMATS, type ReportExportCapability, type ReportExportFormat, type ReportExportResult } from '@maudecode/talaria-web-contracts'
 import { HttpError } from '../api/router.js'
 import type { SidecarLike } from '../sidecar/client.js'
-import { FileRevisionConflict, HardLinkError, PathTraversalError, readFileContent, readFileSnapshot } from './fs.js'
+import { FileRevisionConflict, HardLinkError, PathTraversalError, readFileSnapshot, readFileUpToAsync } from './fs.js'
 import { resolvePathLikePython } from './paths.js'
 
 /** One preflight per profile per minute: a Markdown preview asks on every read, and each answer may start a process. */
@@ -19,6 +19,8 @@ const CAPABILITY_TTL_MS = 60_000
 const PREFLIGHT_TIMEOUT_MS = 10_000
 /** The helper's own limit is 300 s per run. */
 const HELPER_TIMEOUT_MS = 330_000
+/** The helper's own per-image cap (`_MAX_CHART_BYTES`). */
+const MAX_IMAGE_BYTES = 32 * 1024 * 1024
 const MARKDOWN = new Set(['.md', '.markdown', '.mdown'])
 const UNSUPPORTED: ReportExportCapability = { supported: false, formats: [] }
 
@@ -71,7 +73,23 @@ function workspacePath(root: string, path: string): string {
   return relative(root, path).split(sep).join('/')
 }
 
+/**
+ * One export at a time for the whole server: each runs up to two helper processes of up to 300 s, and a caller looping
+ * this route would otherwise hold every sidecar slot. A second request is refused, never queued.
+ */
+let running = false
+
 export async function exportReport(job: ReportExportJob): Promise<ReportExportResult> {
+  if (running) throw new HttpError(429, 'Another report export is running; try again when it finishes', { condition: 'report_export_busy' })
+  running = true
+  try {
+    return await runExport(job)
+  } finally {
+    running = false
+  }
+}
+
+async function runExport(job: ReportExportJob): Promise<ReportExportResult> {
   if (!isMarkdownReport(job.rel)) throw new HttpError(400, 'Only Markdown reports can be exported')
   const source = job.guard(job.rel)
   const snapshot = readFileSnapshot(job.root, job.rel)
@@ -79,23 +97,30 @@ export async function exportReport(job: ReportExportJob): Promise<ReportExportRe
   const root = resolvePathLikePython(job.root)
   const dir = dirname(source)
   const stem = basename(source, extname(source))
-  // The helper reads the bytes checked here, never the live file, so a swap after this read cannot change what is written.
+  // The helper reads only bytes checked here: the report and each image are copied into private staging, which is its
+  // base folder, so a swap of a live workspace file after this check cannot change what is written.
   const staging = mkdtempSync(join(tmpdir(), 'talaria-report-export-'))
   try {
     const report = join(staging, `${stem}.md`)
     writeFileSync(report, snapshot.bytes, { mode: 0o600 })
-    const params = { profile_home: job.profileHome, report, base_dir: dir, formats: job.formats }
+    const images = join(staging, 'images')
+    mkdirSync(images)
+    const params = { profile_home: job.profileHome, report, base_dir: images, formats: job.formats }
     const plan = await job.sidecar.call('report_export.plan', params, { timeoutMs: HELPER_TIMEOUT_MS })
     if (!plan.ok) throw new HttpError(422, plan.error || 'This report cannot be exported')
     for (const image of plan.reads) {
-      // Python joins an absolute image path as itself, which `resolve` matches.
+      const copy = resolve(images, image)
+      if (existsSync(copy)) continue
+      let bytes: Buffer
       try {
-        const target = job.guard(resolve(dir, image))
-        readFileContent(root, workspacePath(root, target), { statOnly: true, denyHardLinks: true })
+        if (!copy.startsWith(images + sep)) throw new PathTraversalError(image)
+        bytes = await readFileUpToAsync(root, workspacePath(root, job.guard(resolve(dir, image))), MAX_IMAGE_BYTES, { denyHardLinks: true })
       } catch (error) {
         if (!(error instanceof PathTraversalError || error instanceof HardLinkError || (error instanceof HttpError && error.status === 403))) throw error
         throw new HttpError(403, `The report reads an image outside the workspace: ${image}`)
       }
+      mkdirSync(dirname(copy), { recursive: true })
+      writeFileSync(copy, bytes, { mode: 0o600, flag: 'wx' })
     }
     const folder = freshFolder(dir, stem)
     job.guard(folder)

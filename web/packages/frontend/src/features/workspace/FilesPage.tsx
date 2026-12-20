@@ -291,8 +291,10 @@ function WorkspaceFiles({ workspace, sessionId, source, sourceControl, active, d
   const [exported, setExported] = useState<{ source: string; result: ReportExportResult } | null>(null)
   const exportReport = useMutation({
     mutationFn: ({ path, format, revision }: { path: string; format: ReportExportFormat; revision: string | undefined }) => api.exportReport(sessionId, path, [format], revision),
-    onSuccess: (result, { path }) => { setExported({ source: path, result }); void refresh() },
+    onSuccess: (result, { path }) => setExported({ source: path, result }),
     onError: (e) => showErrorToast(e),
+    // A lost answer may still have written a folder, so the tree rereads either way.
+    onSettled: () => void refresh(),
   })
   // Reveal and Open in VS Code act on the host; the server's refusal shows inline above the tree.
   const op = useMutation({ mutationFn: (call: () => Promise<unknown>) => call(), onMutate: () => setNotice(null), onError: (e) => setNotice(errorText(e)), onSettled: refresh })
