@@ -33,7 +33,7 @@ import { ConnectorOffers } from './tools/connectors.js'
 import { Groups } from './sessions/groups.js'
 import { HygieneTicker } from './tools/hygiene.js'
 import { PruneAdvice } from './tools/prune-advice.js'
-import { reconcileRuntimeCredentials } from './providers/runtime-env.js'
+import { reconcileRuntimeCredentials, rootDotenvSync } from './providers/runtime-env.js'
 import { AgentRestores } from './tools/agent-restore.js'
 import { AgentBackups } from './tools/agent-backup.js'
 import { McpHealthProber } from './tools/mcp-health.js'
@@ -683,7 +683,10 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     session: (sid) => store.get(sid), redactEnabled: sessions.deps.redactEnabled, env, now, log })
   const notifications = new NotificationHub(activity, [relay, webPush], events)
   registry.onToolActivity = () => { notifications.changed() }
+  // TAL-3045: one follower of the root `.env` for the catalog and turn starts.
+  const syncRootDotenv = rootDotenvSync({ env, sidecar: () => sidecar, log }, config.hermesHome)
   const turns = new TurnRunner({
+    syncRootDotenv,
     notifications: updateNotifications,
     talkCheckins,
     notificationOwner: () => {
@@ -768,7 +771,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     const installed = describe ? installedAgentSupport(agentWindow, describe.agent_revision, describe.agent_version) : null
     return installed?.reason ?? null
   }
-  const catalog = new ProviderCatalog({ sidecar: () => sidecar, unsupportedAgent, config: agentConfig, env, now, log, costBudget: () => coerceProviderCostBudgetValue(settings.peek().provider_cost_budget), quotaThresholds: async (profile) => (await settings.quotaThresholds(profile)), modelFavorites: (profile) => settings.modelFavorites(profile), hiddenModels: (profile) => settings.hiddenModels(profile), isRootProfileHome: (h) => resolvePathLikePython(h) === resolvePathLikePython(config.hermesHome), documents: storage.documents })
+  const catalog = new ProviderCatalog({ sidecar: () => sidecar, syncRootDotenv, unsupportedAgent, config: agentConfig, env, now, log, costBudget: () => coerceProviderCostBudgetValue(settings.peek().provider_cost_budget), quotaThresholds: async (profile) => (await settings.quotaThresholds(profile)), modelFavorites: (profile) => settings.modelFavorites(profile), hiddenModels: (profile) => settings.hiddenModels(profile), isRootProfileHome: (h) => resolvePathLikePython(h) === resolvePathLikePython(config.hermesHome), documents: storage.documents })
   const agentStatus = () => {
     const describe = sidecar?.describe ?? null
     const found = Boolean(describe?.agent_dir)
