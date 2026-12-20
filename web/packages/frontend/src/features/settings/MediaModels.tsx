@@ -42,7 +42,7 @@ function detail(model: MediaModelRow): string {
 }
 
 /** The provider's models, narrowed by the server to a search and, where some model takes one, an end frame, camera moves or references. */
-function MediaModelPicker({ open, onOpenChange, kind, title, group, onChoose }: { open: boolean; onOpenChange: (open: boolean) => void; kind: MediaKind; title: string; group: Group; onChoose: (model: MediaModelRow) => void }) {
+function MediaModelPicker({ open, onOpenChange, kind, title, group, onChoose }: { open: boolean; onOpenChange: (open: boolean) => void; kind: MediaKind; title: string; group: Group; onChoose: (model: MediaModelRow, profile: string) => void }) {
   const [query, setQuery] = useState('')
   const [takes, setTakes] = useState<MediaModelFilter | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -51,6 +51,8 @@ function MediaModelPicker({ open, onOpenChange, kind, title, group, onChoose }: 
   // Unfiltered, the picker shows the group's own read.
   const found = useQuery({ queryKey: q || takes ? keys.mediaModelsFound(request) : keys.mediaModels, queryFn: () => fetchMediaModels(request), enabled: open, placeholderData: keepPreviousData })
   const shown = found.data?.[kind]?.models ?? []
+  // A choice names the profile of the list it was made from, which another tab's switch can leave behind the group's.
+  const choose = (model: MediaModelRow) => { if (found.data) onChoose(model, found.data.profile) }
   const chips = [
     ...(query.trim() ? [{ key: 'query', label: query.trim(), clear: () => setQuery('') }] : []),
     ...(takes ? [{ key: 'takes', label: TAKES[takes](), clear: () => setTakes(null) }] : []),
@@ -72,8 +74,8 @@ function MediaModelPicker({ open, onOpenChange, kind, title, group, onChoose }: 
         {found.isError && !found.data && <ErrorState error={found.error} onRetry={() => { void found.refetch() }} />}
         {found.isSuccess && shown.length === 0 && <EmptyState compact>{m.media_models_empty()}</EmptyState>}
         {shown.length > 0 && <ul className="flex flex-col divide-y divide-border-subtle" aria-label={title}>
-          {shown.map((model) => <RowContextMenu key={model.id} label={model.label} actions={[{ label: m.settings_speech_voices_use({ name: model.label }), run: () => onChoose(model), icon: Check }]} trigger={<li className="flex items-center gap-2 py-1.5" data-media-model={model.id}>
-            <PickerOption name={model.label} detail={detail(model)} chosen={model.id === group.selected} onChoose={() => onChoose(model)} />
+          {shown.map((model) => <RowContextMenu key={model.id} label={model.label} actions={[{ label: m.settings_speech_voices_use({ name: model.label }), run: () => choose(model), icon: Check }]} trigger={<li className="flex items-center gap-2 py-1.5" data-media-model={model.id}>
+            <PickerOption name={model.label} detail={detail(model)} chosen={model.id === group.selected} onChoose={() => choose(model)} />
           </li>} />)}
         </ul>}
       </div>
@@ -112,7 +114,7 @@ export function MediaModelsGroup() {
         if (!group) return <SettingAction key={kind} label={label()} icon={icon} detail={m.media_models_no_provider()} />
         return <div key={kind} data-media-kind={kind}>
           <SettingLink id={mediaModelRowId(kind)} label={label()} icon={icon} detail={group.selected_label ? `${group.selected_label} · ${group.provider}` : group.provider} onClick={() => setPicking(kind)} disabled={!canManage} />
-          <MediaModelPicker open={picking === kind} onOpenChange={(open) => setPicking(open ? kind : null)} kind={kind} title={choose()} group={group} onChoose={(model) => { setPicking(null); mutation.mutate({ kind, model: model.id, label: model.label, profile: view.profile }) }} />
+          <MediaModelPicker open={picking === kind} onOpenChange={(open) => setPicking(open ? kind : null)} kind={kind} title={choose()} group={group} onChoose={(model, profile) => { setPicking(null); mutation.mutate({ kind, model: model.id, label: model.label, profile }) }} />
         </div>
       })}
     </SettingsGroup>

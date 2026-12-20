@@ -88,6 +88,19 @@ describe('Generation models (TAL-3243)', () => {
     expect(api.setMediaModel).toHaveBeenCalledWith({ kind: 'video', model: 'kling-v4.5-preview', profile: 'default' })
   })
 
+  it('names the profile of the list a choice was made from, not the one the group last read', async () => {
+    renderGroup(view('fal'))
+    const dialog = await openVideoPicker()
+    const fal = view('fal')
+    vi.mocked(api.fetchMediaModels).mockResolvedValue({ ...fal, profile: 'other', video: { ...fal.video!, models: fal.video!.models.filter((m) => m.id === 'ltx-2.5-pro') } })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Model filters' }))
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search models' }), 'ltx')
+    await userEvent.keyboard('{Escape}')
+    await vi.waitFor(() => { expect(within(dialog).queryByRole('button', { name: /^HappyWan/ })).toBeNull() })
+    await userEvent.click(await within(dialog).findByRole('button', { name: /^LTX 2.5 Pro/ }))
+    expect(api.setMediaModel).toHaveBeenCalledWith({ kind: 'video', model: 'ltx-2.5-pro', profile: 'other' })
+  })
+
   it('shows the chosen model at once and restores the confirmed one when the server refuses', async () => {
     const write = deferred<MediaModels>()
     vi.mocked(api.setMediaModel).mockReturnValue(write.promise)
