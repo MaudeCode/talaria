@@ -1,0 +1,73 @@
+{
+  "report_export.preflight": [
+    {
+      "params": {
+        "profile_home": "<home>"
+      },
+      "result": {
+        "supported": true,
+        "unavailable_codes": {
+          "docx": "documents_env_missing",
+          "pdf": "documents_env_missing"
+        }
+      }
+    }
+  ],
+  "report_export.plan": [
+    {
+      "params": {
+        "profile_home": "<home>",
+        "report": "<home>/reports/brief.md",
+        "base_dir": "<home>/reports",
+        "formats": [
+          "md",
+          "docx",
+          "pdf"
+        ]
+      },
+      "result": {
+        "ok": true,
+        "writes": [
+          "brief.md",
+          "brief.export.json"
+        ],
+        "reads": [],
+        "unavailable_codes": {
+          "docx": "documents_env_missing",
+          "pdf": "documents_env_missing"
+        }
+      }
+    }
+  ],
+  "report_export.export": [
+    {
+      "params": {
+        "profile_home": "<home>",
+        "report": "<home>/reports/brief.md",
+        "base_dir": "<home>/reports",
+        "formats": [
+          "md"
+        ],
+        "out_dir": "<home>/reports/brief-export"
+      },
+      "result": {
+        "source": "<home>/reports/brief.md",
+        "snapshot_sha256": "68614d7ade44b029dc84004ce9ece33485e3c430800b460a9891c72a54a92013",
+        "requested": [
+          "md"
+        ],
+        "unavailable": {},
+        "unavailable_codes": {},
+        "ok": true,
+        "out_dir": "<home>/reports/brief-export",
+        "outputs": {
+          "md": {
+            "path": "<home>/reports/brief-export/brief.md",
+            "verified": true,
+            "images": 0
+          }
+        }
+      }
+    }
+  ]
+}

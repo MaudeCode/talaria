@@ -13,6 +13,7 @@ import {
 import { MESHY_METHODS } from '../meshy-sidecar.js'
 import { AGENT_BACKUP_METHODS } from '../agent-backup.js'
 import { DISPLAY_METHODS } from '../screen-sidecar.js'
+import { REPORT_EXPORT_SIDECAR_METHODS } from '../report-export.js'
 
 const Empty = z.object({})
 
@@ -51,6 +52,7 @@ export const SIDECAR_METHODS = {
   ...OAUTH_METHODS,
   ...AUX_METHODS,
   ...TEXT_METHODS,
+  ...REPORT_EXPORT_SIDECAR_METHODS,
   ...PROCESS_METHODS,
   ...USAGE_METHODS,
   ...GATEWAY_METHODS,

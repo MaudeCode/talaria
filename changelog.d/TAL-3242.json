@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "A Markdown report open in Files has an Export button that writes it as Markdown, Word or PDF into a new folder beside it, with the Agent's report exporter. Formats this server cannot write stay disabled with the reason, and the result links each written file.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announcement": {
+        "title": "Export reports to Word and PDF",
+        "description": "Export a Markdown report from Files as Word, PDF or Markdown.",
+        "icon": "sparkles"
+      }
+    }
+  ]
+}

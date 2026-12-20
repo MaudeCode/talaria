@@ -1,5 +1,6 @@
 import { oc, type OpenAPI } from '@orpc/contract'
 import { z } from 'zod'
+import { ReportExportCapabilitySchema, ReportExportInputSchema, ReportExportResultSchema } from '../report-export.js'
 import { WorkspaceEntrySchema, WorkspacesSchema, DirListingSchema, FileAccessErrorKindSchema, FileAccessSchema, FileContentSchema, FileEntrySchema, FileReadSourceSchema, FileSourceSchema } from '../views.js'
 
 const Json = z.unknown()
@@ -22,6 +23,7 @@ const FileRead = FileContentSchema.extend({
   display_path: z.string().optional().describe('Display path for a read-only local file preview.'),
   revision: FileRevision.optional().describe('Opaque revision of this editable workspace file. Send it back as base_revision when saving.'),
   ...FileAccessSchema.pick({ download_allowed: true, open_allowed: true }).shape,
+  export: ReportExportCapabilitySchema.optional().describe('TAL-3242: on a workspace Markdown preview, which formats `files.exportReport` can write. Absent on other previews and older servers.'),
 })
 export const WorkspaceTextSizeErrorSchema = z.object({
   error: z.string(),
@@ -92,6 +94,12 @@ export const workspacesContract = {
     save: oc.route({ method: 'POST', path: '/api/file/save', tags: ['files'], spec: workspaceTextSizeSpec }).input(FileReplacement.extend({ source: FileSource })).output(OkPath.extend({ size: z.number().int(), source: FileSource, revision: SavedFileRevision })),
     /** TAL-262: saves an editable `.docx` preview's text as its paragraphs; `.xlsx` and `.pptx` are preview-only (400). */
     officeSave: oc.route({ method: 'POST', path: '/api/file/office-save', tags: ['files'] }).input(FileReplacement).output(FileContentSchema.extend({ ok: z.literal(true), path: z.string(), size: z.number().int(), revision: SavedFileRevision })),
+    /**
+     * TAL-3242: writes a workspace Markdown report as Markdown, Word and/or PDF into a fresh `<stem>-export` folder beside
+     * it, through the Agent's report_export helper. 422 when the helper refuses (a dangling citation, an unexportable image,
+     * no selected format available); 403 for a path, image or planned file outside the workspace or the export folder.
+     */
+    exportReport: oc.route({ method: 'POST', path: '/api/file/export-report', tags: ['files'] }).input(ReportExportInputSchema).output(ReportExportResultSchema),
     create: oc.route({ method: 'POST', path: '/api/file/create', tags: ['files'] }).input(SessionPath.extend({ content: z.string().optional() })).output(OkPath),
     createDir: oc.route({ method: 'POST', path: '/api/file/create-dir', tags: ['files'] }).input(SessionPath).output(OkPath),
     delete: oc.route({ method: 'POST', path: '/api/file/delete', tags: ['files'] }).input(SessionPath.extend({ recursive: Json.optional() })).output(OkPath),

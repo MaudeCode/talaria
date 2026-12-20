@@ -69,6 +69,9 @@ def run_scenarios(proc: SidecarProcess, home: pathlib.Path):
         if method == "commands.bundles":
             (profile / "skill-bundles").mkdir(exist_ok=True)
             (profile / "skill-bundles" / "media-kit.yaml").write_text("name: media-kit\ndescription: Find media\nskills: [youtube-content, not-installed]\n", encoding="utf-8")
+        if method == "report_export.plan" and not (home / "reports").exists():
+            (home / "reports").mkdir()
+            (home / "reports" / "brief.md").write_text("# Brief\n\nThe sidecar exports this report.\n", encoding="utf-8")
         if method == "plugins.settings":
             (home / "plugins" / "fake-settings").mkdir(parents=True, exist_ok=True)
             (home / "plugins" / "fake-settings" / "plugin.yaml").write_text(PLUGIN_SETTINGS_MANIFEST, encoding="utf-8")

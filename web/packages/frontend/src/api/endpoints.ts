@@ -7,7 +7,7 @@ import type { AgentUpdateChannel, DelegationWrite, FeedbackSubmitSchema, LoginDe
  */
 import { randomUuid } from '../lib/randomHex'
 import { orpc, timeout } from './orpc'
-import type { GroupOperation } from '@maudecode/talaria-web-contracts'
+import type { GroupOperation, ReportExportFormat } from '@maudecode/talaria-web-contracts'
 
 import type { ConnectorOperationView, OwnerActionRequest, AgentImportSource, SessionHandoffRequest } from '@maudecode/talaria-web-contracts'
 import type { DecisionAnswerInput, OutboundDraftAction, OutboundDraftRef, SpeechVoiceSet, SpeechVoicesQuery, WebPushPreferences } from '@maudecode/talaria-web-contracts'
@@ -280,6 +280,10 @@ export const fileAccess = (url: string, signal?: AbortSignal) => orpc().files.ac
 /** TAL-3093: read-only local file previews stream binary/image/PDF bytes through `/api/media`. */
 export const mediaFileUrl = (session_id: string, path: string, inline?: boolean) => `api/media${qs({ path, session_id, inline: flag(inline) })}`
 export const saveFile = (session_id: string, path: string, content: string, options: { source?: 'workspace' | 'managed'; base_revision?: string | undefined } = {}) => orpc().files.save({ session_id, path, content, ...options })
+/** TAL-3242: a Markdown report written as the chosen formats into a fresh folder beside it. The server gives each of the
+ * helper's two runs (plan, export) 330 s, so the request waits for both. */
+export const exportReport = (session_id: string, path: string, formats: ReportExportFormat[], base_revision?: string) =>
+  orpc().files.exportReport({ session_id, path, formats, ...(base_revision ? { base_revision } : {}) }, { signal: AbortSignal.timeout(700_000) })
 /** TAL-262: an editable `.docx` preview's text, saved back as its paragraphs. */
 export const saveOfficeFile = (session_id: string, path: string, content: string, base_revision?: string) => orpc().files.officeSave({ session_id, path, content, base_revision })
 export const createFile = (session_id: string, path: string) => orpc().files.create({ session_id, path, content: '' })

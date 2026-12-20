@@ -355,7 +355,7 @@ that `workspace/media.ts` `mediaAccessFor` derives from authority:
   target via anchored `readFilePreview` with hard-link refusal on the opened
   descriptor, always return `read_only: true`, and omit signed inline HTML
   preview URLs outside the session's trusted workspace. All mutating file routes
-  (`save`, `officeSave`, `create`, `createDir`, `rename`, `move`, `delete`)
+  (`save`, `officeSave`, `exportReport`, `create`, `createDir`, `rename`, `move`, `delete`)
   reject `source=local`.
 - The access verdict (`GET /api/file/access`, `api/raw-routes.ts` `fileAccess`, TAL-2652)
   answers for a `/api/file/raw` or `/api/media` URL with the caller's own
@@ -365,6 +365,25 @@ that `workspace/media.ts` `mediaAccessFor` derives from authority:
   refusal kind (`not_found`, `forbidden`) and the allowed byte actions, never a
   path or a stat. Any other URL, another origin included, is a 400; nothing is
   fetched. A failed `files.read` names the same kinds with no byte action.
+- A report export (`POST /api/file/export-report`, `workspace/report-export.ts`)
+  runs the Agent's bundled `report_export.py` through the sidecar on a snapshot
+  of the workspace Markdown file, read through the anchored walk into a private
+  temporary folder, so a swap after the read cannot change what is exported.
+  Before the helper writes anything, the server checks its `--plan`: each image
+  it would read must resolve inside the workspace as a regular, unlinked file,
+  and is copied through the anchored walk into that private folder, which is
+  the helper's base folder, so the helper never opens a live workspace image.
+  Each file it would write must stay inside a fresh `<stem>-export` folder
+  beside the report. The helper writes only into the private folder; the server
+  then publishes its files with anchored exclusive creates (`makeAnchoredDir`
+  with `exclusive`, `openAnchoredCreateFd`), so a parent swapped for a link
+  during conversion cannot redirect a write. An existing folder of that name, or
+  a link there, gets a new suffixed name instead, and no create reuses a folder
+  or replaces a file, so an export never writes into an existing folder. The
+  helper runs under the profile's documents interpreter, which the export never
+  builds, with `build_subprocess_env(strip_launch_profile=True)`. One export
+  runs at a time per server; a second is refused with 429
+  (`report_export_busy`), so a looping caller cannot hold every sidecar slot.
 - A share embeds `MEDIA:` images only from its own session's workspace and
   attachment folder: PNG, JPEG, GIF or WebP up to 512 KiB, checked by magic
   bytes (`sessions/shares.ts` `shareAllowedRoots`, `embedShareMedia`), and

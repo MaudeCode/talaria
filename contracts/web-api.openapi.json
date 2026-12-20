@@ -94980,6 +94980,55 @@
                     "open_allowed": {
                       "type": "boolean",
                       "description": "The raw or media route serves the bytes inline for preview or playback."
+                    },
+                    "export": {
+                      "type": "object",
+                      "properties": {
+                        "supported": {
+                          "type": "boolean",
+                          "description": "False when the Agent ships no report_export helper (before v1.0.5) or the sidecar cannot answer; clients offer no export."
+                        },
+                        "formats": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "format": {
+                                "enum": [
+                                  "md",
+                                  "docx",
+                                  "pdf"
+                                ],
+                                "type": "string"
+                              },
+                              "available": {
+                                "type": "boolean"
+                              },
+                              "reason": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "format",
+                              "available",
+                              "reason"
+                            ]
+                          },
+                          "description": "Every format in md, docx, pdf order while supported; empty otherwise."
+                        }
+                      },
+                      "required": [
+                        "supported",
+                        "formats"
+                      ],
+                      "description": "TAL-3242: on a workspace Markdown preview, which formats `files.exportReport` can write. Absent on other previews and older servers."
                     }
                   },
                   "required": [
@@ -95463,6 +95512,110 @@
                     "ok"
                   ],
                   "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/file/export-report": {
+      "post": {
+        "operationId": "files.exportReport",
+        "tags": [
+          "files"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Workspace-relative Markdown report."
+                  },
+                  "formats": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "enum": [
+                        "md",
+                        "docx",
+                        "pdf"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "base_revision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$",
+                    "description": "Revision of the previewed report. A changed file returns 409 with condition file_revision_conflict."
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "path",
+                  "formats"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "folder": {
+                      "type": "string",
+                      "description": "Workspace-relative folder holding the export."
+                    },
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "format": {
+                            "enum": [
+                              "md",
+                              "docx",
+                              "pdf"
+                            ],
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string",
+                            "description": "Workspace-relative path of the written file."
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "The written file's name, shown as its link."
+                          }
+                        },
+                        "required": [
+                          "format",
+                          "path",
+                          "name"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "folder",
+                    "files"
+                  ]
                 }
               }
             }

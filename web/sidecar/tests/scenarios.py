@@ -165,6 +165,10 @@ SCENARIOS: list[tuple[str, dict]] = [
     ("aux.tasks", {"profile_home": "{home}"}),
     ("text.image_mode", {"profile_home": "{home}", "provider": "anthropic", "model": "claude-sonnet-4-5"}),
     # TAL-906: identifiers go silent; prose, dates, emails, and ratios stay as written.
+    # TAL-3242: a profile without a documents environment exports Markdown only.
+    ("report_export.preflight", {"profile_home": "{home}"}),
+    ("report_export.plan", {"profile_home": "{home}", "report": "{home}/reports/brief.md", "base_dir": "{home}/reports", "formats": ["md", "docx", "pdf"]}),
+    ("report_export.export", {"profile_home": "{home}", "report": "{home}/reports/brief.md", "base_dir": "{home}/reports", "formats": ["md"], "out_dir": "{home}/reports/brief-export"}),
     ("text.spoken", {"text": "Saved peyton-sample-20260922.wav to /tmp/out/9f2c1e7a-3b4d-4c2e-8f1a-0b9e2d7c6a51.json, see https://example.com/a/b?x=1 and commit 4bf46b7c8."}),
     ("text.spoken", {"text": "Meet Ana on 2026-10-14 at ana@example.com; the ratio is 3:2, a well-known plan."}),
     # TAL-3113: real 2x2 HEIC and AVIF samples; the first entry is FakeSidecar's default PNG transcode result.

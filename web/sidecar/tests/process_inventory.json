@@ -8,6 +8,11 @@
         ""
       ]
     },
+    "tests/test_report_export.py::test_markdown_exports_without_building_the_documents_environment": {
+      "layer": "compatibility",
+      "reason": "TAL-3242: the supported Agent's bundled report_export.py, its pm.environment_python and build_subprocess_env decide which formats a profile without a documents environment can write and what the Markdown export writes; a fabricated helper cannot prove the real file names or that nothing builds the environment. All paths are disposable.",
+      "cases": [""]
+    },
     "tests/test_agent_backup.py::test_native_restore_recovers_config_and_sessions_with_a_private_undo_archive": {
       "layer": "compatibility",
       "reason": "The pinned Agent's real backup, maintenance reservation and SQLite restore must round-trip files and session data through the sidecar and keep a private pre-restore snapshot. All homes are disposable.",
