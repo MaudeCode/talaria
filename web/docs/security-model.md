@@ -374,9 +374,12 @@ that `workspace/media.ts` `mediaAccessFor` derives from authority:
   and is copied through the anchored walk into that private folder, which is
   the helper's base folder, so the helper never opens a live workspace image.
   Each file it would write must stay inside a fresh `<stem>-export` folder
-  beside the report. An existing folder of that name, or a link there, gets a
-  new suffixed name instead, and the helper's `--fresh` refuses one that appears
-  meanwhile, so an export never writes into or replaces an existing folder. The
+  beside the report. The helper writes only into the private folder; the server
+  then publishes its files with anchored exclusive creates (`makeAnchoredDir`
+  with `exclusive`, `openAnchoredCreateFd`), so a parent swapped for a link
+  during conversion cannot redirect a write. An existing folder of that name, or
+  a link there, gets a new suffixed name instead, and no create reuses a folder
+  or replaces a file, so an export never writes into an existing folder. The
   helper runs under the profile's documents interpreter, which the export never
   builds, with `build_subprocess_env(strip_launch_profile=True)`. One export
   runs at a time per server; a second is refused with 429

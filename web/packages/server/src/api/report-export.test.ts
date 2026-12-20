@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ReportExportCapability, ReportExportResult } from '@maudecode/talaria-web-contracts'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -100,6 +100,23 @@ describe('Markdown report export (TAL-3242)', () => {
     })
     expect((await exportReport('notes/report.md')).status).toBe(200)
     expect(readFileSync(join(ws, 'notes', 'report-export', 'chart.png'), 'utf8')).toBe('checked')
+  })
+
+  it('writes nothing outside the workspace when the report\'s folder becomes a link during conversion', async () => {
+    const { sidecar, exportReport, ws } = await fixture()
+    const outside = join(ws, '..', 'outside-dir')
+    mkdirSync(outside)
+    sidecar.respond('report_export.export', (params) => {
+      renameSync(join(ws, 'notes'), join(ws, 'notes-moved'))
+      symlinkSync(outside, join(ws, 'notes'))
+      mkdirSync(params.out_dir)
+      writeFileSync(join(params.out_dir, 'report.md'), readFileSync(params.report))
+      return { ok: true, out_dir: params.out_dir, outputs: { md: { path: join(params.out_dir, 'report.md') } } }
+    })
+    const response = await exportReport('notes/report.md')
+    expect(response.status).toBeGreaterThanOrEqual(400)
+    expect(response.status).toBeLessThan(500)
+    expect(readdirSync(outside)).toEqual([])
   })
 
   it('refuses a second export while one runs, and takes one again once it ends', async () => {

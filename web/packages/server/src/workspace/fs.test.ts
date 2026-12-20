@@ -240,6 +240,7 @@ describe('anchored walk', () => {
     closeSync(fd)
     expect(readFileSync(join(root, 'new', 'deep', 'h.txt'), 'utf8')).toBe('')
     makeAnchoredDir(root, join(root, 'made', 'dir'))
+    expect(() => { makeAnchoredDir(root, join(root, 'made', 'dir'), { exclusive: true }) }).toThrow(FileExistsError)
     expect(() => openAnchoredFd(root, join(outside, 'secret.txt'), { wantDir: false })).toThrow(PathTraversalError)
     expect(() => openAnchoredCreateFd(root, join(root, 'link-dir', 'evil.txt'))).toThrow(NotFoundError)
   })

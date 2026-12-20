@@ -140,11 +140,19 @@ function sameFile(a: Stats, b: Stats): boolean {
 }
 
 /** Open `name` inside `dir` as a directory, refusing symlinks; `list` keeps read permission for enumeration. */
-function openChildDir(dir: DirHandle, name: string, opts: { createMissing?: boolean; list?: boolean } = {}): DirHandle {
+function openChildDir(dir: DirHandle, name: string, opts: { createMissing?: boolean; createExclusive?: boolean; list?: boolean } = {}): DirHandle {
   const flags = opts.list ? LIST_FLAGS : POLICY.traverse
   const path = join(dir.path, name)
   const fd = dir.anchored(() => {
     const target = dir.child(name)
+    if (opts.createExclusive) {
+      try {
+        mkdirSync(target, { mode: 0o755 })
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new FileExistsError(path)
+        throw new NotFoundError(`Not found: ${path}`)
+      }
+    }
     try {
       return openSync(target, flags)
     } catch (error) {
@@ -261,13 +269,14 @@ export function openAnchoredCreateFd(root: string, dest: string): number {
 
 export class FileExistsError extends Error {}
 
-export function makeAnchoredDir(root: string, dest: string): void {
+/** Create `dest` under the root, missing parents included; `exclusive` refuses one that exists with `FileExistsError`. */
+export function makeAnchoredDir(root: string, dest: string, opts: { exclusive?: boolean } = {}): void {
   const rootResolved = resolvePathLikePython(root)
   const destResolved = resolvePathLikePython(dest)
   if (destResolved === rootResolved) return
   const { dir, leaf } = openAnchoredParent(rootResolved, destResolved, { createMissingDirs: true })
   try {
-    const last = openChildDir(dir, leaf, { createMissing: true })
+    const last = openChildDir(dir, leaf, opts.exclusive ? { createExclusive: true } : { createMissing: true })
     last.close()
   } finally {
     dir.close()

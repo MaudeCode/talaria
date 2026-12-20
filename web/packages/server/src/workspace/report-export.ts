@@ -2,16 +2,17 @@
  * TAL-3242: export a workspace Markdown report as Markdown, Word and PDF through the Agent's bundled `report_export.py`,
  * which the sidecar runs under the profile's documents interpreter. The server owns the write rules: the report is a
  * workspace file the session may read, every image the helper reads stays inside the workspace, and every file it writes
- * lands in a fresh `<stem>-export` folder beside the report. An existing folder is never reused or overwritten.
+ * is published through anchored creates into a fresh `<stem>-export` folder beside the report. An existing folder is
+ * never reused or overwritten.
  */
 import { randomBytes } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { REPORT_EXPORT_FORMATS, type ReportExportCapability, type ReportExportFormat, type ReportExportResult } from '@maudecode/talaria-web-contracts'
 import { HttpError } from '../api/router.js'
 import type { SidecarLike } from '../sidecar/client.js'
-import { FileRevisionConflict, HardLinkError, PathTraversalError, readFileSnapshot, readFileUpToAsync } from './fs.js'
+import { FileExistsError, FileRevisionConflict, HardLinkError, makeAnchoredDir, openAnchoredCreateFd, PathTraversalError, readFileSnapshot, readFileUpToAsync } from './fs.js'
 import { resolvePathLikePython } from './paths.js'
 
 /** One preflight per profile per minute: a Markdown preview asks on every read, and each answer may start a process. */
@@ -62,7 +63,43 @@ export interface ReportExportJob {
 /** `<stem>-export` beside the report, or a new suffixed name when anything already sits there. */
 function freshFolder(dir: string, stem: string): string {
   const folder = join(dir, `${stem}-export`)
-  return existsSync(folder) || isLink(folder) ? join(dir, `${stem}-export-${randomBytes(5).toString('hex')}`) : folder
+  return existsSync(folder) || isLink(folder) ? suffixedFolder(dir, stem) : folder
+}
+
+function suffixedFolder(dir: string, stem: string): string {
+  return join(dir, `${stem}-export-${randomBytes(5).toString('hex')}`)
+}
+
+/**
+ * Copy the helper's private output into a new folder beside the report through anchored creates: no step follows a
+ * link, so a parent swapped during conversion cannot redirect a write, and an exclusive create never reuses a folder or
+ * replaces a file. A folder that appeared since `freshFolder` looked gets a suffixed name instead.
+ */
+function publish(root: string, out: string, dir: string, stem: string, guard: (path: string) => string): string {
+  let folder = guard(freshFolder(dir, stem))
+  try {
+    makeAnchoredDir(root, folder, { exclusive: true })
+  } catch (error) {
+    if (!(error instanceof FileExistsError)) throw error
+    folder = guard(suffixedFolder(dir, stem))
+    makeAnchoredDir(root, folder, { exclusive: true })
+  }
+  const copy = (from: string, to: string): void => {
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+      const dest = guard(join(to, entry.name))
+      if (entry.isDirectory()) {
+        makeAnchoredDir(root, dest, { exclusive: true })
+        copy(join(from, entry.name), dest)
+      } else if (entry.isFile()) {
+        const fd = openAnchoredCreateFd(root, dest)
+        try { writeFileSync(fd, readFileSync(join(from, entry.name))) } finally { closeSync(fd) }
+      } else {
+        throw new HttpError(422, `The export produced something other than a file: ${entry.name}`)
+      }
+    }
+  }
+  copy(out, folder)
+  return folder
 }
 
 function isLink(path: string): boolean {
@@ -122,20 +159,23 @@ async function runExport(job: ReportExportJob): Promise<ReportExportResult> {
       mkdirSync(dirname(copy), { recursive: true })
       writeFileSync(copy, bytes, { mode: 0o600, flag: 'wx' })
     }
-    const folder = freshFolder(dir, stem)
-    job.guard(folder)
+    const planned = freshFolder(dir, stem)
+    job.guard(planned)
     for (const name of plan.writes) {
-      const target = resolve(folder, name)
-      if (!target.startsWith(folder + sep)) throw new HttpError(403, `The export would write outside its folder: ${name}`)
+      const target = resolve(planned, name)
+      if (!target.startsWith(planned + sep)) throw new HttpError(403, `The export would write outside its folder: ${name}`)
       job.guard(target)
     }
-    const result = await job.sidecar.call('report_export.export', { ...params, out_dir: folder }, { timeoutMs: HELPER_TIMEOUT_MS })
+    // The helper writes only into private staging; `publish` moves its files into the workspace.
+    const out = join(staging, 'out')
+    const result = await job.sidecar.call('report_export.export', { ...params, out_dir: out }, { timeoutMs: HELPER_TIMEOUT_MS })
     if (!result.ok) throw new HttpError(422, result.error || 'This report cannot be exported')
+    const folder = publish(root, out, dir, stem, job.guard)
     const outputs = result.outputs ?? {}
     return {
       ok: true,
       folder: workspacePath(root, folder),
-      files: REPORT_EXPORT_FORMATS.flatMap((format) => outputs[format] ? [{ format, path: workspacePath(root, outputs[format].path) }] : []),
+      files: REPORT_EXPORT_FORMATS.flatMap((format) => outputs[format] ? [{ format, path: workspacePath(root, join(folder, relative(out, resolve(out, outputs[format].path)))) }] : []),
     }
   } finally {
     rmSync(staging, { recursive: true, force: true })
