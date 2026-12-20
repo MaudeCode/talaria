@@ -174093,13 +174093,6 @@
                                     ],
                                     "description": "Takes a last frame (`end_image_url`); null when the Agent does not say."
                                   },
-                                  "camera_motions": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string"
-                                    },
-                                    "description": "Camera moves the model takes (`camera_motion`), in the Agent's order; empty when none or unstated."
-                                  },
                                   "references": {
                                     "anyOf": [
                                       {
@@ -174132,6 +174125,12 @@
                                       }
                                     ],
                                     "description": "Most reference images, videos and audio clips the model takes (0: none); null when the Agent does not say."
+                                  },
+                                  "camera_moves": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "How many camera moves the model takes; 0 when none or unstated."
                                   }
                                 },
                                 "required": [
@@ -174140,8 +174139,8 @@
                                   "price",
                                   "durations",
                                   "end_frame",
-                                  "camera_motions",
-                                  "references"
+                                  "references",
+                                  "camera_moves"
                                 ]
                               },
                               "description": "The catalog in the Agent's order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too."
@@ -174278,13 +174277,6 @@
                                     ],
                                     "description": "Takes a last frame (`end_image_url`); null when the Agent does not say."
                                   },
-                                  "camera_motions": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string"
-                                    },
-                                    "description": "Camera moves the model takes (`camera_motion`), in the Agent's order; empty when none or unstated."
-                                  },
                                   "references": {
                                     "anyOf": [
                                       {
@@ -174317,6 +174309,12 @@
                                       }
                                     ],
                                     "description": "Most reference images, videos and audio clips the model takes (0: none); null when the Agent does not say."
+                                  },
+                                  "camera_moves": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "How many camera moves the model takes; 0 when none or unstated."
                                   }
                                 },
                                 "required": [
@@ -174325,8 +174323,8 @@
                                   "price",
                                   "durations",
                                   "end_frame",
-                                  "camera_motions",
-                                  "references"
+                                  "references",
+                                  "camera_moves"
                                 ]
                               },
                               "description": "The catalog in the Agent's order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too."
@@ -174516,13 +174514,6 @@
                                     ],
                                     "description": "Takes a last frame (`end_image_url`); null when the Agent does not say."
                                   },
-                                  "camera_motions": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string"
-                                    },
-                                    "description": "Camera moves the model takes (`camera_motion`), in the Agent's order; empty when none or unstated."
-                                  },
                                   "references": {
                                     "anyOf": [
                                       {
@@ -174555,6 +174546,12 @@
                                       }
                                     ],
                                     "description": "Most reference images, videos and audio clips the model takes (0: none); null when the Agent does not say."
+                                  },
+                                  "camera_moves": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "How many camera moves the model takes; 0 when none or unstated."
                                   }
                                 },
                                 "required": [
@@ -174563,8 +174560,8 @@
                                   "price",
                                   "durations",
                                   "end_frame",
-                                  "camera_motions",
-                                  "references"
+                                  "references",
+                                  "camera_moves"
                                 ]
                               },
                               "description": "The catalog in the Agent's order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too."
@@ -174701,13 +174698,6 @@
                                     ],
                                     "description": "Takes a last frame (`end_image_url`); null when the Agent does not say."
                                   },
-                                  "camera_motions": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "string"
-                                    },
-                                    "description": "Camera moves the model takes (`camera_motion`), in the Agent's order; empty when none or unstated."
-                                  },
                                   "references": {
                                     "anyOf": [
                                       {
@@ -174740,6 +174730,12 @@
                                       }
                                     ],
                                     "description": "Most reference images, videos and audio clips the model takes (0: none); null when the Agent does not say."
+                                  },
+                                  "camera_moves": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "How many camera moves the model takes; 0 when none or unstated."
                                   }
                                 },
                                 "required": [
@@ -174748,8 +174744,8 @@
                                   "price",
                                   "durations",
                                   "end_frame",
-                                  "camera_motions",
-                                  "references"
+                                  "references",
+                                  "camera_moves"
                                 ]
                               },
                               "description": "The catalog in the Agent's order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too."

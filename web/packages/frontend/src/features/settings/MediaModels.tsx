@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Image, Video } from 'lucide-react'
-import type { MediaKind, MediaModel, MediaModelFilter, MediaModels, MediaModelSet } from '@maudecode/talaria-web-contracts'
+import type { MediaKind, MediaModelRow, MediaModelFilter, MediaModels, MediaModelSet } from '@maudecode/talaria-web-contracts'
 import { m } from '../../paraglide/messages.js'
 import { fetchMediaModels, setMediaModel } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
@@ -26,13 +26,13 @@ const resource = (kind: MediaKind) => `media-model:${kind}`
 type Choice = MediaModelSet & { label: string }
 
 /** One line of what the server says a model costs and takes, in the server's order; parts it does not state are left out. */
-function detail(model: MediaModel): string {
+function detail(model: MediaModelRow): string {
   const { durations: span, references: refs } = model
   return [
     model.price,
     span && (span.default === null ? m.media_models_seconds(span) : m.media_models_seconds_default({ min: span.min, max: span.max, default: span.default })),
     model.end_frame && m.media_models_end_frame(),
-    model.camera_motions.length > 0 && m.media_models_camera_count({ count: model.camera_motions.length }),
+    model.camera_moves > 0 && m.media_models_camera_count({ count: model.camera_moves }),
     refs && refs.images > 0 && m.media_models_reference_images({ count: refs.images }),
     refs && refs.videos > 0 && m.media_models_reference_videos({ count: refs.videos }),
     refs && refs.audios > 0 && m.media_models_reference_audios({ count: refs.audios }),
@@ -40,7 +40,7 @@ function detail(model: MediaModel): string {
 }
 
 /** The provider's models, narrowed by the server to a search and, where some model takes one, an end frame, camera moves or references. */
-function MediaModelPicker({ open, onOpenChange, kind, title, group, onChoose }: { open: boolean; onOpenChange: (open: boolean) => void; kind: MediaKind; title: string; group: Group; onChoose: (model: MediaModel) => void }) {
+function MediaModelPicker({ open, onOpenChange, kind, title, group, onChoose }: { open: boolean; onOpenChange: (open: boolean) => void; kind: MediaKind; title: string; group: Group; onChoose: (model: MediaModelRow) => void }) {
   const [query, setQuery] = useState('')
   const [takes, setTakes] = useState<MediaModelFilter | null>(null)
   const searchInput = useRef<HTMLInputElement>(null)

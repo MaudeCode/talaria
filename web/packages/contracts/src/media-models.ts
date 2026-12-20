@@ -17,6 +17,10 @@ export const MediaModelSchema = z.object({
   references: z.object({ images: z.number().int(), videos: z.number().int(), audios: z.number().int() }).nullable()
     .describe('Most reference images, videos and audio clips the model takes (0: none); null when the Agent does not say.'),
 })
+/** A model as clients show it: the sidecar row with its camera moves counted. */
+export const MediaModelRowSchema = MediaModelSchema.omit({ camera_motions: true }).extend({
+  camera_moves: z.number().int().describe('How many camera moves the model takes; 0 when none or unstated.'),
+})
 /** The sidecar's reading of one kind: the active provider, its catalog, and the configured and default model ids. */
 export const MediaProviderModelsSchema = z.object({
   provider: z.object({ id: z.string(), label: z.string() }),
@@ -31,7 +35,7 @@ export const MediaModelGroupSchema = z.object({
   selected: z.string().nullable().describe('The model the profile generates with: the configured one, else the provider default.'),
   selected_label: z.string().nullable().describe("`selected`'s label; a configured id the provider does not list is its own label."),
   filters: z.array(MediaModelFilterSchema).describe('The `takes` filters some model of the whole catalog meets, in display order.'),
-  models: z.array(MediaModelSchema).describe('The catalog in the Agent\'s order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too.'),
+  models: z.array(MediaModelRowSchema).describe('The catalog in the Agent\'s order, narrowed by `q` and `takes`. Unfiltered, it lists `selected` too.'),
 })
 export const MediaModelsSchema = z.object({
   image: MediaModelGroupSchema.nullable().describe('Null when the profile has no active image generation provider.'),
@@ -42,6 +46,7 @@ export const MediaModelsQuerySchema = z.object({ q: z.string().max(200).optional
 export const MediaModelSetSchema = z.object({ kind: MediaKindSchema, model: z.string().trim().min(1).max(200) })
 export type MediaKind = z.infer<typeof MediaKindSchema>
 export type MediaModel = z.infer<typeof MediaModelSchema>
+export type MediaModelRow = z.infer<typeof MediaModelRowSchema>
 export type MediaModelFilter = z.infer<typeof MediaModelFilterSchema>
 export type MediaModelsQuery = z.infer<typeof MediaModelsQuerySchema>
 export type MediaModels = z.infer<typeof MediaModelsSchema>

@@ -51,7 +51,7 @@ describe('image and video generation models', () => {
     listing.video!.configured = 'retired-family'
     const view = await json(await s.get('/api/media-models')) as { video: { selected: string; selected_label: string; models: Json[] } }
     expect([view.video.selected, view.video.selected_label]).toEqual(['retired-family', 'retired-family'])
-    expect(view.video.models.at(-1)).toEqual({ id: 'retired-family', label: 'retired-family', price: null, durations: null, end_frame: null, camera_motions: [], references: null })
+    expect(view.video.models.at(-1)).toEqual({ id: 'retired-family', label: 'retired-family', price: null, durations: null, end_frame: null, references: null, camera_moves: 0 })
   })
 
   it('narrows each kind to models whose label or id matches and that take the chosen input, keeping its filters', async () => {

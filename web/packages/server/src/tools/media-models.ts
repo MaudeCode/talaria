@@ -2,7 +2,7 @@
  * TAL-3243: the image and video generation model for Settings › Tools. The sidecar reads the active providers'
  * catalogs; this module picks the model each generates with and writes `image_gen.model` / `video_gen.model`.
  */
-import type { MediaKind, MediaModel, MediaModelFilter, MediaModels, MediaModelSet, MediaModelsQuery, SidecarResult } from '@maudecode/talaria-web-contracts'
+import type { MediaKind, MediaModel, MediaModelFilter, MediaModelRow, MediaModels, MediaModelSet, MediaModelsQuery, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { home, HttpError } from '../api/router.js'
 import type { RequestContext } from '../http/context.js'
 import { dict } from '../config/agent-config.js'
@@ -22,6 +22,8 @@ const TAKES: Record<MediaModelFilter, (model: MediaModel) => boolean> = {
   references: (model) => !!model.references && model.references.images + model.references.videos + model.references.audios > 0,
 }
 
+const row = ({ camera_motions: moves, ...model }: MediaModel): MediaModelRow => ({ ...model, camera_moves: moves.length })
+
 /** A configured id the provider does not list stays selected and shown as itself; the Agent reports it when it generates. */
 function group(found: Listing[MediaKind], query: MediaModelsQuery): MediaModels[MediaKind] {
   if (!found) return null
@@ -36,7 +38,7 @@ function group(found: Listing[MediaKind], query: MediaModelsQuery): MediaModels[
     selected,
     selected_label: known?.label ?? selected,
     filters: (Object.keys(TAKES) as MediaModelFilter[]).filter((take) => found.models.some(TAKES[take])),
-    models: all.filter(keep),
+    models: all.filter(keep).map(row),
   }
 }
 
