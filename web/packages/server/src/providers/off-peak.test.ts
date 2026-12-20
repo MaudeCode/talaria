@@ -66,6 +66,9 @@ describe('provider off-peak hours from an enabled plugin (TAL-1357)', () => {
     answers.set(home, ok({ window: 'off-peak', next_window: 'peak', next_change_at: '2026-12-22T12:00:00Z' }))
     clock = PEAK_END - 1
     expect(await read()).toMatchObject({ window: 'peak', seconds_to_change: 1 })
+    // A fraction of a second before the change still counts down a whole second: a zero would end the client's countdown early.
+    clock = PEAK_END - 0.4
+    expect(await read()).toMatchObject({ window: 'peak', seconds_to_change: 1 })
     clock = PEAK_END
     expect(await read()).toMatchObject({ status: 'available', window: 'off_peak', next_change_at: '2026-12-22T12:00:00Z' })
     expect(reads()).toHaveLength(2)

@@ -41,14 +41,15 @@ const iso = (seconds: number): string => new Date(seconds * 1000).toISOString().
 
 /**
  * What a client shows at `at`: the latest reading while its window still holds, `available` when the plugin gave it on
- * the last read (`current`), else `stale` for 15 minutes; otherwise `unavailable` with every figure null.
+ * the last read (`current`), else `stale` for 15 minutes; otherwise `unavailable` with every figure null. The countdown rounds
+ * up, so it never reads zero before the change and ends a client's countdown early.
  */
 export function offPeakView(source: { plugin: string; name: string }, reading: OffPeakReading | null, current: boolean, at: number): OffPeakStatus {
   const shown = reading && at < reading.next_change_s && (current || at - reading.read_s < OFF_PEAK_STALE_S) ? reading : null
   return {
     source: source.plugin, name: source.name, status: shown ? (current ? 'available' : 'stale') : 'unavailable',
     window: shown?.window ?? null, next_window: shown?.next_window ?? null, next_change_at: shown ? iso(shown.next_change_s) : null,
-    seconds_to_change: shown ? Math.floor(shown.next_change_s - at) : null, pending: shown?.pending ?? null, approved: shown?.approved ?? null,
+    seconds_to_change: shown ? Math.ceil(shown.next_change_s - at) : null, pending: shown?.pending ?? null, approved: shown?.approved ?? null,
     read_at: reading ? iso(reading.read_s) : null,
   }
 }
