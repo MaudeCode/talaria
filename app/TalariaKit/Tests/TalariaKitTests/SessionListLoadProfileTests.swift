@@ -503,7 +503,7 @@ extension SessionListMutationTests {
         XCTAssertFalse(viewModel.isViewingCachedData)
         XCTAssertEqual(
             viewModel.errorMessage,
-            "The server did not respond in time. Check that the Mac is awake, hermes-webui is running, and the tunnel is connected."
+            "The server took too long to respond. Check that the Mac is awake and the server is running."
         )
         XCTAssertNotNil(viewModel.lastError)
     }
@@ -522,7 +522,7 @@ extension SessionListMutationTests {
         XCTAssertTrue(CacheFallbackPolicy.shouldUseCache(for: sessionLoadError))
         XCTAssertEqual(
             viewModel.errorMessage,
-            "The server did not respond in time. Check that the Mac is awake, hermes-webui is running, and the tunnel is connected."
+            "The server took too long to respond. Check that the Mac is awake and the server is running."
         )
 
         await viewModel.searchSessions(query: "later", debounceNanoseconds: 0)
@@ -531,7 +531,7 @@ extension SessionListMutationTests {
         XCTAssertTrue(CacheFallbackPolicy.shouldUseCache(for: try XCTUnwrap(viewModel.sessionLoadError)))
         XCTAssertEqual(
             viewModel.errorMessage,
-            "The server did not respond in time. Check that the Mac is awake, hermes-webui is running, and the tunnel is connected."
+            "The server took too long to respond. Check that the Mac is awake and the server is running."
         )
     }
 

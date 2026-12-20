@@ -2471,7 +2471,7 @@ public final class KanbanFeatureState {
         switch apiError {
         case .unauthorized:
             return .authenticationRequired
-        case .network:
+        case .network, .blocked:
             return .networkUnavailable
         case let .http(statusCode, _):
             return [502, 503, 504].contains(statusCode) ? .serverUnavailable : .incompatibleContract

@@ -48158,108 +48158,108 @@
         }
       }
     },
-    "Could not connect to the server. Check that hermes-webui is running and the tunnel is connected." : {
+    "Could not connect to the server. Check that Talaria Web is running." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "تعذّر الاتصال بالخادم. تأكّد من أن hermes-webui قيد التشغيل وأن النفق متصل."
+            "value" : "تعذّر الاتصال بالخادم. تأكّد من أن Talaria Web قيد التشغيل."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Verbindung zum Server fehlgeschlagen. Prüfe, ob hermes-webui läuft und der Tunnel verbunden ist."
+            "value" : "Verbindung zum Server fehlgeschlagen. Prüfe, ob Talaria Web läuft."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "No se pudo conectar al servidor. Comprueba que hermes-webui esté en ejecución y que el túnel esté conectado."
+            "value" : "No se pudo conectar al servidor. Comprueba que Talaria Web esté en ejecución."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Impossible de se connecter au serveur. Vérifiez que hermes-webui est en cours d'exécution et que le tunnel est connecté."
+            "value" : "Impossible de se connecter au serveur. Vérifiez que Talaria Web est en cours d'exécution."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "לא ניתן להתחבר לשרת. ודא ש-hermes-webui פועל ושהמנהרה מחוברת."
+            "value" : "לא ניתן להתחבר לשרת. ודא ש-Talaria Web פועל."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Impossibile connettersi al server. Verifica che hermes-webui sia in esecuzione e che il tunnel sia connesso."
+            "value" : "Impossibile connettersi al server. Verifica che Talaria Web sia in esecuzione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "サーバに接続できませんでした。hermes-webuiが実行中で、トンネルが接続されていることを確認してください。"
+            "value" : "サーバに接続できませんでした。Talaria Webが実行中であることを確認してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "서버에 연결할 수 없어요. hermes-webui가 실행 중이고 터널이 연결되어 있는지 확인하세요."
+            "value" : "서버에 연결할 수 없어요. Talaria Web이 실행 중인지 확인하세요."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Kan geen verbinding maken met de server. Controleer of hermes-webui draait en of de tunnel is verbonden."
+            "value" : "Kan geen verbinding maken met de server. Controleer of Talaria Web draait."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Nie można połączyć się z serwerem. Sprawdź, czy hermes-webui działa i tunel jest podłączony."
+            "value" : "Nie można połączyć się z serwerem. Sprawdź, czy Talaria Web działa."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Não foi possível conectar ao servidor. Verifique se o hermes-webui está em execução e se o túnel está conectado."
+            "value" : "Não foi possível conectar ao servidor. Verifique se o Talaria Web está em execução."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Не удалось подключиться к серверу. Убедитесь, что hermes-webui запущен и туннель подключён."
+            "value" : "Не удалось подключиться к серверу. Убедитесь, что Talaria Web запущен."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Sunucuya bağlanılamadı. hermes-webui'nin çalıştığından ve tünelin bağlı olduğundan emin olun."
+            "value" : "Sunucuya bağlanılamadı. Talaria Web'in çalıştığından emin olun."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "سرور سے منسلک نہ ہو سکا۔ یقینی بنائیں کہ hermes-webui چل رہا ہے اور ٹنل منسلک ہے۔"
+            "value" : "سرور سے منسلک نہ ہو سکا۔ یقینی بنائیں کہ Talaria Web چل رہا ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "无法连接到服务器。请检查 hermes-webui 是否正在运行，以及隧道是否已连接。"
+            "value" : "无法连接到服务器。请检查 Talaria Web 是否正在运行。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "無法連線到伺服器。請檢查 hermes-webui 是否正在執行，以及通道是否已連線。"
+            "value" : "無法連線到伺服器。請檢查 Talaria Web 是否正在執行。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "無法連線至伺服器。請檢查 hermes-webui 是否正在執行，以及隧道是否已連線。"
+            "value" : "無法連線至伺服器。請檢查 Talaria Web 是否正在執行。"
           }
         }
       }
@@ -48900,108 +48900,108 @@
         }
       }
     },
-    "Could not find that server. Check the URL and Cloudflare DNS hostname." : {
+    "Could not find that server. Check the server URL." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "تعذّر العثور على ذلك الخادم. تحقّق من عنوان URL واسم مضيف DNS الخاص بـ Cloudflare."
+            "value" : "تعذّر العثور على ذلك الخادم. تحقّق من عنوان URL للخادم."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Dieser Server konnte nicht gefunden werden. Überprüfe die URL und den Cloudflare-DNS-Hostnamen."
+            "value" : "Dieser Server konnte nicht gefunden werden. Überprüfe die Server-URL."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "No se encontró ese servidor. Comprueba la URL y el nombre de host DNS de Cloudflare."
+            "value" : "No se encontró ese servidor. Comprueba la URL del servidor."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Serveur introuvable. Vérifiez l'URL et le nom d'hôte DNS Cloudflare."
+            "value" : "Serveur introuvable. Vérifiez l'URL du serveur."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "לא ניתן למצוא את השרת הזה. בדוק את כתובת ה-URL ואת שם המארח של Cloudflare DNS."
+            "value" : "לא ניתן למצוא את השרת הזה. בדוק את כתובת ה-URL של השרת."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Server non trovato. Controlla l'URL e il nome host DNS di Cloudflare."
+            "value" : "Server non trovato. Controlla l'URL del server."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "そのサーバが見つかりませんでした。URLとCloudflare DNSのホスト名を確認してください。"
+            "value" : "そのサーバが見つかりませんでした。サーバのURLを確認してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "해당 서버를 찾을 수 없어요. URL과 Cloudflare DNS 호스트 이름을 확인하세요."
+            "value" : "해당 서버를 찾을 수 없어요. 서버 URL을 확인하세요."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Kan die server niet vinden. Controleer de URL en de Cloudflare DNS-hostnaam."
+            "value" : "Kan die server niet vinden. Controleer de server-URL."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Nie można znaleźć tego serwera. Sprawdź URL i nazwę hosta DNS Cloudflare."
+            "value" : "Nie można znaleźć tego serwera. Sprawdź URL serwera."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Não foi possível encontrar esse servidor. Verifique a URL e o nome de host DNS do Cloudflare."
+            "value" : "Não foi possível encontrar esse servidor. Verifique a URL do servidor."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Не удалось найти этот сервер. Проверьте URL и имя хоста Cloudflare DNS."
+            "value" : "Не удалось найти этот сервер. Проверьте URL сервера."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Bu sunucu bulunamadı. URL'yi ve Cloudflare DNS ana bilgisayar adını denetleyin."
+            "value" : "Bu sunucu bulunamadı. Sunucu URL'sini denetleyin."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "وہ سرور نہ مل سکا۔ URL اور Cloudflare DNS ہوسٹ نام کی جانچ کریں۔"
+            "value" : "وہ سرور نہ مل سکا۔ سرور کا URL جانچیں۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "找不到该服务器。请检查 URL 和 Cloudflare DNS 主机名。"
+            "value" : "找不到该服务器。请检查服务器 URL。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "找不到該伺服器。請檢查 URL 和 Cloudflare DNS 主機名稱。"
+            "value" : "找不到該伺服器。請檢查伺服器 URL。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "找不到該伺服器。請檢查 URL 和 Cloudflare DNS 主機名稱。"
+            "value" : "找不到該伺服器。請檢查伺服器 URL。"
           }
         }
       }
@@ -50170,112 +50170,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "無法連線伺服器。請檢查 URL 和網絡連線。"
-          }
-        }
-      }
-    },
-    "Could not reach the server. Check the URL, network connection, and tunnel status." : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "تعذّر الوصول إلى الخادم. تحقّق من عنوان URL واتصال الشبكة وحالة النفق."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Der Server konnte nicht erreicht werden. Überprüfe die URL, die Netzwerkverbindung und den Tunnel-Status."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No se pudo alcanzar el servidor. Comprueba la URL, la conexión de red y el estado del túnel."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Impossible de joindre le serveur. Vérifiez l'URL, la connexion réseau et l'état du tunnel."
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "לא ניתן היה להגיע לשרת. בדוק את כתובת ה-URL, את חיבור הרשת ואת מצב המנהרה."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Impossibile raggiungere il server. Controlla l'URL, la connessione di rete e lo stato del tunnel."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "サーバに接続できませんでした。URL、ネットワーク接続、トンネルの状態を確認してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "서버에 연결할 수 없어요. URL, 네트워크 연결, 터널 상태를 확인하세요."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Kan de server niet bereiken. Controleer de URL, de netwerkverbinding en de tunnelstatus."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Nie można osiągnąć serwera. Sprawdź URL, połączenie sieciowe i status tunelu."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Não foi possível acessar o servidor. Verifique a URL, a conexão de rede e o status do túnel."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Не удалось связаться с сервером. Проверьте URL, сетевое подключение и состояние туннеля."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sunucuya ulaşılamadı. URL'yi, ağ bağlantısını ve tünel durumunu denetleyin."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "سرور تک رسائی نہ ہو سکی۔ URL، نیٹ ورک کنکشن اور ٹنل کی حالت کی جانچ کریں۔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "无法连接服务器。请检查 URL、网络连接和隧道状态。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "無法連線到伺服器。請檢查 URL、網路連線和通道狀態。"
-          }
-        },
-        "zh-HK" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "無法連線伺服器。請檢查 URL、網絡連線和隧道狀態。"
           }
         }
       }
@@ -175127,112 +175021,6 @@
         }
       }
     },
-    "The server did not respond in time. Check that the Mac is awake, hermes-webui is running, and the tunnel is connected." : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "لم يستجب الخادم في الوقت المحدد. تأكد من أن جهاز Mac نشط، وأن hermes-webui قيد التشغيل، وأن النفق متصل."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Der Server hat nicht rechtzeitig geantwortet. Prüfe, ob der Mac wach ist, hermes-webui läuft und der Tunnel verbunden ist."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "El servidor no respondió a tiempo. Verifica que el Mac esté activo, que hermes-webui esté en ejecución y que el túnel esté conectado."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Le serveur n'a pas répondu à temps. Vérifiez que le Mac est éveillé, que hermes-webui est en cours d'exécution et que le tunnel est connecté."
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "השרת לא הגיב בזמן. ודא שה-Mac ער, ש-hermes-webui פועל, ושהמנהרה מחוברת."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Il server non ha risposto in tempo. Verifica che il Mac sia attivo, che hermes-webui sia in esecuzione e che il tunnel sia connesso."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "サーバが時間内に応答しませんでした。Macがスリープしていないこと、hermes-webuiが実行中であること、トンネルが接続されていることを確認してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "서버가 제때 응답하지 않았어요. Mac이 켜져 있고, hermes-webui가 실행 중이며, 터널이 연결되어 있는지 확인하세요."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "De server reageerde niet op tijd. Controleer of de Mac wakker is, hermes-webui actief is en de tunnel is verbonden."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Serwer nie odpowiedział na czas. Sprawdź, czy Mac jest aktywny, hermes-webui działa, a tunel jest połączony."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "O servidor não respondeu a tempo. Verifique se o Mac está ativo, se o hermes-webui está em execução e se o túnel está conectado."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Сервер не ответил вовремя. Убедитесь, что Mac не спит, hermes-webui запущен, а туннель подключён."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sunucu zamanında yanıt vermedi. Mac'in uyanık olduğunu, hermes-webui'nin çalıştığını ve tünelin bağlı olduğunu kontrol edin."
-          }
-        },
-        "ur" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "سرور نے بروقت جواب نہیں دیا۔ یقینی بنائیں کہ Mac بیدار ہے، hermes-webui چل رہا ہے، اور ٹنل منسلک ہے۔"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "服务器未及时响应。请检查 Mac 是否已唤醒、hermes-webui 是否正在运行以及隧道是否已连接。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "伺服器未及時回應。請檢查 Mac 是否已喚醒、hermes-webui 是否正在執行，以及通道是否已連線。"
-          }
-        },
-        "zh-HK" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "伺服器未及時回應。請檢查 Mac 是否已喚醒、hermes-webui 是否正在執行以及通道是否已連線。"
-          }
-        }
-      }
-    },
     "The server did not return a /btw stream." : {
       "localizations" : {
         "ar" : {
@@ -177672,108 +177460,108 @@
       }
     },
     "The server didn't confirm which profile this sign-in uses. Try again." : {},
-    "The server endpoint was not found. Check that the URL points to a Hermes Web UI server." : {
+    "The server endpoint was not found. Check that the URL points to a Talaria Web server." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "تعذّر العثور على نقطة نهاية الخادم. تأكد من أن عنوان URL يشير إلى خادم Hermes Web UI."
+            "value" : "تعذّر العثور على نقطة نهاية الخادم. تأكد من أن عنوان URL يشير إلى خادم Talaria Web."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Der Server-Endpunkt wurde nicht gefunden. Prüfe, ob die URL auf einen Hermes-Web-UI-Server verweist."
+            "value" : "Der Server-Endpunkt wurde nicht gefunden. Prüfe, ob die URL auf einen Talaria-Web-Server verweist."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "No se encontró el punto de acceso del servidor. Verifica que la URL apunte a un servidor Hermes Web UI."
+            "value" : "No se encontró el punto de acceso del servidor. Verifica que la URL apunte a un servidor Talaria Web."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Le point d'accès du serveur est introuvable. Vérifiez que l'URL pointe vers un serveur Hermes Web UI."
+            "value" : "Le point d'accès du serveur est introuvable. Vérifiez que l'URL pointe vers un serveur Talaria Web."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "נקודת הקצה של השרת לא נמצאה. ודא שכתובת ה-URL מצביעה אל שרת Hermes Web UI."
+            "value" : "נקודת הקצה של השרת לא נמצאה. ודא שכתובת ה-URL מצביעה אל שרת Talaria Web."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "L'endpoint del server non è stato trovato. Verifica che l'URL punti a un server Hermes Web UI."
+            "value" : "L'endpoint del server non è stato trovato. Verifica che l'URL punti a un server Talaria Web."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "サーバのエンドポイントが見つかりませんでした。URLがHermes Web UIサーバを指していることを確認してください。"
+            "value" : "サーバのエンドポイントが見つかりませんでした。URLがTalaria Webサーバを指していることを確認してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "서버 엔드포인트를 찾을 수 없어요. URL이 Hermes Web UI 서버를 가리키는지 확인하세요."
+            "value" : "서버 엔드포인트를 찾을 수 없어요. URL이 Talaria Web 서버를 가리키는지 확인하세요."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Het serverendpoint is niet gevonden. Controleer of de URL naar een Hermes Web UI-server verwijst."
+            "value" : "Het serverendpoint is niet gevonden. Controleer of de URL naar een Talaria Web-server verwijst."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Nie znaleziono punktu końcowego serwera. Sprawdź, czy adres URL wskazuje na serwer Hermes Web UI."
+            "value" : "Nie znaleziono punktu końcowego serwera. Sprawdź, czy adres URL wskazuje na serwer Talaria Web."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "O endpoint do servidor não foi encontrado. Verifique se o URL aponta para um servidor Hermes Web UI."
+            "value" : "O endpoint do servidor não foi encontrado. Verifique se o URL aponta para um servidor Talaria Web."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Конечная точка сервера не найдена. Убедитесь, что URL-адрес указывает на сервер Hermes Web UI."
+            "value" : "Конечная точка сервера не найдена. Убедитесь, что URL-адрес указывает на сервер Talaria Web."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Sunucu uç noktası bulunamadı. URL'nin bir Hermes Web UI sunucusuna işaret ettiğini kontrol edin."
+            "value" : "Sunucu uç noktası bulunamadı. URL'nin bir Talaria Web sunucusuna işaret ettiğini kontrol edin."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "سرور اینڈ پوائنٹ نہیں ملا۔ یقینی بنائیں کہ URL کسی Hermes Web UI سرور کی طرف اشارہ کرتا ہے۔"
+            "value" : "سرور اینڈ پوائنٹ نہیں ملا۔ یقینی بنائیں کہ URL کسی Talaria Web سرور کی طرف اشارہ کرتا ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "未找到服务器端点。请检查 URL 是否指向 Hermes Web UI 服务器。"
+            "value" : "未找到服务器端点。请检查 URL 是否指向 Talaria Web 服务器。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "找不到伺服器端點。請檢查 URL 是否指向 Hermes Web UI 伺服器。"
+            "value" : "找不到伺服器端點。請檢查 URL 是否指向 Talaria Web 伺服器。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "找不到伺服器端點。請檢查 URL 是否指向 Hermes Web UI 伺服器。"
+            "value" : "找不到伺服器端點。請檢查 URL 是否指向 Talaria Web 伺服器。"
           }
         }
       }
@@ -179163,108 +178951,108 @@
         }
       }
     },
-    "The server response could not be read. Check that the URL points to a Hermes Web UI server." : {
+    "The server response could not be read. Check that the URL points to a Talaria Web server." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "تعذّرت قراءة استجابة الخادم. تأكد من أن عنوان URL يشير إلى خادم Hermes Web UI."
+            "value" : "تعذّرت قراءة استجابة الخادم. تأكد من أن عنوان URL يشير إلى خادم Talaria Web."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Die Antwort des Servers konnte nicht gelesen werden. Überprüfe, ob die URL auf einen Hermes Web UI-Server zeigt."
+            "value" : "Die Antwort des Servers konnte nicht gelesen werden. Überprüfe, ob die URL auf einen Talaria Web-Server zeigt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "No se pudo leer la respuesta del servidor. Verifica que la URL apunte a un servidor Hermes Web UI."
+            "value" : "No se pudo leer la respuesta del servidor. Verifica que la URL apunte a un servidor Talaria Web."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "La réponse du serveur n'a pas pu être lue. Vérifiez que l'URL pointe vers un serveur Hermes Web UI."
+            "value" : "La réponse du serveur n'a pas pu être lue. Vérifiez que l'URL pointe vers un serveur Talaria Web."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "לא ניתן היה לקרוא את תגובת השרת. ודא שכתובת ה-URL מצביעה אל שרת Hermes Web UI."
+            "value" : "לא ניתן היה לקרוא את תגובת השרת. ודא שכתובת ה-URL מצביעה אל שרת Talaria Web."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Impossibile leggere la risposta del server. Verifica che l'URL punti a un server Hermes Web UI."
+            "value" : "Impossibile leggere la risposta del server. Verifica che l'URL punti a un server Talaria Web."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "サーバの応答を読み取れませんでした。URLがHermes Web UIサーバを指していることを確認してください。"
+            "value" : "サーバの応答を読み取れませんでした。URLがTalaria Webサーバを指していることを確認してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "서버 응답을 읽을 수 없었어요. URL이 Hermes Web UI 서버를 가리키는지 확인하세요."
+            "value" : "서버 응답을 읽을 수 없었어요. URL이 Talaria Web 서버를 가리키는지 확인하세요."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Het serverantwoord kon niet worden gelezen. Controleer of de URL naar een Hermes Web UI-server verwijst."
+            "value" : "Het serverantwoord kon niet worden gelezen. Controleer of de URL naar een Talaria Web-server verwijst."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Nie można odczytać odpowiedzi serwera. Sprawdź, czy adres URL wskazuje na serwer Hermes Web UI."
+            "value" : "Nie można odczytać odpowiedzi serwera. Sprawdź, czy adres URL wskazuje na serwer Talaria Web."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Não foi possível ler a resposta do servidor. Verifique se o URL aponta para um servidor Hermes Web UI."
+            "value" : "Não foi possível ler a resposta do servidor. Verifique se o URL aponta para um servidor Talaria Web."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Не удалось прочитать ответ сервера. Убедитесь, что URL-адрес указывает на сервер Hermes Web UI."
+            "value" : "Не удалось прочитать ответ сервера. Убедитесь, что URL-адрес указывает на сервер Talaria Web."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Sunucu yanıtı okunamadı. URL'nin bir Hermes Web UI sunucusuna işaret ettiğini kontrol edin."
+            "value" : "Sunucu yanıtı okunamadı. URL'nin bir Talaria Web sunucusuna işaret ettiğini kontrol edin."
           }
         },
         "ur" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "سرور کا جواب پڑھا نہیں جا سکا۔ یقینی بنائیں کہ URL کسی Hermes Web UI سرور کی طرف اشارہ کرتا ہے۔"
+            "value" : "سرور کا جواب پڑھا نہیں جا سکا۔ یقینی بنائیں کہ URL کسی Talaria Web سرور کی طرف اشارہ کرتا ہے۔"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "无法读取服务器响应。请检查 URL 是否指向 Hermes Web UI 服务器。"
+            "value" : "无法读取服务器响应。请检查 URL 是否指向 Talaria Web 服务器。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "無法讀取伺服器回應。請檢查 URL 是否指向 Hermes Web UI 伺服器。"
+            "value" : "無法讀取伺服器回應。請檢查 URL 是否指向 Talaria Web 伺服器。"
           }
         },
         "zh-HK" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "無法讀取伺服器回應。請檢查 URL 是否指向 Hermes Web UI 伺服器。"
+            "value" : "無法讀取伺服器回應。請檢查 URL 是否指向 Talaria Web 伺服器。"
           }
         }
       }
@@ -181725,6 +181513,112 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此預覽已過時。請重新執行預覽調度後再據此操作。"
+          }
+        }
+      }
+    },
+    "This address answered from another host or an access proxy. Add that proxy's headers under Connection Headers, then try again." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أجاب هذا العنوان من مضيف آخر أو من وكيل وصول. أضف ترويسات ذلك الوكيل ضمن ترويسات الاتصال، ثم أعد المحاولة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diese Adresse hat von einem anderen Host oder einem Zugriffs-Proxy geantwortet. Füge die Header dieses Proxys unter Verbindungs-Header hinzu und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta dirección respondió desde otro host o un proxy de acceso. Añade los encabezados de ese proxy en Encabezados de conexión y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cette adresse a répondu depuis un autre hôte ou un proxy d'accès. Ajoutez les en-têtes de ce proxy dans En-têtes de connexion, puis réessayez."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הכתובת הזו ענתה ממארח אחר או משרת proxy לגישה. הוסף את הכותרות של ה-proxy תחת כותרות חיבור, ואז נסה שוב."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo indirizzo ha risposto da un altro host o da un proxy di accesso. Aggiungi le intestazioni di quel proxy in Intestazioni di connessione, poi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "このアドレスは別のホストまたはアクセスプロキシから応答しました。そのプロキシのヘッダーを接続ヘッダーに追加して、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "이 주소는 다른 호스트나 액세스 프록시에서 응답했어요. 연결 헤더에 해당 프록시의 헤더를 추가한 다음 다시 시도하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dit adres antwoordde vanaf een andere host of een toegangsproxy. Voeg de headers van die proxy toe onder Verbindingskoptekst en probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ten adres odpowiedział z innego hosta lub serwera proxy dostępu. Dodaj nagłówki tego proxy w Nagłówkach połączenia, a następnie spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este endereço respondeu de outro host ou de um proxy de acesso. Adicione os cabeçalhos desse proxy em Cabeçalhos de conexão e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Этот адрес ответил с другого хоста или через прокси доступа. Добавьте заголовки этого прокси в разделе «Заголовки подключения» и повторите попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bu adres başka bir ana bilgisayardan veya bir erişim proxy'sinden yanıt verdi. O proxy'nin başlıklarını Bağlantı Başlıkları altına ekleyip yeniden deneyin."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اس پتے نے کسی دوسرے ہوسٹ یا رسائی پراکسی سے جواب دیا۔ اس پراکسی کے ہیڈرز کنکشن ہیڈرز میں شامل کریں، پھر دوبارہ کوشش کریں۔"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "此地址由其他主机或访问代理响应。请在“连接请求头”中添加该代理的请求头，然后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "此位址由其他主機或存取代理回應。請在「連線標頭」中加入該代理的標頭，然後再試一次。"
+          }
+        },
+        "zh-HK" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "此位址由其他主機或存取代理回應。請在「連線請求標頭」中加入該代理的請求標頭，然後再試一次。"
           }
         }
       }
