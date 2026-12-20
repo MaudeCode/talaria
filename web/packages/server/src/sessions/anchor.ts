@@ -500,15 +500,6 @@ export function buildTurnScene(turn: [Record<string, unknown>, number][], opts: 
   }
 }
 
-/** TAL-2637: a settling turn's reply row, where its scene reads `_turn_files`, and the paths that scene attributes to it. */
-export function turnFileTargets(messages: unknown[], turnId: string): { reply: Record<string, unknown>; paths: string[] } | null {
-  const turn = turnsOf(messages).get(turnId)
-  const reply = turn ? replyRows(turn).at(-1)?.[0] : undefined
-  if (!turn || !reply) return null
-  const changes = (buildTurnScene(turn)?.file_changes ?? []) as { path: string }[]
-  return { reply, paths: changes.map((change) => change.path) }
-}
-
 /**
  * A settled turn's outcome by the scene's rules, so its `done` frame reports what the settled scene then shows. TAL-1718:
  * that depends only on the turn's reply row, so it is read from that row alone (the rows `turnsOf` and `replyRows` keep).
@@ -524,8 +515,8 @@ export function turnSpokenAnswer(messages: unknown[], turnId: string): string {
   return reply ? finalAnswerOf(reply, { spoken: true }).trim() : ''
 }
 
-/** The turn's reply row: its last assistant row that is no Agent, compaction or marker row. */
-function turnReplyRow(messages: unknown[], turnId: string): Record<string, unknown> | null {
+/** The turn's reply row: its last assistant row that is no Agent, compaction or marker row. TAL-2637: its scene reads `_turn_files` there. */
+export function turnReplyRow(messages: unknown[], turnId: string): Record<string, unknown> | null {
   for (let i = turnId ? messages.length - 1 : -1; i >= 0; i -= 1) {
     const m = messages[i]
     if (!isDict(m) || m.role !== 'assistant' || str(m._turn_id) !== turnId || agentRowKind(m) || isCompactionRow(m) || markerKind(m)) continue

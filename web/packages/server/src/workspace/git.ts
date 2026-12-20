@@ -1572,7 +1572,7 @@ export class GitRunner {
     if (!ctx) throw new GitWorkspaceError('Workspace is not a Git repository')
     if (base !== null) {
       kind = 'base'
-      if (!REVISION.test(base)) throw new GitWorkspaceError('base must be a full commit id', 'invalid_base')
+      await this.assertCommit(ctx, base)
     } else if (kind !== 'unstaged' && kind !== 'staged' && kind !== 'branch') throw new GitWorkspaceError('kind must be staged, unstaged or branch')
     const repoRel = GitRunner.repoRel(ctx, path)
     const workspaceRel = GitRunner.workspaceRel(ctx, repoRel) ?? path
@@ -1600,6 +1600,15 @@ export class GitRunner {
     return { path: workspaceRel, kind, ...diffFields(diff, { binary }) }
   }
 
+  /**
+   * TAL-2637: `base` names a commit by its full id. A blob or tree id would make `diff <id> -- <path>` print that object,
+   * whatever path it came from, so anything else is refused before any diff runs.
+   */
+  private async assertCommit(ctx: GitContext, base: string): Promise<void> {
+    const commit = REVISION.test(base) ? (await this.run(ctx, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`])).stdout.trim() : ''
+    if (commit !== base) throw new GitWorkspaceError('base must be a full commit id', 'invalid_base')
+  }
+
   /** TAL-2637: the full commit id `HEAD` names, or null outside a repository, before its first commit or when Git fails. */
   async headRevision(workspace: string): Promise<string | null> {
     try {
@@ -1616,9 +1625,9 @@ export class GitRunner {
    * file is all added), keyed by the path as given. A path outside the workspace or repository is left out.
    */
   async turnFileStats(workspace: string, base: string, paths: readonly string[]): Promise<Map<string, { additions: number; deletions: number }>> {
-    if (!REVISION.test(base)) throw new GitWorkspaceError('base must be a full commit id', 'invalid_base')
     const ctx = await this.resolveContext(workspace)
     if (!ctx) throw new GitWorkspaceError('Workspace is not a Git repository')
+    await this.assertCommit(ctx, base)
     const targets: { path: string; repoRel: string; workspaceRel: string }[] = []
     for (const path of paths) {
       try {
@@ -1641,8 +1650,14 @@ export class GitRunner {
       const counted = this.parseNumstat(numstat.stdout, ctx)
       const others = new Set(untracked.stdout.split('\0'))
       for (const { path, repoRel, workspaceRel } of batch) {
-        const [additions, deletions] = others.has(repoRel) ? [(await GitRunner.countUntrackedFile(ctx.workspace, workspaceRel)).additions, 0] : counted.get(workspaceRel) ?? [0, 0]
-        stats.set(path, { additions, deletions })
+        if (!others.has(repoRel)) {
+          const [additions, deletions] = counted.get(workspaceRel) ?? [0, 0]
+          stats.set(path, { additions, deletions })
+          continue
+        }
+        // An untracked file its diff could not read stays uncounted, so it is not offered as diffable.
+        const data = await GitRunner.readUntracked(ctx.workspace, workspaceRel)
+        if (data !== null) stats.set(path, { additions: data instanceof Buffer && !isBinary(data) ? lineCount(data) : 0, deletions: 0 })
       }
     }
     return stats

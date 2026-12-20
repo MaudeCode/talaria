@@ -730,17 +730,25 @@ describe('branch scope (TAL-2646)', () => {
 
 describe('a turn\'s file changes from the commit it started at (TAL-2637)', () => {
   const env = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' }
-  const write = (id: string, name: string, path: string) => ({ id, type: 'function', function: { name, arguments: JSON.stringify({ path }) } })
-  /** One turn whose Agent runs `work` in the workspace and reports writing `a.txt`, creating `new.txt` and writing a file outside it. */
-  async function turn(s: TestServer, sidecar: FakeSidecar, work: () => void): Promise<{ sid: string; scene: Json }> {
+  const calls: [string, string, string][] = [['w1', 'write_file', 'a.txt'], ['w2', 'create_file', 'new.txt'], ['w3', 'create_file', 'locked.txt'], ['w4', 'write_file', '/elsewhere/x.txt']]
+  /**
+   * One turn whose Agent runs `work` in the workspace and reports `calls`, streaming each as the Agent does; a `failing`
+   * Agent then fails, so only the live calls the turn's partial snapshot keeps record them.
+   */
+  async function turn(s: TestServer, sidecar: FakeSidecar, work: () => void, failing = false): Promise<{ sid: string; scene: Json }> {
     const { sid } = await repoSession(s)
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Edit"', usage: null }))
-    sidecar.respond('chat.start', () => {
+    sidecar.respond('chat.start', (_, emit) => {
       work()
+      for (const [tid, name, path] of calls) {
+        emit({ event: 'tool', data: { event_type: 'tool.started', name, args: { path }, tid } })
+        emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name, preview: '{"bytes_written": 3}', args: { path }, tid, raw_result: { bytes_written: 3 } } })
+      }
+      if (failing) throw new Error('provider down')
       return chatResult([
         { role: 'user', content: 'edit and commit' },
-        { role: 'assistant', content: '', tool_calls: [write('w1', 'write_file', 'a.txt'), write('w2', 'create_file', 'new.txt'), write('w3', 'write_file', '/elsewhere/x.txt')] },
-        ...['w1', 'w2', 'w3'].map((id) => ({ role: 'tool', tool_call_id: id, content: '{"bytes_written": 3}' })),
+        { role: 'assistant', content: '', tool_calls: calls.map(([id, name, path]) => ({ id, type: 'function', function: { name, arguments: JSON.stringify({ path }) } })) },
+        ...calls.map(([id]) => ({ role: 'tool', tool_call_id: id, content: '{"bytes_written": 3}' })),
         { role: 'assistant', content: 'Done.' },
       ])
     })
@@ -763,10 +771,13 @@ describe('a turn\'s file changes from the commit it started at (TAL-2637)', () =
         writeFileSync(join(ws, 'a.txt'), 'one\nTWO\nthree\n')
         git(ws, 'commit', '-q', '-am', 'agent')
         writeFileSync(join(ws, 'new.txt'), 'x\ny\n')
+        writeFileSync(join(ws, 'locked.txt'), 'z\n')
+        chmodSync(join(ws, 'locked.txt'), 0o000)
       })
       expect(scene.file_changes).toEqual([
         { path: 'a.txt', action: 'edited', additions: 2, deletions: 1, diffable: true },
         { path: 'new.txt', action: 'added', additions: 2, deletions: 0, diffable: true },
+        { path: 'locked.txt', action: 'added', additions: 0, deletions: 0, diffable: false },
         { path: '/elsewhere/x.txt', action: 'edited', additions: 0, deletions: 0, diffable: false },
       ])
       expect(scene.base_revision).toBe(head)
@@ -775,7 +786,25 @@ describe('a turn\'s file changes from the commit it started at (TAL-2637)', () =
       expect(committed).toMatchObject({ path: 'a.txt', kind: 'base', additions: 2, deletions: 1 })
       expect(committed.diff).toContain('+three')
       expect((await diff('new.txt', head)).body.diff).toMatchObject({ kind: 'base', diff: '--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+x\n+y\n' })
-      for (const bad of ['HEAD', '--output=x', head.slice(0, 12)]) expect(await diff('a.txt', encodeURIComponent(bad))).toMatchObject({ status: 400, body: { code: 'invalid_base' } })
+      // Only a commit: a blob's id would print that blob, whatever path it came from.
+      for (const bad of ['HEAD', '--output=x', head.slice(0, 12), git(ws, 'rev-parse', 'HEAD:a.txt').trim()]) expect(await diff('a.txt', encodeURIComponent(bad))).toMatchObject({ status: 400, body: { code: 'invalid_base' } })
+    } finally {
+      await s.close()
+    }
+  })
+
+  it('counts a failed turn\'s files from the live calls its partial snapshot keeps', async () => {
+    const sidecar = new FakeSidecar()
+    const s = await bootTestServer({ sidecar, env })
+    try {
+      const ws = s.workspace
+      git(ws, 'init', '-q', '-b', 'main')
+      writeFileSync(join(ws, 'a.txt'), 'one\n')
+      git(ws, 'add', '.')
+      git(ws, 'commit', '-q', '-m', 'init')
+      const { scene } = await turn(s, sidecar, () => { writeFileSync(join(ws, 'a.txt'), 'one\ntwo\n') }, true)
+      expect(scene.base_revision).toBe(git(ws, 'rev-parse', 'HEAD').trim())
+      expect((scene.file_changes as Json[])[0]).toEqual({ path: 'a.txt', action: 'edited', additions: 1, deletions: 0, diffable: true })
     } finally {
       await s.close()
     }
@@ -788,7 +817,7 @@ describe('a turn\'s file changes from the commit it started at (TAL-2637)', () =
       if (init) git(s.workspace, 'init', '-q', '-b', 'main')
       const { scene } = await turn(s, sidecar, () => { writeFileSync(join(s.workspace, 'a.txt'), 'one\n') })
       expect(scene).not.toHaveProperty('base_revision')
-      expect((scene.file_changes as Json[]).map((change) => [change.path, change.additions, change.deletions, change.diffable])).toEqual([['a.txt', 0, 0, false], ['new.txt', 0, 0, false], ['/elsewhere/x.txt', 0, 0, false]])
+      expect((scene.file_changes as Json[]).map((change) => [change.path, change.additions, change.deletions, change.diffable])).toEqual(calls.map(([, , path]) => [path, 0, 0, false]))
     } finally {
       await s.close()
     }

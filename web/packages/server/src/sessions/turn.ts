@@ -43,7 +43,8 @@ import type { UpdateNotificationStore } from '../tools/update-notifications.js'
 import type { ContinuationRun } from '../tools/update-continuation.js'
 import { SessionNotices } from './notices.js'
 import { SessionGoals } from './goals.js'
-import { turnFileTargets, turnSpokenAnswer, turnTerminalState } from './anchor.js'
+import { turnReplyRow, turnSpokenAnswer, turnTerminalState } from './anchor.js'
+import { turnFileChanges, type TurnFilesRecord } from './file-changes.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
 import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
@@ -402,8 +403,11 @@ export class TurnRunner {
   /** TAL-1912: instructions a turn refused, per session; they go on as its next turn, sent once by the server. */
   private readonly queuedInstructions = new Map<string, string[]>()
   private readonly consumedSteers = new Map<string, ConsumedSteer[]>()
-  /** TAL-2637: each running turn's workspace and the commit `HEAD` named when it was dispatched (null without one). */
-  private readonly turnBases = new Map<string, { workspace: string; base: string | null }>()
+  /**
+   * TAL-2637: each running turn's workspace and the commit `HEAD` named when it was dispatched (null without one), and
+   * once its Agent stops, the count of the files it touched (`record`).
+   */
+  private readonly turnBases = new Map<string, { workspace: string; base: string | null; counting?: Promise<void>; record?: TurnFilesRecord }>()
   /** Per stream: steer, withdraw and Send now run one at a time, so each sees the queue the Agent holds. */
   private readonly steerChains = new Map<string, Promise<unknown>>()
   /** Streams whose Agent steer queue a withdraw or Send now is rewriting right now, and the pending text seen meanwhile. */
@@ -1485,6 +1489,7 @@ export class TurnRunner {
       // TAL-1162: the settlement's one state.db read runs on the worker before the gates below decide, so a Stop that
       // lands during it takes the cancel path instead of racing this writeback.
       const settlement = await deps.service().settlementRead(s)
+      await this.countTurnFiles(streamId)
       if (this.registry.cancelled.has(streamId) || result.status === 'cancelled') {
         // The Stop's pre-interrupt snapshot is the boundary, even when its reply lands after this result (the sidecar
         // answers each request on its own thread); without one, the Agent's interrupted result is its canonical transcript.
@@ -1678,7 +1683,7 @@ export class TurnRunner {
         }
       }
       this.persistConsumedSteers(s, streamId, previousStartedAt(s, activeRun), now)
-      await this.recordTurnFiles(s, streamId)
+      this.stampTurnFiles(s, streamId)
       // TAL-493: the rows this turn's Agent wrote to state.db are now in the transcript, so the merge must not replay them
       // (all of them, the dropped summary request too).
       this.settleStateDb(s, streamId, agentRows, { previousContext, read: settlement })
@@ -1792,6 +1797,7 @@ export class TurnRunner {
       }
       // TAL-1162: the error's settlement read runs on the worker before the gates below decide.
       const settlement = await deps.service().settlementRead(s)
+      await this.countTurnFiles(streamId)
       if (this.registry.cancelled.has(streamId)) {
         await this.finalizeCancelled(s, streamId, opts.ephemeral)
         await put(...(await this.stopFrame(sessionId, streamId)))
@@ -1948,7 +1954,7 @@ export class TurnRunner {
     } else this.appendErrorReply(s, streamId, label, payload, duration)
     this.keepLiveState(s, streamId)
     this.persistConsumedSteers(s, streamId, startedAt, this.deps.now())
-    await this.recordTurnFiles(s, streamId)
+    this.stampTurnFiles(s, streamId)
     if (refusedNotice !== null) {
       s.context_messages = s.context_messages.filter((m) => m._turn_id !== streamId)
       // The Agent's state.db rows past the turn's start are its own refused work: covered, never shown or sent.
@@ -2148,7 +2154,7 @@ export class TurnRunner {
     }
     this.keepLiveState(current, streamId)
     this.persistConsumedSteers(current, streamId, startedAt, this.deps.now())
-    await this.recordTurnFiles(current, streamId)
+    this.stampTurnFiles(current, streamId)
     this.settleStateDb(current, streamId, checkpoint as Message[] | null, { read })
     if (!(await this.saveStopped(current, streamId))) return false
     void this.deps.syncUsage?.(current, str(current.model) || null)
@@ -2561,6 +2567,7 @@ export class TurnRunner {
       this.interrupts.set(streamId, interrupt)
     }
     const reply = await interrupt
+    await this.countTurnFiles(streamId)
     const leftover = str(reply?.pending_steer)
     const checkpoint = reply?.checkpoint ?? null
     // Settle the steers first so the persisted cancel carries every consumed one.
@@ -2746,26 +2753,37 @@ export class TurnRunner {
   }
 
   /**
-   * TAL-2637: the settling turn's reply row records the commit the turn started at and each file it changed's line counts
-   * from there to the working tree, which its scene ships on `file_changes`. Without a base, or when the counts cannot be
-   * read (the commit is gone), it records no base, so its files ship with no counts and are not diffable.
+   * TAL-2637: once the turn's Agent has stopped, counts each file its calls touched (the live calls, which a failed or
+   * stopped turn's partial snapshot keeps too) from the commit the turn started at to the working tree. It runs once, before
+   * a settlement's gates, so no settlement waits on Git after clearing its turn. Without a base, or when the counts cannot
+   * be read (the commit is gone), the record has no base, so the turn's files ship with no counts and are not diffable.
    */
-  private async recordTurnFiles(s: Session, streamId: string): Promise<void> {
+  private countTurnFiles(streamId: string): Promise<void> {
     const started = this.turnBases.get(streamId)
-    this.turnBases.delete(streamId)
-    const target = started ? turnFileTargets(s.messages, streamId) : null
-    if (!started || !target) return
-    let { base } = started
-    let counts: [string, number, number][] = []
-    if (base && target.paths.length) {
-      try {
-        counts = [...(await this.deps.git!.turnFileStats(started.workspace, base, target.paths))].map(([path, count]) => [path, count.additions, count.deletions])
-      } catch (error) {
-        this.deps.log(`[webui] WARNING: turn file counts failed for ${s.session_id}: ${(error as Error).message}`)
-        base = null
+    if (!started) return Promise.resolve()
+    started.counting ??= (async () => {
+      let { base } = started
+      let counts: TurnFilesRecord['counts'] = []
+      const paths = turnFileChanges((this.registry.liveToolCalls.get(streamId) ?? []).map((call) => ({ tool: { name: str(call.name), args: call.args } }))).map((change) => change.path)
+      if (base && paths.length && this.deps.git) {
+        try {
+          counts = [...(await this.deps.git.turnFileStats(started.workspace, base, paths))].map(([path, count]) => [path, count.additions, count.deletions])
+        } catch (error) {
+          this.deps.log(`[webui] WARNING: turn file counts failed for ${streamId}: ${(error as Error).message}`)
+          base = null
+        }
       }
-    }
-    target.reply._turn_files = { base_revision: base, counts }
+      started.record = { base_revision: base, counts }
+    })()
+    return started.counting
+  }
+
+  /** TAL-2637: the settling turn's reply row takes its file count, which its scene ships on `file_changes`. */
+  private stampTurnFiles(s: Session, streamId: string): void {
+    const record = this.turnBases.get(streamId)?.record
+    this.turnBases.delete(streamId)
+    const reply = record ? turnReplyRow(s.messages, streamId) : null
+    if (reply) reply._turn_files = record
   }
 
   /** Terminal placement: the turn's rows are final now, and its last reply carries the final phase. */

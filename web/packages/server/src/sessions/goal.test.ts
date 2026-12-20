@@ -353,7 +353,7 @@ describe('/goal continuation after a goal turn settles (TAL-396)', () => {
 
   it('stream status names the goal continuation that took the session, and the delete waits for it', async () => {
     const sid = await newSession()
-    let releaseContinuation: () => void = () => undefined
+    let releaseContinuation: (() => void) | null = null
     sidecar.respond('chat.start', (params) => {
       if (!str(params.user_message).endsWith('Continue toward the goal.')) return answer(params, 'first answer')
       return new Promise((resolve) => { releaseContinuation = () => { resolve(answer(params, 'second answer')) } })
@@ -366,7 +366,9 @@ describe('/goal continuation after a goal turn settles (TAL-396)', () => {
     expect(continuation).not.toBe(first)
     expect((await status(first)).blocking_stream_id).toBe(continuation)
     expect(await remove(sid)).toBe(409)
-    releaseContinuation()
+    // The continuation's Agent call is released only once that call has started; admission alone does not start it.
+    await vi.waitFor(() => { expect(releaseContinuation).not.toBeNull() })
+    releaseContinuation!()
     await vi.waitFor(async () => { expect((await status(first)).blocking_stream_id).toBeNull() })
     expect(await remove(sid)).toBe(200)
   })

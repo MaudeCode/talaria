@@ -2,7 +2,7 @@
   "entries": [
     {
       "category": "Fixed",
-      "summary": "A file the agent edits and commits in the same turn keeps its line counts in that turn's file changes, and its change still opens from the commit the turn started at.",
+      "summary": "Each turn's file changes now carry their line counts from the commit the turn started at, and the Git diff API opens that change, so a file the agent committed in the same turn is no longer reported as unchanged.",
       "highlight": false,
       "components": ["web"]
     }
