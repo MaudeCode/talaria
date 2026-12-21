@@ -619,8 +619,6 @@ public final class AuthManager {
                 retainedPassword = password
             }
 
-            // A cancelled add (its sheet closed) commits nothing, however late its answers arrive.
-            try Task.checkCancellation()
             try await resetProfileScopedStateIfChanged(nil, for: serverURL)
             try completeAddedServer(
                 serverURL,
@@ -667,7 +665,6 @@ public final class AuthManager {
                 cookieStorage: probeCookies
             )
             do {
-                try Task.checkCancellation()
                 try await resetProfileScopedStateIfChanged(activeProfile, for: serverURL)
                 try completeAddedServer(
                     serverURL,
@@ -826,6 +823,9 @@ public final class AuthManager {
         authenticatedProfile: String? = nil,
         password: String
     ) throws {
+        // A cancelled add (its sheet closed) commits nothing, however late its answers arrive. Checked here, in the
+        // synchronous commit both add paths share, so no await can slip between the check and the commit.
+        try Task.checkCancellation()
         // The only throwing mutation happens first, while the old active server
         // and its cookie jar are still untouched.
         let targetStorage = cookieStorageProvider(serverURL)

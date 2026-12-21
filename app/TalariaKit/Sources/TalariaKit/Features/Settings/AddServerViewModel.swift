@@ -57,6 +57,10 @@ public final class AddServerViewModel {
             && status?.isAlreadySignedIn != true
     }
 
+    /// Continue opens SSO: the probe is done and SSO is the only sign-in offered. The view runs it as the SSO
+    /// button does, outside the sheet's reads, since the browser sheet covers this one.
+    public var continuesWithSSO: Bool { authStatus != nil && !showsPassword && canSignInWithOIDC }
+
     /// Continue: probes an unprobed address, stops there when the server needs a sign-in the user has not given, and
     /// otherwise adds the server. Returns the added server's URL.
     public func submit(authManager: AuthManager) async -> URL? {

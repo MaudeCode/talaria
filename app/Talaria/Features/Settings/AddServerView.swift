@@ -68,11 +68,7 @@ struct AddServerView: View {
                     }
 
                     if model.canSignInWithOIDC {
-                        SettingsButton(String(localized: "Continue with SSO")) {
-                            signIn = Task {
-                                if let url = await model.signInWithOIDC(authManager: authManager) { finishAdding(url) }
-                            }
-                        }
+                        SettingsButton(String(localized: "Continue with SSO"), action: signInWithSSO)
                         .disabled(!model.canSubmit)
                     }
 
@@ -146,8 +142,15 @@ struct AddServerView: View {
 
     /// Continue's probe is a read of this sheet: closing the sheet cancels it before it can add the server.
     private func submit() {
+        if model.continuesWithSSO { return signInWithSSO() }
         reads.start {
             if let url = await model.submit(authManager: authManager) { finishAdding(url) }
+        }
+    }
+
+    private func signInWithSSO() {
+        signIn = Task {
+            if let url = await model.signInWithOIDC(authManager: authManager) { finishAdding(url) }
         }
     }
 

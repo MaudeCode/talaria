@@ -82,6 +82,23 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
+    /// Continue opens SSO only once the probe found SSO the sole sign-in; the view then runs it outside the sheet's reads.
+    @MainActor
+    func testContinueOpensSSOOnlyWhenSSOIsTheSoleSignIn() {
+        let viewModel = AddServerViewModel(serverURLString: "https://server.example.test")
+        XCTAssertFalse(viewModel.continuesWithSSO, "Before the probe Continue probes")
+
+        viewModel.authStatus = AuthStatusResponse(
+            authEnabled: true, loggedIn: false, passwordAuthEnabled: false, oidcEnabled: true, oidcNativeHandoffEnabled: true
+        )
+        XCTAssertTrue(viewModel.continuesWithSSO)
+
+        viewModel.authStatus = AuthStatusResponse(
+            authEnabled: true, loggedIn: false, passwordAuthEnabled: true, oidcEnabled: true, oidcNativeHandoffEnabled: true
+        )
+        XCTAssertFalse(viewModel.continuesWithSSO, "With a password offered, Continue signs in with it")
+    }
+
     @MainActor
     func testEditingTheAddressOrHeadersClearsTheProbe() {
         let viewModel = AddServerViewModel(serverURLString: "https://server.example.test")
