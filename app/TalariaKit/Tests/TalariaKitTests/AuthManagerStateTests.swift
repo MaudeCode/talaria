@@ -146,6 +146,66 @@ final class AuthManagerStateTests: XCTestCase {
         XCTAssertEqual(manager.state, .loggedIn(server: server))
     }
 
+    /// TAL-2227: the expired-session sheet's sign-in over real HTTP with two saved plain-http servers. After a
+    /// relaunch restores the saved cookies, one server restarts with a new password: the retained password fails,
+    /// and the password typed in the sheet must restore reads and writes in place, survive the next relaunch,
+    /// and leave the other server signed in.
+    func testRecoverySheetSignInRestoresReadsAndWritesForOneOfTwoServers() async throws {
+        let first = try PasswordServer(password: "first-old")
+        let second = try PasswordServer(password: "second")
+        let keychain = InMemoryKeychainStore()
+        let registry = ServerRegistry.inMemory()
+        func launch() -> (AuthManager, (URL) -> APIClient) {
+            let cookies = ServerCookieStore(keychain: keychain)
+            let client = { (url: URL) in
+                APIClient(baseURL: url, cookieStorage: cookies.storage(for: url), cookiePersistence: { try cookies.persist(for: url) })
+            }
+            let manager = AuthManager(
+                keychain: keychain, clientFactory: client, headerStore: CustomHeaderStore(), cookieStore: cookies,
+                profileEntityCache: profileEntityCache, serverRegistry: registry
+            )
+            return (manager, client)
+        }
+        let (added, _) = launch()
+        let addedSecond = await added.addServer(serverURLString: second.url.absoluteString, password: "second")
+        let addedFirst = await added.addServer(serverURLString: first.url.absoluteString, password: "first-old")
+        XCTAssertEqual([addedSecond, addedFirst], [.added(second.url), .added(first.url)])
+
+        let (manager, client) = launch()
+        first.restart(password: "first-new")
+        do {
+            _ = try await client(first.url).sessions()
+            XCTFail("A restarted server must reject the old session")
+        } catch {
+            manager.handleAPIError(error, server: first.url)
+        }
+        await manager.recoveryTask?.value
+        XCTAssertEqual(manager.pendingReauthentication, first.url)
+
+        let sheetHeaders = manager.currentCustomHeaders
+        await manager.configure(serverURLString: first.url.absoluteString, password: "wrong", customHeaders: sheetHeaders) {
+            manager.pendingReauthentication == first.url
+        }
+        XCTAssertEqual(manager.pendingReauthentication, first.url)
+        XCTAssertNotNil(manager.lastErrorMessage)
+
+        await manager.configure(serverURLString: first.url.absoluteString, password: "first-new", customHeaders: sheetHeaders) {
+            manager.pendingReauthentication == first.url
+        }
+        XCTAssertNil(manager.lastErrorMessage)
+        XCTAssertNil(manager.pendingReauthentication)
+        XCTAssertEqual(manager.state, .loggedIn(server: first.url))
+        XCTAssertEqual(manager.servers.map(\.id).sorted(), [first.url, second.url].map(\.absoluteString).sorted())
+        _ = try await client(first.url).sessions()
+        let renamed = try await client(first.url).renameSession(id: "fixture", title: "Renamed")
+        XCTAssertEqual(renamed.ok, true)
+
+        let (relaunched, relaunchedClient) = launch()
+        XCTAssertEqual(relaunched.state, .loggedIn(server: first.url))
+        _ = try await relaunchedClient(first.url).sessions()
+        _ = try await relaunchedClient(second.url).sessions()
+    }
+
     func testSwitchServerIgnoresPendingProbeAndOldServerErrors() async throws {
         let (manager, client, server) = try recoveryManager()
         client.authStatusDelay = .milliseconds(30)
@@ -926,5 +986,48 @@ final class AuthManagerStateTests: XCTestCase {
                 .value: value,
             ])
         )
+    }
+}
+
+/// A password-protected Talaria Web stand-in on a loopback port: sessions are cookies it issued since its last
+/// restart, and every route but health, auth status and login needs one.
+private final class PasswordServer {
+    private struct State { var password: String; var sessions: Set<String> = [] }
+    private let state: LockedTestValue<State>
+    private let server: LoopbackHTTPServer
+
+    init(password: String) throws {
+        let state = LockedTestValue(State(password: password))
+        self.state = state
+        server = try LoopbackHTTPServer { request in
+            let cookie = request.header("Cookie")?.components(separatedBy: "; ")
+                .first { $0.hasPrefix("hermes_session=") }?.dropFirst("hermes_session=".count)
+            let signedIn = cookie.map { state.value.sessions.contains(String($0)) } ?? false
+            switch (request.method, request.path) {
+            case ("GET", "/health"): return .json(#"{"status":"ok"}"#)
+            case ("GET", "/api/auth/status"):
+                return .json(#"{"auth_enabled":true,"password_auth_enabled":true,"logged_in":\#(signedIn)}"#)
+            case ("POST", "/api/auth/login"):
+                let body = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any]
+                guard body?["password"] as? String == state.value.password else {
+                    return LoopbackHTTPServer.Response(status: 401)
+                }
+                let token = UUID().uuidString
+                state.value.sessions.insert(token)
+                var response = LoopbackHTTPServer.Response.json(#"{"ok":true}"#)
+                response.headers["Set-Cookie"] = "hermes_session=\(token); Path=/; HttpOnly; SameSite=Lax"
+                return response
+            default:
+                guard signedIn else { return LoopbackHTTPServer.Response(status: 401) }
+                return .json(request.path.hasPrefix("/api/sessions") ? #"{"sessions":[]}"# : #"{"ok":true}"#)
+            }
+        }
+    }
+
+    var url: URL { server.baseURL }
+
+    /// A restart forgets every session; the disposable server may come back with a new password.
+    func restart(password: String) {
+        state.value = State(password: password)
     }
 }
