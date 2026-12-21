@@ -66,6 +66,40 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertTrue(authManager.servers.isEmpty)
     }
 
+    /// A cancelled add leaves the server's drafts and caches alone: the profile reset never runs.
+    @MainActor
+    func testACancelledAddKeepsTheServersScopedState() async throws {
+        let client = DeferredOnboardingAuthClient()
+        let keychain = InMemoryKeychainStore()
+        try keychain.save("old", forKey: .authenticatedProfile, scope: "https://current.example.test")
+        var resets: [URL] = []
+        let authManager = makeAuthManager(staleClient: client, currentClient: client, keychain: keychain) { resets.append($0) }
+
+        let add = Task { await authManager.addServer(serverURLString: "https://current.example.test", password: "") }
+        await client.waitUntilStarted()
+        add.cancel()
+        await client.complete(with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false)))
+
+        _ = await add.value
+        XCTAssertEqual(resets, [], "The cancelled add reset the server's state")
+    }
+
+    /// Cancelled while the profile reset runs, the add still commits nothing.
+    @MainActor
+    func testAnAddCancelledDuringTheResetCommitsNothing() async throws {
+        let client = DeferredOnboardingAuthClient()
+        await client.complete(with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false)))
+        let keychain = InMemoryKeychainStore()
+        try keychain.save("old", forKey: .authenticatedProfile, scope: "https://current.example.test")
+        var add: Task<AuthManager.AddServerOutcome, Never>?
+        let authManager = makeAuthManager(staleClient: client, currentClient: client, keychain: keychain) { _ in add?.cancel() }
+
+        add = Task { await authManager.addServer(serverURLString: "https://current.example.test", password: "") }
+
+        guard case .failed = await add?.value else { return XCTFail("The add cancelled during the reset went through") }
+        XCTAssertEqual(authManager.state, .unconfigured)
+    }
+
     /// A probe cancelled in flight shows no error: the sheet that asked is gone.
     @MainActor
     func testACancelledProbeShowsNoError() async {
@@ -271,10 +305,11 @@ final class OnboardingFlowTests: XCTestCase {
     @MainActor
     private func makeAuthManager(
         staleClient: DeferredOnboardingAuthClient,
-        currentClient: DeferredOnboardingAuthClient
+        currentClient: DeferredOnboardingAuthClient,
+        keychain: InMemoryKeychainStore = InMemoryKeychainStore(),
+        resetServerScopedState: @escaping @MainActor (URL) async throws -> Void = { _ in }
     ) -> AuthManager {
-        let keychain = InMemoryKeychainStore()
-        return AuthManager(
+        AuthManager(
             keychain: keychain,
             clientFactory: { _ in currentClient },
             probeClientFactory: { url, _, _ in
@@ -283,6 +318,7 @@ final class OnboardingFlowTests: XCTestCase {
             headerStore: CustomHeaderStore(),
             cookieStorage: HTTPCookieStorage(),
             profileEntityCache: ProfileEntityCache(defaults: nil),
+            resetServerScopedState: resetServerScopedState,
             serverRegistry: ServerRegistry.inMemory(keychain: keychain)
         )
     }
