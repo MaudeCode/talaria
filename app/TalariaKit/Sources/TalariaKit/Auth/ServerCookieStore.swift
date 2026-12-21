@@ -86,14 +86,16 @@ private struct StoredCookie: Codable {
         isHTTPOnly = cookie.isHTTPOnly
     }
 
+    /// HTTPCookie reads any `.secure` value, "FALSE" included, as Secure: a plain-http server's restored session
+    /// cookie was never sent, so every relaunch lost the session (TAL-2227).
     var cookie: HTTPCookie? {
         var properties: [HTTPCookiePropertyKey: Any] = [
             .name: name,
             .value: value,
             .domain: domain,
-            .path: path,
-            .secure: isSecure ? "TRUE" : "FALSE"
+            .path: path
         ]
+        if isSecure { properties[.secure] = "TRUE" }
         if let expiresDate { properties[.expires] = expiresDate }
         if isHTTPOnly { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
         return HTTPCookie(properties: properties)

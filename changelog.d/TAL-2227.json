@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A server reached over plain HTTP stays signed in after Talaria restarts instead of asking you to sign in again.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}
