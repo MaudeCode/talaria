@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Adding a server, on first launch or from Settings, now starts with its address: Continue shows the server's version when it reports one, then asks only for the sign-in it offers, with headers and identity under Connection options.",
+      "highlight": false,
+      "components": [
+        "app"
+      ],
+      "announcement": {
+        "title": "Simpler Add Server",
+        "description": "Type the address and tap Continue; Talaria asks only for the sign-in your server offers.",
+        "icon": "settings"
+      }
+    }
+  ]
+}

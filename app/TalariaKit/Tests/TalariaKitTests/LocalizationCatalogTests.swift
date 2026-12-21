@@ -93,8 +93,6 @@ final class LocalizationCatalogTests: XCTestCase {
         "Connecting",
         "Connecting…",
         "Connection",
-        "Connection ok. Continue with SSO.",
-        "Connection ok. Password or SSO available.",
         "Continue with SSO",
         "Context usage loading",
         "Context usage",

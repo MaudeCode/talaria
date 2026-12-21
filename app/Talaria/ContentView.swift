@@ -156,9 +156,6 @@ struct ContentView: View {
         case .unconfigured:
             OnboardingView(authManager: authManager)
                 .onAppear { DisplayPhaseTrace.launchNotReached(.onboarding) }
-        case .loggedOut(let server):
-            OnboardingView(authManager: authManager, savedServer: server)
-                .onAppear { DisplayPhaseTrace.launchNotReached(.onboarding) }
         case .loggedIn(let server):
             SessionListView(
                 authManager: authManager,

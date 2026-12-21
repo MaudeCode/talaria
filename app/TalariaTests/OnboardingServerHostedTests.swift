@@ -3,7 +3,8 @@ import XCTest
 @testable import Talaria
 @testable import TalariaKit
 
-/// First-run sign-in and server switching on the App's real root (TAL-70). Server actions run through the Settings
+/// First-run sign-in and server switching on the App's real root (TAL-70), through the one Add Server sheet first launch
+/// and Settings share (TAL-2050). Server actions run through the Settings
 /// server views in a second window on the same `AuthManager`, the calls the Settings cog's server menu makes; the root
 /// window shows the outcome in its sidebar. The menu's own presentation is a phone check (`docs/phone-checks.md`).
 @MainActor
@@ -23,29 +24,33 @@ final class OnboardingServerHostedTests: XCTestCase {
         try await expectSidebar(in: window, lists: firstServerTitle, notListing: secondServerTitle)
     }
 
-    func testWrongPasswordStaysOnConnectWithTheError() async throws {
+    func testWrongPasswordStaysOnAddServerWithTheError() async throws {
         let fixture = try FixtureApp([UITestFixtureEnvironment.authRequiredArgument], configured: false, for: self)
         let window = try hostWindow(fixture.root())
         try await connect(in: window, password: "not-the-password")
 
         let message = APIError.unauthorized.localizedDescription
-        _ = try await requireElement(in: window, "The connect page showed no sign-in error") {
+        _ = try await requireElement(in: window, "Add Server showed no sign-in error") {
             $0.accessibilityLabel?.contains(message) == true
         }
-        XCTAssertNotNil(connectButton(in: window), "A refused password left the connect page")
+        XCTAssertNotNil(continueButton(in: window), "A refused password closed Add Server")
         XCTAssertEqual(fixture.environment.authManager.state, .unconfigured)
         XCTAssertEqual(fixture.environment.authManager.servers, [], "A refused password registered a server")
     }
 
-    func testAddingAServerSwitchesToItsChats() async throws {
+    /// Settings' Servers page opens the sheet first launch ends in, and Continue adds a server with no sign-in at once.
+    func testAddingAServerFromSettingsSwitchesToItsChats() async throws {
         let fixture = try FixtureApp(for: self)
         let window = try hostWindow(fixture.root())
         try await expectSidebar(in: window, lists: firstServerTitle, notListing: secondServerTitle)
 
-        let add = try hostWindow(AddServerView(authManager: fixture.environment.authManager))
-        // The URL row's field is labelled by its placeholder.
-        try await enter(UITestFixtureEnvironment.secondServerURL.absoluteString, intoField: "100.64.0.1:8787", in: add)
-        try await press("Add", in: add)
+        let settings = try hostWindow(NavigationStack { ServersSettingsView(authManager: fixture.environment.authManager) })
+        try await press(SettingsIndex.serversAddServer.title, in: settings)
+        _ = try await requireElement(in: settings, "Settings did not open Add Server") {
+            HostedAccessibility.identifier(of: $0) == "add-server-continue"
+        }
+        try await enter(UITestFixtureEnvironment.secondServerURL.absoluteString, intoField: "Address", in: settings)
+        try await press("Continue", in: settings)
 
         let switched = await awaitCondition {
             fixture.environment.authManager.state == .loggedIn(server: UITestFixtureEnvironment.secondServerURL)
@@ -132,25 +137,109 @@ final class OnboardingServerHostedTests: XCTestCase {
         try await expectSidebar(in: window, lists: firstServerTitle, notListing: secondServerTitle)
     }
 
-    // MARK: - Helpers
-
-    /// Opens the connect page from the welcome page and submits the fixture server with `password`.
-    private func connect(in window: UIWindow, password: String) async throws {
-        try await press("Already have a server?", in: window)
-        try await enter(UITestFixtureEnvironment.serverURL.absoluteString, intoField: "Server URL", in: window)
-        try await enter(password, intoField: "Password", in: window)
-        let enabled = await awaitCondition {
-            self.connectButton(in: window)?.accessibilityTraits.contains(.notEnabled) == false
-        }
-        XCTAssertTrue(enabled, "Connect never enabled")
-        XCTAssertTrue(HostedAccessibility.activate(try XCTUnwrap(connectButton(in: window))))
+    /// Continue shows the server's version and only the sign-in rows its auth status offers.
+    func testAPasswordServerAsksForAPasswordOnly() async throws {
+        let window = try await continueOnFirstLaunch(serving: UITestFixtureEnvironment.authRequiredArgument)
+        _ = try await requireElement(in: window, label: "Talaria Web \(UITestFixtureEnvironment.serverVersion)")
+        try await expectSignInRows(in: window, password: true, sso: false, screenshot: "add-server-password")
     }
 
-    /// The connect page's Connect button, not its "Connect" heading.
-    private func connectButton(in window: UIWindow) -> NSObject? {
-        HostedAccessibility.elements(in: window).first {
-            $0.accessibilityLabel == "Connect" && $0.accessibilityTraits.contains(.button)
+    func testAnSSOServerOffersSSOOnly() async throws {
+        let window = try await continueOnFirstLaunch(serving: UITestFixtureEnvironment.ssoOnlyArgument)
+        try await expectSignInRows(in: window, password: false, sso: true, screenshot: "add-server-sso")
+    }
+
+    func testAServerWithBothOffersPasswordAndSSO() async throws {
+        let window = try await continueOnFirstLaunch(serving: UITestFixtureEnvironment.ssoOrPasswordArgument)
+        try await expectSignInRows(in: window, password: true, sso: true, screenshot: "add-server-password-or-sso")
+    }
+
+    /// A password typed for one address never goes to another: editing the address clears it.
+    func testEditingTheAddressClearsTheTypedPassword() async throws {
+        let window = try await continueOnFirstLaunch(serving: UITestFixtureEnvironment.authRequiredArgument)
+        try await enter("typed-password", intoField: "Password", in: window)
+        try await enter(UITestFixtureEnvironment.secondServerURL.absoluteString, intoField: "Address", in: window)
+        try await enter(UITestFixtureEnvironment.serverURL.absoluteString, intoField: "Address", in: window)
+        try await press("Continue", in: window)
+
+        let found = await awaitCondition { self.field(labelled: "Password", in: window) != nil }
+        XCTAssertTrue(found, "Continue asked for no password again")
+        XCTAssertEqual(field(labelled: "Password", in: window)?.text ?? "", "", "The typed password survived the address edit")
+    }
+
+    /// The identity picked under Connection options names the first server too.
+    func testIdentityPickedOnFirstLaunchNamesTheServer() async throws {
+        let fixture = try FixtureApp(configured: false, for: self)
+        let window = try hostWindow(fixture.root())
+        try await press("Already have a server?", in: window)
+        try await enter(UITestFixtureEnvironment.serverURL.absoluteString, intoField: "Address", in: window)
+        try await press("Connection options", in: window)
+        try await enter("Home Lab", intoField: "Display name", in: window)
+        // Back to the sheet's first page, where Continue is.
+        var sheet = window.rootViewController
+        while let presented = sheet?.presentedViewController { sheet = presented }
+        let stack = try XCTUnwrap(sheet.flatMap(Self.pushedStack), "Connection options was not pushed")
+        stack.popViewController(animated: false)
+        try await press("Continue", in: window)
+
+        let auth = fixture.environment.authManager
+        let named = await awaitCondition {
+            auth.state == .loggedIn(server: UITestFixtureEnvironment.serverURL)
+                && auth.servers.first?.displayName == "Home Lab"
         }
+        XCTAssertTrue(named, "The first server is not named Home Lab: \(auth.servers)")
+    }
+
+    // MARK: - Helpers
+
+    /// Opens Add Server from the welcome page and submits the fixture server with `password`.
+    private func connect(in window: UIWindow, password: String) async throws {
+        try await press("Already have a server?", in: window)
+        try await enter(UITestFixtureEnvironment.serverURL.absoluteString, intoField: "Address", in: window)
+        try await press("Continue", in: window)
+        try await enter(password, intoField: "Password", in: window)
+        let enabled = await awaitCondition {
+            self.continueButton(in: window)?.accessibilityTraits.contains(.notEnabled) == false
+        }
+        XCTAssertTrue(enabled, "Continue never enabled")
+        XCTAssertTrue(HostedAccessibility.activate(try XCTUnwrap(continueButton(in: window))))
+    }
+
+    /// The navigation stack under `controller` that has a page pushed.
+    private static func pushedStack(under controller: UIViewController) -> UINavigationController? {
+        if let stack = controller as? UINavigationController, stack.viewControllers.count > 1 { return stack }
+        return controller.children.lazy.compactMap(pushedStack).first
+    }
+
+    /// Starts a first launch against a fixture server signing in as `scenario` says, and continues past its address.
+    private func continueOnFirstLaunch(serving scenario: String) async throws -> UIWindow {
+        let fixture = try FixtureApp([scenario], configured: false, for: self)
+        let window = try hostWindow(fixture.root())
+        try await press("Already have a server?", in: window)
+        try await enter(UITestFixtureEnvironment.serverURL.absoluteString, intoField: "Address", in: window)
+        try await press("Continue", in: window)
+        return window
+    }
+
+    /// Waits for the probe to end, then checks which sign-in rows Add Server shows.
+    private func expectSignInRows(in window: UIWindow, password: Bool, sso: Bool, screenshot: String,
+                                  file: StaticString = #filePath, line: UInt = #line) async throws {
+        let probed = await awaitCondition {
+            let labels = HostedAccessibility.labels(in: window)
+            return labels.contains("Password") || labels.contains("Continue with SSO")
+        }
+        XCTAssertTrue(probed, "Continue showed no sign-in row: \(HostedAccessibility.labels(in: window))",
+                      file: file, line: line)
+        let labels = HostedAccessibility.labels(in: window)
+        XCTAssertEqual(labels.contains("Password"), password, "Password row", file: file, line: line)
+        XCTAssertEqual(labels.contains("Continue with SSO"), sso, "SSO row", file: file, line: line)
+        attachHostedScreenshot(window, name: screenshot)
+    }
+
+    /// Add Server's Continue button in its toolbar.
+    private func continueButton(in window: UIWindow) -> NSObject? {
+        HostedAccessibility.elements(in: window).first { HostedAccessibility.identifier(of: $0) == "add-server-continue" }
+            ?? HostedAccessibility.toolbarItem("Continue", in: window)
     }
 
     /// Activates the button labelled `label`, not a heading or section title with the same words.
@@ -166,23 +255,24 @@ final class OnboardingServerHostedTests: XCTestCase {
     /// presented in the keyboard's window, so a later test that waits for nothing to be presented waits forever.
     private func enter(_ text: String, intoField label: String, in window: UIWindow,
                        file: StaticString = #filePath, line: UInt = #line) async throws {
-        // SwiftUI labels the field's accessibility element, not the text field under it, so the field is the one that
-        // holds that element, or whose placeholder reads `label`.
-        func field() -> UITextField? {
-            let labelled = HostedAccessibility.elements(in: window).filter { $0.accessibilityLabel == label }
-                .map { CGPoint(x: $0.accessibilityFrame.midX, y: $0.accessibilityFrame.midY) }
-            return window.views(ofType: UITextField.self) { field in
-                field.placeholder == label || labelled.contains { field.accessibilityFrame.contains($0) }
-            }.first
-        }
-        let found = await awaitCondition { field() != nil }
+        let found = await awaitCondition { self.field(labelled: label, in: window) != nil }
         let fields = window.views(ofType: UITextField.self).map { "\($0.placeholder ?? "nil") \($0.accessibilityFrame)" }
         XCTAssertTrue(found, "Missing the \(label) field among \(fields)", file: file, line: line)
-        let input = try XCTUnwrap(field(), file: file, line: line)
+        let input = try XCTUnwrap(field(labelled: label, in: window), file: file, line: line)
         input.text = text
         input.sendActions(for: .editingChanged)
         // The field's binding reaches SwiftUI's state on its next render.
         if let scene = window.windowScene { await awaitDisplayUpdates(2, in: scene) }
+    }
+
+    /// SwiftUI labels the field's accessibility element, not the text field under it, so the field is the one that holds
+    /// that element, or whose placeholder reads `label`.
+    private func field(labelled label: String, in window: UIWindow) -> UITextField? {
+        let labelled = HostedAccessibility.elements(in: window).filter { $0.accessibilityLabel == label }
+            .map { CGPoint(x: $0.accessibilityFrame.midX, y: $0.accessibilityFrame.midY) }
+        return window.views(ofType: UITextField.self) { field in
+            field.placeholder == label || labelled.contains { field.accessibilityFrame.contains($0) }
+        }.first
     }
 
     /// Activates `button` on a server page, checks its alert's title, then answers it with `answer`.

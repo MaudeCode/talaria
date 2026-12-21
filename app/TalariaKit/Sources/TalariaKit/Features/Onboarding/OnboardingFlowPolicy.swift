@@ -1,8 +1,9 @@
 import Foundation
 
 public enum OnboardingFlowPolicy: Sendable {
-    public static let pageCount = 5
-    public static let connectPageIndex = 4
+    public static let pageCount = 4
+    /// The Tailscale page, whose primary button opens Add Server (TAL-2050).
+    public static let lastPageIndex = 3
     static let agentPromptPageIndex = 2
 
     public static let agentSetupPrompt = """
@@ -49,8 +50,8 @@ Do not use Cloudflare. Optimize for Tailscale + iPhone.
             return String(localized: "Get Started")
         case 1:
             return String(localized: "Set Up")
-        case connectPageIndex:
-            return String(localized: "Connect")
+        case lastPageIndex:
+            return String(localized: "Add server")
         default:
             return String(localized: "Continue")
         }
@@ -76,11 +77,7 @@ Do not use Cloudflare. Optimize for Tailscale + iPhone.
             && !hasBypassedCopyReminder
     }
 
-    public static func shouldClearConnectFocusWhenLeavingPage(_ page: Int) -> Bool {
-        page != connectPageIndex
-    }
-
     public static func showsServerShortcut(for page: Int) -> Bool {
-        page < connectPageIndex
+        page < lastPageIndex
     }
 }

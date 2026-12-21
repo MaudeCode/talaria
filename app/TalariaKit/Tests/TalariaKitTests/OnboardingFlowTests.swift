@@ -7,93 +7,154 @@ final class OnboardingFlowTests: XCTestCase {
         let staleClient = DeferredOnboardingAuthClient()
         let currentClient = DeferredOnboardingAuthClient()
         let authManager = makeAuthManager(staleClient: staleClient, currentClient: currentClient)
-        let viewModel = OnboardingViewModel()
+        let viewModel = AddServerViewModel()
 
         viewModel.serverURLString = "https://stale.example.test"
-        let staleProbe = Task { await viewModel.testConnection(authManager: authManager) }
+        let staleProbe = Task { await viewModel.submit(authManager: authManager) }
         await staleClient.waitUntilStarted()
 
         viewModel.serverURLString = "https://current.example.test"
-        let currentProbe = Task { await viewModel.testConnection(authManager: authManager) }
+        let currentProbe = Task { await viewModel.submit(authManager: authManager) }
         await currentClient.waitUntilStarted()
         await currentClient.complete(with: .failure(URLError(.cannotConnectToHost)))
-        await currentProbe.value
+        _ = await currentProbe.value
         let currentError = viewModel.errorMessage
 
         await staleClient.complete(
             with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false))
         )
-        await staleProbe.value
+        _ = await staleProbe.value
 
         XCTAssertNil(viewModel.authStatus)
-        XCTAssertNil(viewModel.connectionMessage)
+        XCTAssertNotNil(currentError)
         XCTAssertEqual(viewModel.errorMessage, currentError)
+        XCTAssertFalse(viewModel.isWorking)
+        XCTAssertEqual(authManager.state, .unconfigured, "The stale answer added a server")
+    }
+
+    /// Closing the sheet cancels Continue: a probe answered afterwards neither adds the server nor shows an error.
+    @MainActor
+    func testACancelledSubmitStopsAfterItsProbe() async {
+        let client = DeferredOnboardingAuthClient()
+        let authManager = makeAuthManager(staleClient: client, currentClient: client)
+        let viewModel = AddServerViewModel(serverURLString: "https://current.example.test")
+
+        let submit = Task { await viewModel.submit(authManager: authManager) }
+        await client.waitUntilStarted()
+        submit.cancel()
+        await client.complete(with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false)))
+
+        let added = await submit.value
+        XCTAssertNil(added)
+        XCTAssertEqual(authManager.state, .unconfigured, "The cancelled submit added the server")
         XCTAssertFalse(viewModel.isWorking)
     }
 
+    /// Add Server's own probe answers after the sheet closed: the server is still not added.
     @MainActor
-    func testStaleConfigureCannotReplaceCurrentAuthentication() async {
-        let staleClient = DeferredOnboardingAuthClient()
-        let currentClient = DeferredOnboardingAuthClient()
-        let authManager = makeAuthManager(staleClient: staleClient, currentClient: currentClient)
-        let viewModel = OnboardingViewModel()
-        let successfulStatus = AuthStatusResponse(authEnabled: false, loggedIn: false)
+    func testACancelledAddCommitsNothing() async {
+        let client = DeferredOnboardingAuthClient()
+        let authManager = makeAuthManager(staleClient: client, currentClient: client)
 
-        viewModel.serverURLString = "https://stale.example.test"
-        viewModel.authStatus = successfulStatus
-        let staleConnect = Task { await viewModel.connect(authManager: authManager) }
-        await staleClient.waitUntilStarted()
+        let add = Task { await authManager.addServer(serverURLString: "https://current.example.test", password: "") }
+        await client.waitUntilStarted()
+        add.cancel()
+        await client.complete(with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false)))
 
-        viewModel.serverURLString = "https://current.example.test"
-        viewModel.authStatus = successfulStatus
-        let currentConnect = Task { await viewModel.connect(authManager: authManager) }
-        await currentClient.waitUntilStarted()
-        await currentClient.complete(with: .success(successfulStatus))
-        await currentConnect.value
+        guard case .failed = await add.value else { return XCTFail("The cancelled add went through") }
+        XCTAssertEqual(authManager.state, .unconfigured)
+        XCTAssertTrue(authManager.servers.isEmpty)
+    }
 
-        await staleClient.complete(with: .success(successfulStatus))
-        await staleConnect.value
+    /// A cancelled add leaves the server's drafts and caches alone: the profile reset never runs.
+    @MainActor
+    func testACancelledAddKeepsTheServersScopedState() async throws {
+        let client = DeferredOnboardingAuthClient()
+        let keychain = InMemoryKeychainStore()
+        try keychain.save("old", forKey: .authenticatedProfile, scope: "https://current.example.test")
+        var resets: [URL] = []
+        let authManager = makeAuthManager(staleClient: client, currentClient: client, keychain: keychain) { resets.append($0) }
 
-        XCTAssertEqual(
-            authManager.state,
-            .loggedIn(server: URL(string: "https://current.example.test")!)
+        let add = Task { await authManager.addServer(serverURLString: "https://current.example.test", password: "") }
+        await client.waitUntilStarted()
+        add.cancel()
+        await client.complete(with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false)))
+
+        _ = await add.value
+        XCTAssertEqual(resets, [], "The cancelled add reset the server's state")
+    }
+
+    /// Cancelled while the profile reset runs, the add still commits nothing.
+    @MainActor
+    func testAnAddCancelledDuringTheResetCommitsNothing() async throws {
+        let client = DeferredOnboardingAuthClient()
+        await client.complete(with: .success(AuthStatusResponse(authEnabled: false, loggedIn: false)))
+        let keychain = InMemoryKeychainStore()
+        try keychain.save("old", forKey: .authenticatedProfile, scope: "https://current.example.test")
+        var add: Task<AuthManager.AddServerOutcome, Never>?
+        let authManager = makeAuthManager(staleClient: client, currentClient: client, keychain: keychain) { _ in add?.cancel() }
+
+        add = Task { await authManager.addServer(serverURLString: "https://current.example.test", password: "") }
+
+        guard case .failed = await add?.value else { return XCTFail("The add cancelled during the reset went through") }
+        XCTAssertEqual(authManager.state, .unconfigured)
+    }
+
+    /// A probe cancelled in flight shows no error: the sheet that asked is gone.
+    @MainActor
+    func testACancelledProbeShowsNoError() async {
+        let client = DeferredOnboardingAuthClient()
+        let authManager = makeAuthManager(staleClient: client, currentClient: client)
+        let viewModel = AddServerViewModel(serverURLString: "https://current.example.test")
+
+        let submit = Task { await viewModel.submit(authManager: authManager) }
+        await client.waitUntilStarted()
+        submit.cancel()
+        await client.complete(with: .failure(URLError(.cancelled)))
+
+        _ = await submit.value
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    /// Continue opens SSO only once the probe found SSO the sole sign-in; the view then runs it outside the sheet's reads.
+    @MainActor
+    func testContinueOpensSSOOnlyWhenSSOIsTheSoleSignIn() {
+        let viewModel = AddServerViewModel(serverURLString: "https://server.example.test")
+        XCTAssertFalse(viewModel.continuesWithSSO, "Before the probe Continue probes")
+
+        viewModel.authStatus = AuthStatusResponse(
+            authEnabled: true, loggedIn: false, passwordAuthEnabled: false, oidcEnabled: true, oidcNativeHandoffEnabled: true
         )
+        XCTAssertTrue(viewModel.continuesWithSSO)
+
+        viewModel.authStatus = AuthStatusResponse(
+            authEnabled: true, loggedIn: false, passwordAuthEnabled: true, oidcEnabled: true, oidcNativeHandoffEnabled: true
+        )
+        XCTAssertFalse(viewModel.continuesWithSSO, "With a password offered, Continue signs in with it")
     }
 
     @MainActor
-    func testEditingConnectionInputsClearsSuccessfulProbeState() {
-        let viewModel = OnboardingViewModel(
-            savedServer: URL(string: "https://server.example.test"),
-            savedHeaders: [CustomHeader(name: "X-Test", value: "one")]
-        )
+    func testEditingTheAddressOrHeadersClearsTheProbe() {
+        let viewModel = AddServerViewModel(serverURLString: "https://server.example.test")
+        viewModel.customHeaders = [CustomHeader(name: "X-Test", value: "one")]
 
-        func recordSuccess() {
-            viewModel.authStatus = AuthStatusResponse(authEnabled: false, loggedIn: false)
-            viewModel.connectionMessage = "Connected"
-        }
+        viewModel.authStatus = AuthStatusResponse(authEnabled: true, loggedIn: false)
+        viewModel.password = "typed"
+        XCTAssertNotNil(viewModel.authStatus, "Typing the password asked for keeps its row")
 
-        recordSuccess()
         viewModel.serverURLString = "https://other.example.test"
         XCTAssertNil(viewModel.authStatus)
-        XCTAssertNil(viewModel.connectionMessage)
 
-        recordSuccess()
-        viewModel.password = "new-password"
-        XCTAssertNil(viewModel.authStatus)
-        XCTAssertNil(viewModel.connectionMessage)
-
-        recordSuccess()
+        viewModel.authStatus = AuthStatusResponse(authEnabled: true, loggedIn: false)
         viewModel.customHeaders[0].value = "two"
         XCTAssertNil(viewModel.authStatus)
-        XCTAssertNil(viewModel.connectionMessage)
     }
 
     func testPrimaryButtonTitlesFollowPagerFlow() {
         XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 0), "Get Started")
         XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 1), "Set Up")
         XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 2), "Continue")
-        XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 3), "Continue")
-        XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 4), "Connect")
+        XCTAssertEqual(OnboardingFlowPolicy.primaryButtonTitle(for: 3), "Add server")
     }
 
     func testCopyReminderOnlyAppliesToAgentPromptPageWithoutCopy() {
@@ -118,7 +179,7 @@ final class OnboardingFlowTests: XCTestCase {
         )
         XCTAssertFalse(
             OnboardingFlowPolicy.shouldShowCopyReminder(
-                page: OnboardingFlowPolicy.connectPageIndex,
+                page: OnboardingFlowPolicy.lastPageIndex,
                 hasCopiedAgentPrompt: false
             )
         )
@@ -156,15 +217,10 @@ final class OnboardingFlowTests: XCTestCase {
         )
     }
 
-    func testConnectFocusClearsWhenLeavingConnectPage() {
-        XCTAssertTrue(OnboardingFlowPolicy.shouldClearConnectFocusWhenLeavingPage(3))
-        XCTAssertFalse(OnboardingFlowPolicy.shouldClearConnectFocusWhenLeavingPage(OnboardingFlowPolicy.connectPageIndex))
-    }
-
-    func testServerShortcutShowsBeforeConnectPageOnly() {
+    func testServerShortcutShowsBeforeTheLastPageOnly() {
         XCTAssertTrue(OnboardingFlowPolicy.showsServerShortcut(for: 0))
-        XCTAssertTrue(OnboardingFlowPolicy.showsServerShortcut(for: 3))
-        XCTAssertFalse(OnboardingFlowPolicy.showsServerShortcut(for: OnboardingFlowPolicy.connectPageIndex))
+        XCTAssertTrue(OnboardingFlowPolicy.showsServerShortcut(for: 2))
+        XCTAssertFalse(OnboardingFlowPolicy.showsServerShortcut(for: OnboardingFlowPolicy.lastPageIndex))
     }
 
     func testAgentSetupPromptDefaultsToSafeStateAwareTailscaleServe() {
@@ -242,24 +298,27 @@ final class OnboardingFlowTests: XCTestCase {
         )
     }
 
-    func testConnectPageIndexIsFinalPagerPage() {
-        XCTAssertEqual(OnboardingFlowPolicy.connectPageIndex, OnboardingFlowPolicy.pageCount - 1)
+    func testLastPageIndexIsFinalPagerPage() {
+        XCTAssertEqual(OnboardingFlowPolicy.lastPageIndex, OnboardingFlowPolicy.pageCount - 1)
     }
 
     @MainActor
     private func makeAuthManager(
         staleClient: DeferredOnboardingAuthClient,
-        currentClient: DeferredOnboardingAuthClient
+        currentClient: DeferredOnboardingAuthClient,
+        keychain: InMemoryKeychainStore = InMemoryKeychainStore(),
+        resetServerScopedState: @escaping @MainActor (URL) async throws -> Void = { _ in }
     ) -> AuthManager {
-        let keychain = InMemoryKeychainStore()
-        return AuthManager(
+        AuthManager(
             keychain: keychain,
-            clientFactory: { url in
+            clientFactory: { _ in currentClient },
+            probeClientFactory: { url, _, _ in
                 url.host == "stale.example.test" ? staleClient : currentClient
             },
             headerStore: CustomHeaderStore(),
             cookieStorage: HTTPCookieStorage(),
             profileEntityCache: ProfileEntityCache(defaults: nil),
+            resetServerScopedState: resetServerScopedState,
             serverRegistry: ServerRegistry.inMemory(keychain: keychain)
         )
     }
@@ -269,13 +328,16 @@ private actor DeferredOnboardingAuthClient: AuthAPIClient {
     private var responseContinuation: CheckedContinuation<AuthStatusResponse, Error>?
     private var startContinuation: CheckedContinuation<Void, Never>?
     private var didStart = false
+    private var answer: Result<AuthStatusResponse, Error>?
 
     func health() async throws -> HealthResponse {
         HealthResponse(status: "ok", sessions: nil, activeStreams: nil, uptimeSeconds: nil)
     }
 
+    /// Held until `complete(with:)`; later calls get the same answer at once.
     func authStatus() async throws -> AuthStatusResponse {
-        try await withCheckedThrowingContinuation { continuation in
+        if let answer { return try answer.get() }
+        return try await withCheckedThrowingContinuation { continuation in
             responseContinuation = continuation
             didStart = true
             startContinuation?.resume()
@@ -297,6 +359,7 @@ private actor DeferredOnboardingAuthClient: AuthAPIClient {
     }
 
     func complete(with result: Result<AuthStatusResponse, Error>) {
+        answer = result
         responseContinuation?.resume(with: result)
         responseContinuation = nil
     }
