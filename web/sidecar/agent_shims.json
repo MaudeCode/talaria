@@ -46,6 +46,14 @@
       ]
     },
     {
+      "id": "plugin-oauth-grant-key",
+      "lastRequired": "1.0.8",
+      "summary": "Agent v1.0.8 and older have no _slot_for in hermes_cli.plugin_oauth: a plugin's OAuth grant is read, checked and written by its plugin_oauth key (_read_grant, the three-argument _usable_grant, _write_grant), and store: provider is ignored.",
+      "tests": [
+        "web/sidecar/tests/test_plugin_oauth.py"
+      ]
+    },
+    {
       "id": "plugin-scan-broken-manifests",
       "lastRequired": "1.0.7",
       "summary": "Agent v1.0.7 and older take no broken/errors arguments in hermes_cli.plugins_cmd._scan_level and count a plugin whose manifest does not parse in seen; plugins.isolation passes them only when the signature has them.",

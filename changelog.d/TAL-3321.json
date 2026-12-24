@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Plugin sign-ins work with Hermes Agent 1.1.0: the Plugins page shows each sign-in's state again, and signing in or out also covers a plugin that keeps its login in its own provider record.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

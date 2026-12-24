@@ -4,6 +4,9 @@ A test plugin in the disposable ``HERMES_HOME`` declares one client whose author
 served over HTTPS on loopback, with a CA this probe creates and exports through ``SSL_CERT_FILE``. The probe plays the
 browser: it reads the authorize link, has the IdP issue a code bound to its PKCE challenge, and delivers the redirect
 through the loopback listener or as a pasted address. Prints one JSON line of outcomes.
+
+Arguments: the Agent checkout, then the client's ``store:``, ``plugin`` (the full flow) or ``provider`` (where a grant kept
+as the plugin's own ``providers.<id>`` record is read, written and removed).
 """
 
 from __future__ import annotations
@@ -37,7 +40,10 @@ from cryptography.x509.oid import NameOID  # noqa: E402
 
 HOME = Path(os.environ["HERMES_HOME"])
 CERTS = Path(tempfile.mkdtemp(prefix="oauth-probe-ca-"))
-PROVIDER = "plugin:oauth-probe:synthetic"
+STORE = sys.argv[2]
+OAUTH_ID = "oauth-probe" if STORE == "provider" else "synthetic"  # a provider record's id is its plugin's own name
+KEY = f"oauth-probe:{OAUTH_ID}"
+PROVIDER = f"plugin:{KEY}"
 CLIENT_ID = "synthetic-client"
 
 
@@ -124,13 +130,20 @@ class IdP:
 
 
 idp = IdP()
-plugin = HOME / "plugins" / "oauth-probe"
-plugin.mkdir(parents=True)
-(plugin / "__init__.py").write_text("def register(ctx):\n    pass\n")
-(plugin / "plugin.yaml").write_text(
-    "name: oauth-probe\nversion: 1.0.0\ndescription: Synthetic OAuth client\nrequires_env:\n  - OAUTH_PROBE_CLIENT_ID\n"
-    f"oauth:\n  - id: synthetic\n    authorize_url: {idp.origin}/authorize\n    token_url: {idp.origin}/token\n    scopes: [read]\n"
-    "    client_id_env: OAUTH_PROBE_CLIENT_ID\n    hosts: [api.synthetic.test]\n")
+
+
+def install(name: str, **stores: str) -> None:
+    """A plugin that declares one client per ``id=store``."""
+    plugin = HOME / "plugins" / name
+    plugin.mkdir(parents=True)
+    (plugin / "__init__.py").write_text("def register(ctx):\n    pass\n")
+    (plugin / "plugin.yaml").write_text(
+        f"name: {name}\nversion: 1.0.0\ndescription: Synthetic OAuth client\nrequires_env:\n  - OAUTH_PROBE_CLIENT_ID\noauth:\n"
+        + "".join(f"  - id: {oauth_id}\n    authorize_url: {idp.origin}/authorize\n    token_url: {idp.origin}/token\n    scopes: [read]\n"
+                  f"    client_id_env: OAUTH_PROBE_CLIENT_ID\n    hosts: [api.synthetic.test]\n    store: {store}\n" for oauth_id, store in stores.items()))
+
+
+install("oauth-probe", **{OAUTH_ID: STORE})
 (HOME / ".env").write_text(f"OAUTH_PROBE_CLIENT_ID={CLIENT_ID}\n")
 
 logs = io.StringIO()
@@ -138,6 +151,8 @@ handler = logging.StreamHandler(logs)
 handler.setLevel(logging.DEBUG)
 logging.getLogger().addHandler(handler)
 logging.getLogger().setLevel(logging.DEBUG)
+
+from hermes_cli import plugin_oauth  # noqa: E402
 
 from talaria_sidecar.methods import build_methods, oauth  # noqa: E402
 
@@ -168,23 +183,40 @@ def settle(flow_id: str) -> str:
     return "still pending"
 
 
-def grant() -> dict | None:
+SLOTS = hasattr(plugin_oauth, "_slot_for")  # Agent v1.0.8 and older ignore ``store:``  # agent-shim: plugin-oauth-grant-key
+SECTION, ROW = ("providers", OAUTH_ID) if STORE == "provider" and SLOTS else ("plugin_oauth", KEY)
+
+
+def grant(section: str = SECTION, row: str = ROW) -> dict | None:
     try:
-        section = json.loads((HOME / "auth.json").read_text()).get("plugin_oauth") or {}
+        return (json.loads((HOME / "auth.json").read_text()).get(section) or {}).get(row)
     except FileNotFoundError:
         return None
-    return section.get("oauth-probe:synthetic")
+
+
+def put(row: dict, section: str = SECTION, key: str = ROW) -> None:
+    """A record that something other than this sign-in left in the profile's ``auth.json``."""
+    path = HOME / "auth.json"
+    auth = json.loads(path.read_text())
+    auth.setdefault(section, {})[key] = row
+    path.write_text(json.dumps(auth))
+
+
+def revoke() -> None:
+    """The stored grant as the Agent leaves it once the token endpoint refuses its refresh token."""
+    fingerprint = (grant() or {}).get("fingerprint")
+    put({"fingerprint": fingerprint, "last_auth_error": {"code": "invalid_grant"}} if SECTION == "providers" else {"fingerprint": fingerprint, "dead": "invalid_grant"})
 
 
 def agent_status() -> str:
-    """``hermes auth status oauth-probe:synthetic``: the Agent's own answer."""
+    """``hermes auth status <plugin>:<id>``: the Agent's own answer."""
     from hermes_cli.plugin_oauth import handle_auth_action
 
     from talaria_sidecar.home import scoped_home
 
     out = io.StringIO()
     with scoped_home(HOME), contextlib.redirect_stdout(out):
-        handle_auth_action("status", types.SimpleNamespace(), "oauth-probe:synthetic")
+        handle_auth_action("status", types.SimpleNamespace(), KEY)
     return out.getvalue().splitlines()[0].split(": ", 1)[1] if out.getvalue() else ""
 
 
@@ -198,7 +230,43 @@ def start() -> dict:
     return call("oauth.start", provider=PROVIDER)
 
 
-out: dict = {"before": client_state()}
+def states() -> list[str]:
+    return [c["state"] for c in client_state()["clients"] or []]
+
+
+def sign_in() -> str:
+    """One sign-in finished from the pasted address."""
+    flow = start()
+    call("oauth.submit_redirect", flow_id=flow["flow_id"], url=idp.approve(flow["verification_url"]))
+    return settle(flow["flow_id"])
+
+
+def sign_out() -> bool | None:
+    return call("plugins.oauth_logout", key="oauth-probe", id=OAUTH_ID).get("removed")
+
+
+if STORE == "provider":
+    out = {"slots": SLOTS, "before": states()}
+    out["sign_in"] = [sign_in(), states(), agent_status(), sorted(k for k in ("access_token", "refresh_token", "fingerprint") if (grant() or {}).get(k))]
+    out["other_section"] = grant("plugin_oauth", KEY) if SLOTS else grant("providers", OAUTH_ID)
+    revoke()
+    out["revoked"] = [states(), sign_in(), states()]
+    out["sign_out"] = [sign_out(), grant(), states(), agent_status()]
+    # A login an earlier version of the plugin wrote, which the Agent adopts, and a record of somebody else's.
+    earlier = {"access_token": "synthetic-earlier", "client_id": CLIENT_ID, "accounts_base_url": idp.origin, "api_base_url": "https://api.synthetic.test"}
+    put(earlier, "providers", OAUTH_ID)
+    out["earlier_login"] = [states(), sign_out(), grant("providers", OAUTH_ID) is None]
+    put({**earlier, "client_id": "another-client"}, "providers", OAUTH_ID)
+    out["foreign_record"] = [states(), sign_out(), grant("providers", OAUTH_ID) is None]
+    # The Agent refuses a provider record under any id but the plugin's own; its other clients still work.
+    install("oauth-refused", other="provider", kept="plugin")
+    out["refused"] = [[c["id"] for row in call("plugins.oauth_status").get("plugins", []) if row["key"] == "oauth-refused" for c in row["clients"]]]
+    refused = call("oauth.start", provider="plugin:oauth-refused:other")
+    out["refused"].append(refused.get("raised") or refused["status"])
+    print(json.dumps(out))
+    sys.exit()
+
+out: dict = {"slots": SLOTS, "before": client_state()}
 assert out["before"]["supported"], "every supported Agent ships plugin OAuth"
 
 # 1. The browser runs on this host: its redirect reaches the loopback listener.
@@ -224,7 +292,9 @@ submitted = call("oauth.submit_redirect", flow_id=flow["flow_id"], url=idp.appro
 out["paste_submitted"] = submitted.get("status") or submitted.get("raised")
 out["paste"] = settle(flow["flow_id"])
 out["paste_agent_status"] = agent_status()
-out["paste_state"] = [c["state"] for c in client_state()["clients"]]
+out["paste_state"] = states()
+revoke()
+out["revoked"] = [states(), sign_in(), states()]
 call("plugins.oauth_logout", key="oauth-probe", id="synthetic")
 
 # 4. Failures write no grant.
@@ -258,8 +328,6 @@ out["cancelled"] = [cancelled, refused, listener, call("oauth.poll", flow_id=flo
 # 5. With a pinned redirect port, a replacing start and a retry right after a cancel bind once the old listener closed.
 import dataclasses  # noqa: E402
 import socket  # noqa: E402
-
-from hermes_cli import plugin_oauth  # noqa: E402
 
 with socket.socket() as probe_socket:
     probe_socket.bind(("127.0.0.1", 0))

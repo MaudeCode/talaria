@@ -41,11 +41,28 @@ def _hosts(client) -> dict:
     return {"authorize_host": urlparse(client.authorize_url).hostname or "", "token_host": urlparse(client.token_url).hostname or ""}
 
 
-def _state(agent: types.SimpleNamespace, client, key: str) -> str:
+def _slotted(oauth) -> bool:
+    """Whether this Agent keeps each grant in a slot: ``plugin_oauth[<key>:<id>]``, or for a ``store: provider`` client the
+    plugin's own ``providers[<id>]`` record. v1.0.8 and older have the first only, named by its key."""
+    return hasattr(oauth, "_slot_for")  # agent-shim: plugin-oauth-grant-key
+
+
+def _slot(oauth, plugin_dir: Path, client):
+    """Where the client's grant lives (``.client``, ``.key``). ``PermissionError`` when the Agent refuses it a provider record."""
+    if _slotted(oauth):
+        return oauth._slot_for(plugin_dir, client)
+    return types.SimpleNamespace(client=client, key=f"{oauth.plugin_key(plugin_dir)}:{client.id}")  # agent-shim: plugin-oauth-grant-key
+
+
+def _state(agent: types.SimpleNamespace, slot) -> str:
     """``_cli_status``'s answer for one grant."""
-    row = agent.plugin_oauth._read_grant(key)
+    oauth = agent.plugin_oauth
+    if _slotted(oauth):
+        row, owner = oauth._read(slot), (slot,)
+    else:  # agent-shim: plugin-oauth-grant-key
+        row, owner = oauth._read_grant(slot.key), (slot.client, slot.key)
     try:
-        agent.plugin_oauth._usable_grant(row, client, key)
+        oauth._usable_grant(row, *owner)
     except agent.plugin_provider_requests.ProviderNotSignedIn:
         return "logged_out" if row is None else "revoked" if row.get("dead") else "sign_in_needed"
     return "signed_in"
@@ -64,21 +81,42 @@ def oauth_status() -> dict:
         except ValueError:  # a malformed oauth: block, which the Agent refuses to sign in to as well
             log.warning("plugin %s declares an invalid oauth: block", key)
             continue
-        if clients:
-            grant_base = agent.plugin_oauth.plugin_key(directory)
-            rows.append({"key": key, "clients": [{"id": c.id, "state": _state(agent, c, f"{grant_base}:{c.id}"), **_hosts(c)} for c in clients]})
+        listed = []
+        for client in clients:
+            try:
+                slot = _slot(agent.plugin_oauth, directory, client)
+            except PermissionError as exc:  # a provider record that is not the plugin's own: the Agent refuses its sign-in too
+                log.warning("plugin %s: %s", key, exc)
+                continue
+            listed.append({"id": client.id, "state": _state(agent, slot), **_hosts(client)})
+        if listed:
+            rows.append({"key": key, "clients": listed})
     return {"supported": True, "plugins": rows}
 
 
 def oauth_logout(key: str, oauth_id: str) -> dict:
-    """``hermes auth logout <plugin>:<id>``: removes the stored grant, which needs no valid manifest entry."""
+    """``hermes auth logout <plugin>:<id>``: removes the stored grant, which needs no valid manifest entry unless it is a
+    provider record an earlier version of the plugin wrote."""
     if not key or not oauth_id:
         raise InvalidParams("plugins.oauth_logout requires 'key' and 'id'")
-    agent = _agent()
-    grant = agent.plugin_oauth._logout_key(key, oauth_id)
+    oauth = _agent().plugin_oauth
+    grant = oauth._logout_key(key, oauth_id)
     if grant is not None:
-        agent.plugin_oauth._write_grant(grant, None)
-    return {"key": key, "id": oauth_id, "removed": grant is not None}
+        oauth._write_grant(grant, None)
+    return {"key": key, "id": oauth_id, "removed": grant is not None or _logout_provider(oauth, key, oauth_id)}
+
+
+def _logout_provider(oauth, key: str, oauth_id: str) -> bool:
+    """The provider-record half of ``handle_auth_action("logout")``; a record that is not the plugin's own stays."""
+    if not _slotted(oauth):  # agent-shim: plugin-oauth-grant-key
+        return False
+    if oauth._logout_owned_provider(key, oauth_id):
+        return True
+    try:
+        found = oauth._installed_client(key, oauth_id)
+        return found is not None and oauth._remove(oauth._slot_for(*found))
+    except (ValueError, PermissionError):  # no valid entry, so nothing says an unmarked record is the plugin's
+        return False
 
 
 # ── the plugin:<key>:<id> flow kind for oauth.start ────────────────────
@@ -99,12 +137,12 @@ def _begin(plugin: str, oauth_id: str) -> tuple[dict, dict]:
     agent = _agent()
     try:
         found = agent.plugin_oauth._installed_client(plugin, oauth_id)
-    except ValueError as exc:
+        slot = _slot(agent.plugin_oauth, *found) if found else None
+    except (ValueError, PermissionError) as exc:
         raise RpcError(str(exc), condition="oauth_failed") from exc
-    if found is None:
+    if slot is None:
         raise RpcError(f"Plugin '{plugin}' declares no OAuth client '{oauth_id}'.", condition="plugin_not_found")
-    plugin_dir, client = found
-    key = f"{agent.plugin_oauth.plugin_key(plugin_dir)}:{client.id}"
+    client, key = slot.client, slot.key
     pkce, loopback = agent.auth_oauth_pkce_plugin, agent.auth_device_flow
     cfg = agent.plugin_oauth._pkce_config(client, key)
     pkce.validate_config(key, cfg)
@@ -123,7 +161,7 @@ def _begin(plugin: str, oauth_id: str) -> tuple[dict, dict]:
         params["audience"] = cfg.audience
     authorize_url = f"{cfg.authorize_url}{'&' if urlparse(cfg.authorize_url).query else '?'}{urlencode(params)}"
     display = {"verification_url": authorize_url, "redirect_uri": redirect_uri, **_hosts(client), "expires_in": int(cfg.timeout_seconds), "interval": 2}
-    flow_state = {"agent": agent, "key": key, "client": client, "cfg": cfg, "server": server, "result": result, "port": port, "path": path,
+    flow_state = {"agent": agent, "key": key, "slot": slot, "cfg": cfg, "server": server, "result": result, "port": port, "path": path,
                   "redirect_uri": redirect_uri, "verifier": verifier, "state": state, "answer_lock": threading.Lock(), "closed": threading.Event()}
     flow_state["submit"] = lambda url: _submit(flow_state, url)
     return display, flow_state
@@ -187,7 +225,12 @@ def _wait(flow, state: dict) -> dict:
 
 
 def _save(flow, state: dict, fields: dict) -> None:
-    state["agent"].plugin_oauth._write_grant(state["key"], {**fields, "fingerprint": state["client"].fingerprint})
+    oauth, slot = state["agent"].plugin_oauth, state["slot"]
+    if _slotted(oauth):
+        # As ``_sign_in`` does: replacing the grant also clears an earlier one's revoked marker.
+        oauth._save(slot, {**fields, "granted_scopes": list(slot.client.scopes)}, replace=True)
+    else:  # agent-shim: plugin-oauth-grant-key
+        oauth._write_grant(slot.key, {**fields, "fingerprint": slot.client.fingerprint})
 
 
 def discard(state: dict) -> None:
