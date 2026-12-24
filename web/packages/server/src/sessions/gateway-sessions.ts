@@ -298,7 +298,7 @@ function transcriptText(rows: Row[]): string {
 }
 
 /** TAL-1336: owner events after which the session's processes or subagents read differently. */
-const OWNER_WORK_EVENTS: ReadonlySet<string> = new Set(['subagent.start', 'subagent.complete', 'background.complete'])
+const OWNER_WORK_EVENTS: ReadonlySet<string> = new Set(['subagent.spawn_requested', 'subagent.start', 'subagent.complete', 'background.complete'])
 const MESSAGE_REFUSED = 'The owning Agent refused this message'
 export type OwnerWorkOutcome = NonNullable<GatewaySessionResult['work_outcome']>
 /** `transcript`: the owner serves this child's stored transcript (TAL-2072). */

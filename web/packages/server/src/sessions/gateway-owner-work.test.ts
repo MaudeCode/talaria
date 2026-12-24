@@ -287,9 +287,13 @@ describe('native owner background work (TAL-1336)', () => {
 
   it('shows an announced child as waiting until it starts, and one stopped before that as stopped rather than failed (TAL-3370)', async () => {
     const { observeOwner } = ownerHelpers(() => ({ s, sidecar }))
+    const published = vi.spyOn(s.deps.events, 'publish')
     const watch = await observeOwner(snapshot({ running: true, pending: [] }))
     const event = (id: string, type: string, payload: Record<string, unknown> = {}) => { watch.event(`subagent.${type}`, { subagent_id: id, goal: id, ...payload }) }
+    published.mockClear()
     for (const id of ['ran', 'withdrawn']) event(id, 'spawn_requested', { status: 'queued' })
+    // An open client rereads the work list, so a child that waits shows there with its Stop.
+    await vi.waitFor(() => { expect(published).toHaveBeenCalledWith('background_task', expect.objectContaining({ sessionId: sid })) })
     event('ran', 'start')
     event('ran', 'complete', { status: 'interrupted', duration_seconds: 4 })
     event('withdrawn', 'complete', { status: 'interrupted', summary: 'Stopped before it started', duration_seconds: 0 })
