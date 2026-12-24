@@ -71,7 +71,7 @@ def _result(state, reason=None, **fields):
 
 def _identity(catalog, name):
     entries = catalog(skip_disabled=True, include_hidden=True)
-    matches = [entry for entry in entries if entry.get('load_name') == name]
+    matches = [entry for entry in entries if entry.get('load_name') == name and entry.get('status') != 'revoked']
     if len(matches) != 1:
         return None
     selected = matches[0]

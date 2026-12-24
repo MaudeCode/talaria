@@ -12,7 +12,7 @@ import { Badge } from '../../ui/Badge'
 import type { ResourceEffect } from '../sessions/useResourceMutation'
 import { ResourceSwitch } from '../sessions/ResourceSwitch'
 
-export interface SkillRowSkill { name: string; description?: string | null | undefined; category?: string | null | undefined; disabled?: boolean | undefined; locked?: boolean | null | undefined; source?: 'local' | 'plugin' | 'gateway' | undefined }
+export interface SkillRowSkill { name: string; description?: string | null | undefined; category?: string | null | undefined; disabled?: boolean | undefined; revoked_notice?: string | null | undefined; locked?: boolean | null | undefined; source?: 'local' | 'plugin' | 'gateway' | undefined }
 
 // ResourceSwitch remains the shared write control; the row skips unrelated filter renders.
 export const SkillRow = memo(function SkillRow({ skill: s, uses, effect, lockEffect, onSelect, onToggle, onLock, expanded, children }: {
@@ -32,15 +32,18 @@ export const SkillRow = memo(function SkillRow({ skill: s, uses, effect, lockEff
 }) {
   // TAL-3253: a connector-gateway guide carries the managed mark; a narrow row leads its description line with it.
   const managed = s.source === 'gateway'
+  // TAL-3323: a skill the Agent revoked never loads: its notice stands in for the description, and its switch stays off.
+  const revoked = !!s.revoked_notice
+  const description = s.revoked_notice ?? s.description
   const narrowKind = [managed ? m.skill_managed() : null, s.category].filter(Boolean).join(' · ')
   const label = (
     <>
-      <div className={cn('truncate text-sm font-medium', s.disabled ? 'text-muted' : 'text-text')}>{s.name}</div>
+      <div className={cn('truncate text-sm font-medium', revoked || s.disabled ? 'text-muted' : 'text-text')}>{s.name}</div>
       {/* TAL-2088: a narrow row shows the category here instead of as a chip, so the name keeps its width. */}
-      {(s.description || narrowKind) && (
-        <div className={cn('truncate text-xs text-muted', !s.description && '@min-[641px]:hidden')}>
-          {narrowKind && <span className="@min-[641px]:hidden">{narrowKind}{s.description && ' · '}</span>}
-          {s.description}
+      {(description || narrowKind) && (
+        <div className={cn('truncate text-xs text-muted', !description && '@min-[641px]:hidden')} title={s.revoked_notice ?? undefined}>
+          {narrowKind && <span className="@min-[641px]:hidden">{narrowKind}{description && ' · '}</span>}
+          {description}
         </div>
       )}
     </>
@@ -53,6 +56,7 @@ export const SkillRow = memo(function SkillRow({ skill: s, uses, effect, lockEff
         ? <button type="button" className="min-h-11 min-w-0 flex-1 text-left @min-[641px]:min-w-1/2" aria-expanded={expanded} onClick={() => onSelect(s.name)}>{label}</button>
         : <div className="min-w-0 flex-1 @min-[641px]:min-w-1/2">{label}</div>}
       {managed && <span className="shrink-0 @max-[641px]:hidden"><Badge tone="border-border text-muted" title={m.skill_managed_hint()}>{m.skill_managed()}</Badge></span>}
+      {revoked && <span className="shrink-0"><Badge tone="border-warning text-warning">{m.skill_revoked()}</Badge></span>}
       {s.category && <span className="min-w-0 max-w-1/3 truncate rounded-full border border-border px-2 py-0.5 text-xs uppercase tracking-wider text-muted @max-[641px]:hidden">{s.category}</span>}
       {uses > 0 && <span className="shrink-0 text-[11px] text-muted">{m.skill_uses({ n: uses })}</span>}
       {locked !== null && (
@@ -60,9 +64,9 @@ export const SkillRow = memo(function SkillRow({ skill: s, uses, effect, lockEff
           {locked ? <Lock size={15} aria-hidden="true" /> : <LockOpen size={15} aria-hidden="true" />}
         </IconButton>
       )}
-      {onToggle && (
+      {(revoked || onToggle) && (
         <span className="flex items-center gap-1 text-xs text-muted">
-          <ResourceSwitch effect={effect} checked={!s.disabled} onCheckedChange={(checked) => onToggle({ name: s.name, enabled: checked })} aria-label={s.name} />
+          <ResourceSwitch effect={effect} disabled={revoked} checked={!s.disabled && !revoked} onCheckedChange={(checked) => onToggle?.({ name: s.name, enabled: checked })} aria-label={s.name} />
         </span>
       )}
     </div>

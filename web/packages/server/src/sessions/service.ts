@@ -2120,13 +2120,13 @@ export class SessionService {
    * TAL-1649: the skills this conversation loaded, in the server's order. `library` is the active profile's catalog; a
    * skill it no longer resolves (or a catalog that cannot be read) keeps its count without detail.
    */
-  async sessionSkills(sid: string, library: () => Promise<{ name: string; description?: string | null; load_name?: string | undefined }[]>): Promise<SessionSkills> {
+  async sessionSkills(sid: string, library: () => Promise<{ name: string; description?: string | null; load_name?: string | undefined; status?: string | undefined }[]>): Promise<SessionSkills> {
     const s = (await this.get404(sid))
     const used = orderedSkillCounts(s)
     let catalog: Awaited<ReturnType<typeof library>> = []
     if (used.length) { try { catalog = await library() } catch { catalog = [] } }
     const find = (name: string) => catalog.find((skill) => skill.name === name) ?? catalog.find((skill) => skill.load_name === name)
-    return { session_id: s.session_id, skills: used.map(({ name, count }) => { const skill = find(name); return { name, count, description: skill?.description || null, detail_available: Boolean(skill) } }) }
+    return { session_id: s.session_id, skills: used.map(({ name, count }) => { const skill = find(name); return { name, count, description: skill?.description || null, detail_available: skill !== undefined && skill.status !== 'revoked' } }) }
   }
 
   /**

@@ -48,14 +48,22 @@ def skills_stats(profile_dir: Path) -> tuple[int, int]:
     if not skills_dir.is_dir():
         return (0, 0)
     from agent.skill_utils import get_disabled_skill_names, iter_skill_index_files, parse_frontmatter, skill_matches_platform
+    try:
+        from tools.skill_revocation import revoked_skills
+    except ImportError:  # Agent v1.0.8 and older revoke nothing  # agent-shim: skill-revocation
+        revoked_skills = None
 
     # The Skills page's own rule (``skills.list``): global ∪ webui lists with managed pins, read from this profile.
     with scoped_home(profile_dir, read_only=True):
         disabled = get_disabled_skill_names("webui")
+        files = list(iter_skill_index_files(skills_dir, "SKILL.md"))
+        revoked = revoked_skills(files, profile_dir) if revoked_skills else {}
 
     seen: set[str] = set()
     enabled = compatible = 0
-    for skill_md in iter_skill_index_files(skills_dir, "SKILL.md"):
+    for skill_md in files:
+        if str(skill_md) in revoked:
+            continue
         try:
             frontmatter, _ = parse_frontmatter(skill_md.read_text(encoding="utf-8")[:4000])
             if not skill_matches_platform(frontmatter):

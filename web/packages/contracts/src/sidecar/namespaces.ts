@@ -287,7 +287,8 @@ export const SkillReplayCaseParamsSchema = z.object({
 export const SkillViewSchema = z.union([
   z.object({ success: z.literal(true), name: z.string(), description: z.string(), tags: z.array(z.string()), related_skills: z.array(z.string()), content: z.string(), path: z.string(), skill_dir: z.string().nullable(), linked_files: z.record(z.string(), z.array(z.string())), editable: z.boolean().optional() }),
   /** `managed`: a `gateway:` guide the gateway owns refused the read; no local skill of that name answers for it. */
-  z.object({ success: z.literal(false), managed: z.literal(true).optional(), error: z.string(), available_skills: z.array(z.string()).optional(), available_skills_truncated: z.boolean().optional(), total_skills: z.number().int().optional(), hint: z.string().optional() }),
+  /** `revoked_notice`: the Agent revoked this skill, so its content is never read; `deletable` when it is the profile's own (TAL-3323). */
+  z.object({ success: z.literal(false), managed: z.literal(true).optional(), revoked_notice: z.string().optional(), editable: z.literal(false).optional(), deletable: z.boolean().optional(), error: z.string(), available_skills: z.array(z.string()).optional(), available_skills_truncated: z.boolean().optional(), total_skills: z.number().int().optional(), hint: z.string().optional() }),
 ])
 export const SKILLS_METHODS = {
   'skills.revisions': { params: SkillRevisionsInputSchema.extend({ profile_home: z.string().min(1) }), result: SkillRevisionsSchema },
@@ -296,8 +297,9 @@ export const SKILLS_METHODS = {
   'skills.list': { params: ProfileHomeParams.extend({ category: z.string().nullable().optional() }), result: z.object({ success: z.boolean().optional(), skills: z.array(SkillRowSchema), categories: z.array(z.string()), count: z.number().int(), message: z.string().optional() }) },
   /** `file_path` opens one linked file of a managed `gateway:` guide; it answers not found for any other skill. */
   'skills.view': { params: ProfileHomeParams.extend({ name: z.string().min(1), file_path: z.string().min(1).optional() }), result: SkillViewSchema },
-  'skills.set_locked': { params: ProfileHomeParams.extend({ name: z.string().min(1), locked: z.boolean() }), result: z.object({ status: z.enum(['ok', 'not_found', 'unreadable', 'failed']) }) },
-  'skills.find': { params: ProfileHomeParams.extend({ name: z.string().min(1) }), result: z.object({ found: z.boolean(), skill_dir: z.string().nullable(), skill_md: z.string().nullable(), load_name: z.string().optional(), declared_name: z.string().optional(), sibling_load_names: z.array(z.string()).optional() }) },
+  'skills.set_locked': { params: ProfileHomeParams.extend({ name: z.string().min(1), locked: z.boolean() }), result: z.object({ status: z.enum(['ok', 'not_found', 'revoked', 'unreadable', 'failed']) }) },
+  /** A `revoked` skill is found so it can be deleted; every other use refuses it. Its paths are null when several revoked copies share the name. */
+  'skills.find': { params: ProfileHomeParams.extend({ name: z.string().min(1) }), result: z.object({ found: z.boolean(), revoked: z.literal(true).optional(), skill_dir: z.string().nullable(), skill_md: z.string().nullable(), load_name: z.string().optional(), declared_name: z.string().optional(), sibling_load_names: z.array(z.string()).optional() }) },
 } as const
 
 // ── mcp ────────────────────────────────────────────────────────────────

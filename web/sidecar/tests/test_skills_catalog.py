@@ -1,8 +1,10 @@
 """Resolved identities must agree across listing, inspection and config toggles."""
 
+import contextlib
 import json
 import subprocess
 import sys
+import types
 
 import pytest
 
@@ -15,7 +17,7 @@ from talaria_sidecar.methods import skills
 def skill_helpers(monkeypatch):
     fake_module(monkeypatch, "agent.skill_utils", get_disabled_skill_names=lambda platform: set(), is_disabled_entry=lambda entry, disabled: False)
     fake_module(monkeypatch, "tools.skill_usage", is_locked=lambda name: False, locked_skill_names=lambda: [])
-    return fake_module(monkeypatch, "tools.skills_tool")
+    return fake_module(monkeypatch, "tools.skills_tool", _skill_catalog=lambda **kwargs: [])
 
 
 @pytest.mark.parametrize("spelling", ["public", "private", "both"])
@@ -280,3 +282,92 @@ def test_gateway_guide_file_refusal_keeps_the_agent_error(tmp_path, gateway):
     result = skills.view_skill(tmp_path, "gateway:demo", file_path="references/missing.md")
     assert validate(result, load_schema("skills.view")) == []
     assert result == {"success": False, "managed": True, "error": "File 'references/missing.md' not found in skill 'gateway:demo'."}
+
+
+@pytest.fixture
+def revoked(monkeypatch, tmp_path, skill_helpers):
+    """Agent v1.1.0's catalog and lookup over a live ``demo``, a revoked copy declaring the same name and a revoked ``kit``
+    (TAL-3323). Yields the profile home and the skills RPC methods."""
+    root = tmp_path / "skills"
+    notices = {"kits/demo": "Revoked skill 'demo' will not load: listed.", "kits/kit": "Revoked skill 'kit' will not load: listed."}
+
+    def entry(path, status, **fields):
+        name = path.rpartition("/")[2]
+        (root / path).mkdir(parents=True)
+        (root / path / "SKILL.md").write_text(f"---\nname: {name}\n---\n{path}\n")
+        return {"load_name": name, "name": name, "category": None, "tier": 1, "root": root, "relative_path": path,
+                "path": root / path / "SKILL.md", "status": status, "revoked": notices.get(path, ""), **fields}
+
+    entries = [entry("kits/demo", "revoked"), entry("kits/kit", "revoked"), entry("live/demo", "unique")]
+
+    def locate(name, local_name, roots):
+        hits = [e for e in entries if name in (e["name"], e["relative_path"])]
+        live = [e for e in hits if not e["revoked"]]
+        if live:
+            return None, live[0]["path"].parent, live[0]["path"]
+        return json.dumps({"success": False, "error": hits[0]["revoked"], "revoked": True} if hits else {"error": "not found"}), None, None
+
+    skill_helpers._skill_catalog = lambda **kwargs: [dict(e) for e in entries]
+    skill_helpers.sort_skills = lambda rows: sorted(rows, key=lambda row: row["name"])
+    skill_helpers.locate_skill = locate
+    skill_helpers.skill_lookup_path_error = lambda name: None
+    skill_helpers.skill_search_dirs = lambda: ([root], [])
+    monkeypatch.setattr(skills, "scoped_home", lambda home, **_: contextlib.nullcontext(home))
+    methods = {}
+    registry = types.SimpleNamespace(method=lambda name, **_: lambda fn: methods.setdefault(name, fn))
+    skills.register(registry)
+
+    def call(method, **params):
+        result = methods[method](types.SimpleNamespace(check_cancelled=lambda: None), {"profile_home": str(tmp_path), **params})
+        assert validate(result, load_schema(method)) == []
+        return result
+
+    return types.SimpleNamespace(home=tmp_path, root=root, notices=notices, entries=entries, call=call)
+
+
+def test_revoked_skill_lists_with_its_notice_and_no_controls(revoked):
+    rows = {row["name"]: row for row in revoked.call("skills.list")["skills"]}
+    assert rows["kit"] == {"name": "kit", "load_name": "kit", "declared_name": "kit", "status": "revoked", "tier": 1, "description": "", "category": None,
+                           "locked": None, "source": "local", "toggleable": False, "editable": False, "revoked_notice": revoked.notices["kits/kit"]}
+    assert rows["demo"]["status"] == "unique" and rows["demo"]["toggleable"] is True and "revoked_notice" not in rows["demo"]
+
+
+def test_revoked_copy_never_shares_a_live_skills_name(revoked):
+    """The Agent gives both copies the name ``demo``; a delete of the revoked row must not reach the live skill."""
+    names = {row["name"]: row["status"] for row in revoked.call("skills.list")["skills"]}
+    assert names == {"demo": "unique", "kit": "revoked", "kits/demo": "revoked"}
+    live, copy = (revoked.call("skills.find", name=name) for name in ("demo", "kits/demo"))
+    assert live["skill_dir"] == str(revoked.root / "live/demo") and "revoked" not in live
+    assert copy["skill_dir"] == str(revoked.root / "kits/demo") and copy["revoked"] is True
+
+
+def test_revoked_copy_whose_name_and_path_are_taken_stays_addressable(revoked, tmp_path):
+    shared = tmp_path / "shared"
+    revoked.entries.append({**revoked.entries[2], "root": shared, "relative_path": "kits/demo", "path": shared / "kits/demo/SKILL.md", "status": "shadowed", "load_name": None})
+    assert [row["name"] for row in revoked.call("skills.list")["skills"] if row["status"] == "revoked"] == ["kit", "kits/demo (revoked 1)"]
+    found = revoked.call("skills.find", name="kits/demo (revoked 1)")
+    assert (found["skill_dir"], found["revoked"]) == (str(revoked.root / "kits/demo"), True)
+
+
+def test_revoked_skill_is_neither_shown_nor_locked(revoked):
+    assert revoked.call("skills.view", name="kit") == {"success": False, "error": revoked.notices["kits/kit"], "revoked_notice": revoked.notices["kits/kit"], "editable": False, "deletable": True}
+    assert revoked.call("skills.set_locked", name="kit", locked=True) == {"status": "revoked"}
+
+
+def test_revoked_skill_outside_the_profile_is_not_deletable(revoked, tmp_path):
+    revoked.entries[1].update(root=tmp_path / "shared", path=tmp_path / "shared/kits/kit/SKILL.md")
+    assert revoked.call("skills.view", name="kit")["deletable"] is False
+
+
+def test_skill_refused_by_its_file_hash_resolves_for_deletion(revoked):
+    """The Agent's listing skips the hash check, so a hand copy lists as an ordinary row that its lookup then refuses."""
+    revoked.entries[1].update(status="unique")
+    found = revoked.call("skills.find", name="kit")
+    assert (found["skill_dir"], found["revoked"]) == (str(revoked.root / "kits/kit"), True)
+
+
+def test_revoked_copy_is_no_sibling_of_a_live_skill(revoked):
+    """Enabling a live copy writes its siblings' names to the disabled list; a revoked one's would keep the live copy off."""
+    assert revoked.call("skills.find", name="demo")["sibling_load_names"] == ["demo"]
+    revoked.entries[2].update(load_name="live/demo", status="ambiguous")
+    assert revoked.call("skills.find", name="live/demo")["sibling_load_names"] == ["live/demo"]

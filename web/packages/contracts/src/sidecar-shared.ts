@@ -159,9 +159,14 @@ export const CanonicalBotChatSchema = z.object({ session_id: z.string(), tip_ses
  */
 export const GatewayModeSchema = z.enum(['own', 'served', 'parked', 'standalone', 'stopped'])
 export type GatewayMode = z.infer<typeof GatewayModeSchema>
+/**
+ * TAL-3323: a `revoked` skill is on the Agent's revoked list (Agent v1.1.0+) and never loads. Its `revoked_notice` is the Agent's
+ * own text (why, what to do, how to remove it), shown as sent, and it can only be deleted: `toggleable` and `editable` are false.
+ */
 export const SkillCatalogIdentitySchema = z.object({
   load_name: z.string().optional(), declared_name: z.string().optional(),
-  status: z.enum(['unique', 'ambiguous', 'shadowed']).optional(), tier: z.number().int().optional(),
+  status: z.enum(['unique', 'ambiguous', 'shadowed', 'revoked']).optional(), tier: z.number().int().optional(),
+  revoked_notice: z.string().nullable().optional(), editable: z.boolean().optional(),
 })
 /** TAL-3253: where a skills row comes from. `gateway` rows are the connector gateway's managed `gateway:<slug>` guides. */
 export const SkillSourceSchema = z.enum(['local', 'plugin', 'gateway'])

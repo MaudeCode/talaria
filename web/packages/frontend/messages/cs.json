@@ -1900,6 +1900,7 @@
 	"skill_name": "Název",
 	"skill_name_required": "Název dovednosti je povinný",
 	"skill_rename_not_supported": "Přejmenování dovednosti není podporováno. Vytvořte novou dovednost a smažte starou pro přejmenování.",
+	"skill_revoked": "Zneplatněno",
 	"skill_toggle_failed": "Přepnutí dovednosti selhalo: ",
 	"skill_updated": "Dovednost aktualizována",
 	"skills_back_to": "Zpět na {a0}",

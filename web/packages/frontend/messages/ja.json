@@ -1803,6 +1803,7 @@
 	"skill_name": "名前",
 	"skill_name_required": "スキル名は必須です",
 	"skill_rename_not_supported": "スキルの名前変更には対応していません。新しいスキルを作成し、古いものを削除してください。",
+	"skill_revoked": "失効",
 	"skill_toggle_failed": "スキルの切り替えに失敗しました: ",
 	"skill_updated": "スキルを更新しました",
 	"skills_back_to": "{a0} に戻る",

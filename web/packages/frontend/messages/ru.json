@@ -1968,6 +1968,7 @@
 	"skill_name": "Имя",
 	"skill_name_required": "Требуется имя навыка",
 	"skill_rename_not_supported": "Переименование навыка не поддерживается. Создайте новый навык и удалите старый.",
+	"skill_revoked": "Отозван",
 	"skill_toggle_failed": "Не удалось переключить навык: ",
 	"skill_updated": "Навык обновлён",
 	"skills_back_to": "Назад к {a0}",

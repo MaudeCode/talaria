@@ -101,7 +101,13 @@ function SkillDetail({ name, profile, onError, onReloadProfile, onBack }: { name
     <HubPage title={name} actions={<BackButton onClick={() => { onBack(); if (profileMoved) onReloadProfile() }} />}>
       {content.isPending && <LoadingState />}
       {content.isError && <ErrorState error={content.error} onRetry={() => { void content.refetch() }} />}
-      {content.isSuccess && (
+      {content.data?.revoked_notice && (
+        <div className="flex flex-col items-start gap-3">
+          <p role="alert" className="text-sm text-warning [overflow-wrap:anywhere]">{content.data.revoked_notice}</p>
+          {content.data.deletable && <Button variant="ghost-danger" onClick={() => setConfirm(true)}>{m.delete()}</Button>}
+        </div>
+      )}
+      {content.isSuccess && !content.data.revoked_notice && (
         <div className="flex flex-col gap-3">
           {content.data.path && <div className="font-mono text-[11px] text-muted">{content.data.path}</div>}
           <details onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>

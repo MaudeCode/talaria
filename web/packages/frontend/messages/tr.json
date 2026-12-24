@@ -1868,6 +1868,7 @@
 	"skill_name": "İsim",
 	"skill_name_required": "Beceri adı gerekli",
 	"skill_rename_not_supported": "Bir becerinin yeniden adlandırılması desteklenmiyor. Yeni bir beceri oluşturun ve yeniden adlandırmak için eskisini silin.",
+	"skill_revoked": "İptal edildi",
 	"skill_toggle_failed": "Beceri değiştirilemedi:",
 	"skill_updated": "Beceri güncellendi",
 	"skills_back_to": "{a0}'a geri dön",

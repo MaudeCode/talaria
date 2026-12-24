@@ -1801,6 +1801,7 @@
 	"skill_name": "Tên",
 	"skill_name_required": "Tên kỹ năng là bắt buộc",
 	"skill_rename_not_supported": "Không hỗ trợ đổi tên kỹ năng. Hãy tạo kỹ năng mới và xóa kỹ năng cũ để đổi tên.",
+	"skill_revoked": "Đã thu hồi",
 	"skill_toggle_failed": "Bật/tắt kỹ năng thất bại: ",
 	"skill_updated": "Đã cập nhật kỹ năng",
 	"skills_back_to": "Quay lại {a0}",

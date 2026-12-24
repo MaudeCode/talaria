@@ -253,7 +253,7 @@ export function JobForm({ mode, job, jobs, wrapResponseSupported, reasoningEffor
                   : <form.Field name="skills">{(f) => (
                     <FieldRow label={m.cron_skills_label()} htmlFor="cronSkills">
                       <TextInput id="cronSkills" list="cronSkillNames" value={f.state.value} onChange={(e) => f.handleChange(e.target.value)} placeholder={m.cron_skills_placeholder()} />
-                      <datalist id="cronSkillNames">{(skills.data?.skills ?? []).map((s) => <option key={s.name} value={s.name} />)}</datalist>
+                      <datalist id="cronSkillNames">{(skills.data?.skills ?? []).map((s) => <option key={s.name} value={s.name} disabled={!!s.revoked_notice} />)}</datalist>
                     </FieldRow>
                   )}</form.Field>)}
               </div>

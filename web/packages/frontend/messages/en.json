@@ -3463,6 +3463,7 @@
 	"skill_revisions_missing": "No saved revisions are available for this skill.",
 	"skill_revisions_revision": "Revision",
 	"skill_revisions_title": "Saved revisions",
+	"skill_revoked": "Revoked",
 	"skill_saved": "Skill saved",
 	"skill_secret_heading": "Set up {name}",
 	"skill_toggle_failed": "Failed to toggle skill: ",

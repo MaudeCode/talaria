@@ -119,7 +119,7 @@ export class SkillsService {
       if (managed.success) return { content: managed.content, path: file }
       if (managed.managed) throw new HttpFailure(404, managed.error)
     }
-    const found = await this.sidecar().call('skills.find', { profile_home: profileHome, name })
+    const found = await this.find(profileHome, name)
     if (!found.found || !found.skill_dir) throw new HttpFailure(404, 'Skill not found')
     const skillDir = resolvePathLikePython(found.skill_dir)
     const target = resolve(skillDir, file)
@@ -135,8 +135,15 @@ export class SkillsService {
     } finally { closeSync(fd) }
   }
 
-  private async localSkillFile(profileHome: string, name: string): Promise<string | null> {
+  /** TAL-3323: a skill the Agent revoked can only be deleted, so every other use is refused here. */
+  private async find(profileHome: string, name: string, use?: 'delete'): Promise<SidecarResult<'skills.find'>> {
     const found = await this.sidecar().call('skills.find', { profile_home: profileHome, name })
+    if (found.revoked && use !== 'delete') throw revokedFailure(name)
+    return found
+  }
+
+  private async localSkillFile(profileHome: string, name: string, use?: 'delete'): Promise<string | null> {
+    const found = await this.find(profileHome, name, use)
     if (!found.found) return null
     if (!found.skill_md || !found.skill_dir) throw new HttpFailure(400, 'This skill is read-only')
     const file = resolve(found.skill_md)
@@ -179,7 +186,7 @@ export class SkillsService {
   async delete(profileHome: string, nameRaw: string): Promise<{ ok: true; name: string }> {
     localSkillName(nameRaw)
     const skillsDir = resolvePathLikePython(SkillsService.skillsDir(profileHome))
-    const match = await this.localSkillFile(profileHome, nameRaw.trim())
+    const match = await this.localSkillFile(profileHome, nameRaw.trim(), 'delete')
     if (!match) throw new HttpFailure(404, 'Skill not found')
     // Delete through the anchored walk from the skills root so a symlinked root or category cannot redirect the removal.
     try { rmtreeAnchored(skillsDir, join(match, '..')) } catch { throw new HttpFailure(404, 'Skill not found') }
@@ -190,7 +197,7 @@ export class SkillsService {
 
   async toggle(profileHome: string, name: string, enabled: boolean): Promise<{ ok: true; name: string; enabled: boolean }> {
     if (isGatewayGuide(name)) throw new HttpFailure(400, `'${name}' is a guide from your connected apps; it cannot be turned off here`)
-    const found = await this.sidecar().call('skills.find', { profile_home: profileHome, name })
+    const found = await this.find(profileHome, name)
     if (!found.found) throw new HttpFailure(404, `Skill '${name}' not found`)
     name = found.load_name ?? name
     const toggle = (raw: unknown): string[] => {
@@ -226,6 +233,7 @@ export class SkillsService {
     switch (status) {
       case 'ok': return { ok: true, name, locked }
       case 'not_found': throw new HttpFailure(404, `Skill '${name}' not found`)
+      case 'revoked': throw revokedFailure(name)
       case 'unreadable': throw new HttpFailure(409, 'skills/.usage.json could not be read; repair it before changing a lock')
       case 'failed': throw new HttpFailure(409, 'skills/.usage.json could not be written')
     }
@@ -235,6 +243,10 @@ export class SkillsService {
 /** The connector gateway's managed guides (`gateway:<slug>`, `source: 'gateway'` on a skills row). */
 function isGatewayGuide(name: string): boolean {
   return name.startsWith('gateway:')
+}
+
+function revokedFailure(name: string): HttpFailure {
+  return new HttpFailure(409, `Skill '${name}' is revoked; it can only be deleted`)
 }
 
 function localSkillName(raw: string): string {

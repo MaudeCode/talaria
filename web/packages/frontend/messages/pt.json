@@ -1712,6 +1712,7 @@
 	"skill_metadata": "Metadados",
 	"skill_name": "Nome",
 	"skill_rename_not_supported": "Renomear skill não suportado. Crie nova e exclua antiga.",
+	"skill_revoked": "Revogada",
 	"skill_toggle_failed": "Falha ao alternar skill: ",
 	"skills_back_to": "Voltar para {a0}",
 	"skills_delete": "Excluir",
