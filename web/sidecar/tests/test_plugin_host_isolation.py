@@ -79,7 +79,7 @@ def test_isolation_survey_reports_each_profiles_mode_and_installed_plugins_witho
     _seed(home, "probe-root", "in_process")
     _seed(work, "probe-work", "host")
     # A manifest-less category provider, an installed-but-disabled plugin and one whose manifest does not parse still
-    # count as installed.  # agent-shim: plugin-scan-broken-manifests
+    # count as installed.
     (work / "plugins" / "model-providers" / "probe-provider").mkdir(parents=True)
     (work / "plugins" / "model-providers" / "probe-provider" / "plugin.yaml").write_text("name: probe-provider\nkind: model-provider\n")
     (work / "plugins" / "probe-off").mkdir()

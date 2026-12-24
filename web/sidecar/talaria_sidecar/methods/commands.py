@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import inspect
 import json
 import logging
 import os
@@ -972,14 +971,11 @@ def isolation_survey(base_home: pathlib.Path) -> list[dict]:
 
     from .profiles import _yaml_load, named_profile_homes
 
-    # Agent v1.0.8 files a plugin whose manifest does not parse under ``broken``; v1.0.7 and older count it in
-    # ``seen`` and take no such argument.  # agent-shim: plugin-scan-broken-manifests
-    reports_broken = "broken" in inspect.signature(_scan_level).parameters
     rows = []
     for name, home in [("default", base_home), *named_profile_homes(base_home)]:
         seen: dict = {}
-        broken: dict = {}
-        _scan_level(home / "plugins", "user", set(), "", 0, seen, *((broken, {}) if reports_broken else ()))
+        broken: dict = {}  # a plugin whose manifest does not parse is still installed
+        _scan_level(home / "plugins", "user", set(), "", 0, seen, broken, {})
         rows.append({"name": name, "isolation": isolation_mode(_yaml_load(home / "config.yaml") or {}),
                      "third_party_plugins": len(seen.keys() | broken.keys())})
     return rows

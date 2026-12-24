@@ -90,6 +90,9 @@ with tempfile.TemporaryDirectory(prefix="tal2818-restatement-") as home, patch("
                 {"role": "assistant", "content": "No shards left.", "timestamp": 2002, "message_uid": f"{sid}-4"}]
         if sid == "merged":
             rows, _ = _merge_consecutive_users(rows)
+            # Agent v1.1.1 keeps the marker a row of its own; stored chats still hold the merged row older releases wrote.
+            if len(rows) != 4:
+                sys.exit("this Agent no longer merges the marker into the prompt; record from v1.1.0")
         with patch("time.time", return_value=2000):
             store.messages.compact(sid, [NewMessage.from_live(m) for m in rows])
     store.close()

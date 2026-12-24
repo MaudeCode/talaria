@@ -393,6 +393,12 @@ def stub_agent_cli(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_module(monkeypatch, "hermes_cli.models")
 
 
+def stub_live_turn_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand in for the Agent's ``without_live_turn_keys``; test_chat_state_db runs the real one."""
+    fake_module(monkeypatch, "session_rules.results", without_live_turn_keys=lambda rows: [
+        {key: value for key, value in row.items() if key not in ("_turn_token", "_merged_turn_spans")} for row in rows])
+
+
 @pytest.fixture
 def sidecar(hermes_home: pathlib.Path):
     if AGENT_DIR is None or AGENT_PYTHON is None:

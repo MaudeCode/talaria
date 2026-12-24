@@ -11,7 +11,7 @@ import types
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent, stub_live_turn_keys
 from talaria_sidecar.methods import chat, commands
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.runtime import agent_mcp_name
@@ -84,6 +84,7 @@ def _agent_surface(monkeypatch):
     with no vault, secret prompt or review in play."""
     fake_module(monkeypatch, "tools.todo_tool", is_todo_tool_name=lambda name: name in ("todo_list", "todo"))
     fake_module(monkeypatch, "tools.skills_tool", bind_turn_secret_capture=contextlib.contextmanager(lambda callback: (yield)))
+    stub_live_turn_keys(monkeypatch)
     fake_module(monkeypatch, "tools.toolsets", UNLISTED_TOOLSETS=frozenset({"context_engine", "discord", "discord_admin"}))
     fake_module(monkeypatch, "agent.vault_backends.unlock",
                 set_current_session_id=lambda sid: None, release_session=lambda sid: None, set_unlock_prompt_callback=lambda cb: None,
@@ -176,17 +177,6 @@ def test_an_uncompressed_turn_returns_only_the_rows_after_the_history(monkeypatc
     history, _, reply = _reply_to_history(monkeypatch, lambda agent, rows: [*rows, *FRESH_ROWS])
     assert reply["messages"] == FRESH_ROWS
     assert reply["history_prefix_len"] == len(history)
-
-
-# agent-shim: live-turn-keys
-def test_turn_bookkeeping_stays_on_the_live_agent_rows(monkeypatch) -> None:
-    def transcript(agent, rows):
-        return [dict(row, _turn_token="live", _merged_turn_spans=[[0, 1]]) for row in [*rows, *FRESH_ROWS]]
-
-    history, live, reply = _reply_to_history(monkeypatch, transcript)
-    assert reply["messages"] == FRESH_ROWS
-    assert reply["history_prefix_len"] == len(history)
-    assert all(row["_turn_token"] == "live" and row["_merged_turn_spans"] == [[0, 1]] for row in live)
 
 
 def _compressed(agent, rows):
