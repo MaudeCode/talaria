@@ -2230,6 +2230,13 @@
         ""
       ]
     },
+    "tests/test_plugin_oauth.py::test_a_provider_store_client_keeps_its_grant_in_the_plugins_own_provider_record": {
+      "layer": "compatibility",
+      "reason": "TAL-3321: the real Agent decides which auth.json record a store: provider client owns, whether it adopts an earlier login there, and which record a sign-out may remove; Agents without that store keep the grant in plugin_oauth. Loopback IdP and disposable home only.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_plugin_settings.py::test_plugin_settings_round_trip_and_keep_secrets_out_of_config": {
       "layer": "compatibility",
       "reason": "The real Agent plugin config_schema reader and writer (plugin_settings_fields, save_plugin_settings) map field types, name each secret's env var and keep secret values out of config.yaml.",

@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Plugin sign-ins work with Hermes Agent 1.1.0: the Plugins page shows each sign-in's state again, and signing in or out also works for a plugin that keeps using a login from one of its earlier versions.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}
