@@ -804,13 +804,9 @@ def _steer_queue_params(params: dict) -> tuple[list[str], int]:
 
 def _transcript_rows(messages: list) -> list[dict]:
     """Rows the server can store, leaving the Agent's live turn attribution intact."""
-    rows = [m for m in messages if isinstance(m, dict)]
-    try:
-        from session_rules.results import without_live_turn_keys
-    except ImportError:  # agent-shim: live-turn-keys
-        keys = {"_turn_token", "_merged_turn_spans"}
-        return [row if keys.isdisjoint(row) else {k: v for k, v in row.items() if k not in keys} for row in rows]
-    return without_live_turn_keys(rows)
+    from session_rules.results import without_live_turn_keys
+
+    return without_live_turn_keys([m for m in messages if isinstance(m, dict)])
 
 
 def _cancel_checkpoint(run: _Run) -> list | None:
@@ -1012,32 +1008,21 @@ def _discover_mcp_tools(run: _Run) -> threading.Event | None:
 # Serializes every hook change the sidecar makes, so two turns or a turn and a profile deletion never interleave a
 # drop with a registration.
 _HOOKS_LOCK = threading.Lock()
-_HOOK_CALLBACK_PREFIXES = {"agent.shell_hooks.registry": "shell_hook[", "agent.outbound_webhooks": "outbound_webhook[",
-                           "agent.shell_hooks": "shell_hook["}  # agent-shim: shell-hooks-flat-module
-
-
-def _shell_hook_registry():
-    """The Agent module holding the shell-hook registry, its lock and ``_forget_home_registrations``: the
-    ``agent.shell_hooks.registry`` submodule since Agent v1.0.8, ``agent.shell_hooks`` itself before."""
-    try:
-        from agent.shell_hooks import registry
-    except ImportError:  # v1.0.7 and older: a flat module  # agent-shim: shell-hooks-flat-module
-        from agent import shell_hooks as registry
-    return registry
+_HOOK_CALLBACK_PREFIXES = {"agent.shell_hooks.registry": "shell_hook[", "agent.outbound_webhooks": "outbound_webhook["}
 
 
 def _drop_home_callbacks(*modules) -> None:
-    """Forget this home's registrations in each Agent hook registry module (``_shell_hook_registry()``,
+    """Forget this home's registrations in each Agent hook registry module (``agent.shell_hooks.registry``,
     ``agent.outbound_webhooks``) and remove their callbacks from the home's plugin manager; the Agent has no teardown
     for either registry. Runs under the call's ``scoped_home`` and ``_HOOKS_LOCK``."""
+    from agent.shell_hooks import registry
     from hermes_cli.plugins import get_plugin_manager
 
-    shell_hooks = _shell_hook_registry()
     prefixes = tuple(_HOOK_CALLBACK_PREFIXES[module.__name__] for module in modules)
     for module in modules:
-        shell_hooks._forget_home_registrations(module._registered, module._registered_lock)
+        registry._forget_home_registrations(module._registered, module._registered_lock)
     manager = get_plugin_manager()
-    with shell_hooks._registered_lock:
+    with registry._registered_lock:
         for event, callbacks in list(manager._hooks.items()):
             # Replaced, never edited in place: a concurrent invoke_hook keeps iterating the old list.
             manager._hooks[event] = [cb for cb in callbacks if not getattr(cb, "__name__", "").startswith(prefixes)]
@@ -1070,8 +1055,10 @@ def forget_profile_hooks(home: Path) -> None:
         from agent import outbound_webhooks
     except ImportError:  # no Agent, so no hook was ever registered
         return
+    from agent.shell_hooks import registry
+
     with _HOOKS_LOCK, scoped_home(home):
-        _drop_home_callbacks(_shell_hook_registry(), outbound_webhooks)
+        _drop_home_callbacks(registry, outbound_webhooks)
 
 
 @contextlib.contextmanager

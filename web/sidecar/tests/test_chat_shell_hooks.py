@@ -165,7 +165,6 @@ def test_a_replaced_outbound_webhook_stops_on_the_next_turn(hermes_home: pathlib
 
 
 def test_a_recreated_profile_inherits_none_of_the_deleted_profiles_hooks(hermes_home: pathlib.Path) -> None:
-    # Deletion drops the shell-hook registry wherever the Agent keeps it.  # agent-shim: shell-hooks-flat-module
     model = type("Stub", (_Recorder,), {"deliveries": [], "delivered": threading.Condition()})
     with serve_model(model) as url:
         proc = SidecarProcess(hermes_home)

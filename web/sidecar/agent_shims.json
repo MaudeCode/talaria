@@ -36,14 +36,6 @@
       ]
     },
     {
-      "id": "live-turn-keys",
-      "lastRequired": "1.0.7",
-      "summary": "Agent v1.0.7 and older lack without_live_turn_keys. Remove the two in-memory fields by name when returning a transcript.",
-      "tests": [
-        "web/sidecar/tests/test_chat_turn.py"
-      ]
-    },
-    {
       "id": "owner-bot-delivery-list",
       "lastRequired": "0.23.2",
       "path": "update",
@@ -70,27 +62,11 @@
       ]
     },
     {
-      "id": "plugin-scan-broken-manifests",
-      "lastRequired": "1.0.7",
-      "summary": "Agent v1.0.7 and older take no broken/errors arguments in hermes_cli.plugins_cmd._scan_level and count a plugin whose manifest does not parse in seen; plugins.isolation passes them only when the signature has them.",
-      "tests": [
-        "web/sidecar/tests/test_plugin_host_isolation.py"
-      ]
-    },
-    {
       "id": "provider-module-label",
       "lastRequired": "1.0.8",
       "summary": "Agent v1.0.8 and older take a plugin directory in providers._user_module_name and have no _companion_packages; v1.1.0 takes the package's label and loads the provider packages a plugin lists under provides_model_providers.",
       "tests": [
         "web/sidecar/tests/test_plugin_providers.py"
-      ]
-    },
-    {
-      "id": "shell-hooks-flat-module",
-      "lastRequired": "1.0.7",
-      "summary": "Agent v1.0.7 and older keep the shell-hook registry, its lock and _forget_home_registrations in the flat agent.shell_hooks module; v1.0.8 moves them to agent.shell_hooks.registry.",
-      "tests": [
-        "web/sidecar/tests/test_chat_shell_hooks.py"
       ]
     },
     {

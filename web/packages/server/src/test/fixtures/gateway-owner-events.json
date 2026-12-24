@@ -1,6 +1,6 @@
 {
-  "release": "v1.0.7",
-  "revision": "364f6582025d4c9c85690e1030924699f175b02d",
+  "release": "v1.1.1",
+  "revision": "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec",
   "events": [
     {
       "authority_epoch": 1,
@@ -28,7 +28,8 @@
         "depth": 0,
         "model": "owner-fixture",
         "tool_count": 0,
-        "text": "Inspect the supplied facts"
+        "text": "Inspect the supplied facts",
+        "status": "queued"
       },
       "replay_epoch": "detail-replay-epoch"
     },
@@ -76,7 +77,19 @@
           "compressions": 0,
           "avg_latency_s": 1.0,
           "avg_tps": 1.0,
-          "active_subagents": 1
+          "active_subagents": 1,
+          "cache_miss": {
+            "scope": "main",
+            "observed": "unreported",
+            "requests": 1,
+            "expected": 0,
+            "surprises": 0,
+            "recached_tokens": 0,
+            "written_tokens": 0,
+            "writes_unknown": 0,
+            "last": null,
+            "children": null
+          }
         },
         "input_tokens": 20,
         "output_tokens": 10,
@@ -100,7 +113,19 @@
         "active_subagents": 1,
         "model": "owner-fixture",
         "provider": "custom",
-        "fallback_model": null
+        "fallback_model": null,
+        "prompt_cache_miss": {
+          "scope": "main",
+          "observed": "unreported",
+          "requests": 1,
+          "expected": 0,
+          "surprises": 0,
+          "recached_tokens": 0,
+          "written_tokens": 0,
+          "writes_unknown": 0,
+          "last": null,
+          "children": null
+        }
       },
       "replay_epoch": "detail-replay-epoch"
     },
@@ -139,7 +164,19 @@
           "compressions": 0,
           "avg_latency_s": 1.0,
           "avg_tps": 1.0,
-          "active_subagents": 1
+          "active_subagents": 1,
+          "cache_miss": {
+            "scope": "main",
+            "observed": "unreported",
+            "requests": 2,
+            "expected": 0,
+            "surprises": 0,
+            "recached_tokens": 0,
+            "written_tokens": 0,
+            "writes_unknown": 0,
+            "last": null,
+            "children": null
+          }
         },
         "input_tokens": 40,
         "output_tokens": 20,
@@ -163,7 +200,19 @@
         "active_subagents": 1,
         "model": "owner-fixture",
         "provider": "custom",
-        "fallback_model": null
+        "fallback_model": null,
+        "prompt_cache_miss": {
+          "scope": "main",
+          "observed": "unreported",
+          "requests": 2,
+          "expected": 0,
+          "surprises": 0,
+          "recached_tokens": 0,
+          "written_tokens": 0,
+          "writes_unknown": 0,
+          "last": null,
+          "children": null
+        }
       },
       "replay_epoch": "detail-replay-epoch"
     },
@@ -264,7 +313,19 @@
           "compressions": 0,
           "avg_latency_s": 1.0,
           "avg_tps": 1.0,
-          "active_subagents": 1
+          "active_subagents": 1,
+          "cache_miss": {
+            "scope": "main",
+            "observed": "unreported",
+            "requests": 2,
+            "expected": 0,
+            "surprises": 0,
+            "recached_tokens": 0,
+            "written_tokens": 0,
+            "writes_unknown": 0,
+            "last": null,
+            "children": null
+          }
         },
         "persisted_turn": {
           "row_ids": [

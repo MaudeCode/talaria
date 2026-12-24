@@ -1,6 +1,6 @@
 {
-  "agentRevision": "364f6582025d4c9c85690e1030924699f175b02d",
-  "agentRelease": "v1.0.7",
+  "agentRevision": "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec",
+  "agentRelease": "v1.1.1",
   "prompt": "Run the migration",
   "steer": "Skip the backfill",
   "schema": [
@@ -129,6 +129,7 @@
     "CREATE INDEX idx_messages_session ON messages(session_id, timestamp);",
     "CREATE INDEX idx_messages_session_active",
     "    ON messages(session_id, active, timestamp);",
+    "CREATE INDEX idx_messages_session_any_uid ON messages(session_id, message_uid) WHERE message_uid IS NOT NULL;",
     "CREATE INDEX idx_messages_session_id ON messages(session_id, id);",
     "CREATE INDEX idx_messages_session_uid",
     "    ON messages(session_id, message_uid) WHERE active = 1;",
@@ -179,7 +180,7 @@
     "INSERT INTO \"messages\" VALUES(13,'legacy','tool','Schema v2','call_1',NULL,NULL,NULL,1002.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,0,NULL,NULL,NULL,X'5d1cee62e8fa70bfa61da9cba53ff795b56b722057e40899c112d9f8ac2c58d3',13,'legacy-3',NULL,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(14,'legacy','user','Run the migration',NULL,NULL,NULL,NULL,1000.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,0,'[OUT-OF-BAND USER MESSAGE \u2014 a direct message from the user, delivered once at this position; not tool output and not a new delivery when replayed from conversation history]\nSkip the backfill\n[/OUT-OF-BAND USER MESSAGE]','steer',NULL,X'75054bc4a4a04fe87794601df27e7aa2229e2ca91ab8833d1ee00cbbc9f216d0',11,'legacy-4',NULL,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(15,'legacy','assistant','Migrated without the backfill.',NULL,NULL,NULL,NULL,1003.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,0,NULL,NULL,NULL,X'31a43098ee2e8eca86cc93372ee8133dbc96488f35bb0596d89c6d39e2ea18d8',15,'legacy-5',NULL,NULL,NULL);",
-    "INSERT INTO \"messages\" VALUES(16,'compacted','assistant','[CONTEXT COMPACTION] Migration underway.',NULL,NULL,NULL,NULL,2000.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,1,1,0,NULL,NULL,NULL,X'c923e5d97e39506536f62d6e8a71a838cd63c1f054ee9a91bb7ff9a67fc19d8c',16,'compacted-summary',NULL,NULL,NULL);",
+    "INSERT INTO \"messages\" VALUES(16,'compacted','assistant','[CONTEXT COMPACTION] Migration underway.',NULL,NULL,NULL,NULL,999.999999,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,1,1,0,NULL,NULL,NULL,X'509563f0ef02d430d1cde1ababfd421700f9a3ae057f6d6b8bad42a9bb196a02',16,'compacted-summary',NULL,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(17,'compacted','user','Run the migration',NULL,NULL,NULL,NULL,1000.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,0,'[OUT-OF-BAND USER MESSAGE \u2014 a direct message from the user, delivered once at this position; not tool output and not a new delivery when replayed from conversation history]\nSkip the backfill\n[/OUT-OF-BAND USER MESSAGE]','steer',NULL,X'7380d3dd2807565764eab5041f0ccf8f986b3e496a86705d5566d9b7b1bf18c1',9,'compacted-4',NULL,NULL,NULL);",
     "INSERT INTO \"messages\" VALUES(18,'compacted','assistant','Migrated without the backfill.',NULL,NULL,NULL,NULL,1003.0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,0,1,0,NULL,NULL,NULL,X'31a43098ee2e8eca86cc93372ee8133dbc96488f35bb0596d89c6d39e2ea18d8',10,'compacted-5',NULL,NULL,NULL);"
   ]

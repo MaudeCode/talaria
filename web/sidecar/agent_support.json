@@ -3,39 +3,32 @@
   "updateFrom": "0.23.0",
   "nativeContracts": {
     "served-local-policy-v1": [
-      "364f6582025d4c9c85690e1030924699f175b02d",
       "a6a705983d77be85fa50121eb5f7768f4f6c321d",
-      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d"
+      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d",
+      "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec"
     ],
     "captured-command-v1": [
-      "364f6582025d4c9c85690e1030924699f175b02d",
       "a6a705983d77be85fa50121eb5f7768f4f6c321d",
-      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d"
+      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d",
+      "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec"
     ],
     "message-reactions-v1": [
-      "364f6582025d4c9c85690e1030924699f175b02d",
       "a6a705983d77be85fa50121eb5f7768f4f6c321d",
-      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d"
+      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d",
+      "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec"
     ],
     "image-attach-v1": [
-      "364f6582025d4c9c85690e1030924699f175b02d",
       "a6a705983d77be85fa50121eb5f7768f4f6c321d",
-      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d"
+      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d",
+      "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec"
     ],
     "session-handoff-v1": [
-      "364f6582025d4c9c85690e1030924699f175b02d",
       "a6a705983d77be85fa50121eb5f7768f4f6c321d",
-      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d"
+      "064c0c9df2d1df27a813b5978bcd11fd757dcb2d",
+      "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec"
     ]
   },
   "releases": [
-    {
-      "releaseTag": "v1.0.7",
-      "version": "1.0.7",
-      "sourceRevision": "364f6582025d4c9c85690e1030924699f175b02d",
-      "image": "docker.io/nousresearch/hermes-agent@sha256:23c880e74ba785f7a6a39455a712bf2a1d4c798d63aa29034919a1464383c68f",
-      "validatedBy": "TAL-3273"
-    },
     {
       "releaseTag": "v1.0.8",
       "version": "1.0.8",
@@ -49,6 +42,13 @@
       "sourceRevision": "064c0c9df2d1df27a813b5978bcd11fd757dcb2d",
       "image": "docker.io/nousresearch/hermes-agent@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e",
       "validatedBy": "TAL-3327"
+    },
+    {
+      "releaseTag": "v1.1.1",
+      "version": "1.1.1",
+      "sourceRevision": "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec",
+      "image": "docker.io/nousresearch/hermes-agent@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f",
+      "validatedBy": "TAL-3372"
     }
   ]
 }

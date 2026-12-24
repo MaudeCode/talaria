@@ -1,6 +1,6 @@
 {
-  "agentRevision": "364f6582025d4c9c85690e1030924699f175b02d",
-  "agentRelease": "v1.0.7",
+  "agentRevision": "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec",
+  "agentRelease": "v1.1.1",
   "notice": "This message was refused by the model's safety filter \u2014 try a different query.",
   "schema": [
     "CREATE TABLE messages (",
@@ -128,6 +128,7 @@
     "CREATE INDEX idx_messages_session ON messages(session_id, timestamp);",
     "CREATE INDEX idx_messages_session_active",
     "    ON messages(session_id, active, timestamp);",
+    "CREATE INDEX idx_messages_session_any_uid ON messages(session_id, message_uid) WHERE message_uid IS NOT NULL;",
     "CREATE INDEX idx_messages_session_id ON messages(session_id, id);",
     "CREATE INDEX idx_messages_session_uid",
     "    ON messages(session_id, message_uid) WHERE active = 1;",
