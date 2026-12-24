@@ -77,12 +77,39 @@ xctest_console_ended() {
 
 # A host clock backs up XCTest's in-simulator allowance. Allow 10 seconds for XCTest to interrupt the test
 # itself and another 15 after SIGINT for xcodebuild to finalize the partial bundle before enforcing the stop.
+# A host VM freeze that stalls this watchdog's own 1 s sleep is credited back to the active test (up to 300 s)
+# and the post-SIGINT flush window (up to 60 s) so a frozen runner is not blamed on the active test (TAL-3362).
 xctest_watch_run() {
     local stream=$1 allowance=$2 started finished now line partial="" event identifier active="" active_since=0
-    local interrupted_at=0
+    local interrupted_at=0 last_tick=0 active_stall_us=0 interrupt_stall_us=0 tick_us=0 stall_us=0 credit_us=0
+    local stall_threshold_us=5000000 max_stall_credit_us=300000000 max_interrupt_stall_us=60000000
     started=$(now_us)
     while kill -0 "$xcodebuild_pid" 2>/dev/null; do
         now=$(now_us)
+        if (( last_tick )); then
+            tick_us=$(( now - last_tick ))
+            if (( tick_us >= stall_threshold_us )); then
+                stall_us=$(( tick_us - 1000000 ))
+                if (( interrupted_at )); then
+                    credit_us=$(( max_interrupt_stall_us - interrupt_stall_us ))
+                    (( credit_us > 0 )) || credit_us=0
+                    if (( stall_us < credit_us )); then credit_us=$stall_us; fi
+                    if (( credit_us > 0 )); then
+                        interrupted_at=$(( interrupted_at + credit_us ))
+                        interrupt_stall_us=$(( interrupt_stall_us + credit_us ))
+                    fi
+                elif [[ -n "$active" ]]; then
+                    credit_us=$(( max_stall_credit_us - active_stall_us ))
+                    (( credit_us > 0 )) || credit_us=0
+                    if (( stall_us < credit_us )); then credit_us=$stall_us; fi
+                    if (( credit_us > 0 )); then
+                        active_since=$(( active_since + credit_us ))
+                        active_stall_us=$(( active_stall_us + credit_us ))
+                        echo "Host stalled for $(( stall_us / 1000000 ))s during $active; credited $(( credit_us / 1000000 ))s to watchdog deadline." | tee -a "$output_log"
+                    fi
+                fi
+            fi
+        fi
         if (( interrupted_at )); then
             if (( now - interrupted_at >= 15000000 )); then
                 echo "xcodebuild did not exit after interrupt; stopping it before the shard deadline." | tee -a "$output_log"
@@ -105,8 +132,10 @@ xctest_watch_run() {
                     active=$identifier
                     # Draining other events can take time before we observe this start.
                     active_since=$(now_us)
+                    active_stall_us=0
                 elif [[ "$event" == testFinished && "$identifier" == "$active" ]]; then
                     active=""
+                    active_stall_us=0
                 fi
             done
             # A read at EOF may consume a line that xcodebuild is still writing.
@@ -118,13 +147,15 @@ xctest_watch_run() {
                 if xctest_console_ended "Test Case '-[$suite ${method%()}]'"; then
                     # The result stream can lag the console past the allowance (TAL-3066): this test already ended.
                     active=""
+                    active_stall_us=0
                 else
                     echo "Hosted test $active exceeded its ${allowance}s allowance plus 10s; interrupting xcodebuild." | tee -a "$output_log"
                     # The existing failure reporter and CI log parser recognize XCTest's failure line.
                     printf "Test Case '-[%s %s]' failed (host watchdog).\n" "$suite" "${method%()}" | tee -a "$output_log"
                     xctest_watchdog_failed=1
-                    interrupted_at=$now
                     kill -INT "$xcodebuild_pid" 2>/dev/null || true
+                    interrupted_at=$(now_us)
+                    interrupt_stall_us=0
                 fi
             fi
         fi
@@ -138,6 +169,7 @@ xctest_watch_run() {
                 return
             fi
         fi
+        last_tick=$(now_us)
         sleep 1
     done
 }
