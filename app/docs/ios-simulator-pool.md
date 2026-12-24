@@ -30,8 +30,8 @@ test device ID explicitly. A named non-pool device keeps its data on release.
 CI does not use either local pool:
 its disposable GitHub-hosted runners select Xcode 27.1 through
 `.github/actions/setup-xcode` and boot the image's own `iPhone 17` on the newest
-installed runtime that SDK runs (`IOS_SIMULATOR_OS`; the image has no iOS 27.1
-runtime yet) with `futureware-tech/simulator-action` (see
+installed runtime up to the SDK's major version (`IOS_SIMULATOR_OS`, which can be a
+newer minor than the SDK) with `futureware-tech/simulator-action` (see
 `.github/workflows/app-tests.yml`).
 
 ```sh
