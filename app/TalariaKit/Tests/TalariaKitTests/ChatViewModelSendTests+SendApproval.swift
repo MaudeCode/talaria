@@ -981,6 +981,7 @@ extension ChatViewModelSendTests {
                 yoloBody = try XCTUnwrap(apiTestJSONBody(from: request))
                 return apiTestJSONResponse(#"{"ok": true, "yolo_enabled": true}"#, for: request)
             },
+            "/api/approval/pending": .json(#"{"pending": null, "pending_count": 0}"#),
         ]
         let viewModel = try makeViewModel(
             streamClient: streamClient,
@@ -1009,6 +1010,35 @@ extension ChatViewModelSendTests {
         XCTAssertNil(viewModel.pendingActionCoordinator.approvalPrompt)
         XCTAssertEqual(viewModel.activeStreamID, "stream-123")
     }
+
+    /// TAL-3355: skipping answers commands only, so a job card the server still holds stays on screen.
+    @MainActor
+    func testSkipAllThisSessionKeepsTheJobCardTheServerStillHolds() async throws {
+        let approvalStreamClient = SpySSEStreamingClient()
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/session/yolo": .json(#"{"ok": true, "yolo_enabled": true}"#),
+            "/api/approval/pending": .json(#"{"pending": {"approval_id": "job-1", "approval_kind": "schedule", "description": "Schedule this job", "can_enable_yolo": false}, "pending_count": 1}"#),
+        ]
+        let viewModel = try makeViewModel(
+            streamClient: SpySSEStreamingClient(),
+            approvalStreamClient: approvalStreamClient,
+            handler: routes.handle
+        )
+        let didStart = await viewModel.sendMessage("Plan my week")
+        XCTAssertTrue(didStart)
+        approvalStreamClient.emit(.approvalPending(ApprovalPendingResponse(
+            pending: PendingApproval(approvalId: "command-1", command: "make install"),
+            pendingCount: 2
+        )))
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.approvalId, "command-1")
+
+        await viewModel.pendingActionCoordinator.skipApprovalsForCurrentSession()
+
+        XCTAssertEqual(viewModel.isSessionApprovalBypassEnabled, true)
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.approvalId, "job-1")
+    }
+
     // MARK: - Overlapping sends (TAL-118)
 
     @MainActor

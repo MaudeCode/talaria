@@ -257,8 +257,9 @@ public final class ChatPendingActionCoordinator {
         do {
             let response = try await client.setSessionYolo(sessionID: prompt.sessionID, enabled: true)
             isSessionApprovalBypassEnabled = response.yoloEnabled ?? true
-            approvalPendingBySession[prompt.sessionID] = nil
-            approvalPrompt = nil
+            // TAL-3355: the server still holds an approval bypass does not answer, such as a scheduled job's.
+            renderApprovalPromptForCurrentSession()
+            await refreshApprovalPending(sessionID: prompt.sessionID)
             return true
         } catch {
             approvalErrorMessage = error.localizedDescription

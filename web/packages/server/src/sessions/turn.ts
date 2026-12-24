@@ -28,7 +28,7 @@ import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationS
 import { connectorLogoUnread, startedProcessId, toolProgress } from './tool-display.js'
 import { catalogNames, connectorOperation, rememberCatalogNames } from '../tools/connectors.js'
 import { approvalExplanationMessages, approvalExplanationText } from './approval-explanation.js'
-import { PendingPrompts, approvalAllows, approvalInclude, clarifyReply, isVaultPrompt, vaultReply } from './pending.js'
+import { PendingPrompts, approvalAllows, approvalInclude, clarifyReply, isVaultPrompt, skipAnswers, vaultReply } from './pending.js'
 import type { JournalEventMeta } from './storage/backend.js'
 import { materializeTurnAttachments, type BlobStore } from './storage/blobs.js'
 import type { RunJournal, RunJournalWriter } from './journal.js'
@@ -3097,10 +3097,11 @@ export class TurnRunner {
     const owner = this.deps.service().owner
     const owned = await owner?.isOwned(sessionId) === true
     if (!owned) sessionId = (await this.deps.service().idForMutation(sessionId))
-    const key = approvalTellKey(sessionId, approvalId || str(this.deps.pending.peekApproval(sessionId, '').entry?.approval_id))
+    const key = approvalTellKey(sessionId, approvalId || str(this.deps.pending.peekApproval(sessionId, '', enableYolo).entry?.approval_id))
     const told = this.approvalTells.get(key)
-    // Skipping approvals releases every parked one, so any committed to a deny refuses it, not only the one named here.
-    const skipsCommitted = enableYolo && [...this.approvalTells.keys()].some((committed) => committed.startsWith(approvalTellKey(sessionId, '')))
+    // Skipping approvals releases every parked one it answers, so any of those committed to a deny refuses it, not only the one named here.
+    const committed = approvalTellKey(sessionId, '')
+    const skipsCommitted = enableYolo && [...this.approvalTells.keys()].some((tell) => tell.startsWith(committed) && skipAnswers(this.deps.pending.peekApproval(sessionId, tell.slice(committed.length)).entry ?? {}))
     if (skipsCommitted || told === 'steering' || (told && choice !== 'deny')) return { ok: false, choice, error: 'This approval is already being denied', _status: 409 }
     if (!told && !instruction) return this.answerApproval(sessionId, choice, approvalId, enableYolo, owned, answeredBy, include)
     if (!told) {
@@ -3144,7 +3145,7 @@ export class TurnRunner {
     }
     // The mirrored prompt stays queued until the sidecar acknowledges the answer: a relay failure leaves it
     // answerable (503) instead of hiding a prompt the Agent is still blocked on.
-    const { entry, found } = this.deps.pending.peekApproval(sessionId, approvalId)
+    const { entry, found } = this.deps.pending.peekApproval(sessionId, approvalId, enableYolo)
     if (entry && !approvalAllows(entry, choice)) return { ok: false, choice, error: 'The approval did not offer this choice', _status: 409 }
     const kept = entry ? approvalInclude(entry, choice, include) : undefined
     const sidecar = this.deps.sidecar()
@@ -3191,7 +3192,7 @@ export class TurnRunner {
       })
       if (failure) return failure
       yoloEnabled = true
-      this.deps.pending.clearApprovals(sessionId)
+      this.deps.pending.dropApprovals(sessionId, skipAnswers)
     }
     if (withdrawn) return { ok: true, choice, stale_cleared: true, pending_count: this.deps.pending.approvalPending(sessionId).pending_count, ...(enableYolo ? { yolo_enabled: yoloEnabled } : {}) }
     if (!found && !this.deps.pending.hasPendingApproval(sessionId)) return { ok: true, choice, stale_cleared: true, ...(enableYolo ? { yolo_enabled: yoloEnabled } : {}) }
@@ -3217,7 +3218,8 @@ export class TurnRunner {
       this.deps.log(`[webui] approval reconcile failed for ${sessionId}: ${(error as Error).message}`)
       return
     }
-    if (this.deps.pending.dropApprovals(sessionId, new Set(before.filter((id) => !live.has(id)))).length) (await this.emitToSession(sessionId, ...this.approvalHeadFrame(sessionId)))
+    const gone = new Set(before.filter((id) => !live.has(id)))
+    if (this.deps.pending.dropApprovals(sessionId, (entry) => gone.has(str(entry.request_id))).length) (await this.emitToSession(sessionId, ...this.approvalHeadFrame(sessionId)))
   }
 
   /** The flags `sidecar`'s current process confirmed; null while it has no handshake, so nothing is assumed. */
