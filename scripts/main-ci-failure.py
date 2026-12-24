@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Map failed CI jobs to their evidence and reproduction: the report a main or release repair session works from
-(TAL-1103, TAL-2397, TAL-2460). Forge decides when a repair session starts (T3F-136); docs/main-ci-repair.md is the
+(TAL-1103, TAL-2397, TAL-2460). Forge decides when a repair session starts (FORGE-136); docs/main-ci-repair.md is the
 session's guide.
 
 report    A repair session's entry point: given a run ID, re-reads that main or release run from GitHub and prints
