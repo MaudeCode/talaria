@@ -4,8 +4,8 @@
 #     xcode-version: "27.1"   # major.minor; optional, defaults to 27.1
 # Selects that Xcode with maxim-lobanov/setup-xcode, then fails unless xcodebuild reports the same major.minor;
 # there is no fallback to another version. It prints `xcodebuild -version`, the iOS SDK and the simulator runtimes,
-# and exports IOS_SIMULATOR_OS: the newest SDK-compatible runtime with the iPhone 17 used by CI and contract jobs, and
-# IOS_SIMULATOR_DUO_OS: the newest SDK-compatible runtime that supports the iPhone Duo, or empty.
+# and exports IOS_SIMULATOR_OS: the newest runtime of the SDK's major version with the iPhone 17 used by CI and contract
+# jobs, and IOS_SIMULATOR_DUO_OS: the newest SDK-compatible runtime that supports the iPhone Duo, or empty.
 # It also puts bash 5 first on PATH (setup-bash), which the App's scripts need.
 # Before anything else it turns Spotlight indexing off on the runner (TAL-3310).
 # The image can ship a newer runtime with only a different device, so build and test select the same usable runtime.
@@ -45,11 +45,14 @@ runs:
         echo "iOS SDK ${sdk}"
         xcrun simctl list runtimes
         simulator_devices=$(xcrun simctl list devices available --json)
+        # A newer minor runtime than the SDK's runs the build too, and image 20261216.0451 needs it: a booted iOS 27.0
+        # simulator there kept the runner too busy to run anything for up to an hour. 17 of 84 iPhone 17 shards on 27.0
+        # lost over five minutes, and none of 39 Duo shards on 27.1 did (TAL-3369, actions/runner-images#15553).
         simulator_os=$(xcrun simctl list runtimes --json | jq -er --arg sdk "$sdk" --argjson devices "$simulator_devices" '
           def version: split(".") | map(tonumber) | .[:2];
           [.runtimes[] | select(.isAvailable and (.identifier | startswith("com.apple.CoreSimulator.SimRuntime.iOS-")))
            | select(.identifier as $runtime | any($devices.devices[$runtime][]?; .isAvailable and .name == "iPhone 17"))
-           | .version | select(version <= ($sdk | version))] | max_by(version) | version | map(tostring) | join(".")') \
+           | .version | select(version[0] == ($sdk | version[0]))] | max_by(version) | version | map(tostring) | join(".")') \
           || { echo "::error::No installed iOS simulator runtime with an available iPhone 17 can run the iOS ${sdk} SDK"; exit 1; }
         echo "iOS simulator runtime ${simulator_os}"
         echo "IOS_SIMULATOR_OS=${simulator_os}" >> "$GITHUB_ENV"
