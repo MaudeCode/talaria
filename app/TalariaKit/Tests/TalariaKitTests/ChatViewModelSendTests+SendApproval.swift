@@ -1039,6 +1039,42 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.approvalId, "job-1")
     }
 
+    /// TAL-3355: a job card raised while the refresh is in flight outlives the empty answer the server took before it.
+    @MainActor
+    func testSkipAllThisSessionKeepsAJobCardRaisedDuringTheRefresh() async throws {
+        let approvalStreamClient = SpySSEStreamingClient()
+        let routes: TestRoutes = [
+            "/api/chat/start": .json(#"{"session_id": "session-abc", "stream_id": "stream-123"}"#),
+            "/api/session/yolo": .json(#"{"ok": true, "yolo_enabled": true}"#),
+            "/api/approval/pending": .reply { request in
+                DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        approvalStreamClient.emit(.approvalPending(ApprovalPendingResponse(
+                            pending: PendingApproval(approvalId: "job-1", canEnableYolo: false),
+                            pendingCount: 1
+                        )))
+                    }
+                }
+                return apiTestJSONResponse(#"{"pending": null, "pending_count": 0}"#, for: request)
+            },
+        ]
+        let viewModel = try makeViewModel(
+            streamClient: SpySSEStreamingClient(),
+            approvalStreamClient: approvalStreamClient,
+            handler: routes.handle
+        )
+        let didStart = await viewModel.sendMessage("Plan my week")
+        XCTAssertTrue(didStart)
+        approvalStreamClient.emit(.approvalPending(ApprovalPendingResponse(
+            pending: PendingApproval(approvalId: "command-1", command: "make install"),
+            pendingCount: 1
+        )))
+
+        await viewModel.pendingActionCoordinator.skipApprovalsForCurrentSession()
+
+        XCTAssertEqual(viewModel.pendingActionCoordinator.approvalPrompt?.pending.approvalId, "job-1")
+    }
+
     // MARK: - Overlapping sends (TAL-118)
 
     @MainActor

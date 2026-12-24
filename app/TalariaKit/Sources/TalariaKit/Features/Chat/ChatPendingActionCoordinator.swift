@@ -563,10 +563,12 @@ public final class ChatPendingActionCoordinator {
 
     private func refreshApprovalPending(sessionID: String) async {
         guard delegate?.pendingActionHasActiveStream == true else { return }
+        let revision = approvalUpdateRevision
 
         do {
             let response = try await client.approvalPending(sessionID: sessionID)
-            guard !Task.isCancelled else { return }
+            // An empty answer taken before the stream showed a newer approval must not hide it (TAL-3355).
+            guard !Task.isCancelled, response.pending != nil || revision == approvalUpdateRevision else { return }
             applyApprovalUpdate(response, sessionID: sessionID)
         } catch {
             // The web UI also ignores degraded-mode polling failures.
