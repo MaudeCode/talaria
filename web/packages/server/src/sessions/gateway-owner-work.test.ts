@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BackgroundTask, GatewaySessionParams, GatewaySessionResult, OwnerWork } from '@maudecode/talaria-web-contracts'
+import { ChatEventSchema, type BackgroundTask, type GatewaySessionParams, type GatewaySessionResult, type OwnerWork } from '@maudecode/talaria-web-contracts'
 import type { TestServer } from '../test/harness.js'
 import { openStateDb } from '../test/harness.js'
 import type { FakeSidecar } from '../sidecar/fake.js'
@@ -48,7 +48,7 @@ describe('native owner background work (TAL-1336)', () => {
   const read = async (session = sid, profile = 'default') => {
     const response = await s.get(`/api/background/tasks?session_id=${session}`, { headers: { cookie: `hermes_profile=${profile}` } })
     expect(response.status, await response.clone().text()).toBe(200)
-    return await response.json() as { tasks: BackgroundTask[]; owner_work?: string; agents_working?: boolean }
+    return await response.json() as { tasks: BackgroundTask[]; owner_work?: string; agents_working?: boolean; worker_count?: number }
   }
   const task = async (title: string, session = sid, profile = 'default') => {
     const found = (await read(session, profile)).tasks.find((t) => t.title === title)
@@ -120,6 +120,21 @@ describe('native owner background work (TAL-1336)', () => {
     expect(await (await stop(child.task_id)).json()).toEqual({ outcome: 'not_found' })
     expect(ownerCalls('work_stop')).toHaveLength(3)
     expect(directStops()).toHaveLength(0)
+  })
+
+  it('lists a child waiting for a slot as live work its owner can stop, and not as a running worker (TAL-3370)', async () => {
+    const running = native.work.subagents.find((a) => a.subagent_id === 'sa-resident')!
+    // Hermes Agent v1.1.1 registers a built child as `queued` before a runner takes it.
+    roster = { ...native.work, processes: [], subagents: [running, { subagent_id: 'sa-queued', goal: 'Read the docs', status: 'queued', started_at: null, accepting_steer: false, resident: true }] }
+    const body = await read()
+    const waiting = body.tasks.find((t) => t.title === 'Read the docs')!
+    expect(waiting).toMatchObject({ status: 'running', waiting: true, active: true, can_stop: true, can_steer: false, started_at: null, completed_at: null })
+    expect(body.tasks.find((t) => t.title === running.goal)).not.toHaveProperty('waiting')
+    expect(body).toMatchObject({ agents_working: true, worker_count: 1 })
+    expect(await (await stop(waiting.task_id)).json()).toEqual({ outcome: 'stopped' })
+    expect(ownerCalls('work_stop')).toEqual([expect.objectContaining({ work_kind: 'subagent', work_id: 'sa-queued', authority_epoch: 1 })])
+    roster = { ...roster, subagents: roster.subagents.slice(1) }
+    expect(await read()).toMatchObject({ agents_working: true, worker_count: 0 })
   })
 
   it('steers a resident child with the owner\'s queued or refused verdict and never sends to one that cannot take it', async () => {
@@ -268,6 +283,29 @@ describe('native owner background work (TAL-1336)', () => {
       watch.event('tool.complete', { tool_call_id: 'call-dev', name: 'terminal', args: { command: 'npm run dev', background: true }, result: JSON.stringify({ output: 'Background process started', session_id: 'proc_0123456789ab', pid: 7 }), is_error: false })
       await vi.waitFor(() => { expect(announced()).toEqual([['background_task', expect.objectContaining({ sessionId: sid })]]) })
     } finally { watch.finish(); await watch.read }
+  })
+
+  it('shows an announced child as waiting until it starts, and one stopped before that as stopped rather than failed (TAL-3370)', async () => {
+    const { observeOwner } = ownerHelpers(() => ({ s, sidecar }))
+    const published = vi.spyOn(s.deps.events, 'publish')
+    const watch = await observeOwner(snapshot({ running: true, pending: [] }))
+    const event = (id: string, type: string, payload: Record<string, unknown> = {}) => { watch.event(`subagent.${type}`, { subagent_id: id, goal: id, ...payload }) }
+    published.mockClear()
+    for (const id of ['ran', 'withdrawn']) event(id, 'spawn_requested', { status: 'queued' })
+    // An open client rereads the work list, so a child that waits shows there with its Stop.
+    await vi.waitFor(() => { expect(published).toHaveBeenCalledWith('background_task', expect.objectContaining({ sessionId: sid })) })
+    event('ran', 'start')
+    event('ran', 'complete', { status: 'interrupted', duration_seconds: 4 })
+    event('withdrawn', 'complete', { status: 'interrupted', summary: 'Stopped before it started', duration_seconds: 0 })
+    watch.finish()
+    const frames = (await watch.read).filter((f) => f.event === 'tool' || f.event === 'tool_complete')
+    for (const frame of frames) expect(ChatEventSchema.safeParse(frame).success, JSON.stringify(frame)).toBe(true)
+    const of = (id: string) => frames.map((f) => f.data as Record<string, unknown>).filter((d) => d.id === `owner-subagent-${id}`)
+      .map(({ waiting, stopped, is_error, duration }) => ({ waiting, stopped, is_error, duration }))
+    expect(of('ran')).toEqual([{ waiting: true }, {}, { is_error: true, duration: 4 }])
+    expect(of('withdrawn')).toEqual([{ waiting: true }, { stopped: true, is_error: false }])
+    // Their shared group counts only the one that ran as failed.
+    expect(frames.at(-1)?.data).toMatchObject({ group: { failed: 1, running: false } })
   })
 
   // TAL-2336: a failed owner call is named as failed on the run's Live Activity, as its transcript row shows it.

@@ -1178,6 +1178,7 @@ export const BackgroundTaskSchema = z.object({
   can_stop: z.boolean().optional(),
   /** TAL-1336: a native-owner subagent that takes a steering message now. */
   can_steer: z.boolean().optional(),
+  waiting: z.literal(true).optional().describe('TAL-3370: a native-owner subagent that has not started: it waits for a free slot (Hermes Agent v1.1.1). Its `status` stays `running`, so a client without this field shows live work it can stop; `started_at` is null and `worker_count` leaves it out. Absent once it starts, and from an older server.'),
   active: z.boolean(),
   process_id: z.string().optional().describe("TAL-2340: a `process` record's Agent process id, which the tool row that started it names as `process_id`."),
   output_tail: z.string().optional().describe('TAL-2340: while a `process` record runs, its latest output line (escape sequences removed, redacted, at most 200 characters), which its tool row shows under it. Absent once it ends or before it prints.'),
@@ -1212,7 +1213,7 @@ export type DelegationStatus = z.infer<typeof DelegationStatusSchema>
 export const BackgroundTasksResponseSchema = z.object({ activity_phase: SessionActivityPhaseSchema.optional(), session_id: z.string(), tasks: z.array(BackgroundTaskSchema),
   pinned_count: z.number().int().nonnegative().describe('TAL-1531: how many of `tasks` are pinned; every client shows this count. Absent from older servers.'),
   agent_available: z.boolean(), agents_working: z.boolean().optional(),
-  worker_count: z.number().int().nonnegative().max(9_999).optional().describe('TAL-1422: running subagents, processes and `/background` tasks across every kind, the count a Live Activity shows. Absent from older servers.'),
+  worker_count: z.number().int().nonnegative().max(9_999).optional().describe('TAL-1422: running subagents (not `waiting` ones), processes and `/background` tasks across every kind, the count a Live Activity shows. Absent from older servers.'),
   delegation_status: DelegationStatusSchema.optional(), owner_work: z.enum(['available', 'unsupported', 'unavailable']).optional() })
 export const BackgroundTaskResultSchema = z.object({ task_id: z.string(), text: z.string(), launch_state: SideLaunchStateSchema.optional() })
 export type BackgroundTaskResult = z.infer<typeof BackgroundTaskResultSchema>

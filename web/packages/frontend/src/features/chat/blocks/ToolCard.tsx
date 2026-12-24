@@ -54,6 +54,9 @@ export interface ToolCardData {
   resultView: ToolResultView | null
   /** TAL-372: the background work this call started, updated in place as it finishes (server scene field). */
   background?: BackgroundLink
+  /** TAL-3370: a subagent's row while it waits for a slot, and once stopped before it started (server fields). */
+  waiting?: true | undefined
+  stopped?: true | undefined
   /** TAL-331: the server clipped or capped this result; the whole result is one request away. */
   resultTruncated?: boolean
   /** TAL-1783: the answer to the approval that held this call; the row lights once as it arrives. */
@@ -491,9 +494,10 @@ export function ToolCard({ call, timestamp, sessionId, arrivalKey }: { call: Too
   const result = call.resultView ? resultText(call.resultView) : call.preview ?? ''
   const flash = useApprovalFlash([call])
   const outcome = call.done && call.resultView?.outcome ? toolOutcomeText(call.resultView.outcome, locale) : ''
+  const unstarted = call.waiting ? 'waiting' : call.stopped ? 'cancelled' : null
   const answeredBy = call.approvalAnsweredBy && (call.approvalAnsweredBy.outcome === 'denied' ? m.tool_approval_denied_by : m.tool_approval_allowed_by)({ title: call.approvalAnsweredBy.title })
   return (
-    <div ref={arrival} className={cn('tool-card-row tool-card my-1 rounded-lg border border-border-subtle bg-surface-subtle text-[13px]', call.isError && 'border-error/40', !call.done && 'tool-card-running')} data-tool-id={call.id} data-tool-kind={kind} data-tool-done={call.done ? '1' : '0'} data-tool-error={call.isError ? '1' : undefined}>
+    <div ref={arrival} className={cn('tool-card-row tool-card my-1 rounded-lg border border-border-subtle bg-surface-subtle text-[13px]', call.isError && 'border-error/40', !call.done && !call.waiting && 'tool-card-running')} data-tool-id={call.id} data-tool-kind={kind} data-tool-done={call.done ? '1' : '0'} data-tool-error={call.isError ? '1' : undefined}>
       <button type="button" className={cn('tool-card-header flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-text', flash)} aria-expanded={open} onClick={toggle}>
         <ChevronRight size={14} className={cn('tool-card-toggle shrink-0 text-muted transition-transform', open && 'rotate-90')} aria-hidden="true" />
         <span className="tool-card-icon"><ToolKindIcon kind={kind} logoUrl={call.app?.logo_url} /></span>
@@ -503,7 +507,8 @@ export function ToolCard({ call, timestamp, sessionId, arrivalKey }: { call: Too
         {!call.done && call.progress && <span className="tool-card-progress min-w-0 max-w-[60%] truncate text-[11px] tabular-nums text-muted" title={call.progress.message ?? undefined}>{[call.progress.percent === null ? null : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(call.progress.percent / 100), call.progress.message].filter(Boolean).join(' · ')}</span>}
         {call.background && <span className="tool-card-background shrink-0 text-[11px] text-muted" data-background-status={call.background.status}>{call.background.status === 'running' || call.background.status === 'completed' ? agentsSummary(call.background.agents) : `${statusLabel(call.background.status)} · ${agentsSummary(call.background.agents)}`}</span>}
         {answeredBy && <span className="tool-card-answered-by min-w-0 max-w-[40%] shrink truncate text-[11px] text-muted" data-approval-outcome={call.approvalAnsweredBy?.outcome} title={answeredBy}>{answeredBy}</span>}
-        {!call.done && <span className="tool-card-running-dot h-2 w-2 shrink-0 rounded-full bg-accent" aria-label={m.status_streaming()} />}
+        {unstarted && <span className="tool-card-unstarted inline-flex shrink-0 items-center gap-1 text-[11px] text-muted"><StatusIcon status={unstarted} size={14} />{statusLabel(unstarted)}</span>}
+        {!call.done && !call.waiting && <span className="tool-card-running-dot h-2 w-2 shrink-0 rounded-full bg-accent" aria-label={m.status_streaming()} />}
         {/* TAL-2340: a running call's time so far, which its final duration replaces. */}
         {!call.done && call.startedAt !== undefined && <span className="tool-card-elapsed shrink-0 text-[11px] tabular-nums text-muted"><RunElapsed since={call.startedAt} showSeconds /></span>}
         {call.done && call.duration !== null && <span className="shrink-0 text-[11px] tabular-nums text-muted">{formatElapsed(locale, call.duration)}</span>}

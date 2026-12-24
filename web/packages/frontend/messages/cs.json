@@ -97,6 +97,7 @@
 	"bg_status_failed": "Selhalo",
 	"bg_status_running": "Běží",
 	"bg_status_unknown": "Stav neznámý",
+	"bg_status_waiting": "Čeká",
 	"bg_usage": "Použití: /background <zpráva>",
 	"branch_failed": "Rozvětvení selhalo: ",
 	"branch_forked": "Rozvětveno do nové relace",

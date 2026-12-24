@@ -97,6 +97,7 @@
 	"bg_status_failed": "Başarısız",
 	"bg_status_running": "Çalışıyor",
 	"bg_status_unknown": "Durum bilinmiyor",
+	"bg_status_waiting": "Bekliyor",
 	"bg_usage": "Kullanım: /background <mesaj>",
 	"branch_failed": "Çatal başarısız oldu:",
 	"branch_forked": "Yeni oturuma çatallandı",

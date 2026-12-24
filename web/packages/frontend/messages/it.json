@@ -97,6 +97,7 @@
 	"bg_status_failed": "Non riuscito",
 	"bg_status_running": "In corso",
 	"bg_status_unknown": "Stato sconosciuto",
+	"bg_status_waiting": "In attesa",
 	"bg_usage": "Uso: /background <messaggio>",
 	"branch_failed": "Diramazione fallita: ",
 	"branch_forked": "Diramata in nuova sessione",

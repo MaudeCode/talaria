@@ -1490,8 +1490,14 @@ lists these rows beside the session's own work under opaque ids bound to the pro
 home, session and owner authority, stores nothing for them, and publishes `can_stop`,
 `can_steer` and `result_available` from the owner's answer. `owner_work` on
 `/api/background/tasks` says whether the owner's work could be read. An open owner
-observation announces `subagent.start`, `subagent.complete` and `background.complete`
-so clients reread; nothing opens an observation for Background Work.
+observation announces `subagent.spawn_requested`, `subagent.start`, `subagent.complete`
+and `background.complete` so clients reread; nothing opens an observation for
+Background Work.
+
+Hermes Agent v1.1.1 lists a subagent it has built as `queued`, with no `started_at`,
+until a slot frees (TAL-3370). The sidecar passes the status through; the HTTP server
+publishes that row as live work (`status: running`) with `waiting: true`, which its
+owner can stop but not steer, and leaves it out of `worker_count`.
 
 ### Native owner path completion
 

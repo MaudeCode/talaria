@@ -12,6 +12,7 @@ vi.mock(import('../../api/endpoints'), () => ({
   steerBackgroundTask: vi.fn(),
 }))
 import * as api from '../../api/endpoints'
+import { AgentsPage } from './AgentsPage'
 import { BackgroundWorkCard, useBackgroundTasks } from './BackgroundWork'
 import { ApiError } from '../../schemas/common'
 import { ToolCard, type ToolCardData } from '../chat/blocks/ToolCard'
@@ -58,6 +59,24 @@ describe('Background work card (TAL-372)', () => {
     expect(card.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
   })
 
+})
+
+describe('Subagent waiting for a slot (TAL-3370)', () => {
+  it('reads as waiting, not running, and can be stopped from the card and the Agents page', async () => {
+    const tasks = [
+      task({ task_id: 'queued', kind: 'delegation', title: 'Read the docs', waiting: true, started_at: null, can_stop: true }),
+      task({ task_id: 'live', kind: 'delegation', title: 'Read the logs', can_stop: true }),
+    ]
+    vi.mocked(api.fetchBackgroundTasks).mockResolvedValue({ session_id: 'sess-1', agent_available: true, pinned_count: 2, tasks })
+    render(<QueryClientProvider client={testQueryClient()}><Card sessionId="sess-1" /><AgentsPage sessionId="sess-1" active /></QueryClientProvider>)
+    for (const list of [await screen.findByRole('region', { name: 'Background work' }), await screen.findByRole('list', { name: 'Agents' })]) {
+      const row = (title: string) => within(within(list).getByText(title).closest('li')!)
+      expect(row('Read the docs').getByText('Waiting')).toBeInTheDocument()
+      expect(row('Read the docs').queryByText('Running')).not.toBeInTheDocument()
+      expect(row('Read the docs').getByRole('button', { name: 'Stop' })).toBeEnabled()
+      expect(row('Read the logs').getByText('Running')).toBeInTheDocument()
+    }
+  })
 })
 
 describe('Delegation row (TAL-372)', () => {

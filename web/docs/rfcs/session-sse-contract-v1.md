@@ -84,10 +84,10 @@ and the per-session relay. The chat-turn events:
 |---|---|
 | `token` | Assistant text delta |
 | `reasoning` | Model reasoning / thinking delta; `disclosure_key` names its segment, the same key the settled scene's reasoning row carries |
-| `tool` | Tool call started; required `id` names the call |
+| `tool` | Tool call started; required `id` names the call. TAL-3370: on a native-owner subagent's row, `waiting: true` says the subagent waits for a free slot; its next `tool` frame, sent when it starts, has no `waiting` |
 | `tool_approval` | `{id, outcome: 'allowed' \| 'denied'}`: the server took an answer to the approval holding this call. The approval frame names the call in `tool_call_id` when the Agent's context does; without one no frame follows. |
 | `tool_progress` | Ephemeral `{id, progress: {percent, message}}` for a running MCP call; percentages are server-normalized and messages redacted. Not journaled; an active-stream attach includes the latest in-memory value after replay. |
-| `tool_complete` | Tool call finished; carries the same `id` as its `tool` frame, the server's `is_error`, `duration` (seconds between the server receiving the call's start and its completion), and `result_view` (TAL-315, below) |
+| `tool_complete` | Tool call finished; carries the same `id` as its `tool` frame, the server's `is_error`, `duration` (seconds between the server receiving the call's start and its completion), and `result_view` (TAL-315, below). TAL-3370: `stopped: true`, with `is_error: false`, says a subagent was stopped before it started |
 | `interim_assistant` | Mid-turn assistant prose (pre-final) |
 | `approval` | Approval prompt. TAL-3324: one that saves or changes scheduled jobs carries `approval_kind` (`schedule` or `schedule_edit`), no `command`, and its `jobs` (`{index, name, summary}`) when the Agent lists them; an allow's `include` names the ones to save. |
 | `clarify` | Structured clarification prompt |

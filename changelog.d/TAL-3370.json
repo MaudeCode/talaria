@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A subagent waiting for a free slot shows as waiting and can be stopped, instead of showing as failed, with Hermes Agent v1.1.1.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

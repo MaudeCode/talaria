@@ -125,6 +125,7 @@
 	"bg_status_failed": "Failed",
 	"bg_status_running": "Running",
 	"bg_status_unknown": "Status unknown",
+	"bg_status_waiting": "Waiting",
 	"bg_steer": "Steer",
 	"bg_steer_label": "Message for this agent",
 	"bg_steer_rejected": "The agent didn’t take the message.",

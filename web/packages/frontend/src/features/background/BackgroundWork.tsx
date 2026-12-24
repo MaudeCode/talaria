@@ -71,8 +71,12 @@ export function useBackgroundTasks(sessionId: string | null | undefined) {
   })
 }
 
-export function statusLabel(status: BackgroundTask['status']): string {
+/** A task's status as its row shows it: running work that has not started reads as waiting (TAL-3370, server field). */
+export const shownStatus = (task: Pick<BackgroundTask, 'status' | 'waiting'>): BackgroundTask['status'] | 'waiting' => (task.waiting ? 'waiting' : task.status)
+
+export function statusLabel(status: BackgroundTask['status'] | 'waiting'): string {
   switch (status) {
+    case 'waiting': return m.bg_status_waiting()
     case 'running': return m.bg_status_running()
     case 'attention': return m.bg_status_attention()
     case 'completed': return m.bg_status_completed()
@@ -172,8 +176,8 @@ function TaskRow({ sessionId, task }: { sessionId: string; task: BackgroundTask 
   const { actions, error } = useTaskActions(sessionId, task, { onSteer: steering ? undefined : () => setSteering(true), result: { open, toggle: () => setOpen((o) => !o) } })
   return (
     <RowContextMenu label={task.title} actions={actions} trigger={<li className="bg-work-task flex min-w-0 flex-col gap-1" data-task-id={task.task_id} data-status={task.status}>
-      <TaskHeading task={task} titleBasis="basis-36" title={<><span className="text-muted">{kindLabel(task.kind)}</span> {task.title}</>}>
-        <span className="text-[11px] text-muted">{task.agents && task.agents.total > 1 ? agentsSummary(task.agents) : statusLabel(task.status)}</span>
+      <TaskHeading task={{ status: shownStatus(task), title: task.title }} titleBasis="basis-36" title={<><span className="text-muted">{kindLabel(task.kind)}</span> {task.title}</>}>
+        <span className="text-[11px] text-muted">{task.agents && task.agents.total > 1 ? agentsSummary(task.agents) : statusLabel(shownStatus(task))}</span>
         <TaskActionButtons actions={actions} error={error} />
       </TaskHeading>
       {steering && task.can_steer && <SteerForm sessionId={sessionId} task={task} onClose={() => setSteering(false)} />}

@@ -14,7 +14,7 @@ import type { SidecarResult } from '@maudecode/talaria-web-contracts/sidecar'
 import { QUICK_COMMAND_CATEGORY, QUICK_COMMAND_OWNER_MESSAGE } from '../tools/commands.js'
 import { redactNestedMessageContainers, publicToolFrame, redactString } from '../redact.js'
 import { isDict, str } from '../util.js'
-import { taskView, taskTitle, isTerminal, startsBackgroundWork, type BackgroundTaskStore, type Receipt } from './background-tasks.js'
+import { CHILD_CANCELLED, CHILD_QUEUED, taskView, taskTitle, isTerminal, startsBackgroundWork, type BackgroundTaskStore, type Receipt } from './background-tasks.js'
 import type { BackgroundTask, BackgroundTaskResult, PathCompletions, SideLaunch } from '@maudecode/talaria-web-contracts'
 import { PendingPrompts } from './pending.js'
 import { OWNER_IMAGE_MIMES, ownerImages } from './owner-images.js'
@@ -298,7 +298,7 @@ function transcriptText(rows: Row[]): string {
 }
 
 /** TAL-1336: owner events after which the session's processes or subagents read differently. */
-const OWNER_WORK_EVENTS: ReadonlySet<string> = new Set(['subagent.start', 'subagent.complete', 'background.complete'])
+const OWNER_WORK_EVENTS: ReadonlySet<string> = new Set(['subagent.spawn_requested', 'subagent.start', 'subagent.complete', 'background.complete'])
 const MESSAGE_REFUSED = 'The owning Agent refused this message'
 export type OwnerWorkOutcome = NonNullable<GatewaySessionResult['work_outcome']>
 /** `transcript`: the owner serves this child's stored transcript (TAL-2072). */
@@ -1719,8 +1719,8 @@ export class GatewaySessions {
       let titles = new ReasoningTitleTracker()
       // TAL-2481: the run's activity groups, numbered as its settled scene numbers them, as on direct turns (TAL-2332).
       let groups = new LiveActivityGroups()
-      // The subagent rows already in a group, by row id.
-      let subagents = new Set<string>()
+      // The subagent rows already in a group, by row id, and whether each still waits for a slot (TAL-3370).
+      let subagents = new Map<string, boolean>()
       // TAL-1723: the Show reasoning preference, read once, again after `session.info`, and when the config file's
       // fingerprint changed (checked at most once per second), never once per streamed frame.
       // A failed read hides reasoning but keeps no fingerprint, so the next check reads again.
@@ -1755,7 +1755,7 @@ export class GatewaySessions {
         for (const call of calls) if (call.progress) await put('tool_progress', { id: call.tid, progress: null })
         calls.length = 0
       }
-      const resetProjection = async () => { await clearTools(); audioTags = new AudioTagStream(); liveRunning = false; reasoning = ''; reasoningChanged = false; usage = {}; completion = null; titles = new ReasoningTitleTracker(); groups = new LiveActivityGroups(); subagents = new Set() }
+      const resetProjection = async () => { await clearTools(); audioTags = new AudioTagStream(); liveRunning = false; reasoning = ''; reasoningChanged = false; usage = {}; completion = null; titles = new ReasoningTitleTracker(); groups = new LiveActivityGroups(); subagents = new Map() }
       const meter = async (data: Row, complete = false) => {
         usage = { ...usage, ...ownerUsage(data, complete) }
         if (['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'].every((key) => typeof usage[key] === 'number')) await put('metering', { session_id: target.sid, usage: { ...usage, estimated_cost: usage.estimated_cost ?? null }, tps: usage.tps ?? null, tps_available: usage.tps !== undefined, estimated: false })
@@ -1973,11 +1973,15 @@ export class GatewaySessions {
               const id = `owner-subagent-${str(data.subagent_id)}`
               // The child's first frame takes its group; later progress keeps it, and its completion settles it there.
               const first = !complete && !subagents.has(id)
-              subagents.add(id)
-              const grouped = complete ? groups.complete(id, 'subagent_progress', data.status !== 'completed') : first ? groups.start(id, 'subagent_progress') : {}
+              const waiting = complete ? subagents.get(id) === true : data.status === CHILD_QUEUED
+              subagents.set(id, waiting)
+              // A child stopped while it waited never ran, so nothing failed.
+              const stopped = complete && waiting && CHILD_CANCELLED.has(str(data.status))
+              const failed = data.status !== 'completed' && !stopped
+              const grouped = complete ? groups.complete(id, 'subagent_progress', failed) : first ? groups.start(id, 'subagent_progress') : {}
               await put(complete ? 'tool_complete' : 'tool', { id, name: 'subagent_progress',
                 args: { task: str(data.goal) }, preview: preview || null,
-                ...(complete ? { is_error: data.status !== 'completed', duration: data.duration_seconds } : {}), ...grouped })
+                ...(stopped ? { is_error: false, stopped } : complete ? { is_error: failed, duration: data.duration_seconds } : waiting ? { waiting } : {}), ...grouped })
             }
             else if (kind === 'session.usage') await meter(data)
             else if (kind === 'message.complete') {

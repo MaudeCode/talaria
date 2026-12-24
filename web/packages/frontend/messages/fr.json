@@ -97,6 +97,7 @@
 	"bg_status_failed": "Échec",
 	"bg_status_running": "En cours",
 	"bg_status_unknown": "Statut inconnu",
+	"bg_status_waiting": "En attente",
 	"bg_usage": "Utilisation : /background <message>",
 	"branch_failed": "Échec du fork : ",
 	"branch_forked": "Forké dans une nouvelle session",
