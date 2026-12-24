@@ -521,10 +521,10 @@ faulted_bundle=$(grep -m1 -- 'TalariaTests/LaunchFaultOnce|' "$state/runs" | cut
             clock=66000000
         fi
     }
-    kill() { [[ "$1" != -0 || "$polls" -lt 2 ]]; }
+    kill() { [[ "$1" != -0 || "$polls" -lt 6 ]]; }
     sleep() {
         polls=$((polls + 1))
-        clock=72000000
+        clock=$((clock + 1000000))
     }
     xctest_watch_run "$stream" 60 < "$stream"
     (( ! xctest_watchdog_failed )) || {
@@ -548,14 +548,127 @@ faulted_bundle=$(grep -m1 -- 'TalariaTests/LaunchFaultOnce|' "$state/runs" | cut
         "Test Case '-[TalariaTests.Gallery testInsights]' passed (9.247 seconds)." \
         "Test Case '-[TalariaTests.Gallery testMetrics]' started." > "$output_log"
     now_us() { printf '%s\n' "$clock"; }
-    kill() { [[ "$1" != -0 || "$polls" -lt 2 ]]; }
+    kill() { [[ "$1" != -0 || "$polls" -lt 72 ]]; }
     sleep() {
         polls=$((polls + 1))
-        clock=72000000
+        clock=$((clock + 1000000))
     }
     xctest_watch_run "$stream" 60 < "$stream"
     (( ! xctest_watchdog_failed )) || {
         echo "The hosted watchdog charged a test the console shows ended because the result stream lagged." >&2
+        exit 1
+    }
+)
+
+# A host VM freeze that stalls the watchdog's own 1 s sleep is not charged against the active test (TAL-3362), while
+# stall credit remains bounded so a permanently stuck host still interrupts the run.
+(
+    source "$repo/scripts/xctest-launch"
+    output_log="$state/host-stall.log"
+    stream="$state/host-stall.stream.json"
+    xcodebuild_pid=1234
+    xctest_watchdog_failed=0
+    clock=1000000
+    polls=0
+    printf '%s\n' '{"name":{"_value":"testStarted"},"structuredPayload":{"testIdentifier":{"identifier":{"_value":"AppScreenVisualReferenceTests/testProviderQuotaWindowsReferences()"}}}}' > "$stream"
+    : > "$output_log"
+    now_us() { printf '%s\n' "$clock"; }
+    kill() { [[ "$1" != -0 || "$polls" -lt 3 ]]; }
+    sleep() {
+        polls=$((polls + 1))
+        if (( polls == 1 )); then
+            clock=$((clock + 143000000))
+        else
+            clock=$((clock + 1000000))
+            printf '%s\n' '{"name":{"_value":"testFinished"},"structuredPayload":{"testIdentifier":{"identifier":{"_value":"AppScreenVisualReferenceTests/testProviderQuotaWindowsReferences()"}}}}' >> "$stream"
+        fi
+    }
+    xctest_watch_run "$stream" 60 < "$stream"
+    (( ! xctest_watchdog_failed )) || {
+        echo "The hosted watchdog charged a 143 s host stall to the active test." >&2
+        exit 1
+    }
+    grep -Fq "Host stalled for 142s during AppScreenVisualReferenceTests/testProviderQuotaWindowsReferences()" "$output_log" || {
+        echo "The hosted watchdog did not record the host stall credit." >&2
+        exit 1
+    }
+)
+
+(
+    source "$repo/scripts/xctest-launch"
+    output_log="$state/host-stall-cap.log"
+    stream="$state/host-stall-cap.stream.json"
+    xcodebuild_pid=1234
+    xctest_watchdog_failed=0
+    clock=1000000
+    polls=0
+    signals=()
+    printf '%s\n' '{"name":{"_value":"testStarted"},"structuredPayload":{"testIdentifier":{"identifier":{"_value":"Hung/testStaysStuck()"}}}}' > "$stream"
+    : > "$output_log"
+    now_us() { printf '%s\n' "$clock"; }
+    kill() {
+        if [[ "$1" == -0 ]]; then
+            (( polls < 10 ))
+            return
+        fi
+        signals+=("$1")
+    }
+    sleep() {
+        polls=$((polls + 1))
+        if (( polls <= 2 )); then
+            clock=$((clock + 200000000))
+        else
+            clock=$((clock + 20000000))
+        fi
+    }
+    xctest_watch_run "$stream" 60 < "$stream"
+    (( xctest_watchdog_failed )) || {
+        echo "The hosted watchdog failed to interrupt after exhausting its stall credit cap." >&2
+        exit 1
+    }
+    [[ "${signals[0]:-}" == -INT ]] || {
+        echo "Expected SIGINT once the stall credit cap was exhausted; got ${signals[*]:-none}." >&2
+        exit 1
+    }
+)
+
+(
+    source "$repo/scripts/xctest-launch"
+    output_log="$state/interrupt-stall.log"
+    stream="$state/interrupt-stall.stream.json"
+    xcodebuild_pid=1234
+    xctest_watchdog_failed=0
+    clock=1000000
+    polls=0
+    sent_int=0
+    sent_kill=0
+    printf '%s\n' '{"name":{"_value":"testStarted"},"structuredPayload":{"testIdentifier":{"identifier":{"_value":"Hung/testSlowFlush()"}}}}' > "$stream"
+    : > "$output_log"
+    now_us() { printf '%s\n' "$clock"; }
+    kill() {
+        if [[ "$1" == -0 ]]; then
+            (( polls < 77 ))
+            return
+        fi
+        if [[ "$1" == -INT ]]; then
+            sent_int=1
+            # Emulate a starved host where logging + SIGINT delivery took 10 s after `now` was sampled.
+            clock=$((clock + 10000000))
+        fi
+        if [[ "$1" == -KILL ]]; then sent_kill=1; fi
+    }
+    sleep() {
+        polls=$((polls + 1))
+        if (( sent_int && polls == 72 )); then
+            # A 20 s host stall right after SIGINT must not consume the 15 s flush window.
+            clock=$((clock + 20000000))
+        else
+            clock=$((clock + 1000000))
+        fi
+    }
+    xctest_watch_run "$stream" 60 < "$stream"
+    (( xctest_watchdog_failed && sent_int && ! sent_kill )) || {
+        echo "The hosted watchdog sent SIGKILL prematurely during a post-SIGINT host stall (failed=$xctest_watchdog_failed int=$sent_int kill=$sent_kill)." >&2
         exit 1
     }
 )
