@@ -226,7 +226,7 @@ names the shims promoting the candidate would retire. Guards that keep an
 unsupported Agent loading or failing closed are support policy, not shims.
 
 The Agent main canary (`.github/workflows/agent-main-canary.yml`) runs once a day
-when GitHub Scheduler dispatches it on `main`. It resolves the exact commit Agent
+when Pipeline dispatches it on `main`. It resolves the exact commit Agent
 `main` names, skips it when an earlier canary already checked that commit, and
 otherwise runs `--main SHA` on it. Its run summary lists the Agent commits since
 the last canary, newest first with their changed top-level paths, and on failure

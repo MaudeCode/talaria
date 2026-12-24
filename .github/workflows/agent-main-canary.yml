@@ -1,8 +1,8 @@
 # The Hermes Agent main canary (TAL-211). Once a day the exact commit Agent `main` names runs the compatibility checker
 # (`check-agent-compatibility.py --main SHA`) when no earlier canary checked it, and the run summary lists the Agent
 # commits since the last canary. A failure leaves the last passing commit in place and fails this run. The canary pins,
-# promotes and deploys nothing, and a pass is never release approval. The external GitHub Scheduler service
-# (MaudeCode/github-scheduler) owns the daily trigger; scripts/agent-main-canary.py documents the state it keeps.
+# promotes and deploys nothing, and a pass is never release approval. The external Pipeline service
+# (MaudeCode/pipeline) owns the daily trigger; scripts/agent-main-canary.py documents the state it keeps.
 
 name: Agent main canary
 

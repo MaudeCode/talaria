@@ -13,7 +13,7 @@ Release in one step: dispatch, then watch. No tag is pushed by hand.
 
 1. Pick the version (one for the whole release; it must come after every
    existing `vX.Y.Z` tag and exceed every component's published version).
-2. Dispatch it: the GitHub Scheduler's Releases page, or
+2. Dispatch it: Pipeline's Releases page, or
    `gh workflow run production-cutover.yml --repo MaudeCode/talaria --ref main -f tag=vX.Y.Z`
    (add `-f sha=<commit>` to refuse the run if `main` has moved past it).
 3. Watch the run titled `Release vX.Y.Z`. Report Relay readback, Web digest

@@ -80,7 +80,7 @@ dependency:
 
 A release runs no test suite and no compatibility gate (TAL-2828). CI owns
 verification: pull requests and main pushes run the fast checks their diff
-reaches, and a manual run of `ci.yml`, which GitHub Scheduler dispatches on main
+reaches, and a manual run of `ci.yml`, which Pipeline dispatches on main
 daily, runs every suite at full depth (every storage backend, every supported
 Agent release, every Playwright shard, both App targets). A release builds,
 signs and publishes the commit it was given and waits on nothing:
@@ -235,8 +235,8 @@ failed Web change publishes nothing until a run passes those checks (TAL-3161).
 shared contract changes also select), a release fragment with a `web` entry, or a What's New stamp input. Only
 `advance` is serialized.
 
-The Nightly channel sits between Experimental and Stable. `nightly.yml` has no GitHub cron: the external GitHub
-Scheduler service (`MaudeCode/github-scheduler`) dispatches it daily on `main`, and that service holds the schedule. A
+The Nightly channel sits between Experimental and Stable. `nightly.yml` has no GitHub cron: the external Pipeline
+service (`MaudeCode/pipeline`) dispatches it daily on `main`, and that service holds the schedule. A
 manual dispatch on `main` works the same way.
 
 For each run, `nightly.py select` picks the newest `main` commit whose push CI passed after the `nightly` git tag, and does
@@ -275,7 +275,7 @@ fail.
 
 Release by dispatching `production-cutover.yml` (titled **Release**) on `main`,
 following the shared tag-last contract in `MaudeCode/.github`'s `RELEASES.md`
-(TAL-2342). The GitHub Scheduler's Releases page dispatches it; from a terminal:
+(TAL-2342). Pipeline's Releases page dispatches it; from a terminal:
 
 ```sh
 gh workflow run production-cutover.yml --repo MaudeCode/talaria --ref main -f tag=v1.10.1

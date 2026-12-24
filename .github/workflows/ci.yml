@@ -1,6 +1,6 @@
 # Pull requests and main pushes run the fast checks of the suites their changed paths reach (TAL-2828); a main push's
 # diff starts at the last main run that completed, because a newer push cancels the run it supersedes (TAL-2461). A
-# manual run is the full run: every suite at full depth. GitHub Scheduler dispatches one on main daily, and
+# manual run is the full run: every suite at full depth. Pipeline dispatches one on main daily, and
 # `gh workflow run ci.yml --ref <branch>` is the one-command full run for a branch.
 #
 #                      pull request / main push            full run (workflow_dispatch)
@@ -123,7 +123,7 @@ jobs:
               python3 scripts/changed-components.py --agent-image-plan >> "$GITHUB_OUTPUT"
             fi
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            # A manual run is the full run. On main it is every suite at full depth; GitHub Scheduler dispatches one
+            # A manual run is the full run. On main it is every suite at full depth; Pipeline dispatches one
             # daily (TAL-2544, TAL-2828). On another branch it is the suites the branch's diff reaches, at full depth:
             # without a plan or an image base, each selected suite and every supported Agent image runs (TAL-3364).
             if [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then

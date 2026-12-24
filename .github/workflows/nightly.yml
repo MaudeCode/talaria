@@ -1,8 +1,8 @@
 # The Nightly channel (TAL-1569). Once a day the newest main commit with green CI becomes Nightly: Web's forward-only
 # `nightly` GHCR tag moves to the newest Experimental build on its history, and an App that changed since the last
 # Nightly uploads to TestFlight as the next patch after Stable. The `nightly` git tag records the last completed
-# source; a failed run leaves it, so the next run retries. The external GitHub Scheduler service
-# (MaudeCode/github-scheduler) owns the daily trigger. A manual run with `force` takes main's head before its CI passes,
+# source; a failed run leaves it, so the next run retries. The external Pipeline service
+# (MaudeCode/pipeline) owns the daily trigger. A manual run with `force` takes main's head before its CI passes,
 # for an urgent fix (TAL-2918); the scheduled run passes no input and waits for green CI.
 
 name: Nightly

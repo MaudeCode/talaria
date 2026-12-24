@@ -202,7 +202,7 @@ class ReportTests(unittest.TestCase):
                                                   others={2: (later[0], [job(30, name), job(31, "CI Gate")])}))
 
     def test_main_s_scheduled_full_run_is_a_main_run_that_tested_every_suite(self):
-        # GitHub Scheduler dispatches CI on main daily to run every suite (TAL-2544); T3 Factory repairs it like a push.
+        # Pipeline dispatches CI on main daily to run every suite (TAL-2544); Forge repairs it like a push.
         decision = self.report(run={"event": "workflow_dispatch"})
         self.assertEqual((decision["action"], decision.get("lane")), ("work", "main"), decision.get("reason"))
         self.assertIn("tested every suite", decision["message"])
@@ -696,7 +696,7 @@ class RepairPathTests(unittest.TestCase):
         self.assertEqual(handoff.failure_report(github, str(RUN)),
                          {"action": "stop", "reason": "no failed or timed-out job in any attempt"})
 
-        # Only this repository's GitHub API took part: no Factory API, job or ticket claim.
+        # Only this repository's GitHub API took part: no Forge API, job or ticket claim.
         self.assertEqual({path for path in github.paths if not path.startswith((f"repos/{REPO}/", "log "))}, {"user"})
 
 
