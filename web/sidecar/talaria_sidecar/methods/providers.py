@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextvars
 import importlib
+import inspect
 import json
 import logging
 import threading
@@ -39,20 +40,49 @@ def auth_status(provider_id: str | None) -> dict:
     return plain(status) if isinstance(status, dict) else {"logged_in": bool(status)}
 
 
-def _discoverable_plugin_dirs(roots: dict[Path, str]) -> set[Path]:
-    """Every provider plugin directory the Agent's per-home discovery may import, beside the enabled *roots*.
+def _user_module_name(label: str, home_key: str) -> str:
+    """The Agent's module name for the provider package it discovers under *label*: its directory name, or
+    ``<plugin>/<dir>`` for a package shipped inside a plugin."""
+    import providers
+
+    # Agent v1.0.8 and older take the plugin's directory and read only its name.  # agent-shim: provider-module-label
+    takes_label = "label" in inspect.signature(providers._user_module_name).parameters
+    return providers._user_module_name(label if takes_label else Path(label), home_key)
+
+
+def _companion_plugin_dirs() -> dict[Path, str]:
+    """``{directory: label}`` for the provider packages that enabled plugins of another kind ship inside themselves
+    (``provides_model_providers``), leaving out the ones the profile disables on their own."""
+    import providers
+
+    packages = getattr(providers, "_companion_packages", None)  # Agent v1.0.8 and older load none.  # agent-shim: provider-module-label
+    installed = providers._installed_plugins_dir()
+    if packages is None or installed is None:
+        return {}
+    # The Agent records the plugin lists it read on the layer it is given, to rescan once they change: a throwaway
+    # layer keeps this read off the live one.
+    return {package.resolve(): f"{child.name}/{package.name}"
+            for child in installed.iterdir()
+            if child.is_dir() and not child.name.startswith(("_", ".")) and child.name != "model-providers"
+            and not providers._declares_model_provider_kind(child)
+            for package in packages(SimpleNamespace(), child) if not providers._plugin_disabled(package)}
+
+
+def _discoverable_plugin_dirs(roots: dict[Path, str]) -> dict[Path, str]:
+    """``{directory: label}`` for every provider plugin the Agent's per-home discovery may import, the enabled *roots*
+    among them. A label is the directory's name as installed, which names the plugin's module.
 
     Discovery also loads disabled and manifest-less category plugins, so name and module collisions check them all.
     """
     import providers
 
-    directories = set(roots)
+    directories = {root: root.name for root in roots}
     for parent, flat in ((providers._user_plugins_dir(), False), (providers._installed_plugins_dir(), True)):
         if parent is not None:
-            directories.update(child.resolve() for child in parent.iterdir()
+            directories.update((child.resolve(), child.name) for child in parent.iterdir()
                                if child.is_dir() and not child.name.startswith(("_", "."))
                                and (not flat or (child.name != "model-providers" and providers._declares_model_provider_kind(child))))
-    return directories
+    return directories | _companion_plugin_dirs()
 
 
 def _hosted_plugin_profiles(roots: dict[Path, str]) -> dict[Path, list] | None:
@@ -68,11 +98,11 @@ def _hosted_plugin_profiles(roots: dict[Path, str]) -> dict[Path, list] | None:
     registered = {p.name: p for p in providers.list_providers() if providers.provider_source(p.name) == "user"}
     home_key = hermes_home_key(get_hermes_home())
     owners: dict[str, set[Path]] = {}
-    for root in _discoverable_plugin_dirs(roots):
+    for root, label in _discoverable_plugin_dirs(roots).items():
         try:
             # Reuse the Agent's cached extraction; provider ids need not match manifest or directory names.
             # Hosted proxies; a profile that cannot cross the host boundary is refused and owns nothing.
-            hosted, _refused = load_hosted_profiles(root, providers._user_module_name(root, home_key))
+            hosted, _refused = load_hosted_profiles(root, _user_module_name(label, home_key))
             for name in (profile.name for profile in hosted):
                 owners.setdefault(name, set()).add(root)
         except Exception:  # noqa: BLE001 - failed extraction keeps the manifest's not_loaded row
@@ -102,11 +132,12 @@ def _native_plugin_profiles(roots: dict[Path, str]) -> dict[Path, list]:
     home_key = hermes_home_key(get_hermes_home())
     with providers._HOME_LAYERS_LOCK:  # a plugin reload publishes owner, trees and registry together under it
         owner, trees, registry = dict(layer.owner), dict(layer.trees), dict(layer.registry)
-    # The Agent names a plugin's module after its directory alone: two discoverable directories sharing a name share
+    # The Agent names a plugin's module after its label alone: two discoverable directories sharing a label share
     # one owner, so neither owns it, even when only one of them is an enabled manifest.
-    names = [providers._user_module_name(directory, home_key) for directory in _discoverable_plugin_dirs(roots)]
+    modules = {directory: _user_module_name(label, home_key) for directory, label in _discoverable_plugin_dirs(roots).items()}
+    names = list(modules.values())
     shared = {base for base in names if names.count(base) > 1}
-    bases = {root: providers._user_module_name(root, home_key) for root in roots}
+    bases = {root: modules[root] for root in roots}
     return {
         root: [registry[name] for name, owned_by in owner.items() if owned_by == base and base in trees and base not in shared and name in registry]
         for root, base in bases.items()
@@ -114,7 +145,8 @@ def _native_plugin_profiles(roots: dict[Path, str]) -> dict[Path, list]:
 
 
 def installed_plugin_profiles() -> list[tuple[str, Any]]:
-    """``(manifest name, profile | None)`` for each enabled model-provider plugin installed in the scoped home.
+    """``(manifest name, profile | None)`` for each enabled model-provider plugin installed in the scoped home, the ones
+    shipped inside another plugin included.
 
     Bundled providers are built-ins, not plugins. Hosted profiles come from the Agent's scoped user registry and
     directory metadata; in-process profiles from the Agent's per-home registration ownership.
@@ -131,6 +163,9 @@ def installed_plugin_profiles() -> list[tuple[str, Any]]:
         for m in collect_directory_manifests()
         if m.kind == "model-provider" and m.source == "user" and m.path and gate_manifest(m, disabled, enabled).enabled
     }
+    import providers
+
+    roots.update((package, providers._manifest_field(package, "name") or package.name) for package in _companion_plugin_dirs())
     if not roots:
         return []
 
