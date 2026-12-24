@@ -2,7 +2,7 @@
 
 A repair session repairs one red `main` run of CI (a push, or the daily full
 run Pipeline dispatches) or release run, given its run ID, and ends (TAL-2397, TAL-2460). Forge decides when a session starts and
-removes it when it ends (T3F-136); nothing in this repository starts one. A pull
+removes it when it ends (FORGE-136); nothing in this repository starts one. A pull
 request's failures belong to the agent that opened it.
 
 Run every command below from `main`'s copy of the script, never a branch's:
@@ -149,7 +149,7 @@ its title as `[<key>]`. A person closes it once it is fixed or no longer
 applies; until then the same search tells the next session the failure is
 known. Name the ticket in your closing report and list its ID in the Forge
 report's `createdTaskIds`: Forge refuses a repair report that
-leaves a job without one (T3F-140).
+leaves a job without one (FORGE-140).
 
 ## 4. One more round, at most
 
