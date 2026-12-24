@@ -1018,6 +1018,13 @@ describe('redactSessionData', () => {
     expect(redactSessionData({ messages: [row] }, true).messages).toEqual([{ ...row, _display: row.display_kind === 'hidden' ? 'hidden' : 'row' }])
   })
 
+  it('keeps a live voice call\'s spoken transcript off the public message (TAL-3326)', () => {
+    const row = { role: 'user', content: 'Check the build' }
+    const metadata = (display_metadata: Record<string, unknown>): unknown => redactSessionData({ messages: [{ ...row, display_metadata }] }, false).messages
+    expect(metadata({ presentation: 'user', voice_live_transcript: 'User: spoken aloud' })).toEqual([{ ...row, display_metadata: { presentation: 'user' }, _display: 'row' }])
+    expect(metadata({ voice_live_transcript: 'User: spoken aloud' })).toEqual([{ ...row, _display: 'row' }])
+  })
+
   it('marks a user message longer than 20 lines or 2,000 characters collapsible (TAL-452)', () => {
     const lines = (n: number): string => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n')
     const collapsible = (message: Record<string, unknown>): unknown => ((redactSessionData({ messages: [message] }, true).messages as Record<string, unknown>[])[0]!)._collapsible

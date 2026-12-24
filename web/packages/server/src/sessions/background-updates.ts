@@ -33,7 +33,17 @@ export const isAutomaticSource = (source: unknown): boolean => typeof source ===
 export const BACKGROUND_TURN_PROMPT = 'This turn was started by a background result, not by the user. If it needs nothing from the user, reply exactly [SILENT]. Otherwise tell the user what matters.'
 const DELEGATION_DONE = new Set(['completed', 'success'])
 /** The Agent's own state.db tags for notifications it wrote into the transcript itself. */
-const AGENT_UPDATE_KINDS: Record<string, BackgroundUpdateKind> = { async_delegation_complete: 'delegation', internal_notification: 'other' }
+const AGENT_UPDATE_KINDS: Record<string, BackgroundUpdateKind> = { async_delegation_complete: 'delegation', process_complete: 'process', internal_notification: 'other' }
+
+/**
+ * The update kind of a row the Agent wrote, or null for a message. TAL-3326: from v1.1.0 the row's producer declares
+ * its `presentation` (`user` for a person's words, `notice` for a delivered result); an older row shows by its kind.
+ */
+function agentUpdateKind(m: Dict): BackgroundUpdateKind | null {
+  const presentation = isDict(m.display_metadata) ? m.display_metadata.presentation : undefined
+  if (presentation === 'user' || m.display_kind === 'hidden') return null
+  return AGENT_UPDATE_KINDS[str(m.display_kind)] ?? (presentation === 'notice' ? 'other' : null)
+}
 
 /** The notification's first line without its `[ … ]` wrapper, like the `bg_task_complete` summary. */
 export function backgroundUpdateSummary(text: string): string {
@@ -154,7 +164,7 @@ export function withBackgroundDisplayKinds<T>(messages: T[], session: Session): 
   return messages.map((m) => {
     if (!isDict(m) || m.role !== 'user') return m
     const meta = isDict(m.display_metadata) ? m.display_metadata : {}
-    const key = isAutomaticSource(m._source) ? str(m._turn_id) : AGENT_UPDATE_KINDS[str(m.display_kind)] ? `delegation:${str(meta.delegation_id)}` : ''
+    const key = isAutomaticSource(m._source) ? str(m._turn_id) : agentUpdateKind(m) ? `delegation:${str(meta.delegation_id)}` : ''
     const update = recorded[key]
     return isDict(update) ? { ...m, _background_update: update, ...(update.display_kind === 'hidden' ? { display_kind: 'hidden' } : {}) } : m
   })
@@ -191,14 +201,14 @@ function recordedUpdate(recorded: Dict, turnId: unknown): BackgroundUpdate | nul
 }
 
 function agentUpdate(m: Dict, recorded: Dict): BackgroundUpdate | null {
-  const kind = AGENT_UPDATE_KINDS[str(m.display_kind)]
+  const kind = agentUpdateKind(m)
   if (!kind) return null
   const meta = isDict(m.display_metadata) ? m.display_metadata : {}
   const authoritative = recordedUpdate(recorded, `delegation:${str(meta.delegation_id)}`) ?? recordedUpdate({ row: m._background_update }, 'row')
   if (authoritative) return authoritative
   const update = summaryUpdate(kind, Number(meta.failed_count) > 0, backgroundUpdateSummary(messageText(m.content)))
-  // Agent completed_count also counts recovered unknown outcomes. Only an event proves success.
-  if (kind === 'delegation' && !update.attention) update.lines = update.lines.map((line) => ({ ...line, status: 'notice' }))
+  // Agent completed_count also counts recovered unknown outcomes, and a finished process may have failed. Only an event proves success.
+  if (kind !== 'other' && !update.attention) update.lines = update.lines.map((line) => ({ ...line, status: 'notice' }))
   return update
 }
 
