@@ -181,7 +181,7 @@ enum VisualReference {
     }
 
     /// Picks `<name>@ios<major>.<minor>.png` with the highest version at or below `runtimeVersion`
-    /// when a system framework (such as Swift Charts on iOS 27.3) shifts subpixel rendering across OS
+    /// when a system framework (such as Swift Charts on iOS 27.2) shifts subpixel rendering across OS
     /// runtimes, falling back to `<name>.png`.
     static func resolveReferenceFilename(
         named name: String,

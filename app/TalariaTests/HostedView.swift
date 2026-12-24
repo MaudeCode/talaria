@@ -837,16 +837,17 @@ extension HostedWindowTests {
     /// A closed Duo's hinge must not reach a hosted screen, whose first update would re-admit its layout mid-test.
     func testAHostedWindowReportsNoHinge() async throws {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires the hinge SDK") }
-        var hinges: [DeviceHinge] = []
-        let window = try hostWindow(Color.clear.onHingeChange { _, context in
-            if let hinge = context.hinge { hinges.append(hinge) }
-        }, size: HostedSize.duoInnerLandscape)
-        // The system delivers a hinge after the first layout, so prove the reader cannot take one: its interaction
-        // carries the ignoring handler.
+        var hinges: [UIHinge] = []
+        let window = try hostWindow(Color.clear, size: HostedSize.duoInnerLandscape)
+        // The App's own kind of reader (`AppSidebarContainer`): SwiftUI's `onHingeChange` adds no `UIHingeInteraction` on
+        // iOS 27.2 (TAL-3369). The system delivers a hinge after the first layout, so prove the reader cannot take one:
+        // its interaction carries the ignoring handler.
+        let reader = UIHingeInteraction { _, update in
+            if let hinge = update.hinge { hinges.append(hinge) }
+        }
+        try XCTUnwrap(window.rootViewController?.view).addInteraction(reader)
         commitDisplay(of: window)
-        let readers = window.views(ofType: UIView.self).flatMap(\.interactions).filter { $0 is UIHingeInteraction }
-        XCTAssertFalse(readers.isEmpty, "The view added no hinge interaction")
-        XCTAssertTrue(readers.allSatisfy { HostedScene.silencedHingeInteractions.contains($0) }, "A hosted window's hinge reader takes updates")
+        XCTAssertTrue(HostedScene.silencedHingeInteractions.contains(reader), "A hosted window's hinge reader takes updates")
         XCTAssertEqual(hinges, [], "A hosted window read the device's hinge")
     }
 }
