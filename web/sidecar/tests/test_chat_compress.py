@@ -16,7 +16,7 @@ import types
 
 import pytest
 
-from conftest import AGENT_DIR, fake_module, requires_agent
+from conftest import AGENT_DIR, fake_module, requires_agent, stub_live_turn_keys
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import chat
 
@@ -96,7 +96,6 @@ def agent_env(monkeypatch):
 def stand_in_env(monkeypatch):
     """Talaria's side only: a stand-in core with ``CompressResult``'s shape."""
     manual = fake_module(monkeypatch, "agent.conversation_compression_manual", CompressRequest=StandInRequest, CompressResult=StandInResult)
-    fake_module(monkeypatch, "session_rules.results", without_live_turn_keys=lambda rows: rows)
     return _compression_env(monkeypatch, manual, lambda *args, **kwargs: None)
 
 
@@ -118,6 +117,7 @@ def _compression_env(monkeypatch, manual, bind):
         return committed
 
     manual.compress_now = compress_now
+    stub_live_turn_keys(monkeypatch)
     fake_module(monkeypatch, "agent.manual_compression_feedback", describe_compression_lock_skip=lambda holder: f"⏳ Compression already in progress for this session (holder: {holder}). Please wait for it to finish.")
     fake_module(monkeypatch, "agent.conversation_compression", finalize_context_engine_compression_notification=finalize)
     ThrowawayAgent.instances.clear()

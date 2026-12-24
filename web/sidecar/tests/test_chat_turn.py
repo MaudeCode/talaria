@@ -11,7 +11,7 @@ import types
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent, stub_live_turn_keys
 from talaria_sidecar.methods import chat, commands
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.runtime import agent_mcp_name
@@ -84,8 +84,7 @@ def _agent_surface(monkeypatch):
     with no vault, secret prompt or review in play."""
     fake_module(monkeypatch, "tools.todo_tool", is_todo_tool_name=lambda name: name in ("todo_list", "todo"))
     fake_module(monkeypatch, "tools.skills_tool", bind_turn_secret_capture=contextlib.contextmanager(lambda callback: (yield)))
-    fake_module(monkeypatch, "session_rules.results", without_live_turn_keys=lambda rows: [
-        {key: value for key, value in row.items() if key not in ("_turn_token", "_merged_turn_spans")} for row in rows])
+    stub_live_turn_keys(monkeypatch)
     fake_module(monkeypatch, "tools.toolsets", UNLISTED_TOOLSETS=frozenset({"context_engine", "discord", "discord_admin"}))
     fake_module(monkeypatch, "agent.vault_backends.unlock",
                 set_current_session_id=lambda sid: None, release_session=lambda sid: None, set_unlock_prompt_callback=lambda cb: None,
