@@ -2501,6 +2501,13 @@ function withoutWithheldText(message: unknown): unknown {
   return { ...Object.fromEntries(Object.entries(display).filter(([key]) => !REASONING_FIELDS.has(key))), content: Array.isArray(message.content) ? message.content.filter(isToolUse) : '' }
 }
 
+/** TAL-3326: a display copy without the live voice call's spoken transcript, which the Agent keeps on the row for its model only. */
+function withoutVoiceTranscript(message: unknown): unknown {
+  if (!isDict(message) || !isDict(message.display_metadata) || !('voice_live_transcript' in message.display_metadata)) return message
+  const { display_metadata: { voice_live_transcript: _spoken, ...metadata }, ...display } = message as Record<string, unknown> & { display_metadata: Record<string, unknown> }
+  return Object.keys(metadata).length ? { ...display, display_metadata: metadata } : display
+}
+
 /**
  * TAL-2651: an assistant reply's own text (a string, or its `text` parts) with phone numbers kept for a profile that opts
  * in; every other part, a tool call's input included, is redacted as usual.
@@ -2517,7 +2524,7 @@ function redactReplyContent(content: unknown, enabled: boolean): unknown {
 function publicMessageProjection(message: unknown, enabled: boolean, activeTurnToken: string | null, workspace: string | null, sessionId: string | null, keepChatPhones = false): unknown {
   const isActive = Boolean(message && typeof message === 'object' && (message as Record<string, unknown>).role === 'user' && activeTurnToken !== null && (message as Record<string, unknown>)._active_turn_token === activeTurnToken)
   // Exports and nested public documents bypass scene hydration; project their user content at this boundary too.
-  const scrubbed = withoutWithheldText(normalizeUserDisplay((scrubInternalReplayFields([message], { messageRecords: true }) as unknown[])[0]))
+  const scrubbed = withoutVoiceTranscript(withoutWithheldText(normalizeUserDisplay((scrubInternalReplayFields([message], { messageRecords: true }) as unknown[])[0])))
   if (!scrubbed || typeof scrubbed !== 'object' || Array.isArray(scrubbed)) return redactValue(scrubbed, enabled)
   const item: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(scrubbed as Record<string, unknown>)) {

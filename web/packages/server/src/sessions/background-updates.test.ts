@@ -63,3 +63,31 @@ describe('parent review projection (TAL-1022)', () => {
     expect(withBackgroundUpdates(s.messages, s)[2]!._background_update).toMatchObject({ review_state: 'unknown' })
   })
 })
+
+describe('Agent row presentation (TAL-3326)', () => {
+  const session = new Session({ session_id: 'presentation-fixture', messages: [] }, { workspace: '/tmp', model: null })
+  const project = (row: Record<string, unknown>) => withBackgroundUpdates([{ role: 'user', content: 'Deploy finished', _turn_id: 'agent', ...row }, { role: 'assistant', content: 'Noted.', _turn_id: 'agent' }], session) as Record<string, unknown>[]
+
+  it('keeps words a person wrote as their message, with an ordinary reply', () => {
+    const rows = project({ display_kind: 'internal_notification', display_metadata: { presentation: 'user' } })
+    expect(rows[0]).not.toHaveProperty('_background_update')
+    expect(rows[1]).not.toHaveProperty('_background_reply')
+  })
+
+  it.each<[string, string, string, Record<string, unknown>]>([
+    ['a declared notice', 'other', 'completed', { display_kind: 'internal_notification', display_metadata: { presentation: 'notice' } }],
+    ['an untyped declared notice', 'other', 'completed', { display_metadata: { presentation: 'notice' } }],
+    ['a finished process, whose exit is unknown,', 'process', 'notice', { display_kind: 'process_complete', display_metadata: { display_text: 'Finished' } }],
+    ['an older Agent row that declares nothing', 'other', 'completed', { display_kind: 'internal_notification' }],
+    // The Agent declares every untyped prompt `user`, a wakeup Web sent included.
+    ['a wakeup Web sent', 'other', 'completed', { _source: 'process_wakeup', display_metadata: { presentation: 'user' } }],
+  ])('shows %s as a background update', (_, kind, status, row) => {
+    const rows = project(row)
+    expect(rows[0]!._background_update).toMatchObject({ kind, attention: false, summary: 'Deploy finished', lines: [{ status }] })
+    expect(rows[1]).toMatchObject({ _background_reply: true })
+  })
+
+  it('never turns a hidden row into an update', () => {
+    expect(project({ display_kind: 'hidden', display_metadata: { presentation: 'notice' } })[0]).not.toHaveProperty('_background_update')
+  })
+})

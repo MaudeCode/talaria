@@ -16,6 +16,11 @@ Turn and compression history preserve tool-result `data_use` requirements, inclu
 the durable copy in `display_metadata`. Other display metadata stays out of both
 histories. The Agent uses these requirements for provider routing and strips them
 from model request messages.
+
+From Agent v1.1.0 a row's producer declares `display_metadata.presentation`: `user`
+shows as a message, `notice` as a background update. A row without it shows by its
+`display_kind`. Public message projections omit `display_metadata.voice_live_transcript`,
+the spoken words of a live voice call.
 An older Agent without connector privacy routing cannot continue, compress or refine a
 history carrying those requirements. The sidecar refuses it before provider
 resolution or Agent construction and asks the operator to update the Agent.

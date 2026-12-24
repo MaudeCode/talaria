@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Messages sent to a chat through the API, a plugin or another bot show as messages instead of background updates, and spoken voice transcripts stay out of saved history and exports.",
+      "highlight": false,
+      "components": ["web", "app"],
+      "announce": false
+    }
+  ]
+}
