@@ -1847,7 +1847,10 @@ export const SkillsSchema = z.looseObject({ skills: z.array(SkillSchema), total:
  * `linked_files` groups the skill directory's files by folder (`references`, `templates`, ...); open one with `?file=`.
  * A linked file that is not UTF-8 text carries `binary: true` and its `size` instead of `content`.
  */
-export const SkillContentSchema = z.looseObject({ editable: z.boolean().optional(), name: z.string().optional(), content: z.string().optional(), path: z.string().optional(), linked_files: z.record(z.string(), z.array(z.string())).optional(), binary: z.literal(true).optional(), size: z.number().optional(), success: z.boolean().optional(), message: z.string().optional(), ok: z.boolean().optional() })
+export const SkillContentSchema = z.looseObject({ editable: z.boolean().optional(),
+  revoked_notice: z.string().optional().describe('TAL-3323: the Agent revoked this skill; its text is shown as sent and no content comes with it.'),
+  deletable: z.boolean().optional().describe('Whether a revoked skill can be deleted here. Absent on any other skill, which can be deleted when it is `editable`.'),
+  name: z.string().optional(), content: z.string().optional(), path: z.string().optional(), linked_files: z.record(z.string(), z.array(z.string())).optional(), binary: z.literal(true).optional(), size: z.number().optional(), success: z.boolean().optional(), message: z.string().optional(), ok: z.boolean().optional() })
 /**
  * TAL-1649: one skill a direct conversation loaded, from the server's own count of successful skill loads (an Agent
  * `skill_view`, or an explicit load or bundle naming the session). `detail_available` says the active library still

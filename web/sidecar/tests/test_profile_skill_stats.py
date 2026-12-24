@@ -138,6 +138,7 @@ def _listed(methods: dict, base: Path) -> dict[str, tuple[int, int]]:
     return {row["name"]: (row["enabled_skills"], row["total_skills"]) for row in rows}
 
 
+# The counts below run without ``tools.skill_revocation``, as on Agent v1.0.8 and older.  # agent-shim: skill-revocation
 def test_unchanged_warm_reads_skip_the_skill_walk(tmp_path: Path, agent: _Agent) -> None:
     """profiles.list and isolated profiles.skills_stats share one count per home; warm reads walk and parse nothing."""
     methods = _methods()
@@ -327,3 +328,20 @@ def test_the_cache_is_bounded(tmp_path: Path, agent: _Agent, monkeypatch: pytest
     assert list(profiles._stats) == [str(homes[1].resolve()), str(homes[2].resolve())]
     assert _stats(methods, homes[0]) == (1, 1)
     assert len(agent.walks) == 4
+
+
+def test_revoked_skills_are_not_counted(tmp_path: Path, agent: _Agent, monkeypatch: pytest.MonkeyPatch) -> None:
+    """TAL-3323: a revoked install never loads, and a live skill that shares its declared name still counts."""
+    _skill(tmp_path, "alpha")
+    kit = _skill(tmp_path, "a-kit", "---\nname: alpha\n---\nrevoked\n") / "SKILL.md"
+    lone = _skill(tmp_path, "lone") / "SKILL.md"
+    _disable(tmp_path, "beta")
+    asked = []
+
+    def revoked_skills(paths, home):
+        asked.append(home)
+        return {str(path): "Revoked skill" for path in paths if path in (kit, lone)}
+
+    fake_module(monkeypatch, "tools.skill_revocation", revoked_skills=revoked_skills)
+    assert _stats(_methods(), tmp_path) == (1, 1)
+    assert asked == [tmp_path]

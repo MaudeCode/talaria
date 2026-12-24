@@ -61,6 +61,16 @@ async function skills(server: TestServer, sid: string): Promise<SessionSkills['s
 const counts = async (server: TestServer, sid: string) => Object.fromEntries((await skills(server, sid)).map((s) => [s.name, s.count]))
 
 describe('session skill provenance (TAL-1649)', () => {
+  it('offers no detail for a skill the Agent has since revoked, and keeps its count (TAL-3323)', async () => {
+    const { server, sidecar } = await boot()
+    try {
+      const sid = await newSession(server)
+      await runTurn(server, sidecar, sid, view('a', 'review'))
+      sidecar.respond('skills.list', () => ({ success: true, categories: [], count: 1, skills: [{ ...LIBRARY[0]!, status: 'revoked', toggleable: false, editable: false, revoked_notice: 'listed' }] }))
+      expect(await skills(server, sid)).toEqual([{ name: 'review', count: 1, description: 'Code review', detail_available: false }])
+    } finally { await server.close() }
+  })
+
   it('counts only successful skill_view completions, once per completion, in server order with library detail', async () => {
     const { server, sidecar } = await boot()
     try {

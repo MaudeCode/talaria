@@ -8,6 +8,7 @@ the Agent loads, and writes the Agent's own lock record.
 from __future__ import annotations
 
 import json
+from itertools import chain, count
 from pathlib import Path
 
 from ..errors import InvalidParams
@@ -33,6 +34,11 @@ def _within(base: Path, candidate: Path) -> bool:
         return False
 
 
+def _is_own_skill(skills_dir: Path, skill_md: Path | None) -> bool:
+    """The server saves and deletes only a ``SKILL.md`` under the profile's own skills folder."""
+    return skill_md is not None and skill_md.name == "SKILL.md" and _within(skills_dir, skill_md)
+
+
 def _locked_dirs() -> set[str] | None:
     """Locked directory names in the Agent's lock record (``tools.skill_usage``); None while that record is unreadable."""
     from tools import skill_usage
@@ -53,7 +59,10 @@ def set_skill_lock(name: str, locked: bool) -> dict:
     """Write the lock under the skill's directory name, the key the Agent's write guards resolve."""
     from tools import skill_usage
 
-    skill_dir, skill_md = find_skill(name)
+    try:
+        skill_dir, skill_md = find_skill(name)
+    except SkillRevoked:
+        return {"status": "revoked"}
     if skill_md is None or skill_md.name != "SKILL.md":
         return {"status": "not_found"}
     # The Agent's write starts from the same lenient read, so it would replace a corrupt record.
@@ -105,19 +114,70 @@ def _gateway_view(name: str, file_path: str | None) -> dict | None:
             "skill_dir": None, "linked_files": result.get("linked_files") or {}, "editable": False}
 
 
+class SkillRevoked(Exception):
+    """The Agent (v1.1.0+) refuses to load this skill; the message is its notice. ``skill_dir`` and ``skill_md`` are None
+    when more than one revoked copy answers to the name."""
+
+    def __init__(self, notice: str, skill_dir: Path | None, skill_md: Path | None):
+        super().__init__(notice)
+        self.skill_dir, self.skill_md = skill_dir, skill_md
+
+
+def _is_revoked(entry: dict) -> bool:
+    return entry["status"] == "revoked"
+
+
+def _aliases(entry: dict) -> set[str]:
+    """Every name the Agent's lookup finds this skill by."""
+    return {entry["name"], entry["path"].parent.name, entry["relative_path"]}
+
+
+def _revoked_by_name(catalog: list[dict]) -> dict[str, dict]:
+    """Revoked installs by the name Talaria lists and deletes each under. The Agent gives one its declared name even when
+    a live skill answers to it; such a copy goes by its path, so deleting it never reaches the live skill."""
+    if not any(map(_is_revoked, catalog)):
+        return {}
+    taken = {alias for entry in catalog if not _is_revoked(entry) for alias in _aliases(entry)}
+    named: dict[str, dict] = {}
+    for entry in filter(_is_revoked, catalog):
+        path = entry["relative_path"]
+        names = chain((entry["name"], path), (f"{path} (revoked {n})" for n in count(1)))
+        named[next(name for name in names if name not in taken and name not in named)] = entry
+    return named
+
+
+def _full_catalog() -> list[dict]:
+    """The catalog with disabled skills and those hidden on this platform."""
+    from tools.skills_tool import _skill_catalog
+
+    return _skill_catalog(skip_disabled=True, include_hidden=True)
+
+
+def _revoked_rows(catalog: list[dict]) -> list[dict]:
+    """The listed revoked installs. Like a managed guide's, a row carries no ``disabled``: it has no switch to show."""
+    shown = {entry["path"] for entry in catalog if _is_revoked(entry)}
+    if not shown:
+        return []
+    return [{"name": name, "load_name": name, "declared_name": entry["name"], "status": "revoked", "tier": entry["tier"],
+             "description": entry.get("description") or "", "category": entry.get("category"), "locked": None,
+             "source": "local", "toggleable": False, "editable": False, "revoked_notice": entry["revoked"]}
+            for name, entry in _revoked_by_name(_full_catalog()).items() if entry["path"] in shown]
+
+
 def list_skills(profile_home: Path, category: str | None = None) -> dict:
     from agent.skill_utils import get_disabled_skill_names, is_disabled_entry
     from tools.skills_tool import _skill_catalog
 
     disabled = get_disabled_skill_names("webui")
     locked = _locked_dirs()
+    catalog = _skill_catalog(skip_disabled=True)
     # Keep disabled rows manageable, but never advertise shadowed or unloadable copies.
     out = [{"name": entry["load_name"], "load_name": entry["load_name"],
             "declared_name": entry["name"], "status": entry["status"], "tier": entry["tier"],
             "description": entry.get("description") or "", "category": entry.get("category"),
             "disabled": is_disabled_entry(entry, disabled), "locked": _row_locked(locked, entry["path"]),
             "source": "local", "toggleable": True}
-           for entry in _skill_catalog(skip_disabled=True) if entry["load_name"]]
+           for entry in catalog if entry["load_name"] and not _is_revoked(entry)] + _revoked_rows(catalog)
     # The Agent's skills_list: a managed guide replaces a local row of the same name.
     if managed := _gateway_rows():
         names = {row["name"] for row in managed}
@@ -129,7 +189,8 @@ def list_skills(profile_home: Path, category: str | None = None) -> dict:
 
 
 def find_skill(name: str) -> tuple[Path | None, Path | None]:
-    """The Agent's own lookup (``tools.skills_tool``): ``pack:name`` also tries ``pack/name``; ambiguity and unsafe names refuse."""
+    """The Agent's own lookup (``tools.skills_tool``): ``pack:name`` also tries ``pack/name``; ambiguity and unsafe names refuse.
+    A revoked skill raises ``SkillRevoked``, so only a caller that handles it can reach the files."""
     locate_skill = _skill_helper("locate_skill")
     skill_lookup_path_error = _skill_helper("skill_lookup_path_error")
     skill_search_dirs = _skill_helper("skill_search_dirs")
@@ -144,8 +205,37 @@ def find_skill(name: str) -> tuple[Path | None, Path | None]:
         result = json.loads(error)
         if result.get("matches"):
             raise InvalidParams(result["error"])
+        catalog = _full_catalog()
+        entry = _revoked_by_name(catalog).get(name)
+        if entry is None and result.get("revoked"):
+            # Another alias, or a hand copy the Agent refuses by its file hash, which its listing does not check.
+            matches = [e for e in catalog if not _aliases(e).isdisjoint({name, local_name})]
+            entry = matches[0] if len(matches) == 1 else None
+        if entry is not None or result.get("revoked"):
+            skill_md = entry["path"] if entry else None
+            raise SkillRevoked((entry or {}).get("revoked") or result["error"], skill_md and skill_md.parent, skill_md)
         return None, None
     return skill_dir, skill_md
+
+
+def resolve_skill(name: str) -> dict:
+    """``skills.find``: where the skill's files are and which catalog entry they are."""
+    try:
+        skill_dir, skill_md = find_skill(name)
+        revoked = {}
+    except SkillRevoked as exc:
+        skill_dir, skill_md, revoked = exc.skill_dir, exc.skill_md, {"revoked": True}
+    identity = {}
+    if skill_md and not revoked:
+        catalog = _full_catalog()
+        entry = next((e for e in catalog if e["path"] == skill_md), None)
+        if entry is not None:
+            if not entry["load_name"]:
+                raise InvalidParams("Skill has no unambiguous catalog identity")
+            identity = {"load_name": entry["load_name"], "declared_name": entry["name"],
+                        "sibling_load_names": [e["load_name"] for e in catalog if e["name"] == entry["name"] and e["load_name"] and not _is_revoked(e)]}
+    return {"found": bool(revoked) or skill_md is not None, "skill_dir": str(skill_dir) if skill_dir else None,
+            "skill_md": str(skill_md) if skill_md else None, **revoked, **identity}
 
 
 def _linked_files(skill_dir: Path | None) -> dict:
@@ -210,10 +300,12 @@ def view_skill(profile_home: Path, name: str, file_path: str | None = None) -> d
         skill_dir, skill_md = find_skill(name)
     except InvalidParams as exc:
         return {"success": False, "error": str(exc)}
+    except SkillRevoked as exc:
+        return {"success": False, "error": str(exc), "revoked_notice": str(exc), "editable": False, "deletable": _is_own_skill(skills_dir, exc.skill_md)}
     if skill_md:
         result = view_from_file(skill_dir, skill_md)
         if result.get("success"):
-            result["editable"] = skill_md.name == "SKILL.md" and _within(skills_dir, skill_md)
+            result["editable"] = _is_own_skill(skills_dir, skill_md)
         return result
     if ":" in str(name or ""):
         try:
@@ -299,16 +391,4 @@ def register(registry) -> None:
         home = profile_home_param(params)
         name = required_text(params, "name")
         with scoped_home(home):
-            skill_dir, skill_md = find_skill(name)
-            identity = {}
-            if skill_md:
-                from tools.skills_tool import _skill_catalog
-
-                catalog = _skill_catalog(skip_disabled=True, include_hidden=True)
-                entry = next((e for e in catalog if e["path"] == skill_md), None)
-                if entry is not None:
-                    if not entry["load_name"]:
-                        raise InvalidParams("Skill has no unambiguous catalog identity")
-                    identity = {"load_name": entry["load_name"], "declared_name": entry["name"],
-                                "sibling_load_names": [e["load_name"] for e in catalog if e["name"] == entry["name"] and e["load_name"]]}
-        return {"found": skill_md is not None, "skill_dir": str(skill_dir) if skill_dir else None, "skill_md": str(skill_md) if skill_md else None, **identity}
+            return resolve_skill(name)

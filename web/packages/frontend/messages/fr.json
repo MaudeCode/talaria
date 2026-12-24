@@ -1895,6 +1895,7 @@
 	"skill_name": "Nom",
 	"skill_name_required": "Le nom de la compétence est requis",
 	"skill_rename_not_supported": "Le renommage d'une compétence n'est pas pris en charge. Créez une nouvelle compétence et supprimez l'ancienne pour la renommer.",
+	"skill_revoked": "Révoquée",
 	"skill_toggle_failed": "Échec du basculement de la compétence : ",
 	"skill_updated": "Compétence mise à jour",
 	"skills_back_to": "Retour à {a0}",

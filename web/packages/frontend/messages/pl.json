@@ -1911,6 +1911,7 @@
 	"skill_name": "Nazwa",
 	"skill_name_required": "Nazwa umiejętności jest wymagana",
 	"skill_rename_not_supported": "Zmiana nazwy umiejętności nie jest obsługiwana. Utwórz nową umiejętność i usuń starą, aby zmienić nazwę.",
+	"skill_revoked": "Wycofana",
 	"skill_toggle_failed": "Nie udało się przełączyć umiejętności: ",
 	"skill_updated": "Umiejętność zaktualizowana",
 	"skills_back_to": "Powrót do {a0}",

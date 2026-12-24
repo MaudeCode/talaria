@@ -1844,6 +1844,7 @@
 	"skill_name": "Name",
 	"skill_name_required": "Name erforderlich.",
 	"skill_rename_not_supported": "Umbenennen einer Fähigkeit wird nicht unterstützt. Erstelle eine neue und lösche die alte.",
+	"skill_revoked": "Widerrufen",
 	"skill_toggle_failed": "Fehler beim Umschalten der Fähigkeit: ",
 	"skill_updated": "Fähigkeit aktualisiert.",
 	"skills_back_to": "Zurück",

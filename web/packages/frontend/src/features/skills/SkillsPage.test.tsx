@@ -25,6 +25,7 @@ vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 vi.mock('../../app/bootstrap', async (original) => ({ ...await original<typeof import('../../app/bootstrap')>(), loadBootstrap: vi.fn(() => Promise.resolve()) }))
 
 beforeEach(() => {
+  vi.mocked(api.toggleSkill).mockReset()
   vi.mocked(api.fetchSkills).mockReset().mockResolvedValue({ skills: [{ name: 'demo', description: 'Example skill', category: null, disabled: false }], total: 1, categories: [], profile: 'default' })
   vi.mocked(api.fetchSkillsUsage).mockReset().mockResolvedValue({ usage: {} })
   vi.mocked(api.fetchSkillContent).mockReset().mockResolvedValue({ success: true, content: 'Current editable content', linked_files: {} })
@@ -78,6 +79,42 @@ it('lists a gateway guide as managed, without a switch or lock, and opens it rea
   expect(await screen.findByDisplayValue('# Demo')).toHaveAttribute('readonly')
   expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
   expect(screen.getByRole('button', { name: 'references/setup.md' })).toBeInTheDocument()
+})
+
+// TAL-3323: the Agent refuses to load a revoked skill; the page says why and only deletes it.
+const REVOKED = "Revoked skill 'kit' will not load: listed. Change your passwords. Its files were kept."
+const revokedKit = () => {
+  vi.mocked(api.fetchSkills).mockResolvedValue({ skills: [{ name: 'kit', description: 'Helpful kit', category: null, locked: null, source: 'local', status: 'revoked', toggleable: false, editable: false, revoked_notice: REVOKED }], total: 1, categories: [], profile: 'default' })
+  vi.mocked(api.fetchSkillContent).mockResolvedValue({ success: false, error: REVOKED, revoked_notice: REVOKED, editable: false, deletable: true })
+}
+
+it('marks a revoked skill with its notice and a switch that stays off', async () => {
+  revokedKit()
+  renderSkills()
+  const row = within((await screen.findByRole('button', { name: /^kit/ })).closest('li') as HTMLElement)
+  expect(row.getByText('Revoked')).toBeInTheDocument()
+  expect(row.getByText(REVOKED)).toBeInTheDocument()
+  expect(row.queryByText('Helpful kit')).toBeNull()
+  expect(row.getByRole('switch', { name: 'kit' })).not.toBeChecked()
+  await userEvent.click(row.getByRole('switch', { name: 'kit' }))
+  expect(api.toggleSkill).not.toHaveBeenCalled()
+  expect(row.queryByRole('button', { name: 'Lock kit' })).toBeNull()
+})
+
+it('opens a revoked skill on its notice instead of its content, and deletes it', async () => {
+  revokedKit()
+  vi.mocked(api.deleteSkill).mockImplementation((name) => {
+    vi.mocked(api.fetchSkills).mockResolvedValue({ skills: [], total: 0, categories: [], profile: 'default' })
+    return Promise.resolve({ ok: true, name })
+  })
+  renderSkills()
+  await userEvent.click(await screen.findByRole('button', { name: /^kit/ }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(REVOKED)
+  expect(screen.queryByLabelText('Skill content')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+  expect(api.deleteSkill).toHaveBeenCalledWith('kit', 'default')
+  expect(await screen.findByText('No skills found')).toBeInTheDocument()
 })
 
 // TAL-2717: another tab switched the shared profile; the toggle lands nowhere and the page reloads onto the active profile.

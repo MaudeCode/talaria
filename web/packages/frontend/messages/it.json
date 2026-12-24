@@ -1877,6 +1877,7 @@
 	"skill_name": "Nome",
 	"skill_name_required": "Il nome della skill è obbligatorio",
 	"skill_rename_not_supported": "Rinominare una skill non è supportato. Crea una nuova skill ed elimina la vecchia per rinominare.",
+	"skill_revoked": "Revocata",
 	"skill_toggle_failed": "Errore nell'attivare la skill: ",
 	"skill_updated": "Skill aggiornata",
 	"skills_back_to": "Torna a {a0}",

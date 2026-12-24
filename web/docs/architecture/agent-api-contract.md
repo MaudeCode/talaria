@@ -715,6 +715,13 @@ names. Inspection reads the file without executing skill preprocessing.
 Toggles persist the resolved identifier; enabling one copy expands an older
 bare-name disable into the other copies' identifiers, including hidden copies.
 Global and Web platform disables both contribute to the displayed state.
+
+Agent v1.1.0 and later refuse to load a skill on their revoked list. Such a row has `status: "revoked"`,
+the Agent's text in `revoked_notice`, `toggleable` and `editable` false, and no `disabled`. The Agent may give
+it the declared name of a live skill; Talaria then names the row by its relative path, so no write to one
+reaches the other. `skills.view` answers with the notice and no content, `skills.find` marks the copy
+`revoked` so the server can delete it, and toggle, lock, save and linked-file reads answer 409. Revoked skills
+are left out of the profile skill counts. Older Agents report none of this.
 Skill content carries an `editable` capability: project, external, plugin, and
 legacy flat-file skills are read-only. Save and Delete resolve the selected
 local file through the same lookup and retain anchored filesystem protections;

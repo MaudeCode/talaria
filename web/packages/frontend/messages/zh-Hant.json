@@ -1802,6 +1802,7 @@
 	"skill_name": "名稱",
 	"skill_name_required": "需要技能名稱",
 	"skill_rename_not_supported": "不支援重新命名技能。若要重新命名，請建立新技能並刪除舊技能。",
+	"skill_revoked": "已撤銷",
 	"skill_toggle_failed": "切換技能狀態失敗：",
 	"skill_updated": "技能已更新",
 	"skills_back_to": "回到 {a0}",

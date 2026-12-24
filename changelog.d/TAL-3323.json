@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Skills opens again when Hermes Agent has revoked an installed skill. The skill is marked Revoked with the reason and what to do, its switch stays off, and you can delete it.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

@@ -302,6 +302,45 @@ describe('skills, memory, prompts, commands, mcp, health, updates, diagnostics',
       expect((await post(s, '/api/skills/delete', { name: 'my-skill' })).status).toBe(404)
     })
 
+    // TAL-3323: the Agent refuses to load a skill on its revoked list; Talaria still lists it, and only deletes it.
+    describe('a revoked skill', () => {
+      const notice = "Revoked skill 'my-skill' will not load: listed."
+      beforeEach(async () => {
+        expect((await saveMySkill()).status).toBe(200)
+        sidecar.respond('skills.list', () => ({ success: true, categories: [], count: 1, skills: [{ name: 'my-skill', load_name: 'my-skill', declared_name: 'my-skill', status: 'revoked', description: 'Hi', category: 'custom', locked: null, source: 'local', toggleable: false, editable: false, revoked_notice: notice }] }))
+        sidecar.respond('skills.find', () => (existsSync(mySkill()) ? { found: true, revoked: true, skill_dir: mySkill(), skill_md: join(mySkill(), 'SKILL.md') } : { found: false, skill_dir: null, skill_md: null }))
+        sidecar.respond('skills.set_locked', () => ({ status: 'revoked' }))
+      })
+      afterEach(() => { sidecar.respond('skills.set_locked', undefined) })
+
+      it('lists with the Agent\'s notice and counts in usage', async () => {
+        const res = await s.get('/api/skills')
+        expect(res.status).toBe(200)
+        expect((await json(res)).skills).toEqual([expect.objectContaining({ name: 'my-skill', status: 'revoked', toggleable: false, editable: false, revoked_notice: notice })])
+        expect((await json(await s.get('/api/skills/usage'))).skill_names).toEqual(['my-skill'])
+      })
+
+      it('deletes', async () => {
+        expect(await json(await post(s, '/api/skills/delete', { name: 'my-skill' }))).toEqual({ ok: true, name: 'my-skill' })
+        expect(existsSync(mySkill())).toBe(false)
+      })
+
+      it.each([
+        ['toggle', { enabled: true }], ['lock', { locked: true }], ['save', { content: 'changed' }],
+      ])('refuses %s with 409 and changes nothing', async (action, body) => {
+        const before = [structuredClone(configs.get(s.state)), readFileSync(join(mySkill(), 'SKILL.md'), 'utf8')]
+        const res = await post(s, `/api/skills/${action}`, { name: 'my-skill', ...body })
+        expect(res.status).toBe(409)
+        expect((await json(res)).error).toBe("Skill 'my-skill' is revoked; it can only be deleted")
+        expect([configs.get(s.state), readFileSync(join(mySkill(), 'SKILL.md'), 'utf8')]).toEqual(before)
+      })
+
+      it('refuses to read its linked files', async () => {
+        writeFileSync(join(mySkill(), 'notes.md'), 'linked')
+        expect((await s.get('/api/skills/content?name=my-skill&file=notes.md')).status).toBe(409)
+      })
+    })
+
     it('never follows a category directory that is a symlink out of the skills root on delete', async () => {
       mkdirSync(join(outside(), 'victim-skill'), { recursive: true })
       writeFileSync(join(outside(), 'victim-skill', 'SKILL.md'), '# victim')

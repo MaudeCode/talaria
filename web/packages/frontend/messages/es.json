@@ -1866,6 +1866,7 @@
 	"skill_name": "Nombre",
 	"skill_name_required": "Skill name is required",
 	"skill_rename_not_supported": "No se admite renombrar una habilidad. Crea una nueva y elimina la anterior.",
+	"skill_revoked": "Revocada",
 	"skill_toggle_failed": "Error al cambiar skill: ",
 	"skill_updated": "Skill updated",
 	"skills_back_to": "Back to {a0}",
