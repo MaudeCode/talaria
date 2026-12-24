@@ -2147,6 +2147,14 @@
         ""
       ]
     },
+    "tests/test_plugin_providers.py::test_a_provider_shipped_inside_a_plugin_belongs_to_that_plugins_profile": {
+      "layer": "compatibility",
+      "reason": "TAL-3320: the real Agent's provider discovery loads the packages a plugin lists under provides_model_providers (v1.1.0+) and keys their ownership <plugin>/<dir>; the providers RPC, model list and shared chat/aux resolver must attribute them to that profile alone, and only while the plugin is enabled, under in_process and host isolation. Synthetic plugin CLI is never spawned.",
+      "cases": [
+        "[in_process]",
+        "[host]"
+      ]
+    },
     "tests/test_plugin_providers.py::test_hosted_plugins_with_a_shared_provider_id_are_not_attributed_by_name": {
       "layer": "compatibility",
       "reason": "The real Agent hermes_cli.plugin_host_profiles.load_hosted_profiles over two hosted plugins registering one provider id: neither root may be attributed by name, including a disabled or manifestless winner.",

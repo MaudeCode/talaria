@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from conftest import AGENT_PYTHON, SidecarProcess, load_schema, requires_agent, validate
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, load_schema, requires_agent, validate
 
 PROFILE = textwrap.dedent(
     """
@@ -101,6 +101,7 @@ def _seed(home: pathlib.Path, cli: pathlib.Path, isolation: str) -> None:
     (home / "config.yaml").write_text(f"plugins:\n  isolation: {isolation}\n  disabled:\n    - fake-off-provider\n")
 
 
+# agent-shim: provider-module-label
 @requires_agent
 @pytest.mark.parametrize("isolation", ["in_process", "host"])
 def test_installed_plugin_providers_report_identity_setup_and_models(tmp_path: pathlib.Path, isolation: str) -> None:
@@ -225,6 +226,60 @@ def test_runtime_resolution_refuses_another_profiles_plugin(tmp_path: pathlib.Pa
         assert rows[0]["setup"] == "ready", rows
         owned, _ = sidecar.call("test.chat_runtime", {"profile_home": str(other), "requested": "fake-other"})
         assert "result" in owned, owned
+    finally:
+        sidecar.close()
+
+
+def _agent_defines(function: str, module: str) -> bool:
+    """Whether the Agent under test has *function*, which v1.0.8 and older lack.  # agent-shim: provider-module-label"""
+    return f"def {function}(" in (pathlib.Path(AGENT_DIR) / module).read_text()
+
+
+def _seed_companions(profile: pathlib.Path, isolation: str, *, enabled: str = "kit") -> dict:
+    """Seed a non-provider plugin shipping two provider packages, one of them disabled, beside a flat provider plugin
+    whose directory shares a package's name. Return the ``setup`` rows the Agent under test loads from them."""
+    kit = profile / "plugins" / "kit"
+    cli = profile / "fake-cli"
+    if not kit.exists():
+        kit.mkdir(parents=True)
+        cli.write_text("#!/bin/sh\nexit 97\n")  # Listing and resolution must never run it.
+        cli.chmod(0o755)
+        (kit / "plugin.yaml").write_text("name: kit\nversion: 0.0.1\nprovides_model_providers: [route, spare]\n")
+        (kit / "__init__.py").write_text("def register(ctx):\n    pass\n")
+        _plugin(kit, "route", "kit-route-provider", name="kit-route", display="Kit Route", command=str(cli), models=("kit-1",))
+        _plugin(kit, "spare", "kit-spare-provider", name="kit-spare", display="Kit Spare", command=str(cli), models=("spare-1",))
+        _plugin(profile / "plugins", "route", "flat-route-provider", name="flat-route", display="Flat Route", command=str(cli), models=("flat-1",))
+    (profile / "config.yaml").write_text(f"plugins:\n  isolation: {isolation}\n  enabled: [{enabled}]\n  disabled: [kit-spare-provider]\n")
+    ships = _agent_defines("_companion_packages", "providers/__init__.py")
+    return {"flat-route": "ready", **({"kit-route": "ready"} if ships and enabled else {})}
+
+
+@requires_agent
+@pytest.mark.parametrize("isolation", ["in_process", "host"])
+def test_a_provider_shipped_inside_a_plugin_belongs_to_that_plugins_profile(tmp_path: pathlib.Path, isolation: str) -> None:
+    home = tmp_path / "home" / ".hermes"
+    other = home / "profiles" / "other"
+    other.mkdir(parents=True)
+    (home / "config.yaml").write_text(f"plugins:\n  isolation: {isolation}\n")
+    expected = _seed_companions(other, isolation)
+    sidecar = _chat_runtime_sidecar(home, "kit-1")
+    try:
+        listing = sidecar.result("plugins.providers", {"profile_home": str(other)})
+        assert validate(listing, load_schema("plugins.providers")) == []
+        assert {row["name"]: row["setup"] for row in listing["providers"]} == expected
+        models = {name: sidecar.result("providers.model_ids", {"profile_home": str(other), "provider": name})["model_ids"] for name in ("flat-route", "kit-route")}
+        assert models == {"flat-route": ["flat-1"], "kit-route": ["kit-1"] if "kit-route" in expected else []}
+        owned, _ = sidecar.call("test.chat_runtime", {"profile_home": str(other), "requested": "kit-route"})
+        assert ("result" in owned) == ("kit-route" in expected), owned
+        # The launch profile has no such plugin: it lists nothing and may not run the other profile's provider.
+        assert sidecar.result("plugins.providers", {"profile_home": str(home)})["providers"] == []
+        denied, _ = sidecar.call("test.chat_runtime", {"profile_home": str(home), "requested": "kit-route"})
+        assert denied.get("error", {}).get("data", {}).get("condition") == "credential_missing", denied
+        # Switching the plugin off takes its provider with it.
+        expected = _seed_companions(other, isolation, enabled="")
+        assert {row["name"]: row["setup"] for row in sidecar.result("plugins.providers", {"profile_home": str(other)})["providers"]} == expected
+        denied, _ = sidecar.call("test.chat_runtime", {"profile_home": str(other), "requested": "kit-route"})
+        assert denied.get("error", {}).get("data", {}).get("condition") == "credential_missing", denied
     finally:
         sidecar.close()
 
@@ -543,8 +598,9 @@ def test_a_plugin_usage_hook_is_declared_and_read_only_in_its_own_profile(tmp_pa
         own = read(home)
         assert (own["provider"], own["available"], own["title"], own["details"]) == ("fake-usage", True, "Synthetic plan", ["account 12"]), own
         assert [(w["label"], w["used_percent"]) for w in own["windows"]] == [("Current session", 12.0)]
-        # The plugin-host wire carries no datetime, so a hosted snapshot's time reads as unknown rather than malformed.
-        assert own["fetched_at"] == ("2027-01-15T08:00:00Z" if isolation == "in_process" else None), own
+        # Before v1.1.0 the plugin-host wire carries no datetime: a hosted snapshot's time reads as unknown, not malformed.
+        dated = isolation == "in_process" or _agent_defines("wire_result", "hermes_cli/plugin_host_profiles.py")
+        assert own["fetched_at"] == ("2027-01-15T08:00:00Z" if dated else None), own
         # A same-named plugin in another profile reads its own account, never this one's.
         named = read(other)
         assert (named["available"], [w["used_percent"] for w in named["windows"]]) == (True, [64.0]), named
