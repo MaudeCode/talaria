@@ -2879,7 +2879,11 @@ extension ChatViewModel {
         let lastTaken = shown.lastIndex { $0.steeringHintState == .consumed } ?? shown.startIndex
         let loadedTurn = turn(loadedMessages)
         let loadHasOutput = loadedTurn.contains { $0.role == "assistant" }
-        let sceneDrawsSteers = loadedTurn.contains { $0.activityScene?.hasConsumedSteering == true }
+        // The server builds the running scene from its saved steers, so one taken after that save is in neither.
+        let scenes = loadedTurn.compactMap(\.activityScene).filter(\.hasConsumedSteering)
+        let drawnSteerIDs = scenes.isEmpty ? [] : Set(
+            loadedTurn.compactMap(\.persistedSteerID) + scenes.flatMap { $0.activityRows ?? [] }.compactMap(\.steerID)
+        )
         // A snapshot can be restored over rows it already restored.
         let loadedIDs = Set(loadedMessages.compactMap(\.messageId))
 
@@ -2889,7 +2893,7 @@ extension ChatViewModel {
             if message.isPendingSteeringHint {
                 merged.append(message)
             } else if message.isLocalSteeringHint {
-                guard !sceneDrawsSteers else { continue }
+                guard message.messageId.map(drawnSteerIDs.contains) != true else { continue }
                 let saved = loadHasOutput ? merged.firstIndex { $0.persistedSteerID == message.messageId } : nil
                 merged.insert(message, at: saved.map { $0 + 1 } ?? indexBeforePendingSteers(in: merged))
             } else if message.role == "assistant", index < lastTaken, !loadHasOutput {
@@ -3157,7 +3161,10 @@ extension ChatViewModel {
             )
         }
 
-        if !messagesContainEquivalentMessage(mergedMessages, candidate: snapshotAssistant) {
+        // Two replies of one run can read the same, so only a row after the steer that opened this one can be it.
+        let openingSteerID = snapshot.messages.last { $0.steeringHintState == .consumed }?.messageId
+        let phaseStart = mergedMessages.lastIndex { openingSteerID != nil && $0.messageId == openingSteerID } ?? mergedMessages.startIndex
+        if !messagesContainEquivalentMessage(mergedMessages[phaseStart...], candidate: snapshotAssistant) {
             mergedMessages.insert(snapshotAssistant, at: indexBeforePendingSteers(in: mergedMessages))
         }
 
@@ -3195,7 +3202,7 @@ extension ChatViewModel {
     }
 
     nonisolated private static func messagesContainEquivalentMessage(
-        _ messages: [ChatMessage],
+        _ messages: ArraySlice<ChatMessage>,
         candidate: ChatMessage
     ) -> Bool {
         if let candidateID = candidate.messageId,

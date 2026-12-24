@@ -213,6 +213,24 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(try callsInFirstReply(reopened).map(\.id), ["call-1"])
     }
 
+    func testReopeningARunKeepsAReplyThatReadsLikeTheOneBeforeTheSteer() async throws {
+        let log = RequestLog()
+        let (viewModel, stream) = try await openRunningChat(log)
+        stream.emit(.token("OK"))
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-web", text: "Sent from Web", consumedAt: 4)))
+        stream.emit(.token("OK"))
+        viewModel.suspendStreamForNavigation()
+
+        log.messagesJSON = Self.takenSteerMessages
+        let reopenedStream = SpySSEStreamingClient()
+        let reopened = try runningViewModel(log, streamClient: reopenedStream)
+        await reopened.loadMessages()
+        await reopened.reconnectStreamIfNeeded()
+        reopenedStream.emit(.token(", done."))
+
+        XCTAssertEqual(shownTexts(reopened), ["Initial request", "OK", "Sent from Web", "OK, done."])
+    }
+
     func testReturningRightAfterASteerIsTakenShowsEachRowOnce() async throws {
         let log = RequestLog()
         let (viewModel, stream) = try await openRunningChat(log)
@@ -245,6 +263,24 @@ extension ChatViewModelSendTests {
         stream.emit(.token(" it."))
 
         XCTAssertEqual(shownTexts(viewModel), ["Initial request", "Before.", "Sent from Web", "After it."])
+    }
+
+    /// The server reports a steer before it saves it, so a load can draw the first taken steer and lack the second.
+    func testALoadWhoseSceneDrawsOneTakenSteerKeepsALaterOneItLacks() async throws {
+        let log = RequestLog()
+        let stream = SpySSEStreamingClient()
+        let viewModel = try runningViewModel(log, streamClient: stream)
+        let started = await viewModel.sendMessage("Initial request")
+        XCTAssertTrue(started)
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-web", text: "Sent from Web", consumedAt: 4)))
+        stream.emit(.token("Between."))
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-late", text: "Later", consumedAt: 5)))
+
+        log.messagesJSON = #"[{"role":"user","content":"Initial request","message_id":"user-1","_turn_id":"stream-123"},{"role":"user","content":"Sent from Web","_turn_id":"stream-123","_display":"in_scene","_steer":{"steer_id":"steer-web","submitted_at":3,"consumed_at":4,"phase_duration":4}},{"role":"assistant","content":"Between.","message_id":"reply-1","_turn_id":"stream-123","_anchor_activity_scene":{"version":"activity_scene_v1","final_answer":"","has_consumed_steering":true,"activity_rows":[{"row_id":"steering:steer-web","role":"steering","text":"Sent from Web","steering":{"steer_id":"steer-web","consumed":true}}]}}]"#
+        await viewModel.loadMessages()
+        stream.emit(.token("After."))
+
+        XCTAssertEqual(shownTexts(viewModel), ["Initial request", "Between.", "Later", "After."])
     }
 
     func testASteerSentDuringAToolCallKeepsThatCallInOneRow() async throws {
