@@ -1037,14 +1037,14 @@ close) ends its memory session with its transcript and releases its LLM clients
 under its profile, once no turn still holds it. Shutdown stops running turns
 and waits up to 4 s for those releases.
 
-`approval.respond` grants only the selected request's patterns, or the oldest
-request when no ID is supplied. Always saves only unsaved grants relative to
-the active profile's Agent allowlist baseline. A cached standing approval can
-therefore never become a new grant after an operator revokes it. Retained Agents
-with a full-snapshot native choice writer use this sidecar path; an Agent without
-the profile-scoped baseline APIs is refused before granting Always. Disk writes
-remain best effort, as in the Agent: a failed save leaves the explicit grant in
-memory and resolves the request, and a later successful save includes it.
+`approval.respond` delivers the answer to the selected request, or to the oldest
+one when no ID is supplied, and grants nothing itself. The Agent's waiting gate
+decides what the answer grants and saves it: a prompt that offers neither
+session nor always runs once whatever the choice, a refused answer leaves no
+rule, and a permanent grant is merged into the active profile's
+`command_allowlist` without restoring an entry the operator revoked. Disk writes
+are best effort: a failed save leaves the explicit grant in memory, and a later
+successful save includes it.
 
 Clear and delete call `chat.finalize_session` with the owning `profile_home`,
 `session_id`, and `reason` (`clear` or `delete`). Clear finalizes before removing

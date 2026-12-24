@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Revoking a command you always allowed takes effect at once in the same chat on Hermes Agent v1.1.0, and Always no longer saves a rule for a prompt that allows only one run.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
