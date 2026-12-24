@@ -245,6 +245,13 @@ def sign_out() -> bool | None:
     return call("plugins.oauth_logout", key="oauth-probe", id=OAUTH_ID).get("removed")
 
 
+def leaked() -> list[str]:
+    """Secrets that left through a response or a log line; ``state`` only belongs inside its own authorize link."""
+    public = json.dumps([{k: v for k, v in r.items() if k != "verification_url"} if isinstance(r, dict) else r for r in responses])
+    flow_states = [parse_qs(urlparse(r["verification_url"]).query)["state"][0] for r in responses if isinstance(r, dict) and "verification_url" in r]
+    return [s for s in [*idp.issued, *flow_states] if s in public or s in logs.getvalue()]
+
+
 if STORE == "provider":
     out = {"slots": SLOTS, "before": states()}
     out["sign_in"] = [sign_in(), states(), agent_status(), sorted(k for k in ("access_token", "refresh_token", "fingerprint") if (grant() or {}).get(k))]
@@ -252,8 +259,13 @@ if STORE == "provider":
     revoke()
     out["revoked"] = [states(), sign_in(), states()]
     out["sign_out"] = [sign_out(), grant(), states(), agent_status()]
+    # Signed in on an Agent that ignored ``store:`` and again after its upgrade: one sign-out removes both grants.
+    sign_in()
+    put(dict(grant() or {}), "plugin_oauth", KEY)
+    out["upgraded_sign_out"] = [sign_out(), states(), grant(), grant("plugin_oauth", KEY)]
     # A login an earlier version of the plugin wrote, which the Agent adopts, and a record of somebody else's.
     earlier = {"access_token": "synthetic-earlier", "client_id": CLIENT_ID, "accounts_base_url": idp.origin, "api_base_url": "https://api.synthetic.test"}
+    idp.issued.append(earlier["access_token"])
     put(earlier, "providers", OAUTH_ID)
     out["earlier_login"] = [states(), sign_out(), grant("providers", OAUTH_ID) is None]
     put({**earlier, "client_id": "another-client"}, "providers", OAUTH_ID)
@@ -263,6 +275,7 @@ if STORE == "provider":
     out["refused"] = [[c["id"] for row in call("plugins.oauth_status").get("plugins", []) if row["key"] == "oauth-refused" for c in row["clients"]]]
     refused = call("oauth.start", provider="plugin:oauth-refused:other")
     out["refused"].append(refused.get("raised") or refused["status"])
+    out["leaks"] = leaked()
     print(json.dumps(out))
     sys.exit()
 
@@ -342,11 +355,8 @@ out["pinned_port"] = [f.get("status") or f.get("raised") for f in (first, second
 call("oauth.cancel", flow_id=third.get("flow_id", ""))
 plugin_oauth._pkce_config = unpinned
 
-# 6. No secret leaves through a response or a log line; ``state`` only appears inside the authorize link it belongs to.
+# 6. No secret leaves.
 start_links = {r["verification_url"] for r in responses if isinstance(r, dict) and "verification_url" in r}
-public = json.dumps([{k: v for k, v in r.items() if k != "verification_url"} if isinstance(r, dict) else r for r in responses])
-states = [parse_qs(urlparse(link).query)["state"][0] for link in start_links]
-secrets_seen = [s for s in [*idp.issued, *states] if s in public or s in logs.getvalue()]
-out["leaks"] = secrets_seen
+out["leaks"] = leaked()
 out["link_has_verifier"] = any("code_verifier" in link for link in start_links)
 print(json.dumps(out))

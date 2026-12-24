@@ -63,8 +63,10 @@ def test_a_provider_store_client_keeps_its_grant_in_the_plugins_own_provider_rec
         "other_section": None,
         "revoked": [["revoked"], "approved", ["signed_in"]],
         "sign_out": [True, None, ["logged_out"], "logged out"],
+        "upgraded_sign_out": [True, ["logged_out"], None, None],
         # Agent v1.0.8 and older ignore ``store:``, so there a provider record is never this client's grant.
         "earlier_login": [["signed_in"], True, True] if slots else [["logged_out"], False, False],
         "foreign_record": [["sign_in_needed"], False, False] if slots else [["logged_out"], False, False],
         "refused": [["kept"], "oauth_failed"] if slots else [["other", "kept"], "pending"],
+        "leaks": [],
     }

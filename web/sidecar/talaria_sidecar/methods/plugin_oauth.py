@@ -103,11 +103,13 @@ def oauth_logout(key: str, oauth_id: str) -> dict:
     grant = oauth._logout_key(key, oauth_id)
     if grant is not None:
         oauth._write_grant(grant, None)
-    return {"key": key, "id": oauth_id, "removed": grant is not None or _logout_provider(oauth, key, oauth_id)}
+    # Both, where the Agent stops at the first: a client signed in before and after its Agent learned ``store:`` holds two.
+    provider_removed = _logout_provider(oauth, key, oauth_id)
+    return {"key": key, "id": oauth_id, "removed": grant is not None or provider_removed}
 
 
 def _logout_provider(oauth, key: str, oauth_id: str) -> bool:
-    """The provider-record half of ``handle_auth_action("logout")``; a record that is not the plugin's own stays."""
+    """The provider-record steps of ``handle_auth_action("logout")``; a record that is not the plugin's own stays."""
     if not _slotted(oauth):  # agent-shim: plugin-oauth-grant-key
         return False
     if oauth._logout_owned_provider(key, oauth_id):
