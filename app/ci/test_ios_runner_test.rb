@@ -94,7 +94,7 @@ class TestIOSRunnerTest < Minitest::Test
 
   def test_xcode_setup_selects_the_newest_runtime_with_the_required_iphone
     action = YAML.safe_load_file(File.expand_path("../../.github/actions/setup-xcode/action.yml", __dir__))
-    runtimes = %w[27.0 27.1 27.2 28.0].map do |version|
+    runtimes = %w[26.5 27.0 27.1 27.2 28.0].map do |version|
       { "identifier" => "com.apple.CoreSimulator.SimRuntime.iOS-#{version.tr('.', '-')}",
         "version" => version, "isAvailable" => true }
     end
@@ -105,7 +105,9 @@ class TestIOSRunnerTest < Minitest::Test
       [{ "27.0" => [device.call("iPhone 17")], "27.1" => [device.call("iPhone Duo")],
          "27.2" => [device.call("iPhone 17")], "28.0" => [device.call("iPhone 17")] }, "27.2"],
       [{ "27.0" => [device.call("iPhone 17")], "27.1" => [device.call("iPhone 17", false)] }, "27.0"],
-      [{ "27.1" => [device.call("iPhone Duo")] }, nil]
+      # Release jobs run this step without a simulator, so an older major still answers it.
+      [{ "26.5" => [device.call("iPhone 17")], "27.1" => [device.call("iPhone Duo")] }, "26.5"],
+      [{ "27.1" => [device.call("iPhone Duo")], "28.0" => [device.call("iPhone 17")] }, nil]
     ]
     Dir.mktmpdir("xcode-runtime-test") do |root|
       File.write(File.join(root, "xcodebuild"), "#!/bin/sh\nprintf 'Xcode 27.1\\nBuild version fixture\\n'\n")
