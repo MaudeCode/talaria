@@ -1,4 +1,4 @@
-"""TAL-500: turning YOLO on releases parked approvals with the caller's choice, so nothing outlives YOLO."""
+"""TAL-500: turning YOLO on releases parked command approvals once, so nothing outlives YOLO. TAL-3355: job cards wait on."""
 
 from __future__ import annotations
 
@@ -24,6 +24,9 @@ def test_enabling_yolo_releases_parked_approvals_once_and_they_prompt_after_it_t
         "released": 2,
         "choices": ["once", "once"],
         "approved": [True, True],
+        "still_parked": ["schedule", "schedule_edit"],
+        "prompts_while_on": False,
+        "job_choices": {"schedule": "once", "schedule_edit": "deny"},
         "still_approved": [False, False],
         "prompts_again": True,
     }

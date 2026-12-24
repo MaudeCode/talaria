@@ -107,6 +107,16 @@ describe('deny with an instruction in a direct chat', () => {
     expect(releases()).toHaveLength(1)
   })
 
+  it('skips approvals while a job card is committed to a deny, because skipping leaves that card waiting (TAL-3355)', async () => {
+    await park({ kind: 'schedule' })
+    sidecar.respond('approval.respond', () => { throw new Error('synthetic relay failure') })
+    sidecar.respond('approval.set_yolo', () => ({ yolo_enabled: true, released: 0 }))
+    expect((await tell()).status).toBe(503)
+    expect((await post('/api/session/yolo', { session_id: sid, enabled: true })).status).toBe(200)
+    expect(sent('approval.respond').map((p) => p.choice)).toEqual(['deny'])
+    expect((await respond({ choice: 'once' })).status).toBe(409)
+  })
+
   it('does not queue a steer whose outcome is unknown: it may have landed', async () => {
     await park()
     sidecar.respond('chat.steer', () => { throw new Error('synthetic lost acknowledgment') })

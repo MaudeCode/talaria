@@ -529,7 +529,7 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
     yoloGet: os.session.yoloGet.handler(({ input, context: { ctx } }) => ctx.deps.sessions.yolo(input.session_id) as { yolo_enabled: boolean }),
     yoloSet: os.session.yoloSet.handler(async ({ input, context: { ctx } }) => {
       const sid = input.session_id.trim()
-      // Python `_enable_session_yolo_and_release_pending`: turning YOLO on releases every parked approval (`once`)
+      // Python `_enable_session_yolo_and_release_pending`: turning YOLO on releases every parked approval but a job's (`once`)
       // before the flag is committed, so a turn blocked on an approval card resumes; turning it off only flips the flag.
       if (!sid) throw new HttpError(400, 'Missing required field(s): session_id')
       if (!input.enabled) {

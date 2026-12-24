@@ -4384,6 +4384,38 @@ describe('chat turns through the sidecar', () => {
     expect(pushes).toEqual([true, false, false, false])
   })
 
+  it('turning YOLO on answers the parked command and leaves a job card waiting for its own answer (TAL-3355)', async () => {
+    const sid = await newSession(s)
+    const jobs = [{ index: 1, name: 'Pay rent', summary: 'monthly' }, { index: 2, name: 'Water plants', summary: 'daily' }]
+    sidecar.respond('approval.respond', (params) => ({ ok: true, resolved: 1, choice: params.choice }))
+    sidecar.respond('approval.set_yolo', (params) => ({ yolo_enabled: params.enabled, released: 1 }))
+    sidecar.respond('chat.start', async (params, emit, opts) => {
+      emit({ event: 'approval', data: { request_id: 'req-jobs', kind: 'schedule', jobs, pattern_key: 'cron_create', command: '<cronjob_manage>', session_id: sid } })
+      emit({ event: 'approval', data: { request_id: 'req-edit', kind: 'schedule_edit', pattern_key: 'cron_edit', command: '<cronjob_manage>', session_id: sid } })
+      for (const id of ['req-command', 'req-second']) emit({ event: 'approval', data: { request_id: id, command: `rm -rf ${id}`, pattern_key: 'rm', session_id: sid } })
+      await new Promise((resolve) => { opts.signal?.addEventListener('abort', resolve) })
+      return { ...completed([{ role: 'user', content: str(params.user_message) }]), status: 'cancelled' as const }
+    })
+    const streamId = String((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'plan my week' }))).stream_id)
+    await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'approval' && (f.data as Json).pending_count === 4)
+    const answers = () => sidecar.calls.filter((c) => c.method === 'approval.respond' && (c.params as Json).session_id === sid).map(({ params }) => { const { request_id, choice, include } = params as Json; return { request_id, choice, include } })
+    const pending = async () => json(await s.get(`/api/approval/pending?session_id=${sid}`))
+
+    expect(await json(await post(s, '/api/session/yolo', { session_id: sid, enabled: true }))).toEqual({ ok: true, yolo_enabled: true })
+    expect(answers()).toEqual([{ request_id: 'req-command', choice: 'once' }])
+    expect(await pending()).toMatchObject({ pending: { approval_id: 'req-jobs', approval_kind: 'schedule' }, pending_count: 2 })
+
+    // With only job cards left, turning it on again answers none of them.
+    expect(await json(await post(s, '/api/session/yolo', { session_id: sid, enabled: true }))).toEqual({ ok: true, yolo_enabled: true })
+    expect(answers()).toHaveLength(1)
+    expect((await post(s, '/api/approval/respond', { session_id: sid, choice: 'once', approval_id: 'req-jobs', include: [2] })).status).toBe(200)
+    expect(await pending()).toMatchObject({ pending: { approval_id: 'req-edit', approval_kind: 'schedule_edit' }, pending_count: 1 })
+    expect((await post(s, '/api/approval/respond', { session_id: sid, choice: 'deny', approval_id: 'req-edit' })).status).toBe(200)
+    expect(answers().slice(1)).toEqual([{ request_id: 'req-jobs', choice: 'once', include: [2] }, { request_id: 'req-edit', choice: 'deny' }])
+    await s.get(`/api/chat/cancel?stream_id=${streamId}`)
+    await s.deps.turns.finished(streamId)
+  })
+
   it('opposing YOLO toggles are serialized per session so the sidecar and the local flag agree', async () => {
     const sid = await newSession(s)
     const pushes: boolean[] = []

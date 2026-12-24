@@ -3268,12 +3268,15 @@ def register(registry) -> None:
             approval = _approval()
             disable_session_yolo, enable_session_yolo = approval.disable_session_yolo, approval.enable_session_yolo
             is_session_yolo_enabled, resolve_gateway_approval = approval.is_session_yolo_enabled, approval.resolve_gateway_approval
+            list_gateway_approvals = approval.list_gateway_approvals
         except Exception as exc:  # noqa: BLE001
             raise RpcError(f"approval module unavailable: {exc}", condition="agent_unavailable") from exc
         (enable_session_yolo if enabled else disable_session_yolo)(session_id)
         # Parked approvals are released `once`: a `session` or `always` grant would keep their patterns approved after
-        # YOLO turns off, whatever choice the card that enabled it carried.
-        released = resolve_gateway_approval(session_id, "once", resolve_all=True) if enabled else 0
+        # YOLO turns off, whatever choice the card that enabled it carried. TAL-3355: a job's card keeps waiting for its own
+        # answer, because the Agent asks before saving a job whatever YOLO says; v1.0.8 and older raise no such card.
+        parked = list_gateway_approvals(session_id) if enabled else []
+        released = sum(resolve_gateway_approval(session_id, "once", request_id=entry["request_id"]) for entry in parked if entry.get("kind") not in ("schedule", "schedule_edit"))
         return {"yolo_enabled": bool(is_session_yolo_enabled(session_id)), "released": int(released or 0)}
 
     @registry.method("clarify.respond", requires_agent=False)

@@ -80,6 +80,11 @@ function scheduleFields(entry: Record<string, unknown>): void {
   entry.can_enable_yolo = false
 }
 
+/** TAL-3355: whether skipping approvals answers this one. The Agent asks about a job even while approvals are skipped. */
+export function skipAnswers(entry: Record<string, unknown>): boolean {
+  return !entry.approval_kind
+}
+
 /**
  * TAL-3324: the jobs an answer keeps. Agent v1.1.0 refuses an allow that names none of a card's `jobs`, so an answer that
  * leaves them out keeps every one, as a client without the selection means. Undefined for a deny or a card without jobs.
@@ -366,12 +371,11 @@ export class PendingPrompts {
     return this.approvals.get(sid)?.envelope() ?? { pending: null, pending_count: 0, withdrawn: this.withdrawals.get(sid) ?? null }
   }
 
-  /** The targeted (or oldest) approval without removing it; `found` is false only for a stale id. */
-  peekApproval(sid: string, approvalId: string): { entry: Record<string, unknown> | null; found: boolean } {
+  /** The targeted (or oldest, when `skipping` the oldest a skip answers) approval without removing it; `found` is false only for a stale id. */
+  peekApproval(sid: string, approvalId: string, skipping = false): { entry: Record<string, unknown> | null; found: boolean } {
     const entries = this.approvals.get(sid)?.entries ?? []
-    if (!entries.length) return { entry: null, found: !approvalId }
-    const entry = approvalId ? entries.find((e) => e.approval_id === approvalId) : entries[0]
-    return { entry: entry ?? null, found: Boolean(entry) }
+    const entry = entries.find((e) => approvalId ? e.approval_id === approvalId : !skipping || skipAnswers(e))
+    return { entry: entry ?? null, found: Boolean(entry) || !approvalId }
   }
 
   peekClarify(sid: string, clarifyId: string): Record<string, unknown> | null {
@@ -412,11 +416,11 @@ export class PendingPrompts {
     return (this.approvals.get(sid)?.entries ?? []).map((e) => str(e.request_id)).filter(Boolean)
   }
 
-  /** TAL-514: drop the approvals with these `request_id`s (ones the Agent no longer holds); returns the dropped entries. */
-  dropApprovals(sid: string, requestIds: ReadonlySet<string>): Record<string, unknown>[] {
+  /** TAL-514: drop the approvals that are `gone` (the Agent no longer holds them); returns the dropped entries. */
+  dropApprovals(sid: string, gone: (entry: Record<string, unknown>) => boolean): Record<string, unknown>[] {
     const q = this.approvals.get(sid)
     if (!q) return []
-    const dropped = q.entries.filter((e) => requestIds.has(str(e.request_id)))
+    const dropped = q.entries.filter(gone)
     if (!dropped.length) return []
     q.entries.splice(0, q.entries.length, ...q.entries.filter((e) => !dropped.includes(e)))
     this.forgetExplanations(sid, dropped)
