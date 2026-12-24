@@ -253,10 +253,11 @@ def path_suites(path):
         if local.startswith("packages/contracts/"):
             return {"web_server", "web_frontend", "web_sidecar", "contracts"}
         # The Agent pin is baked into the container images and extended by the Compose files: it needs the smoke too.
+        # The contracts probe replays recorded fixtures without an Agent, so neither Agent record selects it (TAL-3364).
         if local == "sidecar/agent_dependency.json":
-            return {"web_server", "web_sidecar", "web_agent_image", "contracts", "docker"}
+            return {"web_server", "web_sidecar", "web_agent_image", "docker"}
         if local == "sidecar/agent_support.json":
-            return {"web_server", "web_sidecar", "web_agent_image", "contracts"}
+            return {"web_server", "web_sidecar", "web_agent_image"}
         if local == "sidecar/agent_shims.json":
             return {"web_sidecar"}  # The Agent matrix validates the ledger against its source markers.
         # The sidecar's pytest harness runs only the sidecar suite, (TAL-1599).

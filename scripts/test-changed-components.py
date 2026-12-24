@@ -107,7 +107,7 @@ class RoutingTests(unittest.TestCase):
             (["web/sidecar/scripts/suite_runner.py", "web/sidecar/scripts/test.sh"], {"web_sidecar", "tooling"}),
             (["web/sidecar/tests/test_runtime.py", "web/sidecar/scripts/replay_sidecar.py"],
              {"web_server", "web_frontend", "web_sidecar", "contracts"}),
-            (["web/sidecar/agent_dependency.json"], {"web_server", "web_sidecar", "contracts", "docker", "web_agent_image"}),
+            (["web/sidecar/agent_dependency.json"], {"web_server", "web_sidecar", "docker", "web_agent_image"}),
             (["web/sidecar/talaria_sidecar/rpc.py"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
             (["web/packages/server/src/api/auth.ts"], {"web_server", "web_frontend", "contracts"}),
             # Server unit tests are excluded from the built server the frontend and contracts jobs drive.
@@ -187,7 +187,7 @@ class RoutingTests(unittest.TestCase):
             (["scripts/check-release-agent.py"], {"web_sidecar", "tooling"}),
             (["scripts/test-check-agent-compatibility.py"], {"tooling"}),
             # Hosted browser tests replay the sidecar. Only the real Agent gates read the shim ledger.
-            (["web/sidecar/agent_support.json"], {"web_server", "web_sidecar", "contracts", "web_agent_image"}),
+            (["web/sidecar/agent_support.json"], {"web_server", "web_sidecar", "web_agent_image"}),
             (["web/sidecar/agent_shims.json"], {"web_sidecar"}),
             (["releases/publish.py"], {"tooling"}),
             ([".github/workflows/release-set.yml"], {"tooling"}),
@@ -654,6 +654,30 @@ class RealDiffTests(unittest.TestCase):
         self.write("scripts/new-unknown-tool.py", "unknown shared tooling\n")
         unknown = self.commit("unknown shared tool")
         self.assertEqual(self.classify(other, unknown), ALL)
+
+    def test_a_manual_run_covers_main_in_full_and_a_branch_by_its_diff(self):
+        # Runs ci.yml's own classification step. A manual run on a branch keeps to its diff's suites, so an Agent pin's
+        # full matrix starts no App job (TAL-3364). It names no image base, so every supported Agent image is checked.
+        ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
+        step = re.search(r"- name: Classify changed files\n.*?        run: \|\n(.*?)\n\n", ci, re.S)[1]
+        self.write("web/sidecar/agent_support.json", "{}\n")
+        base = self.commit("base")
+        self.git("update-ref", "refs/remotes/origin/main", base)
+        self.write("web/sidecar/agent_support.json", "{\"releases\": []}\n")
+        head = self.commit("agent window")
+        (self.root / "scripts").symlink_to(SCRIPT.parent)
+        agent = {"web_server", "web_sidecar", "web_agent_image"}
+        for ref, sha, expected, image_base in (("refs/heads/main", head, ALL, "all"), ("refs/heads/pin", head, agent, None),
+                                               ("refs/heads/even-with-main", base, ALL, None)):
+            with self.subTest(ref):
+                output = self.root / "output"
+                output.write_text("")
+                subprocess.run(["bash", "-c", step], cwd=self.root, check=True, capture_output=True, env={
+                    **self.env, "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": ref, "GITHUB_SHA": sha,
+                    "GITHUB_OUTPUT": str(output), "DEFAULT_BRANCH": "main"})
+                flags = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                self.assertEqual({key for key in ALL if flags[key] == "true"}, expected)
+                self.assertEqual(flags.get("web_agent_image_base"), image_base)
 
     def test_a_new_workflow_runs_everything_and_a_deleted_one_only_tooling(self):
         # A new unknown workflow can run anything, but a deleted one can no longer run.

@@ -9,6 +9,8 @@
 # Web Playwright       only a pull request's changed specs every shard
 # App                  the tests its diff reaches          both targets in full
 #
+# A full run on main covers every suite. On another branch it covers the suites the branch's diff reaches (TAL-3364).
+#
 # App changes run the TalariaKit package tests with `swift test` and build the App, its extensions and test bundle for
 # testing. The simulator-hosted unit tests (TalariaTests) run in up to four simulator jobs split by class (TAL-1896) on
 # main pushes, a full run and pull requests labelled hosted-tests. A pull request or a main push runs only the App tests its diff
@@ -99,6 +101,7 @@ jobs:
         working-directory: .
         id: filter
         env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           FULL_HOSTED: ${{ contains(github.event.pull_request.labels.*.name, 'hosted-tests') }}
@@ -120,9 +123,15 @@ jobs:
               python3 scripts/changed-components.py --agent-image-plan >> "$GITHUB_OUTPUT"
             fi
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            # A manual run is the full run: every suite at full depth. GitHub Scheduler dispatches one on main daily
-            # (TAL-2544, TAL-2828).
-            python3 scripts/changed-components.py --agent-image-plan >> "$GITHUB_OUTPUT"
+            # A manual run is the full run. On main it is every suite at full depth; GitHub Scheduler dispatches one
+            # daily (TAL-2544, TAL-2828). On another branch it is the suites the branch's diff reaches, at full depth:
+            # without a plan or an image base, each selected suite and every supported Agent image runs (TAL-3364).
+            if [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
+              python3 scripts/changed-components.py --agent-image-plan >> "$GITHUB_OUTPUT"
+            else
+              python3 scripts/changed-components.py --base="refs/remotes/origin/$DEFAULT_BRANCH" --head="$GITHUB_SHA" --merge-base \
+                >> "$GITHUB_OUTPUT"
+            fi
           else
             # Event base.sha can predate a merged parent PR. Checkout fetched
             # the current base branch, as release-fragment validation also uses.
