@@ -36,6 +36,7 @@
 		}
 	],
 	"approval_responding": "Đang phản hồi…",
+	"approval_scope_scheduled_jobs": "“Cho phép trong cuộc trò chuyện này” áp dụng cho mọi công việc mới chỉ nhắn tin cho bạn trong phiên này.",
 	"approval_skip_all": "⚡ Bỏ qua tất cả trong phiên này",
 	"approval_skip_all_title": "Bỏ qua mọi yêu cầu phê duyệt cho phiên này",
 	"archive_extracted": "Đã giải nén {n} file từ {c} archive",

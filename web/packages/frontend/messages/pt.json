@@ -34,6 +34,7 @@
 		}
 	],
 	"approval_responding": "Respondendo…",
+	"approval_scope_scheduled_jobs": "“Permitir sessão” vale, nesta sessão, para toda nova tarefa que envia mensagens apenas para você.",
 	"approval_skip_all": "Pular todos",
 	"approval_skip_all_title": "Pular todos prompts de aprovação nesta sessão",
 	"auth_ack_save_failed": "Falha ao atualizar o reconhecimento: ",

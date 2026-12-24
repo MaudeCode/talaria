@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { decidedResultView, toolOutcome, toolResultSnippet, toolResultView, withToolCallOutcomes } from './merge.js'
 import { diffHunks } from '../text/diff.js'
 import { appTitle, decidedEditDiff, EDIT_DIFF_MAX_LINES, rememberConnectorLogos, tokenToolKind, toolArgs, toolDisplay, toolEditDiff, toolKind, toolName, toolProgress } from './tool-display.js'
+import { turnSummary } from './turn-summary.js'
 import { stubDisplaySettings } from '../test/display-settings.js'
 import { fullToolResult } from './anchor.js'
 import { approvalTool, publicToolFrame } from '../redact.js'
@@ -1018,6 +1019,14 @@ describe('the outcome a collapsed tool row shows (TAL-2335)', () => {
     expect(outcome('cronjob_manage', { success: true, job: { job_id: 'j1', next_run_at: null } }, { action: 'create' })).toEqual({ key: 'job_created', tone: 'neutral' })
     expect(['pause', 'resume', 'remove', 'run'].map((action) => outcome('cronjob_manage', { success: true, job: { job_id: 'j1' } }, { action, job_id: 'j1' })?.key)).toEqual(['paused', 'resumed', 'removed', 'ran_now'])
     expect(outcome('cronjob_manage', { success: true, jobs: [] }, { action: 'list' })).toBeUndefined()
+  })
+
+  it('leaves a proposed job waiting for approval, out of the turn\'s changed schedules (TAL-3324)', () => {
+    const proposed = { success: true, proposed: true, name: 'Pay rent', message: 'Proposed "Pay rent"; not saved yet.' }
+    expect(outcome('cronjob_manage', proposed, { action: 'create' })).toEqual({ key: 'pending_approval', tone: 'attention' })
+    const { result_view } = toolOutcome(JSON.stringify(proposed), 'cronjob_manage', false, { action: 'create' })
+    expect(result_view.rows).toEqual({ title: 'Proposed', rows: [{ label: 'Pay rent', status: 'pending' }] })
+    expect(turnSummary([{ tool: { name: 'cronjob_manage', args: { action: 'create' }, done: true, is_error: false, result_view } }])).toEqual([])
   })
 
   it('says where a Kanban task landed', () => {

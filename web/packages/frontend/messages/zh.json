@@ -36,6 +36,7 @@
 		}
 	],
 	"approval_responding": "处理中…",
+	"approval_scope_scheduled_jobs": "“本次允许”在此会话中适用于所有仅向您发送消息的新任务。",
 	"approval_skip_all": "⚡ 本次会话全部跳过",
 	"approval_skip_all_title": "跳过本次会话的所有审批提示",
 	"archive_extracted": "从 {c} 个压缩包中解压了 {n} 个文件",

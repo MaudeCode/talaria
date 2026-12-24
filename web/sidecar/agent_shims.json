@@ -2,6 +2,14 @@
   "schemaVersion": 1,
   "shims": [
     {
+      "id": "approval-include",
+      "lastRequired": "1.0.8",
+      "summary": "Agent v1.0.8 and older ask about one scheduled job per approval, and their resolve_gateway_approval takes no include. Pass the selection only when the signature has it.",
+      "tests": [
+        "web/sidecar/tests/test_command_approval.py"
+      ]
+    },
+    {
       "id": "config-write-lock",
       "lastRequired": "1.0.3",
       "path": "update",

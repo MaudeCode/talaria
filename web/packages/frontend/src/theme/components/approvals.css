@@ -68,6 +68,13 @@
 @media (max-width: 640px){.clarify-inner{padding:12px 12px 36px;min-width:min(100%,280px)}}
 .approval-btn:focus{outline:2px solid var(--blue);outline-offset:2px}
 .approval-card,.clarify-card{bottom:8px}
+/* TAL-3324: at taller heights the open card sits above the dock. What it holds scrolls in the room the chat stage leaves
+   there, less the card's heading and two rows of answers (174px), so neither goes behind the header or out of the card. */
+@media (min-height:481px){.approval-body{max-height:max(4rem,calc(var(--chat-stage-h,100dvh) - var(--composer-h,0px) - 184px))}}
+@media (min-height:481px) and (max-width:640px){
+.approval-inner{--approval-room:min(60dvh,420px,var(--chat-stage-h,100dvh) - var(--composer-h,0px) - 10px);max-height:var(--approval-room)}
+.approval-body{max-height:max(4rem,calc(var(--approval-room) - 174px))}
+}
 /* TAL-1943: at short heights the dock leaves a prompt card no room above it, so the open card covers the dock and scrolls
    within the chat stage, the height between the header and the bottom navigation (--chat-stage-h, measured by ChatView).
    Collapsed, a card stays above the dock, which is how a typed Clarify answer reaches the composer. */

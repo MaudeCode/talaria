@@ -36,6 +36,7 @@
 		}
 	],
 	"approval_responding": "Antwortet…",
+	"approval_scope_scheduled_jobs": "„Sitzung zulassen“ gilt in dieser Sitzung für jede neue Aufgabe, die nur Ihnen Nachrichten sendet.",
 	"approval_skip_all": "⚡ Alle in dieser Sitzung überspringen",
 	"approval_skip_all_title": "Alle Genehmigungsanfragen in dieser Sitzung überspringen",
 	"archive_extracted": "{n} Datei(en) aus {c} Archiv(en) entpackt",

@@ -14,6 +14,7 @@ import contextlib
 import contextvars
 import copy
 import hashlib
+import inspect
 import json
 import logging
 import math
@@ -1990,9 +1991,13 @@ def _is_marked_compaction(kind: str, message) -> bool:
     return compaction_status_kind(kind, message) == "compacting"
 
 
+#: TAL-3324: how long what a job approval saved stays above the composer, as long as an owner chat's.
+_SCHEDULE_OUTCOME_TTL_MS = 5 * 60_000
+
+
 def _status_events(kind, message) -> list[str]:
-    """Events for one Agent status line, given the Agent's own object: compression, warnings, provider diagnostics, and
-    the turn's terminal error."""
+    """Events for one Agent status line, given the Agent's own object: compression, warnings, provider diagnostics, what
+    a job approval saved, and the turn's terminal error."""
     text = str(message or "").strip()
     lower = text.lower()
     events = ["terminal_error"] if "non-retryable error" in lower else []
@@ -2001,6 +2006,9 @@ def _status_events(kind, message) -> list[str]:
     # sends none and ends with the turn.
     if kind == "compacted":
         return ["compression_finished"]
+    # TAL-3324: the text carries job names and errors, whose wording must not read as a provider retry.
+    if kind == "schedule_outcome":
+        return ["schedule_outcome"] if text else []
     # TAL-2290: explicit warn severity is a warning whatever its wording, and never a compression start.
     if kind == "warn":
         return events + ["warning"]
@@ -2298,6 +2306,10 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
                     emit("compression_finished", {"session_id": session_id})
                 elif event == "warning":
                     emit("warning", {"type": "fallback", "message": text})
+                elif event == "schedule_outcome":
+                    # The answer can settle after the turn's last call, so the line outlives this agent and expires on its own.
+                    emit("notice", {"id": None, "key": "schedule-outcome", "level": "info", "kind": "ttl",
+                                    "ttl_ms": _SCHEDULE_OUTCOME_TTL_MS, "text": text, "lapses_with_agent": False})
                 else:
                     emit("status", {"kind": "terminal_error", "message": text})
 
@@ -3232,7 +3244,11 @@ def register(registry) -> None:
         with scoped_home(profile_home_param(params)):
             # The Agent's waiting gate decides what the answer grants and saves it. A grant added here would skip its
             # refusals (a one-shot prompt, a changed connector account) and outlive a revocation in this chat.
-            resolved = approval_mod.resolve_gateway_approval(session_id, choice, request_id=request_id)
+            resolve, kept = approval_mod.resolve_gateway_approval, {}
+            # v1.0.8 and older ask about one job per card and take no selection.  # agent-shim: approval-include
+            if params.get("include") and "include" in inspect.signature(resolve).parameters:
+                kept = {"include": params["include"]}
+            resolved = resolve(session_id, choice, request_id=request_id, **kept)
         return {"ok": bool(resolved), "resolved": int(resolved or 0), "choice": choice}
 
     @registry.method("approval.pending", requires_agent=True)

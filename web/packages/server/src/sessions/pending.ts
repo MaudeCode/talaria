@@ -8,7 +8,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { SessionEventBus } from './events.js'
 import { oneLine, str } from '../util.js'
 import { displaySetting } from './display-settings.js'
-import { ApprovalChoiceSchema, type ApprovalExplanation, type ApprovalScope, type ClarifyAnswers, type ClarifyStep, type PromptWithdrawal, type VaultPrompt, type VaultPromptField } from '@maudecode/talaria-web-contracts'
+import { HttpFailure } from './service.js'
+import { ApprovalChoiceSchema, ApprovalPendingSchema, type ApprovalExplanation, type ApprovalJob, type ApprovalScope, type ClarifyAnswers, type ClarifyStep, type PromptWithdrawal, type VaultPrompt, type VaultPromptField } from '@maudecode/talaria-web-contracts'
 
 /**
  * TAL-2022: writes an approval's "in plain words" summary. `explain` returns the text to ship (null or a throw: unavailable);
@@ -60,6 +61,35 @@ function approvalChoices(entry: Record<string, unknown>) {
 /** Whether a queued approval accepts this answer: its owner offered it (the queue always writes `allowed_choices`). */
 export function approvalAllows(entry: Record<string, unknown>, choice: string): boolean {
   return Array.isArray(entry.allowed_choices) && entry.allowed_choices.includes(choice)
+}
+
+/**
+ * TAL-3324: a job approval as clients read it. The Agent names the card in `kind`, an owner's prompt in `approval_kind`.
+ * Its `command` is a placeholder naming one job, so the description, which lists them all, is what the user confirms.
+ */
+function scheduleFields(entry: Record<string, unknown>): void {
+  const kind = ApprovalPendingSchema.shape.approval_kind.safeParse(entry.approval_kind ?? entry.kind)
+  const jobs = ApprovalPendingSchema.shape.jobs.safeParse(entry.jobs)
+  delete entry.approval_kind
+  delete entry.jobs
+  if (!kind.data) return
+  entry.approval_kind = kind.data
+  if (jobs.data) entry.jobs = jobs.data
+  delete entry.command
+  // The Agent asks before saving a job even while approvals are skipped.
+  entry.can_enable_yolo = false
+}
+
+/**
+ * TAL-3324: the jobs an answer keeps. Agent v1.1.0 refuses an allow that names none of a card's `jobs`, so an answer that
+ * leaves them out keeps every one, as a client without the selection means. Undefined for a deny or a card without jobs.
+ */
+export function approvalInclude(entry: Record<string, unknown>, choice: string, include?: number[]): number[] | undefined {
+  if (choice === 'deny') return undefined
+  const listed = (entry.jobs as ApprovalJob[] | undefined ?? []).map((job) => job.index)
+  if (!include) return listed.length ? listed : undefined
+  if (!include.length || include.some((index) => !listed.includes(index))) throw new HttpFailure(400, 'include must name jobs this approval lists', { ok: false })
+  return [...new Set(include)]
 }
 
 /**
@@ -316,6 +346,7 @@ export class PendingPrompts {
   submitApproval(sid: string, approval: Record<string, unknown>): Record<string, unknown> {
     const entry = { ...approval }
     entry.approval_id ??= str(entry.request_id) || randomUUID().replace(/-/g, '')
+    scheduleFields(entry)
     const allowed = approvalChoices(entry)
     entry.allowed_choices = allowed
     // Skipping approvals answers "once"; an approval whose owner did not offer it cannot be skipped.
@@ -561,14 +592,16 @@ function approvalScope(entry: Record<string, unknown>): ApprovalScope | null {
   if (!approvalAllows(entry, 'session')) return null
   const named = (Array.isArray(entry.pattern_keys) ? entry.pattern_keys : []).map((key) => typeof key === 'string' ? key.trim() : '').filter(Boolean)
   const keys = named.length ? named : [str(entry.pattern_key).trim()].filter(Boolean)
-  if (!keys.length) return null
-  const others = keys.filter((key) => !key.startsWith('tirith:'))
   // Always saves every other key permanently, so only an approval of findings alone keeps Always to the session.
   const scope = (kind: ApprovalScope['kind'], subject: string | null = null): ApprovalScope => ({ kind, subject, always_is_session_only: kind === 'security_finding' })
+  // An owner's prompt carries no keys; the Agent offers these choices only for jobs that message the user alone.
+  if (!keys.length) return entry.approval_kind === 'schedule' ? scope('scheduled_jobs') : null
+  const others = keys.filter((key) => !key.startsWith('tirith:'))
   const [key] = others
   if (key === undefined) return scope('security_finding')
   if (others.length === 1) {
     if (key === 'browser_exec') return scope('browser_code')
+    if (key === 'cron_create') return scope('scheduled_jobs')
     if (key === 'execute_code') return scope('python')
     if (key === 'ssh_config_write') return scope('ssh_config')
     const cua = /^cua:([^:]+):([^:]+)$/.exec(key)

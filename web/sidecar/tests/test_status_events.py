@@ -63,6 +63,8 @@ CASES = [
     ("tool", "⚠️ Connection interrupted", []),
     ("lifecycle", "Quoted text contains ⚠️", []),
     ("lifecycle", "", []),
+    # TAL-3324: a job card's outcome is its own line, whatever words the job names use.
+    ("schedule_outcome", 'Saved: "Retry the backup" · Left out: "Rate limit report"', ["schedule_outcome"]),
 ]
 
 
@@ -133,6 +135,24 @@ def test_pinned_stream_diagnostics_reach_warning_frames(pinned_stream_diag, monk
     assert [data for event, data in ctx.frames if event == "warning"] == [
         {"type": "fallback", "message": line} for line in lines
     ]
+
+
+def test_a_schedule_outcome_reaches_the_chat_as_a_notice_that_expires(monkeypatch, tmp_path):
+    """TAL-3324: Agent v1.1.0 says what a turn-end job card saved once, on the turn's status line."""
+    line = 'Saved: "Pay rent" · Left out: "Water plants"'
+    _patch(monkeypatch)
+
+    def run_conversation(self, **kwargs):
+        self.kwargs["status_callback"]("schedule_outcome", line)
+        return {"final_response": "", "messages": []}
+
+    monkeypatch.setattr(FakeAgent, "run_conversation", run_conversation)
+    ctx = Ctx()
+    result = chat.start(ctx, {**_params("outcome-stream", "outcome-session"), "profile_home": str(tmp_path)})
+    assert result["status"] == "completed", result
+    [notice] = [data for event, data in ctx.frames if event == "notice"]
+    assert (notice["text"], notice["level"], notice["kind"], notice["lapses_with_agent"]) == (line, "info", "ttl", False)
+    assert notice["ttl_ms"] > 0
 
 
 def test_marked_compaction_progress_and_compression_warnings_reach_their_frames(monkeypatch, tmp_path):

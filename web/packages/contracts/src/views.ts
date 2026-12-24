@@ -289,7 +289,7 @@ export type ToolRows = z.infer<typeof ToolRowsSchema>
  * server decides which call gets one; clients only word `key` (with `count` or `value`) in each locale.
  * - `sent`, `created`, `approved`, `denied`, `goal_set`: a Talaria tool that acted.
  * - `memory_added`, `memory_updated`, `memory_removed` (`count` entries), `skill_created`, `skill_updated`, `removed`, and
- *   `pending_approval` for a write staged until the user approves it.
+ *   `pending_approval` for a write staged, or a scheduled job proposed, until the user approves it.
  * - `job_created` (`value` the next run, ISO 8601, when known), `paused`, `resumed`, `removed`, `ran_now`: a scheduled job.
  * - `moved_to` (`value` the status's name), `blocked`, `completed`, `commented`: a Kanban task.
  * - `connected` (`value` the apps), `needs_sign_in`: a connection.
@@ -1023,11 +1023,11 @@ export type ApprovalTool = z.infer<typeof ApprovalToolSchema>
 /**
  * TAL-974: what Allow session and Always allow cover, from the Agent's pattern keys. `kind` picks the clients' sentence;
  * `subject` is what it names: the Agent's danger description for `command_pattern`, the tool for `tool_rule`, the action and
- * mode for `computer_use`, null otherwise. `always_is_session_only`: every key is a security finding, which an Always answer
+ * mode for `computer_use`, null otherwise. TAL-3324: `scheduled_jobs` covers new jobs that only message the user. `always_is_session_only`: every key is a security finding, which an Always answer
  * keeps for this session only; false whenever Always saves any key permanently.
  */
 export const ApprovalScopeSchema = z.object({
-  kind: z.enum(['command_pattern', 'tool_rule', 'python', 'browser_code', 'ssh_config', 'computer_use', 'security_finding', 'unknown']),
+  kind: z.enum(['command_pattern', 'tool_rule', 'python', 'browser_code', 'ssh_config', 'computer_use', 'security_finding', 'scheduled_jobs', 'unknown']),
   subject: z.string().nullable(),
   always_is_session_only: z.boolean(),
 })
@@ -1038,6 +1038,9 @@ export type ApprovalScope = z.infer<typeof ApprovalScopeSchema>
  */
 export const ApprovalExplanationSchema = z.object({ state: z.enum(['pending', 'ready', 'unavailable']), text: z.string().optional() })
 export type ApprovalExplanation = z.infer<typeof ApprovalExplanationSchema>
+/** TAL-3324: one scheduled job a `schedule` approval asks about; `index`, from 1, is what an answer's `include` names. */
+export const ApprovalJobSchema = z.object({ index: z.number().int().positive(), name: z.string(), summary: z.string() })
+export type ApprovalJob = z.infer<typeof ApprovalJobSchema>
 export const ApprovalPendingSchema = z.looseObject({
   allowed_choices: z.array(z.enum(['once', 'session', 'always', 'deny']))
     .describe('The answers this approval accepts: all four when its owner named none (TAL-2481), empty when it offered none Talaria can send.'),
@@ -1060,6 +1063,10 @@ export const ApprovalPendingSchema = z.looseObject({
     .describe('TAL-974: what Allow session and Always allow cover. Null when Allow session is not offered or the Agent named no pattern key; absent on an older server.'),
   explanation: ApprovalExplanationSchema.optional()
     .describe('TAL-2022: the "in plain words" line under the command. Absent while the `explain_approvals` setting is off, when the approval names no command or description, and on an older server.'),
+  approval_kind: z.enum(['schedule', 'schedule_edit']).optional()
+    .describe('TAL-3324: this approval saves new scheduled jobs (`schedule`) or changes one (`schedule_edit`); its `description` says which, and it has no `command`. Absent for every other approval.'),
+  jobs: z.array(ApprovalJobSchema).min(1).optional()
+    .describe('TAL-3324: the jobs a `schedule` approval saves. An answer other than deny may keep some of them with `include`. Absent when the approval lists none.'),
   approval_id: z.string().optional(), session_id: z.string().optional(), command: z.string().optional(), title: z.string().optional(), name: z.string().optional(), kind: z.string().optional(),
   reason: z.string().optional(), action: z.string().optional(), question: z.string().optional(), status: z.string().optional(), pending_count: z.number().optional(), run_id: z.string().optional(), mirror_token: z.string().optional(),
 })
@@ -1073,7 +1080,9 @@ export const PromptWithdrawalField = PromptWithdrawalSchema.nullable().optional(
 
 export const ApprovalPendingEnvelopeSchema = z.looseObject({ pending: ApprovalPendingSchema.nullable(), pending_count: z.number().int(), withdrawn: PromptWithdrawalField })
 export const ApprovalChoiceSchema = z.enum(['once', 'session', 'always', 'deny'])
-export const ApprovalRespondRequestSchema = z.looseObject({ session_id: SessionIdSchema, choice: ApprovalChoiceSchema, approval_id: z.string().optional(), instruction: z.string().optional(), command: z.string().optional(), yolo: z.boolean().optional(), run_id: z.string().optional(), mirror_token: z.string().optional() })
+export const ApprovalRespondRequestSchema = z.looseObject({ session_id: SessionIdSchema, choice: ApprovalChoiceSchema, approval_id: z.string().optional(), instruction: z.string().optional(), command: z.string().optional(), yolo: z.boolean().optional(), run_id: z.string().optional(), mirror_token: z.string().optional(),
+  include: z.array(z.number().int().positive()).optional()
+    .describe('TAL-3324: the `index` of each of the approval\'s `jobs` to save. Omitted saves every job; a deny ignores it. An empty list, or an index the approval does not list, is refused with 400.') })
 export const ApprovalRespondResponseSchema = z.looseObject({ ok: z.boolean(), choice: z.string().optional(), yolo_enabled: z.boolean().optional(), stale_cleared: z.boolean().optional(), error: z.string().optional(), pending_count: z.number().optional(),
   instruction_outcome: z.enum(['steered', 'queued', 'unconfirmed']).optional()
     .describe('Where a deny\'s instruction went: into the running turn, queued next in this session, or unknown because the steer lost its acknowledgment (it may have landed, so it is not sent again).') })

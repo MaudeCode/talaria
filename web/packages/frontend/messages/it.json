@@ -49,6 +49,7 @@
 		}
 	],
 	"approval_responding": "Rispondendo…",
+	"approval_scope_scheduled_jobs": "«Consenti sessione» vale in questa sessione per ogni nuova attività che invia messaggi solo a te.",
 	"approval_skip_all": "⚡ Salta tutto questa sessione",
 	"approval_skip_all_title": "Salta tutte le richieste di approvazione per questa sessione",
 	"archive_extracted": "Estratti {n} file da {c} archivio/i",

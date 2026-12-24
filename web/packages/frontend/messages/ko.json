@@ -49,6 +49,7 @@
 		}
 	],
 	"approval_responding": "응답 중…",
+	"approval_scope_scheduled_jobs": "‘세션 허용’은(는) 이 세션에서 나에게만 메시지를 보내는 모든 새 작업에 적용됩니다.",
 	"approval_skip_all": "⚡ 이 세션에서 모두 건너뛰기",
 	"approval_skip_all_title": "이 세션의 모든 승인 요청 건너뛰기",
 	"archive_extracted": "{c}개 압축 파일에서 {n}개 파일 압축 해제됨",

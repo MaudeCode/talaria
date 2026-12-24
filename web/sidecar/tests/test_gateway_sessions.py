@@ -250,6 +250,18 @@ def test_receipt_omits_pending_steer_for_older_or_empty_replies(native_owner_stu
     assert receipt["admission_id"] == reply["admission_id"]
 
 
+def test_a_job_selection_reaches_the_owner_that_refuses_an_allow_without_one(native_owner_stub):
+    """TAL-3324: the owner's reply to an allow of a card that lists jobs (Agent v1.1.0 ``session_pending_controls._include``)."""
+    native_owner_stub.failures = {"approval.respond": RuntimeError("invalid_params")}
+    native_owner_stub.accepts = lambda params: params["choice"] == "deny" or params.get("include")
+    answer = {"session_id": "native", "action": "approval", "execution_generation": 1, "prompt_id": "jobs", "choice": "once"}
+    assert native_owner_stub.run(None, {**answer, "include": [2]})["state"] == "attached"
+    sent = [params for method, params in native_owner_stub.calls if method == "approval.respond"]
+    assert sent == [{"session_id": "native", "prompt_id": "jobs", "execution_generation": 1, "choice": "once", "include": [2]}]
+    assert native_owner_stub.run(None, answer)["reason"] == "invalid_params"
+    assert native_owner_stub.run(None, {**answer, "choice": "deny"})["state"] == "attached"
+
+
 @pytest.mark.parametrize("missing", ["execution_generation", "text"])
 def test_steer_requires_its_declared_fields_before_connecting(tmp_path, native_owner_stub, missing):
     from talaria_sidecar.errors import InvalidParams
@@ -355,7 +367,7 @@ def native_owner_stub(tmp_path, monkeypatch):
         if method == "runtime.describe":
             return owner.described
         failure = getattr(owner, "failures", {}).get(method)
-        if failure is not None:
+        if failure is not None and not getattr(owner, "accepts", lambda _: False)(params):
             raise failure
         if method in getattr(owner, "replies", {}):
             return owner.replies[method]
