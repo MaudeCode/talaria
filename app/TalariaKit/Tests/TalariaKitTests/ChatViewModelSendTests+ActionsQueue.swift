@@ -1079,15 +1079,17 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(viewModel.messages.last?.name, "_talaria_steer_waiting")
         XCTAssertNil(viewModel.currentNotice)
 
+        // TAL-3367: the steer waits below the reply until the Agent takes it; later output goes below it.
+        streamClient.emit(.token("While waiting."))
+        let steerID = try XCTUnwrap(viewModel.messages.last?.messageId)
+        streamClient.emit(.steerConsumed(SteeringStreamEvent(steerId: steerID, text: "Use the focused test")))
         streamClient.emit(.token("After hint."))
         XCTAssertEqual(viewModel.messages.map(\.role), ["user", "assistant", "user", "assistant"])
         XCTAssertEqual(
             viewModel.messages.map(\.content),
-            ["Initial request", "Before hint. ", "Use the focused test", "After hint."]
+            ["Initial request", "Before hint. While waiting.", "Use the focused test", "After hint."]
         )
 
-        let steerID = try XCTUnwrap(viewModel.messages[2].messageId)
-        streamClient.emit(.steerConsumed(SteeringStreamEvent(steerId: steerID, text: "Use the focused test")))
         let completedSession = try makeSessionDetail(
             """
             {

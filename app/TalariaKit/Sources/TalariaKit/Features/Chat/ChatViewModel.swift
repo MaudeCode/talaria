@@ -2852,22 +2852,56 @@ extension ChatViewModel {
     }
 
     /// The server persists a steer as a hidden `_steer` row once the Agent takes it and renders it from the turn's
-    /// scene when the turn completes. While the stream is live the local hint is its only rendering, so every hint
-    /// survives; afterwards only hints the server has neither taken nor persisted do, after the in-flight turn's rows.
+    /// scene when the turn completes, so only hints the server has neither taken nor persisted survive a load, after the
+    /// in-flight turn's rows. `preservingRunningTurn` keeps the taken ones while the stream is live.
     nonisolated private static func preservingLocalSteeringTurns(
         _ loadedMessages: [ChatMessage],
-        cachedMessages: [ChatMessage],
-        streamIsActive: Bool = false
+        cachedMessages: [ChatMessage]
     ) -> [ChatMessage] {
         let persistedSteerIDs = Set(loadedMessages.compactMap(\.persistedSteerID))
         let pendingHints = cachedMessages.filter { message in
-            message.isLocalSteeringHint
-                && (streamIsActive || (
-                    message.steeringHintState != .consumed
-                        && message.messageId.map(persistedSteerIDs.contains) != true
-                ))
+            message.isPendingSteeringHint && message.messageId.map(persistedSteerIDs.contains) != true
         }
         return pendingHints.isEmpty ? loadedMessages : loadedMessages + pendingHints
+    }
+
+    /// Adds the running turn's rows that a load leaves out: its steers and the replies a taken steer ended. A journaled
+    /// load leaves the turn's output to the stream (TAL-368), which resumes after these rows and never sends them again.
+    /// Any other load carries that output, with each taken steer's hidden row in its place or drawn by the running scene.
+    nonisolated private static func preservingRunningTurn(
+        _ loadedMessages: [ChatMessage],
+        snapshot: ActiveChatStreamSnapshot
+    ) -> [ChatMessage] {
+        func turn(_ messages: [ChatMessage]) -> ArraySlice<ChatMessage> {
+            messages[(messages.lastIndex(where: isOrdinaryUserTurnBoundary).map { $0 + 1 } ?? 0)...]
+        }
+        let shown = turn(snapshot.messages)
+        let lastTaken = shown.lastIndex { $0.steeringHintState == .consumed } ?? shown.startIndex
+        let loadedTurn = turn(loadedMessages)
+        let loadHasOutput = loadedTurn.contains { $0.role == "assistant" }
+        let sceneDrawsSteers = loadedTurn.contains { $0.activityScene?.hasConsumedSteering == true }
+        // A snapshot can be restored over rows it already restored.
+        let loadedIDs = Set(loadedMessages.compactMap(\.messageId))
+
+        var merged = loadedMessages
+        for index in shown.indices where shown[index].messageId.map(loadedIDs.contains) != true {
+            let message = shown[index]
+            if message.isPendingSteeringHint {
+                merged.append(message)
+            } else if message.isLocalSteeringHint {
+                guard !sceneDrawsSteers else { continue }
+                let saved = loadHasOutput ? merged.firstIndex { $0.persistedSteerID == message.messageId } : nil
+                merged.insert(message, at: saved.map { $0 + 1 } ?? indexBeforePendingSteers(in: merged))
+            } else if message.role == "assistant", index < lastTaken, !loadHasOutput {
+                merged.insert(message, at: indexBeforePendingSteers(in: merged))
+            }
+        }
+        return merged
+    }
+
+    /// Where the run's next row goes: after every row but the steers still waiting.
+    nonisolated private static func indexBeforePendingSteers(in messages: [ChatMessage]) -> Int {
+        messages.lastIndex { !$0.isPendingSteeringHint }.map { $0 + 1 } ?? 0
     }
 
     nonisolated private static func isOrdinaryUserTurnBoundary(_ message: ChatMessage) -> Bool {
@@ -3061,21 +3095,17 @@ extension ChatViewModel {
             if loadedMessages.isEmpty {
                 return ActiveStreamMessageMerge(
                     messages: snapshot.messages,
-                    streamingAssistantMessageID: latestAssistantMessageIDAfterLatestSteeringHint(
+                    streamingAssistantMessageID: latestAssistantMessageIDAfterLatestTakenSteer(
                         in: snapshot.messages
                     ),
                     usedSnapshotMessagesOffset: true
                 )
             }
 
-            let mergedMessages = preservingLocalSteeringTurns(
-                loadedMessages,
-                cachedMessages: snapshot.messages,
-                streamIsActive: true
-            )
+            let mergedMessages = preservingRunningTurn(loadedMessages, snapshot: snapshot)
             return ActiveStreamMessageMerge(
                 messages: mergedMessages,
-                streamingAssistantMessageID: latestAssistantMessageIDAfterLatestSteeringHint(
+                streamingAssistantMessageID: latestAssistantMessageIDAfterLatestTakenSteer(
                     in: mergedMessages
                 ),
                 usedSnapshotMessagesOffset: false
@@ -3090,12 +3120,8 @@ extension ChatViewModel {
             )
         }
 
-        var mergedMessages = preservingLocalSteeringTurns(
-            loadedMessages,
-            cachedMessages: snapshot.messages,
-            streamIsActive: true
-        )
-        let latestUserIndex = mergedMessages.lastIndex { $0.role == "user" }
+        var mergedMessages = preservingRunningTurn(loadedMessages, snapshot: snapshot)
+        let latestUserIndex = mergedMessages.lastIndex { $0.role == "user" && !$0.isPendingSteeringHint }
         let assistantSearchRange: Range<Int>
         if let latestUserIndex {
             assistantSearchRange = mergedMessages.index(after: latestUserIndex)..<mergedMessages.endIndex
@@ -3132,7 +3158,7 @@ extension ChatViewModel {
         }
 
         if !messagesContainEquivalentMessage(mergedMessages, candidate: snapshotAssistant) {
-            mergedMessages.append(snapshotAssistant)
+            mergedMessages.insert(snapshotAssistant, at: indexBeforePendingSteers(in: mergedMessages))
         }
 
         return ActiveStreamMessageMerge(
@@ -3366,10 +3392,10 @@ extension ChatViewModel {
         messages.last(where: { $0.role == "assistant" })?.messageId
     }
 
-    nonisolated private static func latestAssistantMessageIDAfterLatestSteeringHint(
+    nonisolated private static func latestAssistantMessageIDAfterLatestTakenSteer(
         in messages: [ChatMessage]
     ) -> String? {
-        guard let steeringIndex = messages.lastIndex(where: \.isLocalSteeringHint) else {
+        guard let steeringIndex = messages.lastIndex(where: { $0.steeringHintState == .consumed }) else {
             return latestAssistantMessageID(in: messages)
         }
         return messages[messages.index(after: steeringIndex)...]
@@ -4448,21 +4474,21 @@ extension ChatViewModel {
             return sent ? .executed(message: nil) : .unsupported(friendlyMessage: sendErrorMessage ?? String(localized: "Could not send the steering message."))
         }
 
-        let steeringHint = appendSteeringHint(message)
-        ownSteers.remember(steeringHint.messageID)
-        steerRequestsInFlight.insert(steeringHint.messageID)
-        defer { steerRequestsInFlight.remove(steeringHint.messageID) }
+        let steerID = appendSteeringHint(message)
+        ownSteers.remember(steerID)
+        steerRequestsInFlight.insert(steerID)
+        defer { steerRequestsInFlight.remove(steerID) }
         var serverHasSteer = false
         var unconfirmedSteerID: String?
         do {
             let response = try await client.steerChat(
                 sessionID: sessionID,
                 text: message,
-                steerID: steeringHint.messageID
+                steerID: steerID
             )
             // TAL-460: sent during a background turn, the message started the user's own turn; follow it.
             if let streamID = response.startedTurn?.streamId {
-                removeSteeringHint(id: steeringHint.messageID)
+                removeSteeringHint(id: steerID)
                 await attachToServerStartedRun(streamID: streamID, modelContext: nil)
                 return .executed(message: nil)
             }
@@ -4471,20 +4497,16 @@ extension ChatViewModel {
             lastError = error
             // TAL-441: the request may have reached the server anyway. A steer it already reported is its own; otherwise
             // the queued copy keeps the steer's ID so a later report drops it instead of sending the message twice.
-            serverHasSteer = closedSteerIDs.contains(steeringHint.messageID) || pendingSteerActions[steeringHint.messageID] != nil
-            unconfirmedSteerID = steeringHint.messageID
+            serverHasSteer = closedSteerIDs.contains(steerID) || pendingSteerActions[steerID] != nil
+            unconfirmedSteerID = steerID
         }
 
         if serverHasSteer {
-            updateSteeringHint(id: steeringHint.messageID, state: .waiting)
-            finalizeSteeringPhase(
-                assistantMessageID: steeringHint.precedingAssistantMessageID,
-                endingAt: steeringHint.timestamp
-            )
+            updateSteeringHint(id: steerID, state: .waiting)
             return .executed(message: nil)
         }
-        removeSteeringHint(id: steeringHint.messageID)
-        ownSteers.forget(steeringHint.messageID)
+        removeSteeringHint(id: steerID)
+        ownSteers.forget(steerID)
         // TAL-441: the run may still be alive, so the message waits for it rather than stopping it.
         _ = enqueueQueuedSlashMessage(
             message,
@@ -5389,43 +5411,31 @@ extension ChatViewModel {
         currentNotice = nil
     }
 
-    private func appendSteeringHint(
-        _ text: String
-    ) -> (messageID: String, precedingAssistantMessageID: String?, timestamp: Double) {
-        let precedingAssistantMessageID = prepareForSteeringMessage()
-
+    private func appendSteeringHint(_ text: String) -> String {
         let messageID = "local-steer-\(UUID().uuidString)"
         noteSteerChange(messageID)
-        let timestamp = Date().timeIntervalSince1970
         messages.append(ChatMessage(
             role: "user",
             content: text,
-            timestamp: timestamp,
+            timestamp: Date().timeIntervalSince1970,
             messageId: messageID,
             name: SteeringHintState.sending.rawValue
         ))
         scheduleStreamingScrollTrigger()
-        return (messageID, precedingAssistantMessageID, timestamp)
+        return messageID
     }
 
-    private func prepareForSteeringMessage() -> String? {
+    /// The Agent took a steer: the reply streaming so far ends above it, and the run's next output starts a new row.
+    private func endReplyAtTakenSteer() {
         flushPendingStreamingContent()
         resetLiveActivity(archivingFirst: true, removingLocalPreviews: false)
         pendingReasoningTitles = []
-        let precedingAssistantMessageID = streamingAssistantMessageID
         streamingAssistantMessageID = nil
-        return precedingAssistantMessageID
     }
 
-    private func finalizeSteeringPhase(assistantMessageID: String?, endingAt timestamp: Double) {
-        guard let assistantMessageID,
-              let index = messages.firstIndex(where: { $0.messageId == assistantMessageID }),
-              let startedAt = messages[index].timestamp
-        else { return }
-
-        messages[index] = messages[index].applyingTurnMetrics(
-            duration: max(0, timestamp - startedAt)
-        )
+    /// Adds a row of the running turn: after every row but the steers still pending.
+    private func appendAbovePendingSteers(_ message: ChatMessage) {
+        messages.insert(message, at: Self.indexBeforePendingSteers(in: messages))
     }
 
     private func updateSteeringHint(id: String, state: SteeringHintState) {
@@ -5449,30 +5459,8 @@ extension ChatViewModel {
         }
     }
 
-    @discardableResult
-    private func consumeSteeringHint(id: String?, text: String) -> Bool {
-        if let id {
-            dropQueuedCopy(ofSteer: id)
-            closeSteer(id)
-            ownSteers.forget(id)
-        }
-        if let id,
-           let index = messages.firstIndex(where: { $0.messageId == id && $0.isLocalSteeringHint }) {
-            messages[index] = Self.steeringHintMessage(messages[index], state: .consumed)
-            return true
-        }
-        guard let index = messages.firstIndex(where: {
-            $0.isLocalSteeringHint && $0.content == text && $0.steeringHintState == .waiting
-        }) else { return false }
-        if let rowID = messages[index].messageId { closeSteer(rowID) }
-        messages[index] = Self.steeringHintMessage(messages[index], state: .consumed)
-        return true
-    }
-
     private func removeUnresolvedSteeringHints() {
-        messages.removeAll { message in
-            message.steeringHintState == .sending || message.steeringHintState == .waiting
-        }
+        messages.removeAll(where: \.isPendingSteeringHint)
     }
 
     /// TAL-426: show a pending steer as the server reports it, from any device, once; a closed one never returns.
@@ -5512,7 +5500,7 @@ extension ChatViewModel {
         let kept = Set(steers.map(\.steerId)).union(newer)
         var seen = Set<String>()
         messages.removeAll { message in
-            guard message.isLocalSteeringHint, message.steeringHintState != .consumed, let id = message.messageId else { return false }
+            guard message.isPendingSteeringHint, let id = message.messageId else { return false }
             return !kept.contains(id) || !seen.insert(id).inserted
         }
         for id in pendingSteerActions.keys where !kept.contains(id) { pendingSteerActions.removeValue(forKey: id) }
@@ -5522,7 +5510,7 @@ extension ChatViewModel {
     /// The pending rows changed here after a load's fetch: newer than anything that load carries.
     private func pendingSteerRows(changedAfter fetch: Int) -> [ChatMessage] {
         messages.filter { message in
-            guard message.isLocalSteeringHint, message.steeringHintState != .consumed, let id = message.messageId else { return false }
+            guard message.isPendingSteeringHint, let id = message.messageId else { return false }
             return (steerChangedAt[id] ?? 0) > fetch
         }
     }
@@ -5538,7 +5526,7 @@ extension ChatViewModel {
         let shown = Set(shownBefore.filter(\.isLocalSteeringHint).compactMap(\.messageId))
         var seen = Set<String>()
         return merged.filter { message in
-            guard message.isLocalSteeringHint, message.steeringHintState != .consumed, let id = message.messageId else { return true }
+            guard message.isPendingSteeringHint, let id = message.messageId else { return true }
             return !closedSteerIDs.contains(id) && (!hasAppliedServerPendingSteers || shown.contains(id)) && seen.insert(id).inserted
         }
     }
@@ -5617,7 +5605,7 @@ extension ChatViewModel {
         guard !trimmed.isEmpty else { return nil }
 
         let messageID = "\(idPrefix)-\(UUID().uuidString)"
-        messages.append(
+        appendAbovePendingSteers(
             ChatMessage(
                 role: role,
                 content: trimmed,
@@ -6295,6 +6283,7 @@ extension ChatViewModel {
                 completedToolCallGroups: completedToolCallGroups,
                 completedReasoningGroups: completedReasoningGroups,
                 liveAssistantActivity: liveAssistantActivity,
+                archivedAssistantActivity: archivedAssistantActivity,
                 activeStreamLastEventID: streamCoordinator.lastEventID,
                 streamingAssistantMessageID: streamingAssistantMessageID,
                 toolCallAnchorMessageID: toolCallAnchorMessageID,
@@ -6332,6 +6321,7 @@ extension ChatViewModel {
         setCompletedToolCallGroups(snapshot.completedToolCallGroups)
         completedReasoningGroups = snapshot.completedReasoningGroups
         liveAssistantActivity = snapshot.liveAssistantActivity
+        archivedAssistantActivity.merge(snapshot.archivedAssistantActivity) { current, _ in current }
         // A snapshot taken before the run streamed anything names no live message; the
         // caller then picks the target from the load (TAL-316), not the merge's guess.
         streamingAssistantMessageID = snapshot.streamingAssistantMessageID == nil
@@ -6824,7 +6814,7 @@ extension ChatViewModel {
 
         let messageID = "stream-\(UUID().uuidString)"
         streamingAssistantMessageID = messageID
-        messages.append(
+        appendAbovePendingSteers(
             ChatMessage(
                 role: "assistant",
                 content: "",
@@ -7089,7 +7079,7 @@ extension ChatViewModel {
             return true
         }
 
-        messages.append(
+        appendAbovePendingSteers(
             ChatMessage(
                 role: "assistant",
                 content: appendedContent,
@@ -7615,7 +7605,7 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
     }
 
     public func streamCoordinatorLatestAssistantMessageID() -> String? {
-        Self.latestAssistantMessageIDAfterLatestSteeringHint(in: messages)
+        Self.latestAssistantMessageIDAfterLatestTakenSteer(in: messages)
     }
 
     public func streamCoordinatorServerTerminalState(turnID: String) -> String? {
@@ -7753,29 +7743,13 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
                         }
                     }
             if let index = currentAssistantIndex {
-                let totalDuration = finalDuration ?? messages[index].turnDuration
-                let remainingDuration = totalDuration.map {
-                    max(0, $0 - completedSteeringPhaseDuration(before: index))
-                }
                 messages[index] = messages[index].applyingTurnMetrics(
-                    duration: remainingDuration,
+                    duration: finalDuration ?? messages[index].turnDuration,
                     tokensPerSecond: finalTokensPerSecond
                 )
             }
         }
         return hasCompletedTranscript
-    }
-
-    private func completedSteeringPhaseDuration(before currentAssistantIndex: Int) -> Double {
-        let precedingMessages = messages[..<currentAssistantIndex]
-        let startIndex = precedingMessages.lastIndex(where: { message in
-            Self.isOrdinaryUserTurnBoundary(message)
-        }).map { $0 + 1 } ?? messages.startIndex
-
-        return messages[startIndex..<currentAssistantIndex]
-            .filter { $0.role == "assistant" }
-            .compactMap(\.turnDuration)
-            .reduce(0, +)
     }
 
     public func streamCoordinatorApplyApprovalUpdate(_ update: ApprovalPendingResponse) {
@@ -7795,24 +7769,29 @@ extension ChatViewModel: ChatStreamCoordinatorDelegate {
 
     @discardableResult
     public func streamCoordinatorConsumeSteeringHint(_ event: SteeringStreamEvent) -> Bool {
-        if event.talariaActivity != nil {
-            guard let steerID = event.steerId, !steerID.isEmpty else { return false }
-            if closedSteerIDs.contains(steerID) || messages.contains(where: { $0.persistedSteerID == steerID }) {
-                closeSteer(steerID)
-                return false
-            }
+        let steerID = event.steerId.flatMap { $0.isEmpty ? nil : $0 }
+        let ownRow = messages.firstIndex { $0.isPendingSteeringHint && $0.messageId == steerID }
+        // A repeated frame, or one for a turn whose transcript already settled. During the run the load's hidden `_steer`
+        // row draws nothing, so it does not count as shown.
+        if ownRow == nil, let steerID, closedSteerIDs.contains(steerID)
+            || (activeStreamID == nil && messages.contains { $0.persistedSteerID == steerID }) {
+            closeSteer(steerID)
+            return false
         }
-        let consumed = consumeSteeringHint(id: event.steerId, text: event.text)
-        if let activity = event.talariaActivity, let steerID = event.steerId {
-            _ = prepareForSteeringMessage()
-            if let index = messages.firstIndex(where: { $0.messageId == steerID }) {
-                messages[index].talariaActivity = activity
-            } else {
-                messages.append(ChatMessage(role: "user", content: event.text, timestamp: event.consumedAt, messageId: steerID, name: SteeringHintState.consumed.rawValue, talariaActivity: activity))
-            }
-            return true
-        }
-        return consumed
+        // A frame without an id is matched by its text; one with an id never takes another steer's row.
+        let row = ownRow ?? (steerID == nil ? messages.firstIndex { $0.steeringHintState == .waiting && $0.content == event.text } : nil)
+        guard let messageID = steerID ?? row.flatMap({ messages[$0].messageId }) else { return false }
+        dropQueuedCopy(ofSteer: messageID)
+        ownSteers.forget(messageID)
+
+        endReplyAtTakenSteer()
+        var taken = row.map { messages.remove(at: $0) }
+            ?? ChatMessage(role: "user", content: event.text, timestamp: event.consumedAt, messageId: messageID)
+        if let rowID = taken.messageId { closeSteer(rowID) }
+        closeSteer(messageID)
+        taken.talariaActivity = event.talariaActivity ?? taken.talariaActivity
+        appendAbovePendingSteers(Self.steeringHintMessage(taken, state: .consumed))
+        return true
     }
 
     public func streamCoordinatorApplyPendingSteer(_ steer: PendingSteer) {

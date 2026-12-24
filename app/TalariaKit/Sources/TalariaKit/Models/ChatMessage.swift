@@ -391,6 +391,11 @@ extension ChatMessage {
         steeringHintState != nil && messageId != nil
     }
 
+    /// A steer the Agent has not taken yet. Every such row stays last: the run's output goes above it (TAL-3367).
+    public var isPendingSteeringHint: Bool {
+        isLocalSteeringHint && steeringHintState != .consumed
+    }
+
     /// The explicit persisted receipt's id, also used to reconcile a cold transcript with replay.
     public var persistedSteerID: String? {
         guard case .string(let id)? = steer?["steer_id"], !id.isEmpty else { return nil }
