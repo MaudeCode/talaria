@@ -1,7 +1,7 @@
 # CI repair guide
 
 A repair session repairs one red `main` run of CI (a push, or the daily full
-run GitHub Scheduler dispatches) or release run, given its run ID, and ends (TAL-2397, TAL-2460). T3 Factory decides when a session starts and
+run Pipeline dispatches) or release run, given its run ID, and ends (TAL-2397, TAL-2460). Forge decides when a session starts and
 removes it when it ends (T3F-136); nothing in this repository starts one. A pull
 request's failures belong to the agent that opened it.
 
@@ -147,8 +147,8 @@ Otherwise file one TAL ticket: kind bug, label `ci`, its scopes and difficulty,
 automation not ready, the blocker as its hold reason, and the failure key in
 its title as `[<key>]`. A person closes it once it is fixed or no longer
 applies; until then the same search tells the next session the failure is
-known. Name the ticket in your closing report and list its ID in the T3
-Factory report's `createdTaskIds`: T3 Factory refuses a repair report that
+known. Name the ticket in your closing report and list its ID in the Forge
+report's `createdTaskIds`: Forge refuses a repair report that
 leaves a job without one (T3F-140).
 
 ## 4. One more round, at most
@@ -168,7 +168,7 @@ End with one line per failed job the report named, leading with the outcome:
 what failed (the test or step by name), why, and what was done, with the pull
 request and its merge commit, the TAL ticket that holds it for a person, or
 its route when it is not yours. Leave out what was tried. List every TAL
-ticket the session filed or commented on in the T3 Factory report's
+ticket the session filed or commented on in the Forge report's
 `createdTaskIds`. Then stop; the session holds nothing to release.
 
 ## Trust boundary

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Map failed CI jobs to their evidence and reproduction: the report a main or release repair session works from
-(TAL-1103, TAL-2397, TAL-2460). T3 Factory decides when a repair session starts (T3F-136); docs/main-ci-repair.md is the
+(TAL-1103, TAL-2397, TAL-2460). Forge decides when a repair session starts (T3F-136); docs/main-ci-repair.md is the
 session's guide.
 
 report    A repair session's entry point: given a run ID, re-reads that main or release run from GitHub and prints
@@ -219,7 +219,7 @@ def lane(run):
         return None
     own = (run.get("head_repository") or {}).get("full_name") == REPOSITORY
     path, event = run.get("path"), run.get("event")
-    # A manual run on main, GitHub Scheduler's daily full run included (TAL-2544), is repaired like a push.
+    # A manual run on main, Pipeline's daily full run included (TAL-2544), is repaired like a push.
     if own and run.get("head_branch") == BRANCH and path == WORKFLOW and event in ("push", "workflow_dispatch"):
         return "main"
     if own and run.get("head_branch") == BRANCH and (path, event) == (RELEASE_WORKFLOW, "workflow_dispatch"):

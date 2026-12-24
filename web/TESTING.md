@@ -29,7 +29,7 @@ requires each release's shards to run every case exactly once, with the shard co
 and proof from `scripts/check-release-agent.py`), and frontend jobs selected by
 `scripts/changed-components.py`. A pull request and a `main` push run the lean set (TAL-2828): the
 server suite on the JSON storage backend without its latency shard, the sidecar suite on the active
-Agent pin, and only a pull request's changed Playwright specs. The daily full run GitHub Scheduler
+Agent pin, and only a pull request's changed Playwright specs. The daily full run Pipeline
 dispatches on `main` runs every storage backend, every supported Agent release in
 `sidecar/agent_support.json` and every Playwright shard. Its `web_sidecar` suite selects the sidecar jobs for `sidecar/`, the
 contracts, the workspace build files, the Agent compatibility tooling, the CI workflows, and only the

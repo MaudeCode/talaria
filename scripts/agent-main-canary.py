@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The daily Hermes Agent main canary (TAL-211). GitHub Scheduler dispatches .github/workflows/agent-main-canary.yml
+"""The daily Hermes Agent main canary (TAL-211). Pipeline dispatches .github/workflows/agent-main-canary.yml
 once a day, so upstream movement coalesces into one run; it checks the exact commit `main` names then with
 `check-agent-compatibility.py --main SHA`, and only when no earlier canary checked that commit.
 

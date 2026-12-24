@@ -90,7 +90,7 @@ CI/tooling-only edits do not by themselves require XCTest. Unknown paths or an
 unreadable diff select the full suite. Shared contracts select their consumers.
 A pull request or `main` push runs each selected Web suite at lean depth (one
 storage backend, the active Agent pin, only changed Playwright specs); a manual
-run of `ci.yml`, which GitHub Scheduler dispatches daily on `main`, runs full
+run of `ci.yml`, which Pipeline dispatches daily on `main`, runs full
 depth: every suite on `main`, and on another branch the suites its diff reaches
 (TAL-3364). A release runs no test suite: it builds and publishes (TAL-2828).
 

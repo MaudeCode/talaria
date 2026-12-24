@@ -14,7 +14,7 @@ on:
         type: boolean
         default: true
       # Full depth (TAL-2828): every storage backend with the latency project, every supported Agent release and every
-      # Playwright shard. ci.yml sets it on a manual run, which GitHub Scheduler dispatches on main daily. Without it the
+      # Playwright shard. ci.yml sets it on a manual run, which Pipeline dispatches on main daily. Without it the
       # server suite runs on the default json backend, the sidecar suite against the active Agent pin, and Playwright
       # only as a pull request's changed specs.
       full:
