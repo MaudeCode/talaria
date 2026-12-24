@@ -3,6 +3,9 @@
   "overBudget": {
     "SessionListHostedTests::testNavigationSectionSwitchesImmediatelyHideAndRestoreSidebarRows": "TAL-2405: 26.1 s on main; now one test per section, remove after two daily full runs under 20 s",
     "TranscriptHostedTests::testContinuousHistoryLoadsAllTwoThousandRowsAndPreservesPosition": "TAL-2405: 28.1 s on main; now three 650-row pages, remove after two daily full runs under 20 s",
-    "SettingsPlacementHostedTests::testSettingsSearchButtonSitsInTheBottomBarOnPhoneAndTopTrailingOnPad": "TAL-2405: 24.8 s on main; now one test per size, remove after two daily full runs under 20 s"
+    "SettingsPlacementHostedTests::testSettingsSearchButtonSitsInTheBottomBarOnPhoneAndTopTrailingOnPad": "TAL-2405: 24.8 s on main; now one test per size, remove after two daily full runs under 20 s",
+    "tests.test_gateway_sessions::test_real_owner_diagnostic_execution_modes[restart-config]": "TAL-3361: 32.2 s on Agent v1.1.0 on a slow runner; boots a real owner twice, remove after two full runs under 25 s",
+    "tests.test_gateway_sessions::test_real_owner_diagnostic_execution_modes[safe-sibling]": "TAL-3361: 31.5 s on Agent v1.1.0 on a slow runner; boots a real owner twice, remove after two full runs under 25 s",
+    "tests.test_gateway_sessions::test_real_native_owner_on_its_own_daemon[profiles]": "TAL-3361: 30.2 s on Agent v1.1.0 on a slow runner; boots a real owner twice, remove after two full runs under 25 s"
   }
 }
