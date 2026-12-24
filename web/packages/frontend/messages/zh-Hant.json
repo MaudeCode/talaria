@@ -84,6 +84,7 @@
 	"bg_status_failed": "失敗",
 	"bg_status_running": "執行中",
 	"bg_status_unknown": "狀態不明",
+	"bg_status_waiting": "等待中",
 	"bg_usage": "用法：/background <訊息>",
 	"branch_failed": "分支失敗：",
 	"branch_forked": "已分支成新的對話",

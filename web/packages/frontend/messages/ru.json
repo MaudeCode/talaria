@@ -100,6 +100,7 @@
 	"bg_status_failed": "Ошибка",
 	"bg_status_running": "Выполняется",
 	"bg_status_unknown": "Статус неизвестен",
+	"bg_status_waiting": "Ожидает",
 	"bg_usage": "Использование: /background <сообщение>",
 	"branch_failed": "Не удалось создать ответвление: ",
 	"branch_forked": "Создан новый сеанс-ответвление",

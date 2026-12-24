@@ -114,9 +114,11 @@ const OUTPUT_TAIL_LIMIT = 200
 const TERMINAL: ReadonlySet<Status> = new Set(['completed', 'failed', 'cancelled'])
 const LIVE: ReadonlySet<Status> = new Set(['running', 'attention', 'unknown'])
 const CHILD_DONE = new Set(['completed', 'success'])
-const RUNNING_STATES: ReadonlySet<string> = new Set(['running', 'stalling', 'finalizing'])
+/** TAL-3370: Hermes Agent v1.1.1's status of a subagent it built that waits for a free slot. */
+export const CHILD_QUEUED = 'queued'
+const RUNNING_STATES: ReadonlySet<string> = new Set(['running', 'stalling', 'finalizing', CHILD_QUEUED])
 const RUNNING_LIKE: ReadonlySet<Status> = new Set(['running', 'attention'])
-const CHILD_CANCELLED = new Set(['interrupted', 'cancelled'])
+export const CHILD_CANCELLED: ReadonlySet<string> = new Set(['interrupted', 'cancelled'])
 
 export function isTerminal(status: Status): boolean { return TERMINAL.has(status) }
 
@@ -281,10 +283,11 @@ export function taskView(r: Receipt, opts: { unconfirmed?: boolean; canStop?: bo
 
 /**
  * TAL-1422: the workers running for a session, as every client and Live Activity counts them: each running subagent of a
- * delegation, and each running process or `/background` task. Work nobody can confirm (`unknown`) is not counted.
+ * delegation, and each running process or `/background` task. Work nobody can confirm (`unknown`) and a subagent still
+ * waiting for a slot (TAL-3370) are not counted.
  */
 export function runningWorkers(tasks: readonly BackgroundTask[]): number {
-  const count = tasks.filter((task) => RUNNING_LIKE.has(task.status)).reduce((sum, task) => sum + (task.kind === 'delegation' ? Math.max(1, task.agents?.running ?? 1) : 1), 0)
+  const count = tasks.filter((task) => RUNNING_LIKE.has(task.status) && !task.waiting).reduce((sum, task) => sum + (task.kind === 'delegation' ? Math.max(1, task.agents?.running ?? 1) : 1), 0)
   return Math.min(count, MAX_WORK_COUNT)
 }
 
@@ -541,7 +544,7 @@ export function ownerWorkRows(home: string, sid: string, work: OwnerWork, now: n
     // A child of a rebuilt parent stays readable; only its resident owner can tail, stop or steer it. An owner that serves
     // stored transcripts reads any child, finished ones included (TAL-2072).
     const task = taskView(receipt, { canStop: a.resident })
-    return { task: { ...task, can_steer: Boolean(task.can_stop) && a.accepting_steer, result_available: a.resident || work.transcripts === true }, ref: ref('subagent', a.subagent_id), tail: null, resident: a.resident }
+    return { task: { ...task, ...(a.status === CHILD_QUEUED ? { waiting: true as const } : {}), can_steer: Boolean(task.can_stop) && a.accepting_steer, result_available: a.resident || work.transcripts === true }, ref: ref('subagent', a.subagent_id), tail: null, resident: a.resident }
   })
   return [...processes, ...subagents]
 }

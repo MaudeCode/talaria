@@ -97,6 +97,7 @@
 	"bg_status_failed": "Nie powiodło się",
 	"bg_status_running": "Trwa",
 	"bg_status_unknown": "Stan nieznany",
+	"bg_status_waiting": "Oczekuje",
 	"bg_usage": "Użycie: /background <wiadomość>",
 	"branch_failed": "Rozgałęzienie nie powiodło się: ",
 	"branch_forked": "Rozgałęziono na nową sesję",

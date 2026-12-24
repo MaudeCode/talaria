@@ -84,6 +84,7 @@
 	"bg_status_failed": "失敗",
 	"bg_status_running": "実行中",
 	"bg_status_unknown": "状態不明",
+	"bg_status_waiting": "待機中",
 	"bg_usage": "使い方: /background <メッセージ>",
 	"branch_failed": "分岐失敗: ",
 	"branch_forked": "新しいセッションへ分岐しました",

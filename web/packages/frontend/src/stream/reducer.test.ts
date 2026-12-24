@@ -35,6 +35,17 @@ describe('stream reducer: ordering and projection', () => {
     expect(s.turns[SID]!.tools.sh!.screenAction).toBeUndefined()
   })
 
+  it('marks a subagent waiting until its next frame, and stopped when it was withdrawn before one (TAL-3370)', () => {
+    let s = started()
+    for (const id of ['ran', 'withdrawn']) s = ev(s, 'tool', { name: 'subagent_progress', id, waiting: true })
+    expect(s.turns[SID]!.tools.ran!.waiting).toBe(true)
+    s = ev(s, 'tool', { name: 'subagent_progress', id: 'ran' })
+    expect(s.turns[SID]!.tools.ran!.waiting).toBeUndefined()
+    s = ev(s, 'tool_complete', { name: 'subagent_progress', id: 'withdrawn', is_error: false, stopped: true })
+    expect(s.turns[SID]!.tools.withdrawn).toMatchObject({ done: true, isError: false, stopped: true })
+    expect(s.turns[SID]!.tools.withdrawn!.waiting).toBeUndefined()
+  })
+
   it('replaces a native replay gap without duplicating old tokens or reviving a terminal turn', () => {
     let s = ev(started(), 'token', { text: 'old output' }, { id: `${STREAM}:1` })
     const snapshot = { session: sessionFixture({ session_id: SID }), replay_gap: true }

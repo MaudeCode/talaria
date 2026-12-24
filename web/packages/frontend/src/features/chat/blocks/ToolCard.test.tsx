@@ -461,6 +461,18 @@ describe('a long-running call (TAL-2340)', () => {
 
 })
 
+it('shows a subagent\'s row as waiting until the server starts it, and as stopped rather than failed once withdrawn (TAL-3370)', () => {
+  const child: ToolCardData = { ...call, name: 'subagent_progress', kind: 'delegate', target: 'Read the docs', done: false }
+  const { rerender } = render(<ToolCard call={{ ...child, waiting: true }} />)
+  expect(screen.getByRole('button')).toHaveTextContent('Waiting')
+  expect(screen.queryByLabelText('Streaming')).not.toBeInTheDocument()
+  rerender(<ToolCard call={child} />)
+  expect(screen.getByRole('button')).not.toHaveTextContent('Waiting')
+  expect(screen.getByLabelText('Streaming')).toBeInTheDocument()
+  rerender(<ToolCard call={{ ...child, done: true, stopped: true }} />)
+  expect(screen.getByRole('button')).toHaveTextContent('Stopped')
+})
+
 it('offers Open screen only on a live computer row the server marks, which asks its chat to open the screen (TAL-2380)', () => {
   const computer: ToolCardData = { ...call, id: 'cu1', name: 'computer_use', kind: 'computer', done: false }
   const { unmount } = render(<ToolCard call={computer} sessionId="s1" />)

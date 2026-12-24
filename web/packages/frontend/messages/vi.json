@@ -84,6 +84,7 @@
 	"bg_status_failed": "Thất bại",
 	"bg_status_running": "Đang chạy",
 	"bg_status_unknown": "Không rõ trạng thái",
+	"bg_status_waiting": "Đang chờ",
 	"bg_usage": "Cách dùng: /background <tin nhắn>",
 	"branch_failed": "Fork thất bại: ",
 	"branch_forked": "Đã fork sang phiên mới",

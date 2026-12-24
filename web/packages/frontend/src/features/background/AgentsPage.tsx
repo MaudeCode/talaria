@@ -13,7 +13,7 @@ import { m } from '../../paraglide/messages.js'
 import { useEffect, useState } from 'react'
 import { onOpenAgentRequest, takeOpenAgentRequest } from './openAgentRequest'
 import { cn } from '../../ui/cn'
-import { SteerForm, TaskActionButtons, TaskHeading, agentsSummary, delegationSummary, statusLabel, useTaskActions } from './BackgroundWork'
+import { SteerForm, TaskActionButtons, TaskHeading, agentsSummary, delegationSummary, shownStatus, statusLabel, useTaskActions } from './BackgroundWork'
 import { RowContextMenu } from '../../ui/Menu'
 
 const LIVE_REFRESH_MS = 10_000
@@ -74,8 +74,8 @@ function AgentEntry({ sessionId, task: t, focused }: { sessionId: string; task: 
   const { actions, error } = useTaskActions(sessionId, t, { onSteer: steering ? undefined : () => setSteering(true) })
   return (
     <RowContextMenu label={t.title} actions={actions} trigger={<li className={cn('agents-entry flex flex-col gap-0.5 border-b border-border-subtle px-3 py-2', focused && 'bg-hover')} data-task-id={t.task_id} data-status={t.status} aria-current={focused || undefined}>
-      <TaskHeading task={t} title={<span className="text-[13px] text-text">{t.title}</span>}>
-        <span className="text-[11px] text-muted">{statusLabel(t.status)}</span>
+      <TaskHeading task={{ status: shownStatus(t), title: t.title }} title={<span className="text-[13px] text-text">{t.title}</span>}>
+        <span className="text-[11px] text-muted">{statusLabel(shownStatus(t))}</span>
         <TaskActionButtons actions={actions} error={error} />
       </TaskHeading>
       {steering && t.can_steer && <SteerForm sessionId={sessionId} task={t} onClose={() => setSteering(false)} />}

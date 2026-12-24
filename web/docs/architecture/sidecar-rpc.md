@@ -1493,6 +1493,11 @@ home, session and owner authority, stores nothing for them, and publishes `can_s
 observation announces `subagent.start`, `subagent.complete` and `background.complete`
 so clients reread; nothing opens an observation for Background Work.
 
+Hermes Agent v1.1.1 lists a subagent it has built as `queued`, with no `started_at`,
+until a slot frees (TAL-3370). The sidecar passes the status through; the HTTP server
+publishes that row as live work (`status: running`) with `waiting: true`, which its
+owner can stop but not steer, and leaves it out of `worker_count`.
+
 ### Native owner path completion
 
 RPC v106 adds the closed `gateway.session` action `complete_path` (TAL-1342). It takes
