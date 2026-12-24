@@ -54,7 +54,7 @@ each in its own `frontend / changed e2e specs (N/M)` job (TAL-3053), which fails
 batch reported test cases on both projects and no other file did. This also holds when other browser inputs
 (application code, e2e helpers, fixtures, global setup, configuration, lockfiles, contracts, or server code) change in
 the same pull request; a pull request or `main` push with no changed spec files starts no Playwright job, and the daily
-full run and any manual run of CI run all six shards (TAL-2828). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
+full run and a manual run of CI whose branch reaches the frontend run all six shards (TAL-2828, TAL-3364). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
 `../scripts/check-web-browser --spec=e2e/NAME.spec.ts` runs the same selection locally.
 
 ## Server tests

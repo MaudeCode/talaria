@@ -212,7 +212,8 @@ empty, with the reasons:
 `--dry-run` prints the plan and the hosted shard layout CI would use without
 running anything. Locally the hosted lane runs on one simulator lease. For full
 proof, run `scripts/test-ios` and `scripts/test-package`; for a branch on CI,
-`gh workflow run ci.yml --ref <branch>` runs every suite in full. Main pushes and
+`gh workflow run ci.yml --ref <branch>` runs the suites the branch's diff reaches
+in full (TAL-3364), so both App targets when the diff reaches the App. Main pushes and
 releases always run both targets in full.
 
 ### Native iPhone Duo tests in CI
