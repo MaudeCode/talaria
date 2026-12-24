@@ -20,6 +20,14 @@
       ]
     },
     {
+      "id": "gateway-on-home-pid",
+      "lastRequired": "1.0.8",
+      "summary": "Agent v1.0.8 and older take a set of excluded PIDs in hermes_cli.update_cmd_posix_pause._gateway_on_home and return a PID or None; v1.1.0 takes one exclude_pid and returns (state, pid).",
+      "tests": [
+        "web/sidecar/tests/test_agent_mutation.py"
+      ]
+    },
+    {
       "id": "live-turn-keys",
       "lastRequired": "1.0.7",
       "summary": "Agent v1.0.7 and older lack without_live_turn_keys. Remove the two in-memory fields by name when returning a transcript.",

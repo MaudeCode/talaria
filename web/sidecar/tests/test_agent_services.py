@@ -207,7 +207,7 @@ def test_gateway_readiness_rejects_a_recycled_runtime_anchor(supervised_inventor
     owed['phase'] = 'retiring'
     recovery.save()
     before = recovery.path.read_bytes()
-    pause._gateway_on_home = lambda *a: 41002
+    pause._gateway_on_home = lambda home, exclude_pid, exclude_ct=None: ('adopt', 41002)
     monkeypatch.setattr(modules['gateway.status'], 'get_running_pid_identity_strict', lambda *a: (41002, 410019))
     with pytest.raises(RuntimeError, match='identity/ancestry changed'):
         recovery._ready(owed, lambda *a: [])
@@ -855,10 +855,11 @@ def _left_running(units,jobs): return units,jobs,[]
 def _home_of(pid): return next((r['hermes_home'] for r in ledger() if r['pid']==pid),str(HOME))
 def _discover_bare(excluded): return [],[f"gateway PID {r['pid']} is supervised" for r in ledger() if r['purpose']=='gateway' and r['pid'] not in excluded]
 def _ask_to_drain(entry): (Path(entry['home'])/'pause').touch(); return True
-def _gateway_on_home(home,exclude):
+def _gateway_on_home(home,exclude_pid,exclude_ct=None):
  try: pid=int((Path(home)/'active').read_text())
- except FileNotFoundError: return None
- return pid if alive(pid) and pid not in exclude else None
+ except FileNotFoundError: return 'absent',None
+ if not alive(pid): return 'absent',None
+ return ('adopt' if pid!=exclude_pid else 'unknown'),pid
 def _drain_budget(): return 4
 def _alive(pid,ct):
  result=alive(pid,ct)

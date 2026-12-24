@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Agent updates and gateway status recognize a running gateway on Hermes Agent v1.1.0, and an update stops before it pauses a gateway it could not restart.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

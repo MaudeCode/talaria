@@ -111,7 +111,7 @@ try:
  if os.environ['PROFILE']=='named':
   # The Agent decodes the raw inline line's argv. Talaria's own decode is the ready() matrix.
   assert status._command_line_belongs_to_profile(command,home), command
-  assert pause._gateway_on_home(str(home),set())==child.pid
+  assert services._gateway_on_home_pid(pause,home,child.pid)
  plist=root/'gateway.plist'; plist.write_text('synthetic original service')
  old=subprocess.Popen([sys.executable,'-c','input()'],stdin=subprocess.PIPE,text=True)
  old_entry=dict(pid=old.pid,service_pid=old.pid)

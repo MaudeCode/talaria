@@ -554,6 +554,8 @@ def _owners(root, homes, pause, identity, windows=None):
         units, jobs, notices = pause._left_running(units, jobs)
         supervised = services.gateway_entries(units + jobs, homes, pause)
         bare, more = pause._discover_bare({pid for e in supervised for pid in (e["pid"], e["service_pid"])})
+        # Nothing resumes an entry without its launch command, so it must never be drained (v1.1.0 marks it unpausable).
+        more = more + [f"gateway PID {e['pid']} could not be started again after the update" for e in bare if e.get("unpausable") or not e.get("argv")]
         if notices or more:
             raise RuntimeError("A gateway cannot be safely quiesced: " + "; ".join(notices + more))
         entries = supervised + bare
