@@ -330,9 +330,11 @@ def supervised_inventory(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_mutation, '_writer_ledger', lambda root, identity: [(r, True) for r in rows])
     service = {'kind': 'launchd', 'domain': 'gui/12345', 'label': 'synthetic.gateway',
                'plist': str(tmp_path / 'synthetic.gateway.plist'), 'pid': 41001, 'home': str(home)}
-    def gateway_on_home(home, excluded):
+    def gateway_on_home(home, exclude_pid, exclude_ct=None):
         runtime = status.get_running_pid_identity_strict(Path(home) / 'gateway.pid')
-        return runtime[0] if runtime and runtime[0] not in excluded else None
+        if not runtime:
+            return 'absent', None
+        return ('adopt' if runtime[0] != exclude_pid else 'unknown'), runtime[0]
 
     pause = types.SimpleNamespace(_discover_systemd=lambda: [], _discover_launchd=lambda: [dict(service)],
         _left_running=lambda units, jobs: (units, jobs, []), _home_of=lambda pid: str(home),
@@ -675,7 +677,7 @@ def test_service_gateway_identity_shapes(supervised_inventory, shape):
     assert entries[0]['home'] == str(home.resolve())
 
 
-@pytest.mark.parametrize('unsafe', ['foreign-home', 'unknown-home', 'unrelated-child', 'ancestry', 'parent-birth', 'child-birth', 'canonical-reuse', 'updater-ancestor'])
+@pytest.mark.parametrize('unsafe', ['foreign-home', 'unknown-home', 'absent', 'unknown', 'other-gateway', 'unrelated-child', 'ancestry', 'parent-birth', 'child-birth', 'canonical-reuse', 'updater-ancestor'])
 def test_service_gateway_ambiguity_refuses_custody(supervised_inventory, unsafe):
     from talaria_sidecar.agent_mutation import _owners
     from talaria_sidecar import agent_services
@@ -686,6 +688,12 @@ def test_service_gateway_ambiguity_refuses_custody(supervised_inventory, unsafe)
         return
     if unsafe == 'unknown-home':
         pause._home_of = lambda pid: None
+        with pytest.raises(RuntimeError, match='no verified gateway'):
+            _owners(root, {home}, pause, identity)
+        return
+    if unsafe in {'absent', 'unknown', 'other-gateway'}:
+        answer = {'absent': ('absent', None), 'unknown': ('unknown', 41002), 'other-gateway': ('adopt', 41003)}[unsafe]
+        pause._gateway_on_home = lambda home, exclude_pid, exclude_ct=None: answer
         with pytest.raises(RuntimeError, match='no verified gateway'):
             _owners(root, {home}, pause, identity)
         return
@@ -713,6 +721,28 @@ def test_service_gateway_ambiguity_refuses_custody(supervised_inventory, unsafe)
     for stopping in (False, True):
         with pytest.raises(RuntimeError, match='identity/ancestry changed'):
             agent_services.verify_processes(entry, records, stopping=stopping)
+
+
+# agent-shim: gateway-on-home-pid
+@pytest.mark.parametrize('found', [41002, 41003, None])
+def test_an_older_agent_names_the_home_gateway_by_pid_alone(supervised_inventory, found):
+    from talaria_sidecar.agent_mutation import _owners
+    root, home, pause, identity, _, _, _ = supervised_inventory
+    pause._gateway_on_home = lambda home, exclude: None if found in exclude else found
+    if found == 41002:
+        assert [entry['pid'] for entry in _owners(root, {home}, pause, identity)] == [41002]
+    else:
+        with pytest.raises(RuntimeError, match='no verified gateway'):
+            _owners(root, {home}, pause, identity)
+
+
+@pytest.mark.parametrize('extra', [{'unpausable': True}, {}])
+def test_a_gateway_without_a_resume_command_refuses_quiescence(supervised_inventory, extra):
+    from talaria_sidecar.agent_mutation import _owners
+    root, home, pause, identity, _, _, _ = supervised_inventory
+    pause._discover_bare = lambda excluded: ([{'pid': 41006, 'home': str(home), **extra}], [])
+    with pytest.raises(RuntimeError, match='cannot be safely quiesced: gateway PID 41006'):
+        _owners(root, {home}, pause, identity)
 
 
 @pytest.mark.parametrize('legacy', [False, True])

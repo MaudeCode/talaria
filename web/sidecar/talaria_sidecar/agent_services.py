@@ -250,6 +250,16 @@ def snapshot(entry, *, records=None, expected=None):
     raise RuntimeError(f'{_name(entry)} process inventory kept changing after {SNAPSHOT_ATTEMPTS} samples; retry when descendants settle. Source was not changed and recovery remains owed.')
 
 
+def _gateway_on_home_pid(pause, home, runtime_pid):
+    """Whether the Agent's own identity reader names ``runtime_pid`` as the gateway serving ``home``."""
+    # Agent v1.1.0 classifies the gateway against one excluded PID (-1 excludes none); v1.0.8 and older take a set
+    # of PIDs and return the PID alone.  # agent-shim: gateway-on-home-pid
+    if 'exclude_pid' not in inspect.signature(pause._gateway_on_home).parameters:
+        return pause._gateway_on_home(str(home), set()) == runtime_pid
+    state, pid = pause._gateway_on_home(str(home), -1)
+    return state in ('adopt', 'same') and pid == runtime_pid
+
+
 def _gateway_home_matches(home, runtime, pause):
     """Keep native identity policy, decoding only native-recognized inline launchers."""
     from gateway import status
@@ -264,7 +274,7 @@ def _gateway_home_matches(home, runtime, pause):
     except ValueError:
         return False
     if not command_line_runs_inline_source(tokens):
-        return pause._gateway_on_home(str(home), set()) == runtime[0]
+        return _gateway_on_home_pid(pause, home, runtime[0])
     argv = inline_bootstrap_argv(tokens)
     if argv is None:
         return False
