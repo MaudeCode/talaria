@@ -3245,7 +3245,7 @@ def register(registry) -> None:
             # The Agent's waiting gate decides what the answer grants and saves it. A grant added here would skip its
             # refusals (a one-shot prompt, a changed connector account) and outlive a revocation in this chat.
             resolve, kept = approval_mod.resolve_gateway_approval, {}
-            # v1.0.8 and older ask about one job per card and take no selection.  # agent-shim: approval-include
+            # v1.0.8 and older never ask about jobs and take no selection.  # agent-shim: approval-include
             if params.get("include") and "include" in inspect.signature(resolve).parameters:
                 kept = {"include": params["include"]}
             resolved = resolve(session_id, choice, request_id=request_id, **kept)
