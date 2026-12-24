@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In a running chat, a steering message waits at the bottom until the Agent takes it, then keeps its place while new output appears below it.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    },
+    {
+      "category": "Fixed",
+      "summary": "Reopening a running chat keeps the output shown before a steering message, and a tool call no longer stays marked as running after you steer.",
+      "highlight": false,
+      "components": [
+        "app"
+      ]
+    }
+  ]
+}

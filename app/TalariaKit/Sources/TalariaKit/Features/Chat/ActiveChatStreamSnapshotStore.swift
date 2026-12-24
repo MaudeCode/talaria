@@ -7,6 +7,7 @@ struct ActiveChatStreamSnapshot: Equatable {
     let completedToolCallGroups: [ToolCallGroup]
     let completedReasoningGroups: [ReasoningGroup]
     let liveAssistantActivity: AssistantActivityTimeline
+    var archivedAssistantActivity: [String: [AssistantActivityRow]] = [:]
     let activeStreamLastEventID: String?
     let streamingAssistantMessageID: String?
     let toolCallAnchorMessageID: String?

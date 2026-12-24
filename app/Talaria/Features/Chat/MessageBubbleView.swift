@@ -365,7 +365,7 @@ struct MessageBubbleView: View {
             .foregroundStyle(userBubbleForeground)
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(userBubbleBorder, style: isPendingSteer ? StrokeStyle(lineWidth: 1, dash: [4, 3]) : StrokeStyle(lineWidth: 0.5))
+                    .stroke(userBubbleBorder, style: message.isPendingSteeringHint ? StrokeStyle(lineWidth: 1, dash: [4, 3]) : StrokeStyle(lineWidth: 0.5))
             )
             .modifier(PendingSteerMenuModifier(isEnabled: message.messageId.flatMap { pendingSteerControls.actions[$0] }?.any == true) { pendingSteerMenu })
     }
@@ -397,11 +397,6 @@ struct MessageBubbleView: View {
     private var selectedFindBlock: UUID? {
         guard let index = findMatch?.block?.occurrence, findBlocks.indices.contains(index) else { return nil }
         return findBlocks[index]
-    }
-
-    /// A steer the Agent has not taken yet is drawn dashed (TAL-426), like Web's pending bubble.
-    private var isPendingSteer: Bool {
-        message.steeringHintState == .waiting || message.steeringHintState == .sending
     }
 
     @ViewBuilder

@@ -114,6 +114,194 @@ extension ChatViewModelSendTests {
         XCTAssertEqual(reopened.messages.count, reopenedCount)
     }
 
+    /// The rows the chat shows, in order: the server's own `_steer` row stays hidden while its turn runs.
+    private func shownTexts(_ viewModel: ChatViewModel) -> [String?] {
+        viewModel.messages.filter { $0.steer == nil }.map(\.content)
+    }
+
+    /// A load of the running chat after the Agent took `steer-web`: its prompt and the hidden receipt, no output.
+    private static let takenSteerMessages = #"[{"role":"user","content":"Initial request","message_id":"user-1","_turn_id":"stream-123"},{"role":"user","content":"Sent from Web","_turn_id":"stream-123","_display":"in_scene","_steer":{"steer_id":"steer-web","submitted_at":3,"consumed_at":4,"phase_duration":4}}]"#
+
+    private static let callStarted = ToolStreamEvent(eventType: "tool", name: "terminal", preview: nil, args: nil, duration: nil, isError: nil, stableID: "call-1")
+    private static let callCompleted = ToolStreamEvent(eventType: "tool_complete", name: "terminal", preview: nil, args: nil, duration: 1, isError: false, stableID: "call-1")
+
+    /// The tool calls drawn under the turn's first reply once a steer ended it.
+    private func callsInFirstReply(_ viewModel: ChatViewModel) throws -> [ToolCall] {
+        let reply = try XCTUnwrap(viewModel.messages.first { $0.role == "assistant" }?.messageId)
+        return viewModel.archivedAssistantActivity[reply, default: []].flatMap { row -> [ToolCall] in
+            if case .tools(let calls) = row.content { calls } else { [] }
+        }
+    }
+
+    private func openRunningChat(_ log: RequestLog) async throws -> (viewModel: ChatViewModel, stream: SpySSEStreamingClient) {
+        log.streamingJSON += #","transcript_seq":{"stream_id":"stream-123","seq":0}"#
+        let stream = SpySSEStreamingClient()
+        let viewModel = try runningViewModel(log, streamClient: stream)
+        await viewModel.loadMessages()
+        await viewModel.reconnectStreamIfNeeded()
+        return (viewModel, stream)
+    }
+
+    func testOpeningARunningChatShowsLaterOutputBelowASteerTheAgentTook() async throws {
+        let log = RequestLog()
+        log.messagesJSON = Self.takenSteerMessages
+        let (viewModel, stream) = try await openRunningChat(log)
+
+        stream.emit(.token("Before."))
+        stream.emit(.steerPending(steer("steer-web", "Sent from Web")))
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-web", text: "Sent from Web", consumedAt: 4)))
+        stream.emit(.token("After."))
+
+        XCTAssertEqual(shownTexts(viewModel), ["Initial request", "Before.", "Sent from Web", "After."])
+    }
+
+    func testASteerWaitingWhenTheChatOpensStaysBelowTheReplayedOutput() async throws {
+        let log = RequestLog()
+        log.pendingSteers = #"[{"steer_id":"steer-web","text":"Sent from Web","submitted_at":4,"state":"pending","actions":{"edit":true,"cancel":true,"send_now":true}}]"#
+        let (viewModel, stream) = try await openRunningChat(log)
+
+        stream.emit(.token("Replayed."))
+
+        XCTAssertEqual(shownTexts(viewModel), ["Initial request", "Replayed.", "Sent from Web"])
+    }
+
+    func testATakenSteerLeavesALaterOneWaitingBelowTheOutput() async throws {
+        let (viewModel, stream) = try await openRunningChat(RequestLog())
+        stream.emit(.steerPending(steer("steer-a", "First")))
+        stream.emit(.steerPending(steer("steer-b", "Second")))
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-a", text: "First")))
+        stream.emit(.token("Reply."))
+
+        XCTAssertEqual(shownTexts(viewModel), ["Initial request", "First", "Reply.", "Second"])
+    }
+
+    func testASteerTakenWhileAwayShowsWhereTheRunTookIt() async throws {
+        let log = RequestLog()
+        let (viewModel, stream) = try await openRunningChat(log)
+        stream.emit(.token("Before."))
+        stream.emit(.steerPending(steer("steer-web", "Sent from Web")))
+        viewModel.suspendStreamForBackground()
+
+        // Taken meanwhile: the load no longer lists it, and the resumed stream reports it.
+        log.messagesJSON = Self.takenSteerMessages
+        await viewModel.reconnectStreamIfNeeded()
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-web", text: "Sent from Web", consumedAt: 4)))
+        stream.emit(.token("After."))
+
+        XCTAssertEqual(shownTexts(viewModel), ["Initial request", "Before.", "Sent from Web", "After."])
+    }
+
+    func testReopeningARunKeepsTheOutputShownBeforeATakenSteer() async throws {
+        let log = RequestLog()
+        let (viewModel, stream) = try await openRunningChat(log)
+        stream.emit(.token("Before."))
+        stream.emit(.toolStarted(Self.callStarted))
+        stream.emit(.toolCompleted(Self.callCompleted))
+        stream.emit(.steerPending(steer("steer-web", "Sent from Web")))
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-web", text: "Sent from Web", consumedAt: 4)))
+        stream.emit(.token("After"))
+        viewModel.suspendStreamForNavigation()
+
+        log.messagesJSON = Self.takenSteerMessages
+        let reopenedStream = SpySSEStreamingClient()
+        let reopened = try runningViewModel(log, streamClient: reopenedStream)
+        await reopened.loadMessages()
+        await reopened.reconnectStreamIfNeeded()
+        reopenedStream.emit(.token(" it."))
+
+        XCTAssertEqual(shownTexts(reopened), ["Initial request", "Before.", "Sent from Web", "After it."])
+        XCTAssertEqual(try callsInFirstReply(reopened).map(\.id), ["call-1"])
+    }
+
+    func testReopeningARunKeepsAReplyThatReadsLikeTheOneBeforeTheSteer() async throws {
+        let log = RequestLog()
+        let (viewModel, stream) = try await openRunningChat(log)
+        stream.emit(.token("OK"))
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-web", text: "Sent from Web", consumedAt: 4)))
+        stream.emit(.token("OK"))
+        viewModel.suspendStreamForNavigation()
+
+        log.messagesJSON = Self.takenSteerMessages
+        let reopenedStream = SpySSEStreamingClient()
+        let reopened = try runningViewModel(log, streamClient: reopenedStream)
+        await reopened.loadMessages()
+        await reopened.reconnectStreamIfNeeded()
+        reopenedStream.emit(.token(", done."))
+
+        XCTAssertEqual(shownTexts(reopened), ["Initial request", "OK", "Sent from Web", "OK, done."])
+    }
+
+    func testReturningRightAfterASteerIsTakenShowsEachRowOnce() async throws {
+        let log = RequestLog()
+        let (viewModel, stream) = try await openRunningChat(log)
+        stream.emit(.token("Before."))
+        stream.emit(.steerPending(steer("steer-web", "Sent from Web")))
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-web", text: "Sent from Web", consumedAt: 4)))
+        viewModel.suspendStreamForBackground()
+
+        log.messagesJSON = Self.takenSteerMessages
+        await viewModel.reconnectStreamIfNeeded()
+        stream.emit(.token("After."))
+
+        XCTAssertEqual(shownTexts(viewModel), ["Initial request", "Before.", "Sent from Web", "After."])
+    }
+
+    /// A run without a journal: its load carries the output itself, with the steer's hidden row in place.
+    func testALoadThatCarriesTheRunsOutputKeepsATakenSteerInItsPlace() async throws {
+        let log = RequestLog()
+        let stream = SpySSEStreamingClient()
+        let viewModel = try runningViewModel(log, streamClient: stream)
+        let started = await viewModel.sendMessage("Initial request")
+        XCTAssertTrue(started)
+        stream.emit(.token("Before."))
+        stream.emit(.steerPending(steer("steer-web", "Sent from Web")))
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-web", text: "Sent from Web", consumedAt: 4)))
+        stream.emit(.token("After"))
+
+        log.messagesJSON = #"[{"role":"user","content":"Initial request","message_id":"user-1","_turn_id":"stream-123"},{"role":"assistant","content":"Before.","message_id":"reply-1","_turn_id":"stream-123"},{"role":"user","content":"Sent from Web","_turn_id":"stream-123","_display":"in_scene","_steer":{"steer_id":"steer-web","submitted_at":3,"consumed_at":4,"phase_duration":4}},{"role":"assistant","content":"After","message_id":"reply-2","_turn_id":"stream-123"}]"#
+        await viewModel.loadMessages()
+        stream.emit(.token(" it."))
+
+        XCTAssertEqual(shownTexts(viewModel), ["Initial request", "Before.", "Sent from Web", "After it."])
+    }
+
+    /// The server reports a steer before it saves it, so a load can draw the first taken steer and lack the second.
+    func testALoadWhoseSceneDrawsOneTakenSteerKeepsALaterOneItLacks() async throws {
+        let log = RequestLog()
+        let stream = SpySSEStreamingClient()
+        let viewModel = try runningViewModel(log, streamClient: stream)
+        let started = await viewModel.sendMessage("Initial request")
+        XCTAssertTrue(started)
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-web", text: "Sent from Web", consumedAt: 4)))
+        stream.emit(.token("Between."))
+        stream.emit(.steerConsumed(SteeringStreamEvent(steerId: "steer-late", text: "Later", consumedAt: 5)))
+
+        log.messagesJSON = #"[{"role":"user","content":"Initial request","message_id":"user-1","_turn_id":"stream-123"},{"role":"user","content":"Sent from Web","_turn_id":"stream-123","_display":"in_scene","_steer":{"steer_id":"steer-web","submitted_at":3,"consumed_at":4,"phase_duration":4}},{"role":"assistant","content":"Between.","message_id":"reply-1","_turn_id":"stream-123","_anchor_activity_scene":{"version":"activity_scene_v1","final_answer":"","has_consumed_steering":true,"activity_rows":[{"row_id":"steering:steer-web","role":"steering","text":"Sent from Web","steering":{"steer_id":"steer-web","consumed":true}}]}}]"#
+        await viewModel.loadMessages()
+        stream.emit(.token("After."))
+
+        XCTAssertEqual(shownTexts(viewModel), ["Initial request", "Between.", "Later", "After."])
+    }
+
+    func testASteerSentDuringAToolCallKeepsThatCallInOneRow() async throws {
+        let streamClient = SpySSEStreamingClient()
+        let viewModel = try runningViewModel(RequestLog(), streamClient: streamClient)
+        let started = await viewModel.sendMessage("Initial request")
+        XCTAssertTrue(started)
+        streamClient.emit(.toolStarted(Self.callStarted))
+        _ = await viewModel.submitStreamingMessage("Mine", behavior: .steer)
+        let mine = try XCTUnwrap(viewModel.messages.last(where: \.isLocalSteeringHint)?.messageId)
+        streamClient.emit(.toolCompleted(Self.callCompleted))
+        streamClient.emit(.steerConsumed(SteeringStreamEvent(steerId: mine, text: "Mine")))
+        streamClient.emit(.token("After."))
+
+        XCTAssertEqual(viewModel.messages.map(\.role), ["user", "assistant", "user", "assistant"])
+        let calls = try callsInFirstReply(viewModel)
+        XCTAssertEqual(calls.map(\.id), ["call-1"])
+        XCTAssertEqual(calls.first?.isCompleted, true)
+        XCTAssertTrue(viewModel.liveToolCalls.isEmpty)
+    }
+
     func testAPendingSteerFromAnotherDeviceShowsWithTheServersActionsUntilClosed() async throws {
         let streamClient = SpySSEStreamingClient()
         let viewModel = try runningViewModel(RequestLog(), streamClient: streamClient)
