@@ -89,7 +89,7 @@ and the per-session relay. The chat-turn events:
 | `tool_progress` | Ephemeral `{id, progress: {percent, message}}` for a running MCP call; percentages are server-normalized and messages redacted. Not journaled; an active-stream attach includes the latest in-memory value after replay. |
 | `tool_complete` | Tool call finished; carries the same `id` as its `tool` frame, the server's `is_error`, `duration` (seconds between the server receiving the call's start and its completion), and `result_view` (TAL-315, below) |
 | `interim_assistant` | Mid-turn assistant prose (pre-final) |
-| `approval` | Destructive-command approval prompt |
+| `approval` | Approval prompt. TAL-3324: one that saves or changes scheduled jobs carries `approval_kind` (`schedule` or `schedule_edit`), no `command`, and its `jobs` (`{index, name, summary}`) when the Agent lists them; an allow's `include` names the ones to save. |
 | `clarify` | Structured clarification prompt |
 | `compressing` | Context compression is running; `started_at` (epoch seconds) is the span's start, the same on every heartbeat |
 | `compressed` | Context compression finished; it closes the span mid-turn, before the turn's next content frame |
@@ -251,7 +251,8 @@ back to the session file.
   `clarify` add `rows` (`{ title?, rows: [{ label, detail?, status?: ok | warn
   | error | pending, link?: { kind: session | crons | connectors | skill, id? }
   }], markdown? }`) in place of `fields`: memory changes under their store, a
-  staged memory or skill write `pending` behind a "Waiting for approval" row,
+  staged memory or skill write `pending` behind a "Waiting for approval" row, a
+  proposed scheduled job `pending` under "Proposed" (TAL-3324),
   skills, a viewed skill's Markdown, past chats or the messages read from one,
   scheduled jobs under what the action did, connected apps, and each question
   with its answer. A failed call is its `error` alone. A connection's

@@ -49,6 +49,7 @@
 		}
 	],
 	"approval_responding": "Respondiendo…",
+	"approval_scope_scheduled_jobs": "«Permitir en la sesión» cubre en esta sesión todas las tareas nuevas que solo le envían mensajes a usted.",
 	"approval_skip_all": "⚡ Saltar todo en esta sesión",
 	"approval_skip_all_title": "Saltar todas las solicitudes de aprobación en esta sesión",
 	"archive_extracted": "{n} archivo(s) extraído(s) de {c} archivo(s) comprimido(s)",

@@ -28,7 +28,7 @@ import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationS
 import { connectorLogoUnread, startedProcessId, toolProgress } from './tool-display.js'
 import { catalogNames, connectorOperation, rememberCatalogNames } from '../tools/connectors.js'
 import { approvalExplanationMessages, approvalExplanationText } from './approval-explanation.js'
-import { PendingPrompts, approvalAllows, clarifyReply, isVaultPrompt, vaultReply } from './pending.js'
+import { PendingPrompts, approvalAllows, approvalInclude, clarifyReply, isVaultPrompt, vaultReply } from './pending.js'
 import type { JournalEventMeta } from './storage/backend.js'
 import { materializeTurnAttachments, type BlobStore } from './storage/blobs.js'
 import type { RunJournal, RunJournalWriter } from './journal.js'
@@ -3093,7 +3093,7 @@ export class TurnRunner {
    * sends only the deny, so the instruction never goes out twice and an allow cannot release the command.
    * `answeredBy` is the session whose agent gave the answer (TAL-1169); the answered tool row records it.
    */
-  async respondApproval(sessionId: string, choice: string, approvalId: string, enableYolo: boolean, instruction = '', answeredBy?: ApprovalAnswerer): Promise<Record<string, unknown>> {
+  async respondApproval(sessionId: string, choice: string, approvalId: string, enableYolo: boolean, instruction = '', answeredBy?: ApprovalAnswerer, include?: number[]): Promise<Record<string, unknown>> {
     const owner = this.deps.service().owner
     const owned = await owner?.isOwned(sessionId) === true
     if (!owned) sessionId = (await this.deps.service().idForMutation(sessionId))
@@ -3102,7 +3102,7 @@ export class TurnRunner {
     // Skipping approvals releases every parked one, so any committed to a deny refuses it, not only the one named here.
     const skipsCommitted = enableYolo && [...this.approvalTells.keys()].some((committed) => committed.startsWith(approvalTellKey(sessionId, '')))
     if (skipsCommitted || told === 'steering' || (told && choice !== 'deny')) return { ok: false, choice, error: 'This approval is already being denied', _status: 409 }
-    if (!told && !instruction) return this.answerApproval(sessionId, choice, approvalId, enableYolo, owned, answeredBy)
+    if (!told && !instruction) return this.answerApproval(sessionId, choice, approvalId, enableYolo, owned, answeredBy, include)
     if (!told) {
       if (!owned && this.deps.pending.peekApproval(sessionId, approvalId).entry?.can_deny_with_instruction !== true) return { ok: false, choice, error: 'This approval does not take an instruction', _status: 409 }
       this.approvalTells.set(key, 'steering')
@@ -3131,10 +3131,10 @@ export class TurnRunner {
     return 'queued'
   }
 
-  private async answerApproval(sessionId: string, choice: string, approvalId: string, enableYolo: boolean, owned: boolean, answeredBy?: ApprovalAnswerer): Promise<Record<string, unknown>> {
+  private async answerApproval(sessionId: string, choice: string, approvalId: string, enableYolo: boolean, owned: boolean, answeredBy?: ApprovalAnswerer, include?: number[]): Promise<Record<string, unknown>> {
     if (owned) {
       if (enableYolo) throw new HttpFailure(403, 'Change approval policy through the owning Agent')
-      await this.deps.service().owner!.respond(sessionId, 'approval', approvalId, choice)
+      await this.deps.service().owner!.respond(sessionId, 'approval', approvalId, choice, include)
       return { ok: true, choice }
     }
     // Python `_enable_session_yolo_and_release_pending`: a stale card id while another approval is parked
@@ -3146,6 +3146,7 @@ export class TurnRunner {
     // answerable (503) instead of hiding a prompt the Agent is still blocked on.
     const { entry, found } = this.deps.pending.peekApproval(sessionId, approvalId)
     if (entry && !approvalAllows(entry, choice)) return { ok: false, choice, error: 'The approval did not offer this choice', _status: 409 }
+    const kept = entry ? approvalInclude(entry, choice, include) : undefined
     const sidecar = this.deps.sidecar()
     const relayFailure = (message: string): Record<string, unknown> => ({ ok: false, choice, error: `The Agent sidecar did not accept the approval (${message}); retry in a moment.`, _status: 503 })
     let s: Session | null = null
@@ -3156,7 +3157,7 @@ export class TurnRunner {
     if (entry) {
       if (!sidecar) return relayFailure('not running')
       try {
-        const result = await sidecar.call('approval.respond', { profile_home: profileHome, session_id: sessionId, choice: choice as 'once' | 'session' | 'always' | 'deny', request_id: entry ? str(entry.request_id) || null : null })
+        const result = await sidecar.call('approval.respond', { profile_home: profileHome, session_id: sessionId, choice: choice as 'once' | 'session' | 'always' | 'deny', request_id: entry ? str(entry.request_id) || null : null, ...(kept ? { include: kept } : {}) })
         resolved = result.ok
       } catch (error) {
         this.deps.log(`[webui] approval relay failed for ${sessionId}: ${(error as Error).message}`)

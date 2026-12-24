@@ -1977,15 +1977,17 @@ describe('chat turns through the sidecar', () => {
   it('publishes malformed approval choices as none and refuses an unoffered answer before the sidecar (TAL-1414)', async () => {
     const sid = await newSession(s)
     sidecar.respond('approval.respond', () => ({ ok: true, resolved: 1, choice: 'once' }))
+    const jobs = [{ index: 1, name: 'Pay rent', summary: 'monthly' }, { index: 2, name: 'Water plants', summary: 'daily' }]
     sidecar.respond('chat.start', async (params, emit, opts) => {
       emit({ event: 'approval', data: { request_id: 'req-null', command: 'rm -rf build', session_id: sid, allowed_choices: null } })
       emit({ event: 'approval', data: { request_id: 'req-deny', command: 'rm -rf dist', session_id: sid, allowed_choices: ['deny', 'view'] } })
       emit({ event: 'approval', data: { request_id: 'req-single-use', command: 'fill card', session_id: sid, allowed_choices: ['once', 'deny'], allow_session: false, allow_permanent: false } })
+      for (const id of ['req-jobs', 'req-all-jobs']) emit({ event: 'approval', data: { request_id: id, kind: 'schedule', jobs, pattern_key: 'cron_create', command: '<cronjob_manage>', session_id: sid } })
       await new Promise((resolve) => { opts.signal?.addEventListener('abort', resolve) })
       return { ...completed([{ role: 'user', content: str(params.user_message) }]), status: 'cancelled' as const }
     })
     const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'clean up' }))
-    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'approval' && (f.data as Json).pending_count === 3)
+    const frames = await s.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (f) => f.event === 'approval' && (f.data as Json).pending_count === 5)
     expect(frames.find((f) => f.event === 'approval')?.data).toMatchObject({ approval_id: 'req-null', allowed_choices: [], can_enable_yolo: false })
     const pending = await json(await s.get(`/api/approval/pending?session_id=${sid}`))
     expect(pending.pending).toMatchObject({ approval_id: 'req-null', allowed_choices: [], can_enable_yolo: false })
@@ -1997,6 +1999,10 @@ describe('chat turns through the sidecar', () => {
     expect(relayed()).toEqual([])
     expect((await post(s, '/api/approval/respond', { session_id: sid, choice: 'deny', approval_id: 'req-deny' })).status).toBe(200)
     expect(relayed()).toEqual([expect.objectContaining({ choice: 'deny', request_id: 'req-deny' })])
+    // TAL-3324: a batched schedule card's answer names the jobs it keeps, every one when the client names none.
+    expect((await post(s, '/api/approval/respond', { session_id: sid, choice: 'once', approval_id: 'req-jobs', include: [2] })).status).toBe(200)
+    expect((await post(s, '/api/approval/respond', { session_id: sid, choice: 'once', approval_id: 'req-all-jobs' })).status).toBe(200)
+    expect(relayed().slice(1)).toEqual([expect.objectContaining({ request_id: 'req-jobs', include: [2] }), expect.objectContaining({ request_id: 'req-all-jobs', include: [1, 2] })])
     // The held turn ends with the test, so the shared server's later tests start with no active run.
     await s.get(`/api/chat/cancel?stream_id=${String(start.stream_id)}`)
     await s.deps.turns.finished(String(start.stream_id))

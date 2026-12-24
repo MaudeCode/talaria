@@ -36,6 +36,7 @@
 		}
 	],
 	"approval_responding": "応答中…",
+	"approval_scope_scheduled_jobs": "「セッション中許可」は、このセッションで、あなたにだけメッセージを送る新しいジョブすべてに適用されます。",
 	"approval_skip_all": "⚡ このセッションはすべてスキップ",
 	"approval_skip_all_title": "このセッションのすべての承認プロンプトをスキップ",
 	"archive_extracted": "{c} 個のアーカイブから {n} 件のファイルを展開しました",

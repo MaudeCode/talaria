@@ -38,7 +38,7 @@ function scopeSentence(pending: ApprovalPending): string | null {
     command_pattern: () => m.approval_scope_command_pattern({ subject }), tool_rule: () => m.approval_scope_tool_rule({ subject }),
     python: m.approval_scope_python, browser_code: m.approval_scope_browser_code,
     ssh_config: m.approval_scope_ssh_config, computer_use: () => m.approval_scope_computer_use({ subject }),
-    security_finding: m.approval_scope_security_finding, unknown: m.approval_scope_unknown,
+    security_finding: m.approval_scope_security_finding, scheduled_jobs: m.approval_scope_scheduled_jobs, unknown: m.approval_scope_unknown,
   }[scope.kind]()
   if (!pending.allowed_choices.includes('always')) return session
   return `${session} ${scope.always_is_session_only ? m.approval_scope_always_session_only() : m.approval_scope_always()}`
@@ -75,6 +75,10 @@ export function ApprovalCard({ sessionId, pending, onResolved, onLeaving, onDism
   const [instruction, setInstruction] = useState('')
   const telling = canTell && tellOpen
   const refocusTell = useRef(false)
+  // TAL-3324: a card for several jobs saves the ticked ones; every one starts ticked.
+  const [leftOut, setLeftOut] = useState<number[]>([])
+  const include = pending.jobs?.map((job) => job.index).filter((index) => !leftOut.includes(index))
+  const nothingKept = include?.length === 0
   const [confirmed, setConfirmed] = useState<string | null>(null)
   const [exited, setExited] = useState(false)
   // The card starts leaving as soon as the user answers; a refused answer brings it back with the error.
@@ -83,7 +87,7 @@ export function ApprovalCard({ sessionId, pending, onResolved, onLeaving, onDism
     resource: () => resource, queryKey: keys.approval(sessionId),
     send: async ({ choice, yolo, instruction: told }: { choice: 'once' | 'session' | 'always' | 'deny'; yolo: boolean; instruction?: string }) => {
       if (transport) return transport.send(choice)
-      const result = await api.respondApproval({ session_id: sessionId, choice, ...(pending.approval_id ? { approval_id: pending.approval_id } : {}), ...(told ? { instruction: told } : {}), ...(pending.run_id ? { run_id: pending.run_id } : {}), ...(pending.mirror_token ? { mirror_token: pending.mirror_token } : {}), ...(yolo ? { yolo: true } : {}) })
+      const result = await api.respondApproval({ session_id: sessionId, choice, ...(pending.approval_id ? { approval_id: pending.approval_id } : {}), ...(told ? { instruction: told } : {}), ...(include && choice !== 'deny' ? { include } : {}), ...(pending.run_id ? { run_id: pending.run_id } : {}), ...(pending.mirror_token ? { mirror_token: pending.mirror_token } : {}), ...(yolo ? { yolo: true } : {}) })
       if (result.instruction_outcome === 'unconfirmed') showToast(m.approval_tell_unconfirmed(), 4000, 'error')
       return result
     },
@@ -104,7 +108,7 @@ export function ApprovalCard({ sessionId, pending, onResolved, onLeaving, onDism
   useEffect(() => { reportLeaving(answered) }, [answered])
   // The server publishes the choices the approval accepts (TAL-1414, TAL-2481).
   const offers = (choice: 'once' | 'session' | 'always' | 'deny') => pending.allowed_choices.includes(choice)
-  const respond = (choice: 'once' | 'session' | 'always' | 'deny', yolo = false) => { if (!answered && offers(choice)) answer({ choice, yolo }) }
+  const respond = (choice: 'once' | 'session' | 'always' | 'deny', yolo = false) => { if (!answered && offers(choice) && !(nothingKept && choice !== 'deny')) answer({ choice, yolo }) }
   const tell = () => { const text = instruction.trim(); if (text && !answered) answer({ choice: 'deny', yolo: false, instruction: text }) }
   const closeTell = () => { refocusTell.current = true; setTellOpen(false) }
   const answerOnce = useEffectEvent(() => { respond('once') })
@@ -147,9 +151,17 @@ export function ApprovalCard({ sessionId, pending, onResolved, onLeaving, onDism
       actions={<IconButton label={m.approval_dismiss()} className="h-7 w-7" onClick={() => { setDismissed(true); onDismissed?.() }}><X size={14} aria-hidden="true" /></IconButton>}
     >
       {/* TAL-2333: what the approval holds scrolls in a short viewport (a folded phone's landscape), so its answers stay in view.
-        ponytail: 290px is the chat header, tab bar, card chrome and two rows of answers; measure them if the layout moves. */}
+        ponytail: 290px is the chat header, tab bar, card chrome and two rows of answers; measure them if the layout moves.
+        Above 480px high the card sits over the composer, and approvals.css caps this instead. */}
       <div className="approval-body max-h-[max(4rem,calc(100dvh-290px))] overflow-y-auto">
-        {pending.description && <div className="approval-desc mt-1 text-[13px] text-muted" id={descriptionId}>{pending.description}</div>}
+        {pending.description && <div className="approval-desc mt-1 whitespace-pre-line text-[13px] text-muted" id={descriptionId}>{pending.description}</div>}
+        {pending.jobs && <fieldset className="approval-jobs mt-2">
+          <legend className="sr-only">{m.scheduled_jobs()}</legend>
+          {pending.jobs.map((job) => <label key={job.index} className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" className="shrink-0" checked={!leftOut.includes(job.index)} onChange={(e) => { setLeftOut((current) => e.target.checked ? current.filter((index) => index !== job.index) : [...current, job.index]) }} />
+            <span className="min-w-0 break-words">{job.name}</span>
+          </label>)}
+        </fieldset>}
         {fields ? <div className="approval-args mt-2 max-h-40 overflow-auto"><FieldRows fields={fields} /></div> : command && <pre className="approval-cmd mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code-bg p-2 font-mono text-[12.5px] text-pre-text">{command}</pre>}
         {pending.explanation && <ApprovalExplanation explanation={pending.explanation} />}
       </div>
@@ -169,12 +181,12 @@ export function ApprovalCard({ sessionId, pending, onResolved, onLeaving, onDism
           <button type="button" onClick={closeTell} className="approval-btn more inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text hover:bg-hover">{m.back()} <Keys keys={['Esc']} /></button>
         </div>
       </form> : pending.allowed_choices.length === 0 ? <div className="approval-unavailable mt-3 text-[13px] text-muted">{m.approval_unavailable()}</div> : <div className="approval-btns mt-3 flex flex-wrap items-center gap-2">
-        {offersOnce && <button type="button" onClick={() => { respond('once') }} className="approval-btn once inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg" title={m.approval_btn_once_title()}>{m.approval_btn_once()} <Keys keys={['↵']} /></button>}
+        {offersOnce && <button type="button" disabled={nothingKept} onClick={() => { respond('once') }} className="approval-btn once inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg disabled:opacity-50" title={m.approval_btn_once_title()}>{m.approval_btn_once()} <Keys keys={['↵']} /></button>}
         {offers('deny') && <button type="button" onClick={() => { respond('deny') }} className="approval-btn deny inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-hover">{m.approval_btn_deny()}</button>}
         {canTell && <button type="button" ref={(el) => { if (el && refocusTell.current) { refocusTell.current = false; el.focus() } }} onClick={() => { setTellOpen(true) }} className="approval-btn tell inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-hover">{m.approval_tell_instead()}</button>}
         {(pending.can_enable_yolo !== false || offers('session') || offers('always')) && <Menu label={m.approval_more()} side="top" trigger={<button type="button" className="approval-btn more inline-flex items-center rounded-md border border-border bg-surface px-3 py-1.5 text-sm text-text hover:bg-hover">{m.approval_more()}</button>}>
-          {offers('session') && <MenuItem onClick={() => { respond('session') }}>{m.approval_btn_session()}</MenuItem>}
-          {offers('always') && <MenuItem onClick={() => { respond('always') }}>{m.approval_btn_always()}</MenuItem>}
+          {offers('session') && <MenuItem disabled={nothingKept} onClick={() => { respond('session') }}>{m.approval_btn_session()}</MenuItem>}
+          {offers('always') && <MenuItem disabled={nothingKept} onClick={() => { respond('always') }}>{m.approval_btn_always()}</MenuItem>}
           {pending.can_enable_yolo !== false && <MenuItem onClick={() => { respond('once', true) }}>{m.approval_skip_all()}</MenuItem>}
         </Menu>}
       </div>}

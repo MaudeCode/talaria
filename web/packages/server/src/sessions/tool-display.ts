@@ -810,6 +810,8 @@ function cronRow(job: Record<string, unknown>, exists = true): ToolRow {
 }
 /** A scheduled-job action: the jobs it listed or the one it acted on, under what it did. */
 function cronRows(data: Record<string, unknown>, a: Record<string, unknown>): ToolRows | undefined {
+  // TAL-3324: Agent v1.1.0 only proposes a job until the user approves it, so nothing is scheduled to open yet.
+  if (data.proposed === true) return { title: 'Proposed', rows: [row(str(data.name) || 'Scheduled job', '', 'pending')] }
   const title = CRON_TITLES[str(a.action)] ?? 'Scheduled jobs'
   if (Array.isArray(data.jobs)) return { title, rows: dicts(data.jobs).map((job) => cronRow(job)) }
   if (isDict(data.removed_job)) return { title: CRON_TITLES.remove!, rows: [cronRow(data.removed_job, false)] }
@@ -1150,6 +1152,7 @@ export function toolCallOutcome(name: unknown, args: unknown, data: unknown, vie
   if (tool === 'skill_manage') return skillOutcome(d, a)
   if (tool === 'cronjob_manage') {
     const action = str(a.action)
+    if (d.proposed === true) return outcome('pending_approval', { tone: 'attention' })
     if (action === 'create') return withValue('job_created', isoTime(isDict(d.job) ? d.job.next_run_at : undefined))
     return Object.hasOwn(CRON_OUTCOMES, action) ? outcome(CRON_OUTCOMES[action]!) : undefined
   }

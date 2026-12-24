@@ -49,6 +49,7 @@
 		}
 	],
 	"approval_responding": "Reakce…",
+	"approval_scope_scheduled_jobs": "„Povolit relaci“ platí v této relaci pro každou novou úlohu, která jen píše vám.",
 	"approval_skip_all": "⚡ Přeskočit vše pro tuto relaci",
 	"approval_skip_all_title": "Přeskočit všechny výzvy ke schválení pro tuto relaci",
 	"archive_extracted": "Rozbaleno {n} souborů z {c} archivů",

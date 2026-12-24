@@ -947,7 +947,8 @@ async def _attached(ctx, params: dict, home: Path, discovery, *, stored: bool) -
             elif action in {"approval", "clarify"}:
                 await client.rpc(action + ".respond", **common, prompt_id=params["prompt_id"],
                     execution_generation=params["execution_generation"],
-                    **({"choice": params["choice"]} if action == "approval" else {"answer": params["text"]}))
+                    **({"choice": params["choice"], **({"include": params["include"]} if params.get("include") else {})}
+                       if action == "approval" else {"answer": params["text"]}))
             elif action == "mutate":
                 receipt = await client.rpc("session.mutate", **common, request_id=params["request_id"],
                     expected_revision=params["expected_revision"], expected_generation=params["execution_generation"],

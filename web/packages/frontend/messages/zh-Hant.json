@@ -36,6 +36,7 @@
 		}
 	],
 	"approval_responding": "正在回應……",
+	"approval_scope_scheduled_jobs": "「允許本次對話」在此工作階段中適用於所有僅傳送訊息給您的新工作。",
 	"approval_skip_all": "⚡ 本次工作階段全部跳過",
 	"approval_skip_all_title": "略過本次工作階段的所有核准提示",
 	"archive_extracted": "從 {c} 個壓縮包中解壓縮了 {n} 個檔案",

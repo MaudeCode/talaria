@@ -131590,6 +131590,7 @@
                                         "ssh_config",
                                         "computer_use",
                                         "security_finding",
+                                        "scheduled_jobs",
                                         "unknown"
                                       ],
                                       "type": "string"
@@ -131639,6 +131640,41 @@
                                 "state"
                               ],
                               "description": "TAL-2022: the \"in plain words\" line under the command. Absent while the `explain_approvals` setting is off, when the approval names no command or description, and on an older server."
+                            },
+                            "approval_kind": {
+                              "enum": [
+                                "schedule",
+                                "schedule_edit"
+                              ],
+                              "type": "string",
+                              "description": "TAL-3324: this approval saves new scheduled jobs (`schedule`) or changes one (`schedule_edit`); its `description` says which, and it has no `command`. Absent for every other approval."
+                            },
+                            "jobs": {
+                              "type": "array",
+                              "minItems": 1,
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "index": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "exclusiveMinimum": 0
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "summary": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "index",
+                                  "name",
+                                  "summary"
+                                ]
+                              },
+                              "description": "TAL-3324: the jobs a `schedule` approval saves. An answer other than deny may keep some of them with `include`. Absent when the approval lists none."
                             },
                             "approval_id": {
                               "type": "string"
@@ -131764,6 +131800,16 @@
                   "instruction": {
                     "type": "string",
                     "description": "With `deny` and `approval_id`, where `can_deny_with_instruction` is true: reaches the running turn before the deny."
+                  },
+                  "include": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "description": "TAL-3324: the `index` of each of the approval's `jobs` to save. Omitted saves every job; a deny ignores it. An empty list, or an index the approval does not list, is refused with 400."
                   },
                   "yolo": {
                     "type": "boolean"

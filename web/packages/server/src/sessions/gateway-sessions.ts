@@ -19,7 +19,7 @@ import type { BackgroundTask, BackgroundTaskResult, PathCompletions, SideLaunch 
 import { PendingPrompts } from './pending.js'
 import { OWNER_IMAGE_MIMES, ownerImages } from './owner-images.js'
 import { wrapExportHtml, renderSessionHtml, renderSessionMarkdown } from './export.js'
-import { approvalAllows, clarifyReply } from './pending.js'
+import { approvalAllows, approvalInclude, clarifyReply } from './pending.js'
 import type { SessionGateReads, SessionService } from './service.js'
 import { HttpFailure, refuseClosedClient } from './service.js'
 import type { SessionChannels, StreamRegistry } from './streams.js'
@@ -148,6 +148,12 @@ const QUICK_COMMANDS_SECONDS = 30
 const OWNER_COMMAND_ARG_MAX = 8192
 /** TAL-1338: how long a review summary stays above the composer. */
 const REVIEW_SUMMARY_TTL_MS = 5 * 60_000
+
+/** An owner event that changes the chat's notices. TAL-3324: of its status lines, only what a job approval saved. */
+function isNoticeEvent(event: Row, data: Row): boolean {
+  return event.type === 'notification.show' || event.type === 'notification.clear' || event.type === 'review.summary'
+    || event.type === 'status.update' && data.kind === 'schedule_outcome'
+}
 
 /** TAL-1338: the owner's refusals of a command it did not run, as the command output shows them. */
 const COMMAND_REFUSALS: Record<string, string> = {
@@ -477,7 +483,7 @@ export class GatewaySessions {
               observation.todoSequence = Number(event.seq)
               observation.snapshot = { ...snap, todo_state: { todos: data.todos as Row[], revision: Number(data.revision) }, last_sequence: Math.max(snap.last_sequence, Number(event.seq)) }
               this.changed(target)
-            } else if (event.type === 'notification.show' || event.type === 'notification.clear' || event.type === 'review.summary') {
+            } else if (isNoticeEvent(event, data)) {
               const snap = observation.snapshot
               const state = this.noticeState(target, snap)
               if (event.session_id !== target.sid || event.replay_epoch !== snap.replay_epoch
@@ -486,10 +492,10 @@ export class GatewaySessions {
               state.sequence = Number(event.seq)
               const key = typeof data.key === 'string' ? data.key : typeof data.id === 'string' ? data.id : ''
               // TAL-1338: a review's summary (a /refine or a turn's own) has no turn; the latest one shows, for a while.
-              // An empty summary means the review changed nothing.
-              if (event.type === 'review.summary') {
+              // An empty summary means the review changed nothing. TAL-3324: so does what a job approval saved.
+              if (event.type === 'review.summary' || event.type === 'status.update') {
                 if (typeof data.text !== 'string' || !data.text.trim()) return
-                this.addNativeNotice(target, `${state.identity}:review`, { text: redactString(data.text, this.deps.redactEnabled()), level: 'info', kind: 'ttl', ttl_ms: REVIEW_SUMMARY_TTL_MS })
+                this.addNativeNotice(target, `${state.identity}:${event.type === 'review.summary' ? 'review' : 'schedule'}`, { text: redactString(data.text, this.deps.redactEnabled()), level: 'info', kind: 'ttl', ttl_ms: REVIEW_SUMMARY_TTL_MS })
               } else {
                 if (!key) return
                 const scopedKey = `${state.identity}:plugin:${ownerStateId(key)}`
@@ -1593,7 +1599,7 @@ export class GatewaySessions {
     return { pending: envelope.pending ? redactNestedMessageContainers(envelope.pending, this.deps.redactEnabled()) as Row : null, pending_count: envelope.pending_count }
   }
 
-  async respond(sid: string, kind: 'approval' | 'clarify', id: string, value: unknown): Promise<boolean> {
+  async respond(sid: string, kind: 'approval' | 'clarify', id: string, value: unknown, include?: number[]): Promise<boolean> {
     const target = await this.target(sid)
     if (!target) return false
     const current = await this.fences(target)
@@ -1611,6 +1617,7 @@ export class GatewaySessions {
     if (!prompt) throw new HttpFailure(409, 'The owner prompt is stale')
     const offered = kind === 'approval' ? pending.peekApproval(sid, id).entry : null
     if (offered && !approvalAllows(offered, str(value))) throw new HttpFailure(409, 'The owner did not offer this choice')
+    const kept = offered ? approvalInclude(offered, str(value), include) : undefined
     let text = ''
     if (kind === 'clarify') {
       const entry = pending.peekClarify(sid, id)
@@ -1618,7 +1625,7 @@ export class GatewaySessions {
       if (answer === null) throw new HttpFailure(400, 'Answer every question in the pending clarification')
       text = answer
     }
-    await this.action(sid, { action: kind, prompt_id: id, execution_generation: Number(prompt.execution_generation), ...(kind === 'approval' ? { choice: str(value) as 'once' | 'session' | 'always' | 'deny' } : { text }) }, true)
+    await this.action(sid, { action: kind, prompt_id: id, execution_generation: Number(prompt.execution_generation), ...(kind === 'approval' ? { choice: str(value) as 'once' | 'session' | 'always' | 'deny', ...(kept ? { include: kept } : {}) } : { text }) }, true)
     if (kind === 'approval') pending.resolveApproval(sid, id)
     else pending.resolveClarify(sid, id)
     return true
@@ -1876,7 +1883,7 @@ export class GatewaySessions {
             const event = frame.data as Row
             const data = (event.payload ?? {}) as Row
             const kind = str(event.type)
-            if (kind === 'notification.show' || kind === 'notification.clear' || kind === 'review.summary') {
+            if (isNoticeEvent(event, data)) {
               await put('notices', { session_id: target.sid, notices: this.nativeNotices(target, observation.snapshot) })
               return
             }

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactElement } from 'react'
-import { act, fireEvent, render as renderView, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react'
 import { deferred, queryWrapper } from '../../test/fixtures'
 import userEvent from '@testing-library/user-event'
 
@@ -69,6 +69,31 @@ describe('ApprovalCard', () => {
     expect(line(unavailable!)).toEqual({ text: 'In plain words (AI summary): No summary available.', busy: false, afterCommand: true })
     // An older server, or the setting off, sends no explanation and the card shows no line.
     expect(line({ ...ready!, explanation: undefined })).toEqual({ text: undefined, busy: false, afterCommand: false })
+  })
+  it('saves the ticked jobs, and none ticked leaves only Deny (TAL-3324)', async () => {
+    const pending: ApprovalPending = { allowed_choices: ALL, can_enable_yolo: false, approval_id: 'jobs', approval_kind: 'schedule', description: 'Schedule these 2 jobs', jobs: [{ index: 1, name: 'Pay rent', summary: 'monthly' }, { index: 2, name: 'Water plants', summary: 'daily' }] }
+    const card = () => render(<ApprovalCard sessionId="s1" pending={pending} onResolved={() => undefined} />)
+    const sent = () => vi.mocked(api.respondApproval).mock.calls.map(([body]) => ({ choice: body.choice, include: body.include }))
+    vi.mocked(api.respondApproval).mockClear()
+    const first = card()
+    const [rent, plants] = within(screen.getByRole('group', { name: 'Scheduled jobs' })).getAllByRole('checkbox')
+    expect(rent).toBeChecked()
+    expect(plants).toBeChecked()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Pay rent' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Water plants' }))
+    expect(screen.getByRole('button', { name: /allow once/i })).toBeDisabled()
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Enter' }); await Promise.resolve() })
+    await userEvent.click(screen.getByRole('button', { name: 'More options' }))
+    expect(await screen.findByRole('menuitem', { name: 'Always allow' })).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.keyboard('{Escape}')
+    expect(sent()).toEqual([])
+    await userEvent.click(plants!)
+    await userEvent.click(screen.getByRole('button', { name: /allow once/i }))
+    await waitFor(() => { expect(sent()).toEqual([{ choice: 'once', include: [2] }]) })
+    first.unmount()
+    card()
+    await userEvent.click(screen.getByRole('button', { name: /^deny$/i }))
+    await waitFor(() => { expect(sent().at(-1)).toEqual({ choice: 'deny', include: undefined }) })
   })
   it('offers only owner-approved choices and never offers native YOLO', () => {
     render(<ApprovalCard sessionId="native" pending={{ approval_id: 'native-control', command: 'echo fixture', allowed_choices: ['once', 'deny'], can_enable_yolo: false }} onResolved={() => undefined} />)

@@ -62,8 +62,8 @@ export async function clarifyRespond(deps: AppDeps, sid: string, clarifyId: stri
  * `/api/approval/respond`'s answer, or its refusal; the `approval_respond` tool shares it (TAL-1169) and names the
  * answering session in `answeredBy`.
  */
-export async function approvalRespond(deps: AppDeps, sid: string, choice: string, approvalId: string, opts: { enableYolo?: boolean; instruction?: string; answeredBy?: ApprovalAnswerer } = {}): Promise<{ ok: boolean; choice?: string; yolo_enabled?: boolean; stale_cleared?: boolean }> {
-  const result = await deps.turns.respondApproval(sid, choice, approvalId, opts.enableYolo === true, opts.instruction ?? '', opts.answeredBy)
+export async function approvalRespond(deps: AppDeps, sid: string, choice: string, approvalId: string, opts: { enableYolo?: boolean; instruction?: string; answeredBy?: ApprovalAnswerer; include?: number[] | undefined } = {}): Promise<{ ok: boolean; choice?: string; yolo_enabled?: boolean; stale_cleared?: boolean }> {
+  const result = await deps.turns.respondApproval(sid, choice, approvalId, opts.enableYolo === true, opts.instruction ?? '', opts.answeredBy, opts.include)
   if (typeof result._status === 'number' && result._status >= 400) { const { _status, error, ...rest } = result; throw new HttpFailure(_status, str(error), rest) }
   return result as { ok: boolean; choice?: string; yolo_enabled?: boolean; stale_cleared?: boolean }
 }
@@ -280,7 +280,7 @@ export const chatRouter = os.router({
       if (str(input.run_id).trim() || str(input.mirror_token).trim()) throw new HttpError(409, GATEWAY_APPROVAL_RELAY_UNAVAILABLE, { ok: false, choice, relayed: false, code: 'gateway_run_unavailable', ...(enableYolo ? { yolo_enabled: ctx.deps.sessions.yolo(sid).yolo_enabled === true } : {}) })
       const instruction = str(input.instruction).trim()
       if (input.instruction !== undefined && (!instruction || choice !== 'deny' || enableYolo || !str(input.approval_id))) throw new HttpError(400, 'An instruction needs its text, a deny and the approval it answers')
-      return approvalRespond(ctx.deps, sid, choice, str(input.approval_id), { enableYolo, instruction })
+      return approvalRespond(ctx.deps, sid, choice, str(input.approval_id), { enableYolo, instruction, include: input.include })
     }),
   },
   clarify: {

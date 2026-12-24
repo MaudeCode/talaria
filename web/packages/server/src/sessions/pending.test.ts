@@ -85,6 +85,19 @@ describe('pending prompt streams', () => {
     expect(allow('s2', { description: 'Write /etc/hosts', question: 'Allow?' })).toBe('Write /etc/hosts')
     expect(allow('s3', { question: 'Allow?', reason: 'Dangerous' })).toBeNull()
   })
+  it('asks about a job by its description, never the placeholder command, and offers no skip (TAL-3324)', () => {
+    const pending = new PendingPrompts(new SessionEventBus())
+    const head = (sid: string, approval: Record<string, unknown>) => { pending.submitApproval(sid, { approval_id: 'a', command: '<cronjob_manage> (schedule "Pay rent")', description: 'Schedule these 2 jobs', ...approval }); return pending.approvalPending(sid).pending }
+    // The Agent's own approval names the card in `kind`; an owner's prompt, whose `kind` is the prompt type, in `approval_kind`.
+    for (const [sid, fields] of [['direct', { kind: 'schedule' }], ['owner', { kind: 'approval', approval_kind: 'schedule' }]] as const) {
+      expect(head(sid, fields), sid).toMatchObject({ approval_kind: 'schedule', can_enable_yolo: false, action_text: 'Schedule these 2 jobs', allow_text: 'Schedule these 2 jobs' })
+      expect(head(sid, fields), sid).not.toHaveProperty('command')
+    }
+    const other = head('network', { kind: 'approval', approval_kind: 'network', jobs: [{ index: 1 }] })
+    expect(other).toHaveProperty('command')
+    expect(other).not.toHaveProperty('approval_kind')
+    expect(other).not.toHaveProperty('jobs')
+  })
   it('names what Allow session and Always allow cover from the Agent\'s keys, and nothing for a one-time prompt (TAL-974)', () => {
     const pending = new PendingPrompts(new SessionEventBus())
     const scope = (sid: string, approval: Record<string, unknown>) => { pending.submitApproval(sid, { approval_id: 'a', ...approval }); return pending.approvalPending(sid).pending?.scope }

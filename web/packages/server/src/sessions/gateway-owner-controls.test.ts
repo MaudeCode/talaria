@@ -341,6 +341,26 @@ describe('canonical owner attachment', () => {
     expect(frames.at(-1)?.data).toMatchObject({ approval_id: 'approval-native', allowed_choices: allowed, can_enable_yolo: false })
   })
 
+  it('answers a batched schedule card with the jobs kept, every one when the client names none (TAL-3324)', async () => {
+    const jobs = [{ index: 1, name: 'Pay rent', summary: '"Pay rent" (monthly): remind me' }, { index: 2, name: 'Water plants', summary: '"Water plants" (daily): remind me' }]
+    const prompts = [{ kind: 'approval', prompt_id: 'jobs', execution_generation: 1, approval_kind: 'schedule', jobs, command: '<cronjob_manage> (schedule "Pay rent")', description: 'Schedule these 2 jobs:', choices: ['once', 'deny', 'session', 'always'] }]
+    // Agent v1.1.0 `session_pending_controls._include`: an allow of a card that lists jobs must name them.
+    sidecar.respond('gateway.session', (params) => params.action === 'approval' && params.choice !== 'deny' && !params.include?.length
+      ? { state: 'refused', reason: 'invalid_params', snapshot: null, receipt: null } : attached(snapshot({ prompts })))
+    const { pending } = await (await s.get(`/api/approval/pending?session_id=${sid}`)).json() as { pending: Record<string, unknown> }
+    expect(pending).toMatchObject({ approval_id: 'jobs', approval_kind: 'schedule', jobs, scope: { kind: 'scheduled_jobs' } })
+    const answer = async (body: Record<string, unknown>) => (await post('/api/approval/respond', { session_id: sid, approval_id: 'jobs', ...body })).status
+    for (const choice of ['once', 'session', 'always']) expect(await answer({ choice }), choice).toBe(200)
+    expect(await answer({ choice: 'once', include: [2] })).toBe(200)
+    expect(await answer({ choice: 'deny' })).toBe(200)
+    const sent = () => sidecar.calls.map((c) => c.params as Record<string, unknown>).filter((c) => c.action === 'approval').map(({ choice, include }) => ({ choice, include }))
+    const answered = [...['once', 'session', 'always'].map((choice) => ({ choice, include: [1, 2] })), { choice: 'once', include: [2] }, { choice: 'deny', include: undefined }]
+    expect(sent()).toEqual(answered)
+    // A selection that keeps nothing, or names a job the card does not list, never reaches the owner.
+    for (const include of [[], [3]]) expect(await answer({ choice: 'once', include })).toBe(400)
+    expect(sent()).toEqual(answered)
+  })
+
   it('refuses an approval choice its owner did not offer without sending it (TAL-1414)', async () => {
     const prompts = [
       { kind: 'approval', prompt_id: 'offered', execution_generation: 1, command: 'echo fixture', choices: ['once', 'deny'] },
@@ -457,11 +477,16 @@ describe('canonical owner attachment', () => {
     event('message.delta', { text: 'before gap' })
     emit!({ event: 'snapshot', data: { ...attached(snap), replay_gap: true } })
     event('message.delta', { text: 'after gap' })
+    // TAL-3324: of the owner's status lines, only what a job card saved becomes a notice.
+    for (const [seq, kind, text] of [[5, 'lifecycle', 'Retrying'], [6, 'schedule_outcome', 'Saved: "Pay rent"']] as const) {
+      emit!({ event: 'event', data: { type: 'status.update', payload: { kind, text }, seq, authority_epoch: 1, replay_epoch: 'owner-epoch', execution_generation: 1, session_id: sid } })
+    }
     snap = snapshot()
     // Session-info state uses its own payload stamp after the native execution stamp was cleared.
     emit!({ event: 'event', data: { type: 'session.info', session_id: sid, payload: { authority_epoch: 1, execution_generation: 1, running: false, pending: [] } } })
     const frames = await read
     expect(frames.filter((f) => f.event === 'token').map((f) => f.data)).toEqual([{ text: 'before gap' }, { text: 'after gap' }])
+    expect(frames.filter((f) => f.event === 'notices').map((f) => (f.data as { notices: { text: string }[] }).notices.map((n) => n.text))).toEqual([['Saved: "Pay rent"']])
     expect(frames.some((f) => f.event === 'session_snapshot' && (f.data as { replay_gap: boolean }).replay_gap)).toBe(true)
     const done = frames.find((f) => f.event === 'done')?.data as { session: { messages: { content?: unknown }[] } } | undefined
     expect(done?.session.messages.some((message) => message.content === 'owner answer')).toBe(true)

@@ -191,12 +191,15 @@ test.describe('at 594×368', () => {
 })
 
 test('an approval card stays above the composer at heights over 480 px', async ({ page, approval: { send } }, info) => {
-  send('approval', { allowed_choices: ['once', 'session', 'always', 'deny'], approval_id: 'tall', command: 'rm -rf build' })
+  // TAL-3324: a card for several jobs describes each one, so what it holds outgrows the room above the composer.
+  const jobs = ['Pay rent', 'Water plants', 'Weekly report'].map((name, i) => ({ index: i + 1, name, summary: `"${name}" (daily at 8:00 AM): remind me about this one before the day starts` }))
+  send('approval', { allowed_choices: ['once', 'session', 'always', 'deny'], approval_id: 'tall', approval_kind: 'schedule', can_deny_with_instruction: true, jobs, description: jobs.map((job) => job.summary).join('\n') })
   const card = page.getByRole('alertdialog')
-  await expect(card).toContainText('rm -rf build')
+  await expect(card).toContainText('Weekly report')
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 382, height: 580 }, { width: 669, height: 867 }, { width: 951, height: 585 }, { width: 385, height: 571 }, { width: 594, height: 481 }]) {
     await page.setViewportSize(viewport)
     await page.screenshot({ path: info.outputPath(`approval-${String(viewport.width)}x${String(viewport.height)}.png`) })
     await expect.poll(async () => { const box = (await card.boundingBox())!; return box.y + box.height }, JSON.stringify(viewport)).toBeLessThanOrEqual((await page.locator('.composer-box').boundingBox())!.y)
+    await expectPromptReachable(page, card, [card.getByRole('checkbox', { name: 'Weekly report' }), card.getByText('Approval required'), ...['Allow once', 'Deny', 'No, and tell Hermes instead', 'More options'].map((name) => card.getByRole('button', { name, exact: name === 'Deny' }))])
   }
 })

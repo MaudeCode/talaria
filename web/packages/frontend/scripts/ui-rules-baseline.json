@@ -49,5 +49,12 @@
       "src/shell/Titlebar.tsx": 2
     }
   },
-  "exceptions": []
+  "exceptions": [
+    {
+      "rule": "raw-control",
+      "file": "src/features/chat/ApprovalCard.tsx",
+      "count": 1,
+      "reason": "Choosing which proposed jobs one Allow saves is a multi-select sent with the answer; a Switch reads as a setting that applies at once (TAL-3324)."
+    }
+  ]
 }

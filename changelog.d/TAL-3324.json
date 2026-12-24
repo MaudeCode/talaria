@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Added",
+      "summary": "When Hermes proposes several scheduled jobs at once, the approval card lets you tick the ones to save.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

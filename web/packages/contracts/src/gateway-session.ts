@@ -212,6 +212,7 @@ export const GatewaySessionParamsSchema = z.object({
   show_reasoning: z.boolean().optional().describe('Whether the owner sends reasoning to the server observer; client visibility uses the current profile preference.'),
   admission_id: z.string().optional(), execution_generation: z.number().int().nonnegative().optional(),
   prompt_id: z.string().optional(), choice: z.enum(['once', 'session', 'always', 'deny']).optional(),
+  include: z.array(z.number().int().positive()).optional().describe('`approval`: the listed jobs an allow keeps; Agent v1.1.0 requires it on a prompt with `jobs` and refuses it on any other.'),
   question_id: z.string().min(1).optional(), answer: z.string().optional(),
   expected_revision: z.number().int().nonnegative().optional(),
   operation: z.enum(['rename', 'archive', 'sidebar', 'branch', 'delete', 'rewind', 'reset', 'model', 'reasoning', 'workspace', 'compress']).optional(),
