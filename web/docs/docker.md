@@ -457,14 +457,14 @@ both values to that path.
 The WebUI container doesn't ship with the agent — at startup it stages the source from the shared volume into `/app/hermes-agent-src`, builds the venv its Python sidecar runs on, and reuses it on later restarts. The WebUI mount is read-only; the agent container is the only writer.
 
 The sidecar never installs an Agent extra on first use, so that venv carries every
-extra the Agent ships. With Agent v1.0.7 and newer it holds the same set as the
+extra the Agent ships. With every supported Agent it holds the same set as the
 official Agent image: every extra in the Agent's `pyproject.toml` except its
 `opt-in-extras` (kittentts), installed from the Agent's `uv.lock` with
 `uv sync --all-extras`. That covers the Anthropic provider, the Firecrawl, Exa
 and Parallel web backends, FAL image generation, Edge TTS and Bedrock. The image
 carries the system packages those extras need: a C toolchain, `cmake` and
 `libolm-dev` to build `[matrix-e2ee]`'s python-olm, and `libportaudio2` for
-`[audio-io]`. Older supported Agents keep the `[all]` extra.
+`[audio-io]`. An Agent older than v1.0.7 keeps the `[all]` extra.
 
 The image preinstalls the Python minor selected by the pinned Agent's `pm/lock.json`
 at build time. Startup reads the same field from the staged source and creates its

@@ -303,7 +303,7 @@ def smoke(variant, image, agent_image=None):
                 assert json.load(response)["status"] == "ok"
             if variant in ("two-container", "three-container"):
                 # The pinned Agent's venv carries every non-opt-in extra; lazy installs are off, so one missing
-                # here could never load (TAL-3267). Older supported Agents keep the [all] install.
+                # here could never load (TAL-3267). An Agent older than v1.0.7 keeps the [all] install.
                 extras = "" if agent_image else "; import anthropic, firecrawl, edge_tts, fal_client"
                 subprocess.run([*compose, "exec", "-T", "--user", "hermeswebui", "hermes-webui",
                                 "/app/hermes-agent-src/venv/bin/python", "-c",
