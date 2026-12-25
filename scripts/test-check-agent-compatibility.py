@@ -190,17 +190,26 @@ class DownloadTests(unittest.TestCase):
         self.enterContext(patch("time.sleep"))
         self.enterContext(patch("urllib.request.urlopen", side_effect=[unavailable, io.BytesIO(body)]))
 
-    def test_importer_provisioning_waits_out_a_server_error_and_still_checks_the_bytes(self):
+    def importer(self, reviewed):
+        """A disposable importer record whose one file has the reviewed bytes' hash; returns where to provision it."""
         root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="talaria-agent-importer-")))
         (root / "agent_importer.json").write_text(json.dumps(
-            {"revisions": {"a" * 40: {"importer.py": hashlib.sha256(b"reviewed").hexdigest()}}}))
-        self.answer(b"reviewed")
+            {"revisions": {"a" * 40: {"importer.py": hashlib.sha256(reviewed).hexdigest()}}}))
         self.enterContext(patch.object(checker.sidecar_script("agent_importer_contract"), "__file__", str(root / "scripts/contract.py")))
-        target = checker.provision_importer(root / "importers")
+        return root / "importers"
+
+    def test_importer_provisioning_waits_out_a_server_error(self):
+        self.answer(b"reviewed")
+        target = checker.provision_importer(self.importer(b"reviewed"))
         self.assertEqual((target / ("a" * 40) / "importer.py").read_bytes(), b"reviewed")
-        self.answer(b"changed")
-        with self.assertRaisesRegex(ValueError, "contract source changed"):
-            checker.provision_importer(root / "changed")
+
+    def test_importer_provisioning_refuses_changed_and_oversized_bytes(self):
+        oversized = bytes(256 * 1024 + 1)  # Read only up to the bound, so even its own hash cannot match.
+        for name, reviewed, body in (("changed", b"reviewed", b"changed"), ("oversized", oversized, oversized)):
+            with self.subTest(name):
+                self.answer(body)
+                with self.assertRaisesRegex(ValueError, "contract source changed"):
+                    checker.provision_importer(self.importer(reviewed))
 
     def test_release_lookup_waits_out_a_server_error(self):
         published = {"tag_name": "v1.0.0", "draft": False, "prerelease": False}

@@ -12,7 +12,7 @@ def provision(target, fetch):
     for pin, files in reviewed.items():
         (target / pin).mkdir()
         for name, expected in files.items():
-            body = fetch(f'https://raw.githubusercontent.com/NousResearch/hermes-official-plugins/{pin}/agent-importers/{name}')
+            body = fetch(f'https://raw.githubusercontent.com/NousResearch/hermes-official-plugins/{pin}/agent-importers/{name}', limit=256 * 1024)
             if hashlib.sha256(body).hexdigest() != expected:
                 raise ValueError('Reviewed importer contract source changed')
             (target / pin / name).write_bytes(body)

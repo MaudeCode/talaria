@@ -79,9 +79,9 @@ def sidecar_script(name, directory="web/sidecar/scripts"):
     return module
 
 
-def fetch(request):
+def fetch(request, **options):
     """Read a GitHub URL through the image build's retry: a shared runner IP draws passing 429s and 503s."""
-    return sidecar_script("agent_python", "web/scripts/lib").fetch(request)
+    return sidecar_script("agent_python", "web/scripts/lib").fetch(request, **options)
 
 
 def phase(name):
