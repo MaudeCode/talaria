@@ -260,8 +260,9 @@ def path_suites(path):
             return {"web_server", "web_sidecar", "web_agent_image"}
         if local == "sidecar/agent_shims.json":
             return {"web_sidecar"}  # The Agent matrix validates the ledger against its source markers.
-        # The sidecar's pytest harness runs only the sidecar suite, (TAL-1599).
-        if local in ("sidecar/scripts/suite_runner.py", "sidecar/scripts/test.sh"):
+        # The sidecar's pytest harness runs only the sidecar suite (TAL-1599), and only the Agent compatibility check,
+        # which runs that suite, provisions the importer files (TAL-3381).
+        if local in ("sidecar/scripts/suite_runner.py", "sidecar/scripts/test.sh", "sidecar/scripts/agent_importer_contract.py"):
             return {"web_sidecar", "tooling"}
         # Native lifecycle, recovery, OAuth, and reviewed plugin catalog flows run on the Agent sidecar. Server,
         # browser, and contract jobs replay its RPC boundary from fixtures.
@@ -295,6 +296,9 @@ def path_suites(path):
             return {"web_frontend", "web_server"}
         if local.startswith("docker-compose.") and local.endswith((".yml", ".yaml")):
             return {"docker"}
+        # The image build and the Agent compatibility check share its download retry (TAL-3381).
+        if local == "scripts/lib/agent_python.py":
+            return {"docker", "web_server", "web_sidecar", "tooling"}
         if local.startswith(("Dockerfile", "docker", ".docker", ".env.docker", "scripts/lib/")):
             # The tooling job's image pin check reads the Dockerfile and entrypoint (TAL-2215).
             return {"docker", "web_server"} | ({"tooling"} if local in IMAGE_PIN_INPUTS else set())

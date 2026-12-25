@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("agent_compatibility", REPOSITORY / "scripts/check-agent-compatibility.py")
@@ -178,6 +179,42 @@ class FakeTools:
 
     def ran(self, program):
         return [command for command in self.commands if Path(command[0]).name == program or command[0] == program]
+
+
+class DownloadTests(unittest.TestCase):
+    """GitHub answers a shared CI runner with a passing 503 (TAL-3381)."""
+
+    def answer(self, body):
+        unavailable = HTTPError("url", 503, "Backend.max_conn reached", {}, None)
+        self.addCleanup(unavailable.close)
+        self.enterContext(patch("time.sleep"))
+        self.enterContext(patch("urllib.request.urlopen", side_effect=[unavailable, io.BytesIO(body)]))
+
+    def importer(self, reviewed):
+        """A disposable importer record whose one file has the reviewed bytes' hash; returns where to provision it."""
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="talaria-agent-importer-")))
+        (root / "agent_importer.json").write_text(json.dumps(
+            {"revisions": {"a" * 40: {"importer.py": hashlib.sha256(reviewed).hexdigest()}}}))
+        self.enterContext(patch.object(checker.sidecar_script("agent_importer_contract"), "__file__", str(root / "scripts/contract.py")))
+        return root / "importers"
+
+    def test_importer_provisioning_waits_out_a_server_error(self):
+        self.answer(b"reviewed")
+        target = checker.provision_importer(self.importer(b"reviewed"))
+        self.assertEqual((target / ("a" * 40) / "importer.py").read_bytes(), b"reviewed")
+
+    def test_importer_provisioning_refuses_changed_and_oversized_bytes(self):
+        oversized = bytes(256 * 1024 + 1)  # Read only up to the bound, so even its own hash cannot match.
+        for name, reviewed, body in (("changed", b"reviewed", b"changed"), ("oversized", oversized, oversized)):
+            with self.subTest(name):
+                self.answer(body)
+                with self.assertRaisesRegex(ValueError, "contract source changed"):
+                    checker.provision_importer(self.importer(reviewed))
+
+    def test_release_lookup_waits_out_a_server_error(self):
+        published = {"tag_name": "v1.0.0", "draft": False, "prerelease": False}
+        self.answer(json.dumps(published).encode())
+        checker.require_published("v1.0.0")
 
 
 class CheckerTests(unittest.TestCase):

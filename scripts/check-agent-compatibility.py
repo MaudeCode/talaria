@@ -71,12 +71,17 @@ STARTED = time.monotonic()
 
 
 @functools.cache
-def sidecar_script(name):
-    """Load ``web/sidecar/scripts/<name>.py``; it is not an importable package."""
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / f'web/sidecar/scripts/{name}.py')
+def sidecar_script(name, directory="web/sidecar/scripts"):
+    """Load ``<directory>/<name>.py``; it is not an importable package."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / directory / f'{name}.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def fetch(request, **options):
+    """Read a GitHub URL through the image build's retry: a shared runner IP draws passing 429s and 503s."""
+    return sidecar_script("agent_python", "web/scripts/lib").fetch(request, **options)
 
 
 def phase(name):
@@ -250,8 +255,7 @@ def require_published(tag):
     if os.environ.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
     request = urllib.request.Request(f"https://api.github.com/repos/{AGENT_REPOSITORY}/releases/tags/{tag}", headers=headers)
-    with urllib.request.urlopen(request, timeout=30) as response:
-        release = json.load(response)
+    release = json.loads(fetch(request))
     if release.get("tag_name") != tag or release.get("draft") is not False or release.get("prerelease") is not False:
         raise RuntimeError(f"Agent {tag} is not a published stable release")
 
@@ -459,7 +463,7 @@ def agent_checkout(args, kind, identity, env):
 
 def provision_importer(target):
     # Provision immutable API bytes before tests. Runtime trials and tests stay offline.
-    return sidecar_script('agent_importer_contract').provision(target)
+    return sidecar_script('agent_importer_contract').provision(target, fetch)
 
 
 def check(args, kind, identity, receipt, junit):

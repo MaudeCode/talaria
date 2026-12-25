@@ -33,12 +33,12 @@ def python_request(source):
     return f"3.{int(ceiling[1]) - 1}"
 
 
-def fetch(url, attempts=5):
-    """Read url, waiting out rate limits and server errors that a shared CI runner IP draws."""
+def fetch(url, attempts=5, limit=None):
+    """Read url, at most limit bytes of it, waiting out rate limits and server errors that a shared CI runner IP draws."""
     for attempt in range(attempts):
         try:
             with urllib.request.urlopen(url, timeout=60) as response:
-                return response.read()
+                return response.read(limit)
         except urllib.error.HTTPError as error:
             if attempt == attempts - 1 or not (error.code == 429 or error.code >= 500):
                 raise
