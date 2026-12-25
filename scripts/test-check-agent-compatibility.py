@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("agent_compatibility", REPOSITORY / "scripts/check-agent-compatibility.py")
@@ -178,6 +179,33 @@ class FakeTools:
 
     def ran(self, program):
         return [command for command in self.commands if Path(command[0]).name == program or command[0] == program]
+
+
+class DownloadTests(unittest.TestCase):
+    """GitHub answers a shared CI runner with a passing 503 (TAL-3381)."""
+
+    def answer(self, body):
+        unavailable = HTTPError("url", 503, "Backend.max_conn reached", {}, None)
+        self.addCleanup(unavailable.close)
+        self.enterContext(patch("time.sleep"))
+        self.enterContext(patch("urllib.request.urlopen", side_effect=[unavailable, io.BytesIO(body)]))
+
+    def test_importer_provisioning_waits_out_a_server_error_and_still_checks_the_bytes(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="talaria-agent-importer-")))
+        (root / "agent_importer.json").write_text(json.dumps(
+            {"revisions": {"a" * 40: {"importer.py": hashlib.sha256(b"reviewed").hexdigest()}}}))
+        self.answer(b"reviewed")
+        self.enterContext(patch.object(checker.sidecar_script("agent_importer_contract"), "__file__", str(root / "scripts/contract.py")))
+        target = checker.provision_importer(root / "importers")
+        self.assertEqual((target / ("a" * 40) / "importer.py").read_bytes(), b"reviewed")
+        self.answer(b"changed")
+        with self.assertRaisesRegex(ValueError, "contract source changed"):
+            checker.provision_importer(root / "changed")
+
+    def test_release_lookup_waits_out_a_server_error(self):
+        published = {"tag_name": "v1.0.0", "draft": False, "prerelease": False}
+        self.answer(json.dumps(published).encode())
+        checker.require_published("v1.0.0")
 
 
 class CheckerTests(unittest.TestCase):
