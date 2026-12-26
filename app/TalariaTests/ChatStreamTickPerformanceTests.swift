@@ -17,9 +17,8 @@ import XCTest
 /// measured ticks only on a slow host, so the harness holds the fade open for the whole test (TAL-2534). That also holds
 /// off the fade clock's pause, which waits on the same fade duration, so neither wall-clock event lands while measuring.
 ///
-/// Hosting the chat and raising the keyboard cost more than the measured work, so ticks and keystrokes are separate
-/// tests and each takes both runs in one hosted chat: one test that hosted the chat twice for both ran past the hosted
-/// one-minute allowance on a swapping runner (TAL-2610).
+/// Each test hosts one chat for both samples. Focus the real editor with HostedScene's local input view so
+/// presenting the simulator keyboard and resizing the transcript cannot consume the test's run-time budget.
 @MainActor
 final class ChatStreamTickPerformanceTests: XCTestCase {
     private static let tickCount = 40
@@ -92,7 +91,7 @@ final class ChatStreamTickPerformanceTests: XCTestCase {
     }
 }
 
-/// One hosted chat over a test-owned transcript, with the keyboard up and replies streaming into it on demand.
+/// One hosted chat over a test-owned transcript, with a focused composer and replies streamed on demand.
 @MainActor
 private struct ChatStreamTickHarness {
     let viewModel: ChatViewModel
@@ -107,8 +106,6 @@ private struct ChatStreamTickHarness {
 
     init(test: XCTestCase) async throws {
         StreamingTextFadeLab.shared.fadeDuration = Self.heldFadeDuration
-        HostedScene.usesSystemKeyboard = true
-        test.addTeardownBlock { MainActor.assumeIsolated { HostedScene.usesSystemKeyboard = false } }
         let fixture = try FixtureApp(for: test)
         let stream = ScriptedSSEStreamingClient()
         let summary = SessionSummary(sessionId: "session-budget", title: "Stream tick budget")
@@ -135,12 +132,8 @@ private struct ChatStreamTickHarness {
         }.environment(\.chatBodyEvaluation, recorder)
             .modelContainer(fixture.cache))
 
-        // The keyboard's first show shrinks the viewport and the long transcript's lazy rows re-measure under it. A pass
-        // that moves the offset before the content height reads as the reader scrolling away and can release follow,
-        // which left the stream ticks scrolling an unfollowed transcript on a slow host. Raise the keyboard first and send
-        // from the composer, as a reader does: the send re-arms follow once the re-measure has settled (TAL-2002).
         _ = try await Self.focusComposer(in: window, test: test)
-        await test.awaitQuietWork(of: recorder, phase: "Keyboard settle before measuring")
+        await test.awaitQuietWork(of: recorder, phase: "Composer settle before measuring")
         // Opening the chat renders settled rows, so a zero count while measuring means none re-rendered.
         XCTAssertGreaterThan(recorder.counts["settledRow", default: 0], 0, "The settled-row counter saw no rows")
 
@@ -152,8 +145,7 @@ private struct ChatStreamTickHarness {
     }
 
     /// Sends `message` from the composer and waits until the reply's first token reached the transcript and the chat
-    /// went quiet. An empty composer that loses focus while the keyboard comes up folds back into its shell, so the send
-    /// types into whichever composer is mounted by then, not the one focused first (TAL-2549).
+    /// went quiet.
     func openReply(sending message: String) async throws {
         try await test.sendFromComposer(message, in: window)
         let started = await test.awaitCondition { viewModel.activeStreamID != nil }
@@ -215,46 +207,18 @@ private struct ChatStreamTickHarness {
         return ChatWorkSample(work: work, seconds: seconds, detail: nil)
     }
 
-    /// Focuses the mounted composer and waits for the software keyboard it raises to finish opening. On a loaded runner
-    /// the keyboard opened seconds after focus, inside the settle wait that follows, and each keyboard frame change
-    /// re-measures the long transcript's visible rows (TAL-2273). An editor that already has focus keeps its keyboard up,
-    /// and a hardware keyboard may focus the editor without presenting a software one.
     private static func focusComposer(in window: UIWindow, test: XCTestCase) async throws -> UITextView {
         test.settle(window: window)
-        if let focused = window.firstView(ofType: UITextView.self, where: { $0.isEditable && $0.isFirstResponder }) {
-            return focused
-        }
-        let root = try XCTUnwrap(window.rootViewController?.viewIfLoaded)
-        let keyboard = root.keyboardLayoutGuide
-        let targetFrame = LockedTestValue<CGRect?>(nil)
-        let notifications = NotificationCenter.default
-        let frameChanges = [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillChangeFrameNotification,
-                            UIResponder.keyboardWillHideNotification]
-        let observers = frameChanges.map { name in
-            notifications.addObserver(forName: name, object: window.screen, queue: .main) { note in
-                targetFrame.value = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
-            }
-        }
-        defer { observers.forEach { notifications.removeObserver($0) } }
-
         var activatedShell = false
         let found = await test.composerTextView(in: window) {
             guard !activatedShell, let shell = HostedAccessibility.element(in: window, label: "Message") else { return }
             activatedShell = HostedAccessibility.activate(shell)
         }
-        found?.becomeFirstResponder()
-        // Measure the viewport UIKit actually reached. A frame transition need not deliver a distinct didShow event.
-        let settled = await test.awaitCondition {
-            guard let frame = targetFrame.value else { return false }
-            let overlap = root.bounds.intersection(root.convert(frame, from: window.screen.coordinateSpace))
-            let bottom = root.bounds.maxY - root.safeAreaInsets.bottom
-            let targetTop = overlap.isEmpty ? bottom : min(overlap.minY, bottom)
-            return abs(keyboard.layoutFrame.minY - targetTop) < 1
-        }
-        XCTAssertTrue(settled || targetFrame.value == nil, "The keyboard must reach its announced viewport before measuring")
         let composer = try XCTUnwrap(found, "The chat has no composer text view")
+        if !composer.isFirstResponder { composer.becomeFirstResponder() }
         XCTAssertTrue(composer.window === window && composer.delegate != nil && composer.isFirstResponder,
                       "The benchmark must focus the mounted composer")
+        XCTAssertNotNil(composer.inputView, "The work benchmark must use a local input view")
         return composer
     }
 

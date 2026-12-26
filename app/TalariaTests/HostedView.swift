@@ -156,7 +156,7 @@ enum HostedScene {
     }()
 
     /// Lets hosted text views connect to the simulator's remote software keyboard service when a test explicitly
-    /// checks keyboard presentation or geometry (`ComposerDropHostedTests`, `ChatStreamTickPerformanceTests`).
+    /// checks keyboard presentation or geometry (such as `ComposerDropHostedTests`).
     static var usesSystemKeyboard = false
 
     nonisolated(unsafe) private static var localInputViewKey: UInt8 = 0
