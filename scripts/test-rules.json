@@ -314,6 +314,16 @@
       ],
       "message": "test-audit defect loop: fix the cause; a retry hides a flaky test (docs/testing.md)"
     },
+    "hosted-benchmark-keyboard": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "excludeFilePattern": "^(?!.*PerformanceTests\\.swift$)",
+      "patterns": [
+        "\\bHostedScene\\.usesSystemKeyboard\\s*=\\s*true\\b"
+      ],
+      "message": "test-audit host: measure editor work with the local input view. Exercise software keyboard geometry in its own hosted test (docs/testing.md)"
+    },
     "hosted-handoff-screenshot-loop": {
       "paths": [
         "app/TalariaTests/"
