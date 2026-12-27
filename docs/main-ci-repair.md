@@ -85,14 +85,10 @@ ticket's key, in your closing report. Repair every other failure.
    test, a product defect the test rightly caught, a runner or harness fault,
    or an upstream defect (Agent or dependency). A deterministic product failure
    stays red until it is fixed.
-4. When a test is defective (it failed intermittently, ran over its run-time
-   budget or covered too much), follow the defect loop in
-   [testing.md](testing.md): name the test-audit defect rule it broke in the PR
-   body, and write its rule in the shared test-audit skill alongside the fix,
-   even when an existing rule names the cause (testing.md, step 3). A repair
-   without its rule is unfinished. A product race the test rightly caught names no
-   rule: fix the product. Never retry, skip, loosen an assertion or raise a
-   timeout.
+4. For a defective test, name the broken rule in the PR body and follow
+   [step 3 of the defect loop](testing.md#fixing-a-defective-test).
+   If the test caught a product race, fix the product and name no rule.
+   Never retry, skip, loosen an assertion or raise a timeout.
 5. Fix each cause in the owning code or harness with the smallest change, and
    prove it: the focused command (or the replayed group) failed on the
    baseline and passes the same repetitions after the fix, or, for a failure
