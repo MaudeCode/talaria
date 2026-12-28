@@ -26,7 +26,7 @@ SCENARIOS = ["controls", "restart-config", "restart-safe", "safe", "safe-sibling
 # scenarios that audit those launches, or read the whole profile, configure it.
 MCP_SCENARIOS = {"controls", "safe", "safe-error"}
 from local_recovery_probe import Model, child_env, daemon as owner_daemon, rpc, websocket
-from conftest import SidecarProcess
+from conftest import SidecarProcess, owner_plugins
 
 PHASES = Phases(STARTED)
 
@@ -113,7 +113,7 @@ def write_profile(home: Path, workspace: Path, url: str, witness: Path, tag: str
         "gateway": {"multiplex_profiles": False, **({"standalone": True} if tag else {})},
         "model": {"provider": "custom", "default": "owner-fixture", "base_url": url},
         "agent": {"system_prompt": f"{tag}CONFIG_SENTINEL prompt"},
-        "plugins": {"enabled": ["sentinel"]},
+        "plugins": owner_plugins("sentinel"),
         # The sentinel only witnesses a spawn and never answers, so each owner start waits out this connect timeout. The
         # spawn happens first; nothing here depends on how long the owner then waits for a handshake (TAL-1599, TAL-1780).
         "mcp_servers": {"sentinel": {"command": sys.executable, "args": [str(home / "mcp_sentinel.py")], "connect_timeout": 1}} if mcp else {},

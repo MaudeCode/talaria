@@ -15,7 +15,7 @@ agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
 from local_recovery_probe import Model, child_env, daemon
 from authority_controls_peer import ModelPeer as ApprovalModel
-from conftest import SidecarProcess, answer_completion
+from conftest import SidecarProcess, answer_completion, owner_plugins
 
 
 class RoomModel(Model):
@@ -225,7 +225,7 @@ def main():
     url = f"http://127.0.0.1:{peer.server_port}/v1"
     helper = home / "profiles/helper"
     helper.mkdir(parents=True)
-    config = {"gateway": {"multiplex_profiles": True},
+    config = {"gateway": {"multiplex_profiles": True}, "plugins": owner_plugins(),
               "model": {"provider": "custom", "default": "room-fixture", "base_url": url},
               "hosted_rooms": {"profiles": {"helper": str(helper)}},
               "auxiliary": {"title_generation": {"enabled": False}}, "approvals": {"mode": "manual", "timeout": 45},

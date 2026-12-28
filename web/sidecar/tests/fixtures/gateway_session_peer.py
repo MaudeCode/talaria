@@ -77,7 +77,7 @@ from agent.context_compressor import SUMMARY_PREFIX
 from local_recovery_probe import Model as HeldModel, child_env, daemon as owner_daemon, rpc, websocket as owner_websocket
 from authority_clarify_peer import ModelPeer as ClarifyPeer
 from authority_controls_peer import ModelPeer as ApprovalPeer
-from conftest import SidecarProcess, answer_completion
+from conftest import SidecarProcess, answer_completion, owner_plugins
 
 PHASES = Phases(STARTED)
 
@@ -1329,10 +1329,11 @@ async def probe_restart(home, peer, desc, proc, env):
             # Either way the watch delivered every turn the owner's record says ended before the exit (TAL-2344).
             assert admitted in {("terminal", "completed"), ("queued", None)}, admitted
             assert seen.count("message.complete") == 1 + (admitted[0] == "terminal"), (admitted, seen)
-            # The supervisor relaunches the owner, which runs a follow-up still queued: it ran once across the restart.
-            with daemon(agent, home, env, barrier=False):
-                await until(lambda: asyncio.to_thread(record), lambda read: read[1] == ("terminal", "completed"))
-            contents = record()[0]
+            # The supervisor relaunches the owner, which runs a follow-up still queued: it ran once across the restart. One
+            # that already ended leaves the next owner nothing to run, so only a queued one is worth a second boot.
+            if admitted[0] == "queued":
+                with daemon(agent, home, env, barrier=False):
+                    contents, _ = await until(lambda: asyncio.to_thread(record), lambda read: read[1] == ("terminal", "completed"))
             assert sum("ADMITTED_WHILE_RESTARTING" in json.dumps(body) for body in peer.requests[count:]) == 1, peer.requests[count:]
             assert contents[contents.index("ADMITTED_WHILE_RESTARTING") + 1:].count("APPROVAL_FINISHED") == 1, contents
         else:
@@ -1898,7 +1899,7 @@ def main():
         "auxiliary": {"title_generation": {"enabled": False}}, "approvals": {"mode": "manual", "timeout": 45}, "platform_toolsets": {"cli": []},
         "quick_commands": {"where": {"type": "exec", "command": "pwd"}},
         "mcp_servers": {OWNED_MCP: {"url": owned_mcp_url(peer), "enabled": False}},
-        **({"plugins": {"enabled": ["open-counter"]}} if alone == "session-open" else {})}))
+        "plugins": owner_plugins(*(["open-counter"] if alone == "session-open" else []))}))
     if alone == "session-open":
         plugin = home / "plugins/open-counter"
         plugin.mkdir(parents=True)

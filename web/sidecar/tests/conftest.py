@@ -149,6 +149,13 @@ def isolated_env(hermes_home: pathlib.Path, *, home: pathlib.Path | None = None,
     return env
 
 
+def owner_plugins(*enabled: str) -> dict[str, list[str]]:
+    """The ``plugins`` config of a disposable real owner. No test connects a messaging adapter, yet an owner imports every
+    bundled one its config does not disable, about 15% of each boot (TAL-3591)."""
+    adapters = sorted(f"platforms/{manifest.parent.name}" for manifest in AGENT_DIR.glob("plugins/platforms/*/plugin.yaml"))
+    return {"disabled": adapters, **({"enabled": list(enabled)} if enabled else {})}
+
+
 def share_pm_store(root: pathlib.Path) -> dict[str, str]:
     """Link a disposable Hermes root's machine-scoped PM toolchain and uv cache into the store the runner seeded with the
     provisioned PM tools, and return the environment that runs the case offline: the network guard and an offline uv.
