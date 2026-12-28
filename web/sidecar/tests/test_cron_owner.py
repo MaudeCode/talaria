@@ -16,7 +16,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, owner_plugins, requires_agent
 
 
 def assert_manual_run_booked(stored, before):
@@ -91,7 +91,7 @@ def owner(tmp_path):
     threading.Thread(target=model.serve_forever, daemon=True).start()
     origin = f"http://127.0.0.1:{model.server_port}/v1"
     (home / "config.yaml").write_text(json.dumps({
-        "gateway": {"multiplex_profiles": False},
+        "gateway": {"multiplex_profiles": False}, "plugins": owner_plugins(),
         "model": {"provider": "custom", "default": "cron-loopback-model", "base_url": origin, "context_length": 128000},
         "auxiliary": {"title_generation": {"enabled": False}}, "platform_toolsets": {"cli": [], "cron": []},
         "memory": {"memory_enabled": False, "user_profile_enabled": False}, "agent": {"max_turns": 2},
