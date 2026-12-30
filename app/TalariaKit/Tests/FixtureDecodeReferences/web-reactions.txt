@@ -3,7 +3,7 @@ ChatMessage
   role: "assistant"
   content: "The tests passed. The change is ready for review."
   timestamp: nil
-  messageId: nil
+  messageId: "agent:row-42"
   serverRowID: nil
   name: nil
   toolCallId: nil

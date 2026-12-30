@@ -69,7 +69,7 @@ SessionDetail
       role: "assistant"
       content: "Public answer"
       timestamp: nil
-      messageId: nil
+      messageId: "reasoning-1"
       serverRowID: nil
       name: nil
       toolCallId: nil
@@ -181,7 +181,7 @@ SessionDetail
       role: "assistant"
       content: "Public answer"
       timestamp: nil
-      messageId: nil
+      messageId: "reasoning-1"
       serverRowID: nil
       name: nil
       toolCallId: nil
@@ -293,7 +293,7 @@ SessionDetail
       role: "assistant"
       content: "Public answer"
       timestamp: nil
-      messageId: nil
+      messageId: "reasoning-1"
       serverRowID: nil
       name: nil
       toolCallId: nil

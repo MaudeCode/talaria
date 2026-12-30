@@ -3,7 +3,7 @@ ChatMessage
   role: "assistant"
   content: "```SVG sample\n<svg/>\n```\n\n```text\n<svg/>\n```\n\n~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~"
   timestamp: nil
-  messageId: nil
+  messageId: "diagram-reply"
   serverRowID: nil
   name: nil
   toolCallId: nil
