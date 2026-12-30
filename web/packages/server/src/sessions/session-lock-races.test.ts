@@ -128,6 +128,17 @@ describe('overlapping session writes', () => {
     expect(files.map((file) => existsSync(file))).toEqual([true, false])
   })
 
+  it('a file delete that waited for its chat to be deleted deletes nothing', async () => {
+    const file = join(s.workspace, 'tal3399-deleted-chat.txt')
+    writeFileSync(file, 'x')
+    const sid = await savedInMissingWorkspace()
+    let status = 0
+    await duringHolder(sid, async () => { status = (await post(s, '/api/file/delete', { session_id: sid, path: 'tal3399-deleted-chat.txt' })).status }, {
+      write: async () => { await s.deps.sessionStore.delete(sid) },
+    })
+    expect([status, existsSync(file)]).toEqual([404, true])
+  })
+
   it.each<[string, { cached: boolean; metadataOnly: boolean }]>([
     ['a full read', { cached: false, metadataOnly: false }],
     ['a metadata read', { cached: false, metadataOnly: true }],

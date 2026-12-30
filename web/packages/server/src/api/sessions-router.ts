@@ -1232,18 +1232,15 @@ export async function fileOpsSession(ctx: RequestContext, sid: string, opts: { s
   }
   if (recovered) {
     const store = ctx.deps.sessionStore
-    let changed = false
-    try {
-      await store.withLock(sid, async () => {
-        const current = await store.get(sid)
-        changed = current.workspace !== missing
-        if (changed) return
-        current.workspace = workspace
-        // A new chat without a message stays unsaved.
-        if (await store.backend.exists(sid)) await store.save(current, { touchUpdatedAt: false })
-      })
-    } catch { /* recovery persistence is best effort */ }
-    // Another workspace chosen while this waited stays the chat's, and the request acts in it, never in the fallback.
+    const changed = await store.withLock(sid, async () => {
+      const current = await store.get(sid)
+      if (current.workspace !== missing) return true
+      current.workspace = workspace
+      // A new chat without a message stays unsaved.
+      try { if (await store.backend.exists(sid)) await store.save(current, { touchUpdatedAt: false }) } catch { /* recovery persistence is best effort */ }
+      return false
+    })
+    // The chat may be deleted or given another workspace while this waits; the request then never acts in the fallback.
     if (changed) return fileOpsSession(ctx, sid, opts)
     if (session.workspace === missing) session.workspace = workspace
   }
