@@ -963,7 +963,7 @@ export const SessionDeleteResultSchema = z.looseObject({ ok: z.literal(true), st
 /** `voice_turn` (TAL-801): the turn was spoken (an App voice note), so the Agent runs it on `auxiliary.voice_chat`. */
 export const ChatStartRequestSchema = z.looseObject({
   submission_id: z.string().min(1).max(128).optional().describe('Stable admission identity: a native owner deduplicates by it, and the server reports it as the session\'s `active_submission_id` while the turn it started runs (TAL-3095). Reuse only for an exact retry of the same submission.'),
-  request_id: z.uuid().optional().describe('TAL-3596: the client\'s own id for this message, new for every message and reused for every retry of it. The server admits it once per session, also across a restart: a repeat starts nothing and answers with the running turn\'s `stream_id`, or with `status: settled` once that turn ended. It stands in for `submission_id`. Omitted, every start is a new turn.'),
+  request_id: z.uuid().optional().describe('TAL-3596: the client\'s own id for this message, new for every message and reused for every retry of it. The server admits it once per session, also across a restart: a repeat starts nothing and answers with the running turn\'s `stream_id`, or with `status: settled` once that turn ended. A repeat is recognised while its row is in the transcript, and after Undo, Edit or Clear took the row away while the id is among the session\'s last 100 admitted request and steer ids. It stands in for `submission_id`. Omitted, every start is a new turn.'),
   session_id: SessionIdSchema, message: z.string().optional(), model: z.string().nullable().optional(), model_provider: z.string().nullable().optional(), workspace: z.string().nullable().optional(), profile: z.string().nullable().optional(),
   explicit_model_pick: z.boolean().optional(), attachments: z.array(z.union([AttachmentSchema, z.string()])).optional(), moa_config: z.boolean().optional(), regenerate: z.boolean().optional(), regeneration_revision: z.string().optional(),
   voice_turn: z.boolean().optional(),
@@ -980,7 +980,7 @@ export const ChatStartResponseSchema = z.looseObject({
   owner_attachment: OwnerAttachmentSchema.optional(), admission_id: z.string().optional(),
   stream_id: z.string().optional(), session_id: SessionIdSchema.optional(), turn_id: z.string().optional(), user_message_id: z.union([z.string(), z.number()]).nullable().optional(), pending_started_at: z.number().nullable().optional(),
   title: z.string().optional(), effective_model: z.string().optional(), effective_model_provider: z.string().optional(), queued: z.boolean().optional(), ok: z.boolean().optional(),
-  status: z.string().optional().describe('`suppressed` (with a `reason`): nothing to run. `settled` (TAL-3596): this `request_id` was already admitted and its turn has ended; `user_message_id` names its saved row, null when the transcript no longer holds it.'),
+  status: z.string().optional().describe('`suppressed` (with a `reason`): nothing to run. `settled` (TAL-3596): this `request_id` was already admitted and its turn has ended; `user_message_id` names its saved row, null when the transcript the server serves does not hold it: Undo, Edit or Clear took it away, or an owner chat\'s history is too long or could not be read. The message ran either way, so do not send it again.'),
   reason: z.string().optional(), session: SessionSchema.optional(),
 })
 export type ChatStartResponse = z.infer<typeof ChatStartResponseSchema>

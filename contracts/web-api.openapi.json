@@ -116057,7 +116057,7 @@
                   "request_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "TAL-3596: the client's own id for this message, new for every message and reused for every retry of it. The server admits it once per session, also across a restart: a repeat starts nothing and answers with the running turn's `stream_id`, or with `status: settled` once that turn ended. It stands in for `submission_id`. Omitted, every start is a new turn."
+                    "description": "TAL-3596: the client's own id for this message, new for every message and reused for every retry of it. The server admits it once per session, also across a restart: a repeat starts nothing and answers with the running turn's `stream_id`, or with `status: settled` once that turn ended. A repeat is recognised while its row is in the transcript, and after Undo, Edit or Clear took the row away while the id is among the session's last 100 admitted request and steer ids. It stands in for `submission_id`. Omitted, every start is a new turn."
                   },
                   "session_id": {
                     "type": "string",
@@ -116951,7 +116951,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "description": "`suppressed` (with a `reason`): nothing to run. `settled` (TAL-3596): this `request_id` was already admitted and its turn has ended; `user_message_id` names its saved row, null when the transcript no longer holds it."
+                      "description": "`suppressed` (with a `reason`): nothing to run. `settled` (TAL-3596): this `request_id` was already admitted and its turn has ended; `user_message_id` names its saved row, null when the transcript the server serves does not hold it: Undo, Edit or Clear took it away, or an owner chat's history is too long or could not be read. The message ran either way, so do not send it again."
                     },
                     "reason": {
                       "type": "string"
@@ -124647,7 +124647,7 @@
                         },
                         "status": {
                           "type": "string",
-                          "description": "`suppressed` (with a `reason`): nothing to run. `settled` (TAL-3596): this `request_id` was already admitted and its turn has ended; `user_message_id` names its saved row, null when the transcript no longer holds it."
+                          "description": "`suppressed` (with a `reason`): nothing to run. `settled` (TAL-3596): this `request_id` was already admitted and its turn has ended; `user_message_id` names its saved row, null when the transcript the server serves does not hold it: Undo, Edit or Clear took it away, or an owner chat's history is too long or could not be read. The message ran either way, so do not send it again."
                         },
                         "reason": {
                           "type": "string"
