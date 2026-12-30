@@ -120,6 +120,19 @@ export async function expandPromptBuiltin(deps: AppDeps, s: Session, msg: string
   return expanded.message
 }
 
+/**
+ * TAL-3596: the answer for a start whose `request_id` this chat already admitted, before anything can refuse the repeat or
+ * act on it; null sends the start through admission, which checks again.
+ */
+export async function repeatedSessionStart(deps: AppDeps, body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  const sid = str(body.session_id), requestId = str(body.request_id)
+  if (!sid || !requestId || !(await deps.sessions.sessionIdVisible(sid))) return null
+  let s: Session
+  try { s = await deps.sessionStore.get(sid) } catch { return null }
+  const repeat = await deps.turns.repeatedStart(await deps.sessions.clearStaleStreamState(s), requestId)
+  return repeat && startPayload(repeat)
+}
+
 export async function startSessionChat(deps: AppDeps, body: Record<string, unknown>, settle: Pick<StartTurnOptions, 'onDone' | 'onFailed' | 'talariaActivity' | 'signal'> = {}, timing?: StartupTiming, fence?: QueueAdmissionFence, serverOwner = true): Promise<Record<string, unknown>> {
   const measure = <T>(name: Parameters<NonNullable<typeof timing>['measure']>[0], fn: () => Promise<T> | T): Promise<T> => timing ? timing.measure(name, fn) : Promise.resolve(fn())
   requireField(body, 'session_id')
@@ -200,7 +213,7 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
   const admissionCheck = fence ? (target: Session) => {
     if (!deps.profilesMatch(target.profile, fence.profile) || target.project_id !== fence.project_id || target.archived) throw new HttpFailure(409, 'Queue target profile or project changed')
   } : undefined
-  const response = (await deps.turns.start(s, { timing, admissionCheck, gateReads: reads, msg, ...(prompt === null ? {} : { prompt }), attachments, workspace, workspaceServerOwner: serverOwner, model, modelProvider: provider, normalizedModel: normalized, source: 'webui', voiceTurn: body.voice_turn === true, connectCard: body.connect_card === true, skillSecret: body.skill_secret === true, submissionId: str(body.submission_id) || undefined, ...settle }))
+  const response = (await deps.turns.start(s, { timing, admissionCheck, gateReads: reads, msg, ...(prompt === null ? {} : { prompt }), attachments, workspace, workspaceServerOwner: serverOwner, model, modelProvider: provider, normalizedModel: normalized, source: 'webui', voiceTurn: body.voice_turn === true, connectCard: body.connect_card === true, skillSecret: body.skill_secret === true, submissionId: str(body.request_id || body.submission_id) || undefined, requestId: str(body.request_id) || undefined, ...settle }))
   if (response._status !== undefined && response._status >= 400) throw new HttpFailure(response._status, response.error ?? 'chat start failed', response.active_stream_id ? { active_stream_id: response.active_stream_id } : {})
   return startPayload(response)
 }
@@ -209,11 +222,16 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
  * `chat.steer` for a visible session: queue `text` as a pending steer on its running turn (TAL-424). A steer sent while
  * a background turn runs starts the user's turn through `start` instead (TAL-460).
  */
-export async function steerSessionChat(deps: AppDeps, sid: string, text: string, displayText: string, steerId: string, start: (body: Record<string, unknown>) => Promise<Record<string, unknown>>, activity?: TalariaActivity): Promise<SteerResponse> {
+export function steerSessionChat(...args: Parameters<typeof deliverSteer>): Promise<SteerResponse> {
+  const [deps, sid, , , steerId] = args
+  return deps.turns.steerOnce(sid, steerId, () => deliverSteer(...args))
+}
+
+async function deliverSteer(deps: AppDeps, sid: string, text: string, displayText: string, steerId: string, start: (body: Record<string, unknown>) => Promise<Record<string, unknown>>, activity?: TalariaActivity): Promise<SteerResponse> {
   await requireSupportedChatCommand(deps, text.trim())
   const active = deps.registry.activeRunStreamForSession(sid)
   if (active && deps.registry.activeRuns.get(active)?.origin === 'background') {
-    const started = await start({ session_id: sid, message: text })
+    const started = await start({ session_id: sid, message: text, request_id: steerId })
     return { accepted: true, fallback: null, stream_id: started.stream_id ? str(started.stream_id) : null, steer_id: steerId, started_turn: started }
   }
   // TAL-817: a prompt built-in steers with its expansion; the steer still shows as typed. A missing session is the steer's to report.

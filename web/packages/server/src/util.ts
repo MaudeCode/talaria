@@ -17,6 +17,13 @@ export function singleFlightRead<K, T>(cache: { get: (key: K) => SingleFlightEnt
   return entry.read
 }
 
+/** Keep `key` as the newest entry of `map`, dropping the oldest past `cap`. */
+export function keepRecent<K, V>(map: Map<K, V>, key: K, value: V, cap: number): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > cap) map.delete(map.keys().next().value!)
+}
+
 /** A Settings list filter: whether any of `texts` contains `q`, case-insensitively; a blank `q` keeps every row. */
 export function containsQuery(q: string | undefined, texts: readonly unknown[]): boolean {
   const needle = (q ?? '').trim().toLowerCase()

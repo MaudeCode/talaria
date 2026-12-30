@@ -22,7 +22,7 @@ import { prewarmSessionSpeech } from './speech-stream.js'
 import { SidecarError } from '../sidecar/client.js'
 import type { StartTurnOptions, TurnFailure } from '../sessions/turn.js'
 
-import { startSessionChat, requireField, startPayload, cancelSessionStream, steerSessionChat } from '../sessions/admission.js'
+import { repeatedSessionStart, startSessionChat, requireField, startPayload, cancelSessionStream, steerSessionChat } from '../sessions/admission.js'
 export { normalizeChatAttachments } from '../sessions/admission.js'
 
 const os = implement(chatContract).$context<ApiContext>().use(requestSessionIdGuard)
@@ -147,6 +147,8 @@ async function startChat(ctx: RequestContext, body: Record<string, unknown>, set
   const timing = ctx.startupTiming
   let held: { prompt: string; release: () => void } | null = null
   try {
+    const repeat = await repeatedSessionStart(ctx.deps, body)
+    if (repeat) { timing?.finish('noop'); return repeat }
     // TAL-1881: Retry showed the client a masked prompt; the turn runs the one the server held, whatever text came back.
     if (typeof body.retry_token === 'string') held = ctx.deps.sessions.claimRetryPrompt(str(body.session_id), body.retry_token)
     const response = await startSessionChat(ctx.deps, held ? { ...body, message: held.prompt } : body, { ...settle, signal: ctx.disconnectSignal }, timing ?? undefined, undefined, await requestCanManageServer(ctx))

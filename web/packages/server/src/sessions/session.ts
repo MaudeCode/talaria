@@ -13,6 +13,7 @@ import { basename } from 'node:path'
 import { resolvePathLikePython } from '../workspace/paths.js'
 import { turnOrigin } from './background-updates.js'
 import { withLegacyCompactionRow } from './compress.js'
+import { promptMessageId } from './transcript-row.js'
 import { attachedFilesNamed, escapeWorkspacePrefixPath, stripWorkspacePrefix, typedPromptText, userPromptText } from './prompt-text.js'
 import { stateDbIdentityKeys } from './state-db-identity.js'
 export { stripAttachedFilesMarker, stripWorkspacePrefix, typedPromptText, WORKSPACE_PREFIX_RE } from './prompt-text.js'
@@ -138,6 +139,34 @@ export function activeSubmissionId(s: Pick<Session, 'active_stream_id' | 'extra'
 export function recordAdmissionSubmission(s: Pick<Session, 'extra'>, record: unknown): void {
   if (record === undefined || record === null) Reflect.deleteProperty(s.extra, ADMISSION_SUBMISSION_KEY)
   else s.extra[ADMISSION_SUBMISSION_KEY] = record
+}
+
+/** TAL-3596: the `request_id` of the start that admitted the active turn. */
+export function activeRequestId(s: Pick<Session, 'active_stream_id' | 'extra'>): string | undefined {
+  const record = s.extra[ADMISSION_SUBMISSION_KEY]
+  return isDict(record) && s.active_stream_id && record.stream_id === s.active_stream_id ? str(record.request_id) || undefined : undefined
+}
+/**
+ * TAL-3596: what the start that sent `requestId` became: its running turn's `stream_id`, else its saved row's
+ * `message_id` (null when the transcript no longer holds it). Null: this session never admitted it.
+ */
+export function admittedStart(s: Session, requestId: string): { stream_id: string } | { message_id: string | null } | null {
+  if (activeRequestId(s) === requestId) return { stream_id: s.active_stream_id! }
+  const row = s.messages.find((m) => m.request_id === requestId)
+  if (row) return { message_id: str(row.message_id) }
+  const record = s.extra[ADMISSION_SUBMISSION_KEY]
+  return isDict(record) && record.request_id === requestId ? { message_id: null } : null
+}
+/** Releases only the pending admission metadata; the caller settles the transcript first, and the saved prompt keeps its start's `request_id`. */
+export function clearPendingTurn(s: Session): void {
+  const requestId = activeRequestId(s)
+  const prompt = requestId && s.messages.find((m) => m.message_id === promptMessageId(s.active_stream_id!))
+  if (prompt) prompt.request_id = requestId
+  s.active_stream_id = null
+  s.pending_user_message = null
+  s.pending_attachments = []
+  s.pending_started_at = null
+  s.pending_user_source = null
 }
 
 export const WORKTREE_RETAINED_KEY = 'worktree_retained'
