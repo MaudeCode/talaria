@@ -412,7 +412,7 @@ CI_PARTS = {
     ("output", "changes", "web_agent_image_base"): JOBS["web-agent-image"],
     ("job", "web-docker"): WORKFLOWS["web-docker-smoke.yml"],
     ("job", "relay"): WORKFLOWS["relay-verify.yml"],
-    # Runs only on main pushes; the tooling tests check its results rule and web-experimental.yml (TAL-2848).
+    # Runs only on main; the tooling tests check its results rule and web-experimental.yml (TAL-2848).
     ("job", "experimental"): {"tooling"},
 }
 
@@ -565,7 +565,8 @@ def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset(), base=None):
     """Each job passed when its run selected one of its suites. A main run tests only the changes since the last run
     that completed, so Experimental Web also names the suites its unpublished range since `base` reaches: the run must
     have selected each, or a docs-only push after a failed Web change would publish that change untested (TAL-3161).
-    The Agent image job verifies only the releases since its own base, which must reach back to `base`."""
+    The Agent image job verifies only the releases since its own base, so the changes from `base` to that one must
+    reach no Agent image (TAL-3594)."""
     if needs["changes"]["result"] != "success" or needs["tooling"]["result"] != "success":
         raise ValueError("Path detection and release metadata validation must succeed")
     outputs = needs["changes"].get("outputs", {})
@@ -578,7 +579,8 @@ def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset(), base=None):
         if unchecked := sorted(suites & set(unpublished) - selected):
             raise ValueError(f"Check {job} did not run {', '.join(unchecked)}, which the unpublished changes reach")
         image_base = outputs.get("web_agent_image_base", "all")
-        if "web_agent_image" in suites & set(unpublished) and image_base != "all" and not covers(image_base, base or ""):
+        if ("web_agent_image" in suites & set(unpublished) and image_base != "all" and not covers(image_base, base or "")
+                and "web_agent_image" in unpublished_suites(base or "", image_base)):
             raise ValueError(f"Check {job} verified only the Agent images since {image_base}, not every unpublished one")
 
 
