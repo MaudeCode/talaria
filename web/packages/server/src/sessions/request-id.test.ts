@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { SessionSchema } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, chatResult, json, post, type TestServer } from '../test/harness.js'
-import { runTurn } from '../test/turns.js'
+import { runTurn, settler } from '../test/turns.js'
 import { str } from '../util.js'
 import { Session } from './session.js'
 
@@ -15,6 +15,8 @@ describe('repeated submissions', () => {
   let s: TestServer
   let prompts: string[] = []
   let release: (() => void) | null = null
+  let pendingSteer = ''
+  let settle: () => Promise<void>
   beforeAll(async () => {
     s = await bootTestServer({ sidecar })
     sidecar.respond('chat.steer', () => ({ accepted: true, fallback: null }))
@@ -28,7 +30,7 @@ describe('repeated submissions', () => {
       if (!prompt.includes('hold')) return reply
       return new Promise((resolve) => {
         emit({ event: 'token', data: { text: 'working' } })
-        release = () => { resolve(reply) }
+        release = () => { resolve({ ...reply, pending_steer: pendingSteer }) }
         opts.signal?.addEventListener('abort', () => { resolve(chatResult([{ role: 'user', content: prompt }], { status: 'cancelled' })) })
       })
     })
@@ -38,6 +40,8 @@ describe('repeated submissions', () => {
 
   const chat = async (): Promise<string> => {
     prompts = []
+    pendingSteer = ''
+    settle = settler(s)
     return str(((await json(await post(s, '/api/session/new'))).session as Row).session_id)
   }
   const start = (sid: string, message: string, request_id: string, server = s) => post(server, '/api/chat/start', { session_id: sid, message, request_id })
@@ -113,25 +117,48 @@ describe('repeated submissions', () => {
     expect(await asked(sid)).toHaveLength(1)
   })
 
+  it.each(['deferred', 'eager'] as const)('runs a repeat whose first start could not be saved (%s save)', async (mode) => {
+    vi.spyOn((s.deps.turns as unknown as { deps: { saveMode: () => string } }).deps, 'saveMode').mockReturnValue(mode)
+    const sid = await chat()
+    const body = { request_id: randomUUID() }
+    vi.spyOn(s.deps.sessionStore, 'save').mockRejectedValueOnce(new Error('synthetic full disk'))
+    expect((await start(sid, 'try to save this', body.request_id)).status).toBe(500)
+    await runTurn(s, sid, 'try to save this', { body })
+    expect(prompts).toEqual(['try to save this'])
+    expect(await asked(sid)).toMatchObject([body])
+  })
+
   it('runs a turn for each request_id, whatever the text', async () => {
     const sid = await chat()
     const ids = [randomUUID(), randomUUID()]
     for (const request_id of ids) await runTurn(s, sid, 'same words', { body: { request_id } })
     expect(prompts).toEqual(['same words', 'same words'])
     expect((await asked(sid)).map((m) => m.request_id)).toEqual(ids)
-    // Undo took the row away, not the fact that its request ran.
+    // Undo takes the row away, not the fact that its request ran, also once another turn has run.
     await post(s, '/api/session/undo', { session_id: sid })
+    await runTurn(s, sid, 'other words')
     expect(await json(await start(sid, 'same words', ids[1]!))).toMatchObject({ status: 'settled', user_message_id: null })
-    expect(prompts).toHaveLength(2)
+    expect(prompts).toHaveLength(3)
   })
 
-  it('answers a repeated Retry although its held prompt is spent', async () => {
+  it('answers a repeated Retry, sent at once or later, although its held prompt is spent', async () => {
     const sid = await chat()
     await runTurn(s, sid, 'try this')
     const { retry_token } = await json(await post(s, '/api/session/retry', { session_id: sid }))
     const body = { request_id: randomUUID(), retry_token }
-    await runTurn(s, sid, 'try this', { body })
-    const repeat = await post(s, '/api/chat/start', { session_id: sid, message: 'try this', ...body })
+    const send = () => post(s, '/api/chat/start', { session_id: sid, message: 'try this', ...body })
+    // The first start has spent the prompt and is not admitted yet when the second arrives.
+    let admit!: (cwd: string) => void
+    const preparing = vi.spyOn(s.deps.sessions, 'turnWorkspace').mockReturnValueOnce(new Promise((resolve) => { admit = resolve }))
+    const first = send()
+    await vi.waitFor(() => { expect(preparing).toHaveBeenCalled() })
+    const second = send()
+    await s.get('/api/sessions')
+    admit(s.workspace)
+    const replies = await Promise.all((await Promise.all([first, second])).map(json))
+    await s.deps.turns.finished(str(replies.find((r) => r.stream_id)!.stream_id))
+    expect(replies.filter((r) => r.error)).toEqual([])
+    const repeat = await send()
     expect(repeat.status).toBe(200)
     expect(await json(repeat)).toMatchObject({ status: 'settled', user_message_id: (await asked(sid))[0]!.message_id })
     expect(prompts).toHaveLength(2)
@@ -153,6 +180,21 @@ describe('repeated submissions', () => {
     expect(delivered('go left')).toHaveLength(1)
   })
 
+  it('delivers a steer once although its turn ended before taking it', async () => {
+    const sid = await chat()
+    const { stream_id } = await json(await start(sid, 'hold and ignore', randomUUID()))
+    await until(stream_id, 'token')
+    for (const id of ['steer-left-1', 'steer-left-2']) await steer(sid, `${id} text`, id)
+    pendingSteer = 'steer-left-1 text\nsteer-left-2 text'
+    await finish(stream_id)
+    await vi.waitFor(() => { expect(prompts).toEqual(['hold and ignore', 'steer-left-1 text\nsteer-left-2 text']) })
+    await settle()
+    const after = await restarted()
+    try {
+      for (const id of ['steer-left-1', 'steer-left-2']) expect(await steer(sid, `${id} text`, id, after)).toMatchObject({ accepted: true, steer_id: id })
+    } finally { await after.close() }
+  })
+
   it('tries a refused steer again', async () => {
     const sid = await chat()
     expect(await steer(sid, 'too early', 'steer-early')).toMatchObject({ accepted: false, fallback: 'not_running' })
@@ -172,6 +214,11 @@ describe('repeated submissions', () => {
     await until(first.stream_id, 'stream_end')
     await s.deps.turns.finished(str(first.stream_id))
     expect(await steer(sid, 'my question', 'steer-takeover')).toEqual(first)
+    const after = await restarted()
+    try {
+      const { message_id } = (await asked(sid, '', after)).at(-1)!
+      expect(await steer(sid, 'my question', 'steer-takeover', after)).toEqual({ ...first, started_turn: { ok: true, status: 'settled', session_id: sid, user_message_id: message_id } })
+    } finally { await after.close() }
     expect(prompts.filter((p) => p === 'my question')).toHaveLength(1)
     expect((await asked(sid)).at(-1)).toMatchObject({ content: 'my question', request_id: 'steer-takeover' })
   })

@@ -17,6 +17,14 @@ export function singleFlightRead<K, T>(cache: { get: (key: K) => SingleFlightEnt
   return entry.read
 }
 
+/** Runs `fn` after every earlier call queued in `queue` under `key` has ended, whether it succeeded or failed. */
+export function inOrder<T>(queue: Map<string, Promise<void>>, key: string, fn: () => Promise<T>): Promise<T> {
+  const result = (queue.get(key) ?? Promise.resolve()).then(fn)
+  const settled = result.then(() => { /* only ordering is retained */ }, () => { /* a failed call must not poison the next */ })
+  queue.set(key, settled)
+  return result.finally(() => { if (queue.get(key) === settled) queue.delete(key) })
+}
+
 /** Keep `key` as the newest entry of `map`, dropping the oldest past `cap`. */
 export function keepRecent<K, V>(map: Map<K, V>, key: K, value: V, cap: number): void {
   map.delete(key)

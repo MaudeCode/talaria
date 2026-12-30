@@ -147,6 +147,29 @@ export function activeRequestId(s: Pick<Session, 'active_stream_id' | 'extra'>):
   return isDict(record) && s.active_stream_id && record.stream_id === s.active_stream_id ? str(record.request_id) || undefined : undefined
 }
 /**
+ * TAL-3596: the newest request and steer ids whose turns this session admitted, each with its turn. Unlike the turn's rows,
+ * they outlive Undo, Edit and Clear.
+ */
+const ADMITTED_IDS_KEY = 'admitted_ids'
+const ADMITTED_IDS_KEPT = 100
+/** The turn that `id` was admitted into, or undefined. */
+export function admittedTurn(s: Pick<Session, 'extra'>, id: string): string | undefined {
+  const kept = s.extra[ADMITTED_IDS_KEY]
+  return isDict(kept) ? str(kept[id]) || undefined : undefined
+}
+export function recordAdmittedIds(s: Pick<Session, 'extra'>, ids: readonly string[], turnId: string): void {
+  const kept = s.extra[ADMITTED_IDS_KEY]
+  if (ids.length) s.extra[ADMITTED_IDS_KEY] = Object.fromEntries([...Object.entries(isDict(kept) ? kept : {}), ...ids.map((id) => [id, turnId])].slice(-ADMITTED_IDS_KEPT))
+}
+/** A turn that was refused before it ran leaves nothing: no prompt row, no pending state, and its ids may be sent again. */
+export function withdrawTurn(s: Session, turnId: string): void {
+  s.messages = s.messages.filter((m) => !(m.role === 'user' && m._turn_id === turnId))
+  clearPendingTurn(s)
+  const kept = s.extra[ADMITTED_IDS_KEY]
+  if (isDict(kept)) s.extra[ADMITTED_IDS_KEY] = Object.fromEntries(Object.entries(kept).filter(([, turn]) => turn !== turnId))
+}
+
+/**
  * TAL-3596: what the start that sent `requestId` became: its running turn's `stream_id`, else its saved row's
  * `message_id` (null when the transcript no longer holds it). Null: this session never admitted it.
  */
@@ -154,8 +177,7 @@ export function admittedStart(s: Session, requestId: string): { stream_id: strin
   if (activeRequestId(s) === requestId) return { stream_id: s.active_stream_id! }
   const row = s.messages.find((m) => m.request_id === requestId)
   if (row) return { message_id: str(row.message_id) }
-  const record = s.extra[ADMISSION_SUBMISSION_KEY]
-  return isDict(record) && record.request_id === requestId ? { message_id: null } : null
+  return admittedTurn(s, requestId) ? { message_id: null } : null
 }
 /** Releases only the pending admission metadata; the caller settles the transcript first, and the saved prompt keeps its start's `request_id`. */
 export function clearPendingTurn(s: Session): void {

@@ -1416,7 +1416,9 @@ export class GatewaySessions {
       const session = await this.view(base, result, watch?.stream ?? null, target)
       // TAL-3596: an ended input names its own saved row, never the stream of another turn that runs now.
       const settled = requestId && result.receipt.status === 'terminal' && !refused
-      const outcome = settled ? { ok: true, status: 'settled', user_message_id: (Array.isArray(session.messages) ? session.messages as Row[] : []).find((m) => m.request_id === requestId)?.message_id ?? null }
+      const saved = (from: Row) => (Array.isArray(from.messages) ? from.messages as Row[] : []).find((m) => m.request_id === requestId)
+      const prompt = settled ? saved(session) ?? saved(await this.view(base, result, watch?.stream ?? null, target, null)) : null
+      const outcome = settled ? { ok: true, status: 'settled', user_message_id: prompt?.message_id ?? null }
         : watch ? { stream_id: watch.stream, turn_id: watch.stream } : {}
       return { receipt: result.receipt, row: { session_id: sid, ...outcome, owner_attachment: session.owner_attachment, admission_id: result.receipt.admission_id, session } }
     } catch (error) {

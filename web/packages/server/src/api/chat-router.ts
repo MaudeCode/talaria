@@ -14,7 +14,7 @@ import { HttpFailure } from '../sessions/service.js'
 import type { Session } from '../sessions/session.js'
 import { isSafeSessionId } from '../sessions/session.js'
 import { messageText } from '../sessions/merge.js'
-import { str } from '../util.js'
+import { inOrder, str } from '../util.js'
 import { dict, positiveInt } from '../config/agent-config.js'
 import { requestCanManageServer } from '../auth/gate.js'
 import { pendingForViewer } from '../sessions/pending.js'
@@ -142,7 +142,13 @@ export async function goalCommand(deps: AppDeps, body: Record<string, unknown>, 
 }
 
 /** `chat.start`; a `chat.steer` sent while a background turn runs starts the user's turn through it too (TAL-460). */
-async function startChat(ctx: RequestContext, body: Record<string, unknown>, settle: Pick<StartTurnOptions, 'onDone' | 'onFailed'> = {}): Promise<Record<string, unknown>> {
+function startChat(ctx: RequestContext, body: Record<string, unknown>, settle: Pick<StartTurnOptions, 'onDone' | 'onFailed'> = {}): Promise<Record<string, unknown>> {
+  // TAL-3596: a repeat waits for the start it repeats, then answers with what that one became.
+  return body.request_id ? inOrder(requestStarts, `${str(body.session_id)}\n${str(body.request_id)}`, () => startChatNow(ctx, body, settle)) : startChatNow(ctx, body, settle)
+}
+const requestStarts = new Map<string, Promise<void>>()
+
+async function startChatNow(ctx: RequestContext, body: Record<string, unknown>, settle: Pick<StartTurnOptions, 'onDone' | 'onFailed'>): Promise<Record<string, unknown>> {
   ctx.enterChatStart()
   const timing = ctx.startupTiming
   let held: { prompt: string; release: () => void } | null = null

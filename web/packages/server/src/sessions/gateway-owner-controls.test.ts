@@ -207,7 +207,9 @@ describe('canonical owner attachment', () => {
     expect((await send()).stream_id).toBe(first.stream_id)
 
     receipt = { ...own, ...admission('terminal'), input_id: request_id }
-    snap = snapshot({ running: true, execution_generation: 2, pending: [{ ...other, execution_generation: 2 }], messages: [{ role: 'user', content: 'native work', row_id: 7, request_id }, { role: 'assistant', content: 'finished', row_id: 8 }] })
+    snap = snapshot({ running: true, execution_generation: 2, pending: [{ ...other, execution_generation: 2 }], messages: [{ role: 'user', content: 'native work', row_id: 7, request_id }, { role: 'assistant', content: 'finished', row_id: 8 },
+      // More than one page of later rows, so the reply's own page no longer holds the prompt.
+      ...Array.from({ length: 150 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `later ${String(i)}`, row_id: 9 + i }))] })
     const repeat = await send()
     expect(repeat).toMatchObject({ status: 'settled', user_message_id: pending.message_id })
     expect(repeat).not.toHaveProperty('stream_id')

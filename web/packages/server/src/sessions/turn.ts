@@ -1,4 +1,4 @@
-import { ADMISSION_SUBMISSION_KEY, admittedStart, applyPlanGauge, clearPendingTurn, projectPromptCache, recordAdmissionSubmission, savedTerminalCwd, TERMINAL_CWD_KEY } from './session.js'
+import { ADMISSION_SUBMISSION_KEY, activeRequestId, admittedStart, admittedTurn, applyPlanGauge, clearPendingTurn, projectPromptCache, recordAdmissionSubmission, recordAdmittedIds, savedTerminalCwd, TERMINAL_CWD_KEY, withdrawTurn } from './session.js'
 /**
  * One agent turn: admission, pending-state persistence, the sidecar
  * `chat.start` call, live frame relay into the journal and stream channel,
@@ -178,7 +178,7 @@ export interface TurnRunnerDeps {
  * put it back on the Agent's queue while tools yield.
  */
 interface SteerRecord { steer_id: string; session_id: string; stream_id: string; text: string; display_text: string; created_at: number; state: 'pending' | 'sending_now'; talariaActivity?: import('@maudecode/talaria-web-contracts').TalariaActivity }
-interface FollowUpMessage { text: string; activity?: import('@maudecode/talaria-web-contracts').TalariaActivity | undefined }
+interface FollowUpMessage { text: string; steerIds?: string[]; activity?: import('@maudecode/talaria-web-contracts').TalariaActivity | undefined }
 /**
  * A steer the Agent took, with where it landed: after the last tool that had completed when it was consumed.
  * `redirected`: delivered by Send now as the Agent's own correction row, which becomes this steer's row.
@@ -214,6 +214,8 @@ export interface StartTurnOptions {
   submissionId?: string | undefined
   /** TAL-3596: the chat start's `request_id`, admitted once per session and kept on the prompt's row. */
   requestId?: string | undefined
+  /** TAL-3596: the steers this turn delivers, so none of them is taken again. */
+  steerIds?: string[] | undefined
   /** The starting client can answer the masked skill-secret variant. */
   skillSecret?: boolean
   /** Recheck a queued target immediately before mutating admission state. */
@@ -244,7 +246,7 @@ export interface StartTurnResponse {
   stream_id?: string
   session_id?: string
   pending_started_at?: number | null
-  turn_id?: string | null
+  turn_id?: string
   title?: string
   effective_model?: string
   effective_model_provider?: string
@@ -693,7 +695,7 @@ export class TurnRunner {
    * Admit automatic turns through the same workspace recovery and model resolution as user turns. After the user's Stop
    * none starts (TAL-899): the answer is a `held` 409, and the caller keeps its work for the user's next turn.
    */
-  async startServerTurn(session: Session, opts: Pick<StartTurnOptions, 'msg' | 'source' | 'goalRelated' | 'completionKeys' | 'backgroundUpdate' | 'talariaActivity' | 'voiceTurn'>): Promise<AdmissionResult> {
+  async startServerTurn(session: Session, opts: Pick<StartTurnOptions, 'msg' | 'source' | 'goalRelated' | 'completionKeys' | 'backgroundUpdate' | 'talariaActivity' | 'voiceTurn' | 'steerIds'>): Promise<AdmissionResult> {
     if ((await this.automaticTurnsHeld(session.session_id))) return { _status: 409, error: 'automatic turns are held after Stop', held: true }
     try {
       const service = this.deps.service()
@@ -806,6 +808,7 @@ export class TurnRunner {
     if (opts.talariaActivity) recordTalariaActivity(s, `turn:${streamId}`, opts.talariaActivity)
     const previousSubmission = s.extra[ADMISSION_SUBMISSION_KEY]
     recordAdmissionSubmission(s, opts.submissionId ? { stream_id: streamId, submission_id: opts.submissionId, ...(opts.requestId ? { request_id: opts.requestId } : {}) } : undefined)
+    recordAdmittedIds(s, [...(opts.requestId ? [opts.requestId] : []), ...(opts.steerIds ?? [])], streamId)
     const admission = { stream_id: streamId, session_id: s.session_id, started_at: this.deps.now(), phase: 'starting', workspace: opts.workspace, workspaceServerOwner: opts.workspaceServerOwner, model: opts.model, provider: opts.modelProvider, ephemeral: Boolean(opts.ephemeral), ...(opts.activityParentSessionId ? { activity_parent_session_id: opts.activityParentSessionId } : {}), origin: turnOrigin(source), voiceTurn: opts.voiceTurn === true, admitting: true }
     this.registry.registerActiveRun(admission)
     // A run is visible from here, before its worker exists: `finished()` waits for its admission first (TAL-1165).
@@ -814,6 +817,7 @@ export class TurnRunner {
     try {
       try { await timing.measure('admission_persistence', () => this.deps.store.save(s)) } catch (error) {
         this.registry.activeRuns.delete(streamId)
+        withdrawTurn(s, streamId)
         s.extra.background_updates = previousUpdates
         s.extra.talaria_activities = previousActivities
         s.extra.completion_acceptances = previousAcceptances
@@ -1849,10 +1853,7 @@ export class TurnRunner {
         ownershipRefused = true
         if (this.registry.writebackOwners.get(sessionId) === streamId && s.active_stream_id === streamId) {
           // Cancellation persists the prompt and a Stop row; an unstarted, refused turn must add neither.
-          s.messages = s.messages.filter((m) => !(m.role === 'user' && m._turn_id === streamId))
-          clearPendingTurn(s)
-          // TAL-3596: the refused prompt left nothing, so the same request may start again.
-          recordAdmissionSubmission(s, undefined)
+          withdrawTurn(s, streamId)
           if (isDict(s.extra.completion_acceptances)) s.extra.completion_acceptances = Object.fromEntries(Object.entries(s.extra.completion_acceptances).filter(([, value]) => value !== streamId))
           await deps.store.save(s, { touchUpdatedAt: false })
         }
@@ -2708,8 +2709,12 @@ export class TurnRunner {
   private async savedSteer(sessionId: string, steerId: string): Promise<SteerResponse | null> {
     let s: Session
     try { s = await this.deps.store.get(sessionId) } catch { return null }
-    const row = s.messages.find((m) => m.request_id === steerId || (isDict(m._steer) && m._steer.steer_id === steerId))
-    return row ? { accepted: true, fallback: null, stream_id: str(row._turn_id) || null, steer_id: steerId } : null
+    const turnId = admittedTurn(s, steerId) ?? s.messages.find((m) => isDict(m._steer) && m._steer.steer_id === steerId)?._turn_id
+    if (!turnId) return null
+    // The steer that took over a background turn is itself a start, and its answer carries that start's.
+    const started = activeRequestId(s) === steerId || s.messages.some((m) => m.request_id === steerId)
+      ? await this.repeatedStart(await this.deps.service().clearStaleStreamState(s), steerId) : null
+    return { accepted: true, fallback: null, stream_id: str(turnId), steer_id: steerId, ...(started ? { started_turn: { ...started } } : {}) }
   }
 
   async steer(sessionId: string, text: string, displayText: string, steerId: string, activity?: import('@maudecode/talaria-web-contracts').TalariaActivity): Promise<Record<string, unknown>> {
@@ -2907,7 +2912,7 @@ export class TurnRunner {
     const unmatched = matched ? leftoverText.slice(0, leftoverText.length - matched.length).replace(/\n+$/, '') : leftoverText
     const events: [string, Record<string, unknown>][] = consumed.map((r) => ['steer_consumed', this.consumedSteerPayload(r)])
     for (const r of left) events.push(['steer_withdrawn', { steer_id: r.steer_id, reason: mode, text: r.display_text }])
-    if (mode === 'followup') return { events, leftovers: [...(unmatched ? [unmatched] : []), ...left.map((r) => r.talariaActivity ? { text: r.text, activity: r.talariaActivity } : r.text)] }
+    if (mode === 'followup') return { events, leftovers: [...(unmatched ? [unmatched] : []), ...left.map((r) => ({ text: r.text, steerIds: [r.steer_id], activity: r.talariaActivity }))] }
     if (unmatched) events.push(['steer_withdrawn', { steer_id: null, reason: 'stopped', text: unmatched }])
     return { events, leftovers: [] }
   }
@@ -2921,19 +2926,25 @@ export class TurnRunner {
     this.queuedInstructions.delete(sessionId)
     if (!texts.length) return
     const entries: FollowUpMessage[] = []
-    for (const text of texts) {
+    for (const item of texts) {
+      const next = typeof item === 'string' ? { text: item } : item
       const last = entries.at(-1)
-      if (typeof text === 'string' && last && !last.activity) last.text += `\n${text}`
-      else entries.push(typeof text === 'string' ? { text } : text)
+      if (last && !last.activity && !next.activity) entries[entries.length - 1] = { text: `${last.text}\n${next.text}`, steerIds: [...(last.steerIds ?? []), ...(next.steerIds ?? [])] }
+      else entries.push(next)
     }
     for (const entry of entries) {
       let s: Session
       try { s = (await this.deps.store.get(sessionId)) } catch { return }
-      const started = await this.startServerTurn(s, { msg: entry.text, talariaActivity: entry.activity })
+      const started = await this.startServerTurn(s, { msg: entry.text, talariaActivity: entry.activity, steerIds: entry.steerIds })
       if (!started._status || started._status < 400) continue
       if (started._status === 409 && started.active_stream_id) {
         const result = await this.steer(sessionId, entry.text, entry.activity?.summary ?? entry.text, `steer-${randomUUID()}`, entry.activity)
         if (result.accepted !== true) this.deps.log(`[webui] WARNING: steer follow-up for ${sessionId} was not accepted (${str(result.fallback)})`)
+        else if (entry.steerIds) {
+          const taken = await this.deps.store.get(sessionId)
+          recordAdmittedIds(taken, entry.steerIds, started.active_stream_id)
+          await this.deps.store.save(taken)
+        }
       } else this.deps.log(`[webui] WARNING: steer follow-up for ${sessionId} not started (${String(started._status)}): ${str(started.error)}`)
     }
   }
