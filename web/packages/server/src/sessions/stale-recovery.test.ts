@@ -32,7 +32,7 @@ describe('stale-stream cleanup with a run journal', () => {
     return sid
   }
   const recovered = async (sid: string) => {
-    expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(sid))))).toBe(true)
+    expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(sid)))).active_stream_id).toBeNull()
     return (await s.deps.sessionStore.get(sid))
   }
   const work: [string, Json][] = [
@@ -235,5 +235,34 @@ describe('stale-stream cleanup with a run journal', () => {
     } finally { answer.resolve() }
     await s.sse(`/api/chat/stream?stream_id=${String(streamId)}`, (f) => f.event === 'stream_end')
     expect((await s.deps.sessionStore.load(sid))!.messages.map((m) => m.content)).toEqual(['summarize the repo', 'Checking the tree.', 'It is a mono', MARKER, 'live prompt', 'live answer'])
+  })
+
+  /** Runs `op` until it waits for the lock, then lets the holder drop the resident record, as a failed share save does. */
+  const replacedWhileWaiting = async <T>(sid: string, op: () => Promise<T>): Promise<T> => {
+    const store = s.deps.sessionStore
+    const release = deferred()
+    const held = store.withLock(sid, async () => { await release.promise; store.sessions.delete(sid) })
+    const lock = vi.spyOn(store, 'withLock')
+    onTestFinished(() => { lock.mockRestore() })
+    const result = op()
+    await vi.waitFor(() => { expect(lock.mock.calls.some(([id]) => id === sid)).toBe(true) })
+    release.resolve()
+    await held
+    return result
+  }
+
+  it('a detail whose copy was replaced while it waited shows the recovered chat (TAL-3399)', async () => {
+    const sid = await deadRun('deadrun3399detail', [['token', { text: 'It is a mono' }]])
+    const shown = await replacedWhileWaiting(sid, () => s.deps.sessions.detail(sid, {}))
+    expect((shown.messages as Json[]).map((m) => m.content)).toEqual(['summarize the repo', 'It is a mono', MARKER])
+  })
+
+  it('a turn whose copy was replaced while it waited starts on the recovered chat (TAL-3399)', async () => {
+    const sid = await deadRun('deadrun3399start', [['token', { text: 'It is a mono' }]])
+    sidecar.respond('chat.start', (params) => chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'live answer' }]))
+    const response = await replacedWhileWaiting(sid, () => post(s, '/api/chat/start', { session_id: sid, message: 'live prompt' }))
+    expect(response.status).toBe(200)
+    await s.sse(`/api/chat/stream?stream_id=${String((await json(response)).stream_id)}`, (f) => f.event === 'stream_end')
+    expect((await s.deps.sessionStore.load(sid))!.messages.map((m) => m.content)).toEqual(['summarize the repo', 'It is a mono', MARKER, 'live prompt', 'live answer'])
   })
 })

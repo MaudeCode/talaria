@@ -100,7 +100,7 @@ export async function goalCommand(deps: AppDeps, body: Record<string, unknown>, 
   const sid = str(body.session_id)
   // Python: a delegated subagent child is view-only; its goal state is never mutated and no turn starts on it.
   if ((await deps.sessions.isSubagentViewOnly(sid))) throw new HttpError(400, 'Subagent sessions are view-only and cannot run /goal from WebUI')
-  const s = (await getSession(deps, sid))
+  let s = (await getSession(deps, sid))
   if ((await deps.sessions.isReadOnly(s)) || s.branchSourceReadonly) throw new HttpError(403, 'Read-only imported sessions cannot be continued from WebUI')
   const requestedProfile = str(body.profile).trim()
   if (requestedProfile && requestedProfile !== 'default' && !PROFILE_ID_RE.test(requestedProfile)) throw new HttpError(400, 'invalid profile')
@@ -108,7 +108,7 @@ export async function goalCommand(deps: AppDeps, body: Record<string, unknown>, 
   let streamRunning = false
   if (s.active_stream_id) {
     streamRunning = deps.registry.liveIds.has(s.active_stream_id)
-    if (!streamRunning) (await deps.sessions.clearStaleStreamState(s))
+    if (!streamRunning) s = await deps.sessions.clearStaleStreamState(s)
   }
   const sidecar = deps.sidecar()
   if (!sidecar) throw new HttpError(503, 'Goal controls need the Agent sidecar, which is not running.', { condition: 'sidecar_unavailable' })

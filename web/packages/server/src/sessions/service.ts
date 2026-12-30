@@ -1431,7 +1431,8 @@ export class SessionService {
     const revisionBefore = (await this.loadRevision(s))
     // The document can change owner after the inspection above.
     this.assertDetailVisible(sid, s)
-    await this.clearStaleStreamState(s)
+    s = await this.clearStaleStreamState(s)
+    this.assertDetailVisible(sid, s)
     detail = await this.detailPayload(s, loadMessages, msgLimit, msgBefore, revisionBefore)
     return await this.withScreen(detail)
   }
@@ -1704,25 +1705,27 @@ export class SessionService {
     return this.publicProjection(this.owner ? await this.owner.project(publicRow, msgLimit, msgBefore, loadMessages) : publicRow, synth.profile, { activeTurnId })
   }
 
-  /** Clear persisted streaming flags when no live stream backs them (Python `_clear_stale_stream_state`). */
-  async clearStaleStreamState(session: Session): Promise<boolean> {
+  /**
+   * Clear persisted streaming flags when no live stream backs them (Python `_clear_stale_stream_state`). Callers go on
+   * with the record it returns: their own may have been replaced while this waited.
+   */
+  async clearStaleStreamState(session: Session): Promise<Session> {
     // Checked again under the lock; most reads hold no dead stream and never wait for it.
-    if (!this.hasDeadStream(session)) return false
+    if (!this.hasDeadStream(session)) return session
     return this.store.withLock(session.session_id, async () => {
       // Reading a display-only session must not settle the previous Talaria worker's transcript.
-      if ((await this.isReadOnly(session))) return false
+      if ((await this.isReadOnly(session))) return session
       let target: Session
-      try { target = await this.store.get(session.session_id) } catch { return false }
-      const cleared = this.hasDeadStream(target) && (await this.settleDeadStream(target))
-      if (target !== session && session.loadedMetadataOnly) {
-        // The caller's header takes the stream another reader or a new turn left while this one waited.
-        session.active_stream_id = target.active_stream_id
-        session.pending_user_message = target.pending_user_message
-        session.pending_attachments = [...target.pending_attachments]
-        session.pending_started_at = target.pending_started_at
-        session.pending_user_source = target.pending_user_source
-      }
-      return cleared
+      try { target = await this.store.get(session.session_id) } catch { return session }
+      if (this.hasDeadStream(target)) await this.settleDeadStream(target)
+      if (target === session || !session.loadedMetadataOnly) return target
+      // A header stays a header; it takes the stream another reader or a new turn left while this one waited.
+      session.active_stream_id = target.active_stream_id
+      session.pending_user_message = target.pending_user_message
+      session.pending_attachments = [...target.pending_attachments]
+      session.pending_started_at = target.pending_started_at
+      session.pending_user_source = target.pending_user_source
+      return session
     })
   }
 
@@ -1734,7 +1737,7 @@ export class SessionService {
   }
 
   /** Runs under the session's lock, on its resident record. */
-  private async settleDeadStream(target: Session): Promise<boolean> {
+  private async settleDeadStream(target: Session): Promise<void> {
     // Python `_materialize_pending_user_turn_before_error` (#1361) and `_recover_dead_run_journal`: the prompt that was in
     // flight becomes a durable user turn, the output its journal holds follows it, and an interruption marker closes a
     // run that never finished with an answer, so a dead stream never silently drops what the user sent or what streamed.
@@ -1748,7 +1751,7 @@ export class SessionService {
     // rows open with its prompt and run to the next prompt; anything else another client wrote meanwhile stays.
     const read = await this.settlementRead(target)
     // A turn admits itself without the lock, so the run read above may no longer be the session's.
-    if (target.active_stream_id !== turnId || !this.hasDeadStream(target)) return false
+    if (target.active_stream_id !== turnId || !this.hasDeadStream(target)) return
     const runStart = target.pending_started_at || events[0]?.created_at || this.deps.now()
     const before = read.rows.filter((m) => Number(m.timestamp) < runStart)
     const runRows = read.rows.filter((m) => Number(m.timestamp) >= runStart)
@@ -1781,8 +1784,7 @@ export class SessionService {
     target.pending_attachments = []
     target.pending_started_at = null
     target.pending_user_source = null
-    try { (await this.store.save(target, { touchUpdatedAt: false })) } catch { return false }
-    return true
+    try { (await this.store.save(target, { touchUpdatedAt: false })) } catch { /* the stored chat still names the dead stream, so a later load recovers it */ }
   }
 
   // ── list / search ────────────────────────────────────────────────────────

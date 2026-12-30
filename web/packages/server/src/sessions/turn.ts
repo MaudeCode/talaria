@@ -719,7 +719,7 @@ export class TurnRunner {
   private async admitTimed(session: Session, opts: StartTurnOptions & { timing: StartupTiming }, releaseStopHold: boolean): Promise<AdmissionResult> {
     const timing = opts.timing
     const closeChecks = timing.begin('admission_checks')
-    const s = session
+    let s = session
     if (this.draining) return { error: SHUTTING_DOWN_MESSAGE, _status: 503 }
     const readOnly = (await this.deps.service().readOnlyReason(s, undefined, opts.gateReads?.sid === s.session_id ? opts.gateReads : undefined))
     if (readOnly) return { error: readOnly, _status: 403 }
@@ -731,7 +731,7 @@ export class TurnRunner {
     const locked = s.active_stream_id
     if (locked) {
       if (this.registry.liveIds.has(locked) || this.registry.activeRuns.has(locked)) return { error: 'session already has an active stream', active_stream_id: locked, _status: 409 }
-      await this.deps.service().clearStaleStreamState(s)
+      s = await this.deps.service().clearStaleStreamState(s)
       if (s.active_stream_id) return { error: 'session already has an active stream', active_stream_id: s.active_stream_id, _status: 409 }
     } else {
       const blocking = this.registry.activeRunStreamForSession(s.session_id)

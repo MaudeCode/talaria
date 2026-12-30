@@ -7252,7 +7252,7 @@ describe('image attachments in user messages (review round 14)', () => {
     const session = (await s.deps.sessionStore.get(stale))
     Object.assign(session, { active_stream_id: 'dead-stream', pending_user_message: '', pending_attachments: [doc], pending_started_at: Date.now() / 1000 - 120 })
     await s.deps.sessionStore.save(session)
-    expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(stale))))).toBe(true)
+    expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(stale)))).active_stream_id).toBeNull()
     const recovered = (await s.deps.sessionStore.get(stale)).messages
     expect(recovered.filter((m) => m.role === 'user').map((m) => (m.attachments as Json[]).map((a) => a.name))).toEqual([['kept.pdf']])
   })
