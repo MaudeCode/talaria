@@ -5,8 +5,8 @@ test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'only-on-failure' 
 /** TAL-1693: 300 turns whose answers carry the Markdown that changes a row's height once rendered. TAL-2410: a 24-line
  *  fence, so a desktop row's placeholder misses by more than the limit too. */
 const transcript = (sid: string) => Array.from({ length: 300 }, (_, i) => [
-  { role: 'user', id: i * 2 + 1, content: `${sid} question ${i + 1}` },
-  { role: 'assistant', id: i * 2 + 2, content: [
+  { role: 'user', message_id: String(i * 2 + 1), content: `${sid} question ${i + 1}` },
+  { role: 'assistant', message_id: String(i * 2 + 2), content: [
     `Answer ${i + 1} with a [reference](https://example.test/${i}) and **emphasis**.`,
     '- first point\n- second point\n  - nested point\n- third point',
     '```ts\n' + Array.from({ length: 24 }, (_, line) => `const value${line} = ${line} * ${i}`).join('\n') + '\n```',

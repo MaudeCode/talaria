@@ -8,7 +8,7 @@ test('reloading a running session renders its turn once from the transcript curs
   // The server leaves the running turn's output to the journal replay: the transcript ends at the turn's prompt.
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Read the file', active_stream_id: 'resume-run', transcript_seq: { stream_id: 'resume-run', seq: 0 },
-    messages: [{ role: 'user', id: 1, content: 'Read the file', _turn_id: 'resume-run' }],
+    messages: [{ role: 'user', message_id: '1', content: 'Read the file', _turn_id: 'resume-run' }],
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'resume-run', replay_available: true } }))
   const journal: [string, Record<string, unknown>][] = [
@@ -45,8 +45,8 @@ test('a running session without a transcript cursor keeps its persisted output v
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Read the file', active_stream_id: 'degraded-run', transcript_seq: null,
     messages: [
-      { role: 'user', id: 1, content: 'Read the file', _turn_id: 'degraded-run' },
-      { role: 'assistant', id: 2, content: 'Persisted before the journal failed.', _turn_id: 'degraded-run' },
+      { role: 'user', message_id: '1', content: 'Read the file', _turn_id: 'degraded-run' },
+      { role: 'assistant', message_id: '2', content: 'Persisted before the journal failed.', _turn_id: 'degraded-run' },
     ],
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'degraded-run', replay_available: false } }))
@@ -66,9 +66,9 @@ test('reopening a running session keeps its pending prompt before the activity, 
     session_id: sid, title: 'Pending prompt', active_stream_id: 'pending-run', transcript_seq: { stream_id: 'pending-run', seq: 0 },
     pending_user_message: 'Unique pending follow-up', pending_started_at: 1000, message_count: 3,
     messages: [
-      { role: 'user', content: 'Earlier question', timestamp: 900, _turn_id: 'earlier-run' },
-      { role: 'assistant', content: 'Earlier answer', timestamp: 901, _turn_id: 'earlier-run' },
-      { role: 'user', content: 'Unique pending follow-up', timestamp: 1000, _turn_id: 'pending-run', _active_turn_user: true },
+      { role: 'user', message_id: 'm1', content: 'Earlier question', timestamp: 900, _turn_id: 'earlier-run' },
+      { role: 'assistant', message_id: 'm2', content: 'Earlier answer', timestamp: 901, _turn_id: 'earlier-run' },
+      { role: 'user', message_id: 'm3', content: 'Unique pending follow-up', timestamp: 1000, _turn_id: 'pending-run', _active_turn_user: true },
     ],
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'pending-run', replay_available: true } }))
@@ -106,7 +106,7 @@ test('navigation keeps a live scene and requests only its unseen suffix (TAL-105
     await route.fulfill({ json: { session: {
       session_id: id, title: id === sid ? 'Navigation proof' : 'Other chat',
       ...(id === sid ? { active_stream_id: run, transcript_seq: { stream_id: run, seq: 0 } } : {}),
-      messages: [{ role: 'user', id: 1, content: id === sid ? 'Read the file' : 'Other question', _turn_id: id === sid ? run : 'other' }],
+      messages: [{ role: 'user', message_id: '1', content: id === sid ? 'Read the file' : 'Other question', _turn_id: id === sid ? run : 'other' }],
     } } })
     if (late) detailAnswered()
   })

@@ -6,8 +6,8 @@ test.use({ serviceWorkers: 'block' })
 /** T3 Code-style composer placement and send motion (TAL-429), against synthetic sessions. */
 
 const transcript = (sid: string, turns: number, question = (i: number) => `${sid} question ${i + 1}`) => Array.from({ length: turns }, (_, i) => [
-  { role: 'user', id: i * 2 + 1, content: question(i) },
-  { role: 'assistant', id: i * 2 + 2, content: `${sid} answer ${i + 1}. `.repeat(12) },
+  { role: 'user', message_id: String(i * 2 + 1), content: question(i) },
+  { role: 'assistant', message_id: String(i * 2 + 2), content: `${sid} answer ${i + 1}. `.repeat(12) },
 ]).flat()
 
 const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!
@@ -60,7 +60,7 @@ test('the first send leaves the hero and shows the message before the session or
     await route.fulfill({ json: { status: 'suppressed' } })
   })
   await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'first-send', title: 'First', messages: persisted ? [{ role: 'user', id: 1, content: 'Plan the release' }] : [] } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'first-send', title: 'First', messages: persisted ? [{ role: 'user', message_id: '1', content: 'Plan the release' }] : [] } } }))
   await page.goto('/')
   await page.locator('#msg').fill('Plan the release')
   // Every frame from the click on: how many rows show the text, and whether the hero is back.
@@ -210,7 +210,7 @@ test('an automatic compression shows once, in the live status chip, until the se
   const isStream = (request: URL) => request.searchParams.has('stream_id')
   await page.route('**/api/session?**', (route) => {
     const id = new URL(route.request().url()).searchParams.get('session_id')
-    return route.fulfill({ json: { session: id === sid ? { session_id: sid, title: 'Long session', messages: transcript(sid, 2).concat({ role: 'user', id: 5, content: 'Keep going' }), active_stream_id: streamId, is_streaming: true } : { session_id: id, title: 'Other', messages: transcript(id ?? 'other', 1) } } })
+    return route.fulfill({ json: { session: id === sid ? { session_id: sid, title: 'Long session', messages: transcript(sid, 2).concat({ role: 'user', message_id: '5', content: 'Keep going' }), active_stream_id: streamId, is_streaming: true } : { session_id: id, title: 'Other', messages: transcript(id ?? 'other', 1) } } })
   })
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: streamId, replay_available: false } }))
   // Only the page's stream: a local port probe must not become the stream the frames go to.

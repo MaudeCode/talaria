@@ -11,7 +11,7 @@ const MATH_DIAGRAM = 'flowchart LR\n  A[Start] --> B["$$x^2$$"]'
 
 async function mockMarkdown(page: Page, sessionId: string, content: () => string) {
   await page.route('**/api/session?**', (route) => {
-    const messages = [{ role: 'user', id: 1, content: 'Show the diagrams' }, { role: 'assistant', id: 2, content: content() }]
+    const messages = [{ role: 'user', message_id: '1', content: 'Show the diagrams' }, { role: 'assistant', message_id: '2', content: content() }]
     return route.fulfill({ json: { session: { session_id: sessionId, title: 'Diagrams', messages: answeredTurns(messages) } } })
   })
 }
@@ -177,8 +177,8 @@ test('Markdown renders diagrams and math after lazy loading', async ({ page }, t
 test('Markdown lists keep their numbers and bullets, every number inside the message at each Duo width (TAL-3024)', async ({ page }, testInfo) => {
   const steps = Array.from({ length: 12 }, (_, i) => `${i + 1}. Step ${i + 1}`).join('\n')
   const messages = [
-    { role: 'user', id: 1, content: 'List the steps' },
-    { role: 'assistant', id: 2, content: `Steps:\n\n${steps}\n\nNotes:\n\n- One note` },
+    { role: 'user', message_id: '1', content: 'List the steps' },
+    { role: 'assistant', message_id: '2', content: `Steps:\n\n${steps}\n\nNotes:\n\n- One note` },
   ]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: 'markdown-lists', title: 'List the steps', messages: answeredTurns(messages),
@@ -210,8 +210,8 @@ test('Markdown lists keep their numbers and bullets, every number inside the mes
 test('table and diagram fullscreen views are opaque and centre the table (TAL-1641)', async ({ page }, testInfo) => {
   const rows = Array.from({ length: 80 }, (_, i) => `| Row ${i + 1} | ${i + 1} |`).join('\n')
   const messages = [
-    { role: 'user', id: 1, content: 'Show the tables' },
-    { role: 'assistant', id: 2, content: `Small:\n\n| Fruit | Count |\n| --- | --- |\n| Apples | 3 |\n| Pears | 5 |\n\nLong:\n\n| Item | Value |\n| --- | --- |\n${rows}\n\n\`\`\`mermaid\ngraph TD\n  A[Start] --> B[Finish]\n\`\`\`` },
+    { role: 'user', message_id: '1', content: 'Show the tables' },
+    { role: 'assistant', message_id: '2', content: `Small:\n\n| Fruit | Count |\n| --- | --- |\n| Apples | 3 |\n| Pears | 5 |\n\nLong:\n\n| Item | Value |\n| --- | --- |\n${rows}\n\n\`\`\`mermaid\ngraph TD\n  A[Start] --> B[Finish]\n\`\`\`` },
   ]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: 'markdown-fullscreen', title: 'Show the tables', messages: answeredTurns(messages),
@@ -291,8 +291,8 @@ test('table and diagram fullscreen views are opaque and centre the table (TAL-16
 test('a chat table reads as prose: no frame, a readable header, controls at its edge (TAL-2319)', async ({ page }, testInfo) => {
   const wide = Array.from({ length: 12 }, (_, i) => i + 1)
   const messages = [
-    { role: 'user', id: 1, content: 'Compare the models' },
-    { role: 'assistant', id: 2, content: [
+    { role: 'user', message_id: '1', content: 'Compare the models' },
+    { role: 'assistant', message_id: '2', content: [
       'Tokens by model:', '',
       '| Model | Tokens |', '| --- | --- |', '| `gpt-5` | 1,204 |', '| claude | 980 |', '| gemini | 640 |', '| llama | 311 |', '| qwen | 207 |', '',
       `| ${wide.map((i) => `Column ${i}`).join(' | ')} |`, `|${' --- |'.repeat(wide.length)}`, `| ${wide.map((i) => `value-${i}-of-the-wide-row`).join(' | ')} |`,

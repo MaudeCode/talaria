@@ -6,9 +6,9 @@ for (const order of ['before', 'after'] as const) {
   test(`terminal session replaces the live reply with sidebar ${order} done`, async ({ page, liveStream }, info) => {
     const sid = 'terminal-cache-fixture'
     const run = 'terminal-cache-run'
-    const prompt = { role: 'user', id: 1, content: 'Summarize the result.', _turn_id: run }
+    const prompt = { role: 'user', message_id: '1', content: 'Summarize the result.', _turn_id: run }
     const session = { session_id: sid, title: 'Terminal cache', read_only: false, messages: [prompt], active_stream_id: run, transcript_seq: { stream_id: run, seq: 0 } }
-    const settled = { ...session, title: 'Result summary', active_stream_id: null, messages: [prompt, { role: 'assistant', id: 2, content: 'The final reply stays in place.', _turn_id: run }] }
+    const settled = { ...session, title: 'Result summary', active_stream_id: null, messages: [prompt, { role: 'assistant', message_id: '2', content: 'The final reply stays in place.', _turn_id: run }] }
     let done = false
     let detailFetches = 0
     await page.route('**/api/session?**', (route) => {

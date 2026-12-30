@@ -7,11 +7,11 @@ describe('unreadAfter (TAL-2676)', () => {
     { role: 'user', content: 'a', message_id: 'u1', timestamp: 1, _display: 'row' },
     { role: 'user', content: 'steer', _steer: true, timestamp: 2, _display: 'in_scene' },
     { role: 'tool', content: 'c', tool_call_id: 't1', timestamp: 3, _display: 'in_scene' },
-    { role: 'assistant', content: 'd', timestamp: 4, _display: 'row' },
+    { role: 'assistant', content: 'd', message_id: 'a1', timestamp: 4, _display: 'row' },
   ]
   it('names the first standalone row after the viewed one, skipping steers and tool rows', () => {
-    expect(unreadAfter(page, 10, { message_id: 'u1', timestamp: 1 })).toBe('13-assistant')
-    expect(unreadAfter(page, 10, viewedRow(page, 10))).toBeNull()
+    expect(unreadAfter(page, 10, { message_id: 'u1', timestamp: 1 })).toBe('a1')
+    expect(unreadAfter(page, 10, viewedRow(page))).toBeNull()
   })
   it('starts at the top after a view of an empty chat, only on a page that reaches the top', () => {
     expect(unreadAfter(page, 0, { message_id: null, timestamp: null })).toBe('u1')

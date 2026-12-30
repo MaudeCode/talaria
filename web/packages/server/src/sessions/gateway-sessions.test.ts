@@ -885,6 +885,36 @@ describe('owner stream and projection cost (TAL-1723)', () => {
     expect(show).toHaveBeenCalledTimes(2)
   })
 
+  // TAL-3595: the owner names a row only once it is stored, and a long chat's snapshots then hold its stored rows.
+  it.each([['a resume reply', false], ['stored rows', true]])('keeps the message id each row was first shown under once the owner stores it (%s)', async (_shape, stored) => {
+    const history = [
+      { role: 'user', content: 'again', row_id: 1 }, { role: 'assistant', content: 'on it', row_id: 2 },
+      { role: 'tool', content: 'ok', tool_call_id: 'call-1' }, { role: 'assistant', content: 'done', row_id: 4 },
+    ]
+    const output = { role: 'assistant', content: 'first part' }
+    const shape = (rows: Record<string, unknown>[]) => stored ? { stored_rows: true, messages: rows.map((row) => row.role === 'tool' ? row : { ...row, text: row.content }) } : { messages: rows }
+    const read = async () => SessionEnvelopeSchema.parse(await (await s.get(`/api/session?session_id=${sid}`)).json()).session.messages!.map((row) => [row.content, row.message_id])
+    sidecar.respond('gateway.session', () => attached(snapshot({ ...shape(history), message_count: 4 })))
+    const idle = await read()
+    const watch = await observeOwner(snapshot({ ...shape(history), message_count: 4, running: true, pending: [{ ...admission(), text: 'again' }] }))
+    const running = await read()
+    expect(running.slice(0, 4)).toEqual(idle)
+    expect(running.map(([content]) => content)).toEqual([...history.map((row) => row.content), 'again'])
+    expect(new Set(running.map(([, id]) => id)).size).toBe(running.length)
+    watch.snapshot(shape([...history, { role: 'user', content: 'again', row_id: 5 }, output]))
+    const partial = await read()
+    expect(partial.slice(0, 5)).toEqual(running)
+    watch.snapshot({ ...shape([...history, { role: 'user', content: 'again', row_id: 5 }, { ...output, row_id: 6 }, { role: 'assistant', content: 'the end', row_id: 7 }]), running: false, pending: [] })
+    watch.finish()
+    const settled = await read()
+    expect(settled.slice(0, 6)).toEqual(partial)
+    expect(await read()).toEqual(settled)
+    const frames = (await watch.read).filter((frame) => frame.event === 'session_snapshot' || frame.event === 'done')
+    expect(frames.map((frame) => frame.event)).toContain('done')
+    const known = new Map(settled.map(([content, id]) => [id, content]))
+    for (const frame of frames) for (const row of (frame.data as { session: { messages: { message_id: string; content: string }[] } }).session.messages) expect(known.get(row.message_id)).toBe(row.content)
+  })
+
   it('parses each owner snapshot frame once', async () => {
     const watch = await observeOwner(running())
     const parse = vi.spyOn(GatewaySessionResultSchema, 'parse')

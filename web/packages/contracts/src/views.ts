@@ -524,7 +524,9 @@ export type TurnUsage = z.infer<typeof TurnUsageSchema>
 
 export const MessageSchema = z.looseObject({
   _talaria_activity: OptionalTalariaActivitySchema,
-  role: z.string(), content: MessageContentSchema.optional(), id: MessageIdSchema.optional(), message_id: MessageIdSchema.optional(), timestamp: z.number().nullable().optional(),
+  role: z.string(), content: MessageContentSchema.optional(), id: MessageIdSchema.optional(),
+  message_id: z.string().min(1).describe('TAL-3595: the row\'s identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn\'s prompt settles under the id it was pending with.'),
+  timestamp: z.number().nullable().optional(),
   reaction_view: MessageReactionViewSchema.optional(),
   attachments: z.array(AttachmentSchema).optional(), tool_calls: z.array(ToolCallSchema).optional(),
   /**
@@ -882,7 +884,7 @@ export const SessionSchema = z.looseObject({
   place_label: NullableString.optional().describe("The chat header place: its workspace label, else its profile display name, else null."),
   focus_path: NullableString.optional().describe('TAL-1458: the last non-null `focus_path` of the session\'s persisted tool calls, so a reopened chat shows its file before any stream event; null when none. TAL-1537: absolute paths inside the session workspace count.'),
   branched_from: BranchedFromSchema.nullable().optional().describe('TAL-454: the chat this one was branched from while it still loads (archived included); null for a compression continuation, a deleted or missing parent, and every other chat.'),
-  unread_from_message_id: NullableString.optional().describe('TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: \'row\'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it.'),
+  unread_from_message_id: NullableString.optional().describe('TAL-2676: the `message_id` of the first standalone row (`_display: \'row\'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it.'),
   sidebar_group: BuiltinSidebarGroupKindSchema.extract(['scheduled', 'webhook']).nullable().optional().describe('TAL-2518: the automated group a cron or webhook session files under, the one `GET /api/sessions` gives its row; null for every other session, whose pinned or recent group only the list sets.'),
 })
 export type Session = z.infer<typeof SessionSchema>
@@ -898,7 +900,7 @@ export const SessionRowSchema = z.looseObject({
   source_tag: NullableString.optional(), source_label: NullableString.optional(), session_source: NullableString.optional(), raw_source: NullableString.optional(), parent_session_id: NullableString.optional(),
   active_stream_id: ActiveStreamIdSchema, share_token: NullableString.optional(), share_url: NullableString.optional(), worktree_branch: NullableString.optional(), match_type: z.enum(['title', 'metadata', 'content']).optional(), match_preview: NullableString.optional(),
   match_message_idx: z.number().int().nonnegative().optional().describe('TAL-1922: on a content hit, the matched message\'s absolute index (the `_messages_offset` space of `GET /api/session`); omitted on title and metadata hits and when the transcript does not show that message on its own.'),
-  match_message_key: z.string().optional().describe('TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is.'),
+  match_message_key: z.string().optional().describe('TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is.'),
   project_name: NullableString.optional().describe('TAL-1472: the visible project name on the session list and its sidebar search, or null when no visible project is assigned.'),
   workspace_name: WorkspaceNameSchema,
   place_label: NullableString.optional().describe("The chat header place: its workspace label, else its profile display name, else null."),
@@ -1887,7 +1889,7 @@ export const SessionBotDeliveriesSchema = z.object({
 export type SessionBotDeliveries = z.infer<typeof SessionBotDeliveriesSchema>
 /**
  * TAL-2152: the conversation outline, one entry per user message of the visible lineage (steers included), oldest first.
- * `index` is the message's absolute position, the `msg_before` coordinate its page loads from; `message_id` is its row key.
+ * `index` is the message's absolute position, the `msg_before` coordinate its page loads from; `message_id` is its row's.
  * `excerpt` is its first line without Markdown, redacted like the transcript, at most 120 characters.
  */
 export const SessionOutlineEntrySchema = z.object({ message_id: z.string(), index: z.number().int(), excerpt: z.string(), created_at: z.number().nullable() })
@@ -1897,9 +1899,9 @@ export const SessionOutlineSchema = z.object({ session_id: z.string(), entries: 
   shown_after: z.number().int().describe('How many more questions the user must send before it shows; 0 when `shown`. Questions sent since this read count toward it.') })
 export type SessionOutline = z.infer<typeof SessionOutlineSchema>
 /**
- * TAL-2666: one find-in-chat match. `message_id` is the transcript row key (as `GET /api/session` keys its rows) of the
- * message whose shown text holds it; `range` is `[start, end)` in UTF-16 code units of the user message or rendered
- * assistant text block. `block` identifies the latter, including repeated identical blocks in a single message.
+ * TAL-2666: one find-in-chat match. `message_id` is the message whose shown text holds it; `range` is `[start, end)` in
+ * UTF-16 code units of the user message or rendered assistant text block. `block` identifies the latter, including
+ * repeated identical blocks in a single message.
  */
 export const SessionFindMatchSchema = z.object({
   message_id: z.string(),

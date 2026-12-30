@@ -20,7 +20,7 @@ for (const style of ['on', 'off', 'reduced'] as const) {
     })
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
       session_id: sid, title: 'Vitest clock', is_streaming: true, active_stream_id: run,
-      messages: [{ role: 'user', id: 1, content: 'Earlier context' }, { role: 'assistant', id: 2, content: 'Earlier context.\n\n'.repeat(35) }, { role: 'user', id: 3, content: 'How do I freeze the clock in Vitest?' }],
+      messages: [{ role: 'user', message_id: '1', content: 'Earlier context' }, { role: 'assistant', message_id: '2', content: 'Earlier context.\n\n'.repeat(35) }, { role: 'user', message_id: '3', content: 'How do I freeze the clock in Vitest?' }],
     } } }))
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: run, replay_available: false } }))
     const shot = async (name: string) => {

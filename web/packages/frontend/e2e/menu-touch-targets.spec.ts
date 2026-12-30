@@ -40,7 +40,7 @@ async function bootSession(page: Page, language?: string): Promise<void> {
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...(await response.json()), sessions: [ROW] } })
   })
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: ROW.session_id, title: ROW.title, messages: [{ role: 'user', id: 1, content: 'question' }] } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: ROW.session_id, title: ROW.title, messages: [{ role: 'user', message_id: '1', content: 'question' }] } } }))
   await page.goto(`/session/${ROW.session_id}`)
   await settle(page)
   const hamburger = page.locator('#btnHamburger')

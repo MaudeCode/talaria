@@ -9,10 +9,10 @@ for (const shown of [true, false]) {
     const settings = { ...await (await request.get('/api/settings')).json(), show_token_usage: shown }
     await context.route('**/api/settings', (route) => route.fulfill({ json: settings }))
     const messages = [
-      { role: 'user', id: 1, content: 'Summarize the release notes' },
-      { role: 'assistant', id: 2, content: 'Three fixes and one new setting.', _turnDuration: 4.2, _usedModel: 'test-model', _turnUsage: { input_tokens: 12_345, output_tokens: 678, cache_read_tokens: 9_000, cache_write_tokens: 120, estimated_cost: 0.0123, cache_hit_percent: 73 } },
-      { role: 'user', id: 3, content: 'And the second part?' },
-      { role: 'assistant', id: 4, content: 'The setting is off by default.', _turnDuration: 2.1, _usedModel: 'test-model', _turnUsage: { input_tokens: 820, output_tokens: 44, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost: null, cache_hit_percent: null } },
+      { role: 'user', message_id: '1', content: 'Summarize the release notes' },
+      { role: 'assistant', message_id: '2', content: 'Three fixes and one new setting.', _turnDuration: 4.2, _usedModel: 'test-model', _turnUsage: { input_tokens: 12_345, output_tokens: 678, cache_read_tokens: 9_000, cache_write_tokens: 120, estimated_cost: 0.0123, cache_hit_percent: 73 } },
+      { role: 'user', message_id: '3', content: 'And the second part?' },
+      { role: 'assistant', message_id: '4', content: 'The setting is off by default.', _turnDuration: 2.1, _usedModel: 'test-model', _turnUsage: { input_tokens: 820, output_tokens: 44, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost: null, cache_hit_percent: null } },
     ]
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
       session_id: 'turn-usage', title: 'Release notes', messages: answeredTurns(messages),

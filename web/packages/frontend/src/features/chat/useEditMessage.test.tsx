@@ -15,7 +15,7 @@ import { useResourceEffects } from '../sessions/useResourceMutation'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { VisibleMessage } from './useTranscript'
 
-const row: VisibleMessage = { index: 0, key: 'u1', message: { role: 'user', content: 'Plan the release' } }
+const row: VisibleMessage = { index: 0, key: 'u1', message: { role: 'user', message_id: 'm1', content: 'Plan the release' } }
 const refresh = vi.fn(() => Promise.resolve())
 const session = sessionRow({ session_id: 's1', title: 'Edit' })
 

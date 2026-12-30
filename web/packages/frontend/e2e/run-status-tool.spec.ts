@@ -7,7 +7,7 @@ test('the status above the composer names the running call and a held one, withi
   const sid = 'run-status-tool'
   const streamId = `${sid}-run`
   let seq = 0
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Release checks', messages: [{ role: 'user', id: 1, content: 'Run the tests and check the changelog' }], active_stream_id: streamId, is_streaming: true, run_status: { phase: 'working' } } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Release checks', messages: [{ role: 'user', message_id: '1', content: 'Run the tests and check the changelog' }], active_stream_id: streamId, is_streaming: true, run_status: { phase: 'working' } } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, blocking_stream_id: null, stream_id: streamId, replay_available: false } }))
   const live = await liveStream(page, { open: () => 'event: hello\ndata: {}\n\n' })
   const send = (status: unknown) => {

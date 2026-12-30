@@ -45,7 +45,7 @@ it.each(['before', 'after'] as const)('keeps the terminal window without a detai
   const { result } = renderHook(() => { useSessionListStream(); return useTranscript('terminal') }, { wrapper })
   await act(async () => { await attachToStream('terminal', 'terminal-run') })
   expect(TRANSCRIPT_WINDOW).toBe(120)
-  const settled = sessionFixture({ session_id: 'terminal', messages: Array.from({ length: 120 }, (_, i) => ({ id: i, role: i % 2 ? 'assistant' : 'user', content: `Message ${i}` })) })
+  const settled = sessionFixture({ session_id: 'terminal', messages: Array.from({ length: 120 }, (_, i) => ({ message_id: String(i), role: i % 2 ? 'assistant' : 'user', content: `Message ${i}` })) })
   const staleRead = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
   vi.mocked(api.fetchSession).mockReturnValueOnce(staleRead.promise)
   let reading!: Promise<void>
@@ -82,7 +82,7 @@ beforeEach(() => { vi.resetAllMocks(); streams.length = 0; resetStreamStoreForTe
 afterEach(() => { cleanup(); vi.useRealTimers(); resetConnectionsForTests(); focusManager.setFocused(undefined) })
 
 function historyHook(loadOnMount = false) {
-  const session = sessionFixture({ session_id: 'history', message_count: 241, messages: [{ id: 241, role: 'user', content: 'latest' }], _messages_offset: 240, _messages_truncated: true })
+  const session = sessionFixture({ session_id: 'history', message_count: 241, messages: [{ message_id: '241', role: 'user', content: 'latest' }], _messages_offset: 240, _messages_truncated: true })
   const qc = testQueryClient({ staleTime: Infinity })
   qc.setQueryData(keys.sessions.detail('history'), { session })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
@@ -99,7 +99,7 @@ function historyHook(loadOnMount = false) {
 }
 
 it('a terminal snapshot retires loaded and in-flight pages before admitting contiguous history', async () => {
-  const page = (offset: number) => Array.from({ length: 120 }, (_, i) => ({ id: offset + i, role: 'user', content: `Message ${offset + i}` }))
+  const page = (offset: number) => Array.from({ length: 120 }, (_, i) => ({ message_id: String(offset + i), role: 'user', content: `Message ${offset + i}` }))
   const stale = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
   vi.mocked(api.fetchSession).mockResolvedValueOnce({ session: sessionFixture({ session_id: 'history', messages: page(120) }) }).mockReturnValueOnce(stale.promise)
   vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, replay_available: true, stream_id: 'history-run', blocking_stream_id: null })
@@ -122,7 +122,7 @@ it('a terminal snapshot retires loaded and in-flight pages before admitting cont
   expect(result.current.rows.map((row) => row.index)).toEqual(Array.from({ length: 240 }, (_, i) => i + 122))
 })
 
-const childRows = (from: number, count = 4) => Array.from({ length: count }, (_, i) => ({ id: from + i, role: i % 2 ? 'assistant' : 'user', content: `Row ${from + i}` }))
+const childRows = (from: number, count = 4) => Array.from({ length: count }, (_, i) => ({ message_id: String(from + i), role: i % 2 ? 'assistant' : 'user', content: `Row ${from + i}` }))
 const childDetail = (offset: number, messages = childRows(offset), extra: Partial<Session> = {}) => ({ session: sessionFixture({ session_id: 'child', read_only: true, refresh_after: 5, message_count: offset + messages.length, messages, _messages_offset: offset, _messages_truncated: true, ...extra }) })
 
 /** A reader of a running child's window at 100 who already paged in rows 96 to 99. */
@@ -166,7 +166,7 @@ it('keeps a reader\'s loaded rows while a running child\'s window advances, and 
 it.each<[string, (hook: Awaited<ReturnType<typeof childReader>>) => Promise<void> | void, number[]]>([
   ['a boundary that moved backward', () => reread(childDetail(100)), indexes(100, 4)],
   ['a jump past the previous window', () => reread(childDetail(110)), indexes(110, 4)],
-  ['a window whose rows no longer line up with the previous one', () => reread(childDetail(104, [{ id: 900, role: 'user', content: 'Row 104' }])), [104]],
+  ['a window whose rows no longer line up with the previous one', () => reread(childDetail(104, [{ message_id: '900', role: 'user', content: 'Row 104' }])), [104]],
   ['a session change', ({ rerender }) => { rerender({ sid: 'other' }); rerender({ sid: 'child' }) }, indexes(102, 4)],
   ['a stream context change', () => act(() => teardownAll()), indexes(102, 4)],
 ])('%s retires loaded rows, even after an advance kept them (TAL-1925)', async (_name, move, remaining) => {
@@ -231,7 +231,7 @@ it('keeps a cached entry page requested during layout when mount effects run', a
   const page = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
   vi.mocked(api.fetchSession).mockImplementation(() => page.promise)
   const { result } = historyHook(true)
-  await act(async () => { page.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ id: 121, role: 'user', content: 'cached entry history' }] }) }); await page.promise })
+  await act(async () => { page.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ message_id: '121', role: 'user', content: 'cached entry history' }] }) }); await page.promise })
   await waitFor(() => expect(result.current.rows[0]?.message.content).toBe('cached entry history'))
   expect(result.current.loadingOlder).toBe(false)
 })
@@ -244,7 +244,7 @@ it('admits only one older page before React renders the loading state', async ()
   let second!: Promise<unknown>
   act(() => { first = result.current.loadOlder(); second = result.current.loadOlder() })
   expect(api.fetchSession).toHaveBeenCalledTimes(1)
-  await act(async () => { page.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ id: 121, role: 'user', content: 'older' }] }) }); await Promise.all([first, second]) })
+  await act(async () => { page.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ message_id: '121', role: 'user', content: 'older' }] }) }); await Promise.all([first, second]) })
   expect(result.current.rows.map((r) => r.message.content)).toEqual(['older', 'latest'])
 })
 
@@ -257,7 +257,7 @@ it('contains page failures and blocks automatic requests until explicit retry', 
   expect(result.current).toMatchObject({ olderError: true, loadingOlder: false })
   await act(async () => { await result.current.loadOlder() })
   expect(api.fetchSession).toHaveBeenCalledTimes(1)
-  vi.mocked(api.fetchSession).mockResolvedValue({ session: sessionFixture({ session_id: 'history', messages: [{ id: 121, role: 'user', content: 'retried' }] }) })
+  vi.mocked(api.fetchSession).mockResolvedValue({ session: sessionFixture({ session_id: 'history', messages: [{ message_id: '121', role: 'user', content: 'retried' }] }) })
   await act(async () => { await result.current.loadOlder(true) })
   expect(result.current).toMatchObject({ olderError: false, loadingOlder: false })
   expect(result.current.rows[0]?.message.content).toBe('retried')
@@ -271,7 +271,7 @@ it('discards a page that finishes after the reader changes sessions', async () =
   let pending!: Promise<unknown>
   act(() => { pending = result.current.loadOlder() })
   rerender({ sid: 'other' })
-  await act(async () => { page.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ id: 121, role: 'user', content: 'wrong session' }] }) }); await pending })
+  await act(async () => { page.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ message_id: '121', role: 'user', content: 'wrong session' }] }) }); await pending })
   await waitFor(() => expect(result.current.query.isSuccess).toBe(true))
   expect(result.current.rows).toEqual([])
 })
@@ -312,7 +312,7 @@ it('paints retained output before delayed detail/status and reconnects once on A
 
 
 it('a reload of a run without a transcript cursor shows its persisted rows once, then only frames from the live tail (TAL-2644)', async () => {
-  const session = sessionFixture({ session_id: 'a', active_stream_id: 'run-a', transcript_seq: null, messages: [{ id: 1, role: 'user', content: 'Question' }, { id: 2, role: 'assistant', content: 'Persisted partial.' }] })
+  const session = sessionFixture({ session_id: 'a', active_stream_id: 'run-a', transcript_seq: null, messages: [{ message_id: '1', role: 'user', content: 'Question' }, { message_id: '2', role: 'assistant', content: 'Persisted partial.' }] })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, replay_available: false, stream_id: 'run-a', blocking_stream_id: null })
   const qc = testQueryClient()
@@ -328,7 +328,7 @@ it('a reload of a run without a transcript cursor shows its persisted rows once,
 })
 
 it('an accepted history cut fences an older page that was already loading', async () => {
-  const prior = sessionFixture({ session_id: 'cut', messages: [{ role: 'user', id: 5, content: 'Current' }], _messages_offset: 4, _messages_truncated: true })
+  const prior = sessionFixture({ session_id: 'cut', messages: [{ role: 'user', message_id: '5', content: 'Current' }], _messages_offset: 4, _messages_truncated: true })
   const page = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
   vi.mocked(api.fetchSession).mockReturnValue(page.promise)
   const qc = testQueryClient()
@@ -339,7 +339,7 @@ it('an accepted history cut fences an older page that was already loading', asyn
   act(() => { loading = result.current.loadOlder() })
   await act(async () => { await result.current.refresh(sessionFixture({ session_id: 'cut', messages: [] })) })
   expect(result.current.rows).toEqual([])
-  await act(async () => { page.resolve({ session: sessionFixture({ session_id: 'cut', messages: [{ role: 'user', id: 1, content: 'Removed' }] }) }); await loading })
+  await act(async () => { page.resolve({ session: sessionFixture({ session_id: 'cut', messages: [{ role: 'user', message_id: '1', content: 'Removed' }] }) }); await loading })
   expect(result.current.rows).toEqual([])
 })
 
@@ -352,21 +352,21 @@ for (const outcome of ['resolve', 'reject'] as const) {
     const captureOld = vi.fn()
     let oldLoad!: Promise<void>
     act(() => { oldLoad = result.current.loadOlder(false, captureOld) })
-    await act(async () => { await result.current.refresh(sessionFixture({ session_id: 'history', messages: [{ id: 241, role: 'user', content: 'replacement latest' }], _messages_offset: 240, _messages_truncated: true })) })
+    await act(async () => { await result.current.refresh(sessionFixture({ session_id: 'history', messages: [{ message_id: '241', role: 'user', content: 'replacement latest' }], _messages_offset: 240, _messages_truncated: true })) })
     expect(result.current).toMatchObject({ loadingOlder: false, olderError: false })
     let newLoad!: Promise<void>
     act(() => { newLoad = result.current.loadOlder() })
     expect(api.fetchSession).toHaveBeenCalledTimes(2)
     expect(result.current.loadingOlder).toBe(true)
     await act(async () => {
-      if (outcome === 'resolve') oldPage.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ id: 121, role: 'user', content: 'obsolete' }] }) })
+      if (outcome === 'resolve') oldPage.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ message_id: '121', role: 'user', content: 'obsolete' }] }) })
       else oldPage.reject(new Error('obsolete page failed'))
       await oldLoad
     })
     expect(captureOld).not.toHaveBeenCalled()
     expect(result.current).toMatchObject({ loadingOlder: true, olderError: false })
     expect(result.current.rows.map((row) => row.message.content)).toEqual(['replacement latest'])
-    await act(async () => { newPage.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ id: 121, role: 'user', content: 'replacement older' }] }) }); await newLoad })
+    await act(async () => { newPage.resolve({ session: sessionFixture({ session_id: 'history', messages: [{ message_id: '121', role: 'user', content: 'replacement older' }] }) }); await newLoad })
     expect(result.current).toMatchObject({ loadingOlder: false, olderError: false })
     expect(result.current.rows.map((row) => row.message.content)).toEqual(['replacement older', 'replacement latest'])
   })
@@ -449,7 +449,7 @@ it('reconciles owner metadata invalidation before the first detail read finishes
   const feeds = await import('../../api/sse')
   const stale = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
   const session = sessionFixture({ session_id: 'initial-owner', notices: [], messages: [{
-    id: 42, role: 'assistant', content: 'Owner answer',
+    message_id: '42', role: 'assistant', content: 'Owner answer',
     reaction_view: { row_id: 42, state: { selected: '👍', items: [{ emoji: '👍', count: 1, mine: true }] }, actions: [] },
   }] })
   const current = sessionFixture({ ...session, notices: [{ key: 'plugin', level: 'info', text: 'Plugin finished', expires_at: null }], messages: [{
@@ -486,10 +486,10 @@ it('fetches once for a background completion and its legacy twin, then refreshes
 
 it('refreshes reactions on already loaded owner history when another viewer changes them', async () => {
   const owner = { state: 'attached' as const, reason: null, can_submit: true, can_interrupt: false, can_attach: false, restarting: false, revision: 2, execution_generation: 1, admissions: [], queued_input_count: 0 }
-  const tail = sessionFixture({ session_id: 'older-reactions', owner_attachment: owner, messages: [{ id: 241, role: 'user', content: 'latest' }], message_count: 241, _messages_offset: 240, _messages_truncated: true })
+  const tail = sessionFixture({ session_id: 'older-reactions', owner_attachment: owner, messages: [{ message_id: '241', role: 'user', content: 'latest' }], message_count: 241, _messages_offset: 240, _messages_truncated: true })
   let selected: '👍' | '🎉' = '👍'
   vi.mocked(api.fetchSession).mockImplementation((_sid, options) => Promise.resolve({ session: options?.msg_before
-    ? sessionFixture({ ...tail, _messages_offset: 239, messages: [{ id: 240, role: 'assistant', content: 'older answer', reaction_view: { row_id: 42, state: { selected, items: [{ emoji: selected, count: 1, mine: true }] }, actions: [] } }] }) : tail }))
+    ? sessionFixture({ ...tail, _messages_offset: 239, messages: [{ message_id: '240', role: 'assistant', content: 'older answer', reaction_view: { row_id: 42, state: { selected, items: [{ emoji: selected, count: 1, mine: true }] }, actions: [] } }] }) : tail }))
   const qc = testQueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   const { result } = renderHook(() => useTranscript('older-reactions'), { wrapper })
@@ -503,13 +503,13 @@ it('refreshes reactions on already loaded owner history when another viewer chan
 
 it('keeps all loaded owner history when reaction readback crosses the server window cap', async () => {
   const owner = { state: 'attached' as const, reason: null, can_submit: true, can_interrupt: false, can_attach: false, restarting: false, revision: 2, execution_generation: 1, admissions: [], queued_input_count: 0 }
-  const tail = sessionFixture({ session_id: 'bounded-reactions', owner_attachment: owner, messages: [{ id: 840, role: 'user', content: 'latest' }], message_count: 841, _messages_offset: 840, _messages_truncated: true })
+  const tail = sessionFixture({ session_id: 'bounded-reactions', owner_attachment: owner, messages: [{ message_id: '840', role: 'user', content: 'latest' }], message_count: 841, _messages_offset: 840, _messages_truncated: true })
   let selected: '👍' | '🎉' = '👍'
   vi.mocked(api.fetchSession).mockImplementation((_sid, options) => {
     if (!options?.msg_before) return Promise.resolve({ session: tail })
     const end = options.msg_before
     const offset = Math.max(0, end - Math.min(options.msg_limit ?? 120, 500))
-    const messages = Array.from({ length: end - offset }, (_, i) => ({ id: offset + i, role: 'user', content: `Older ${offset + i}`, reaction_view: { row_id: offset + i + 1, state: { selected, items: [{ emoji: selected, count: 1, mine: true }] }, actions: [] } }))
+    const messages = Array.from({ length: end - offset }, (_, i) => ({ message_id: String(offset + i), role: 'user', content: `Older ${offset + i}`, reaction_view: { row_id: offset + i + 1, state: { selected, items: [{ emoji: selected, count: 1, mine: true }] }, actions: [] } }))
     return Promise.resolve({ session: sessionFixture({ ...tail, messages, _messages_offset: offset }) })
   })
   const qc = testQueryClient()
@@ -523,14 +523,14 @@ it('keeps all loaded owner history when reaction readback crosses the server win
   await waitFor(() => expect(result.current.rows[0]?.message.reaction_view?.state.selected).toBe('🎉'))
   expect(result.current.rows).toHaveLength(721)
   expect(result.current.rows[0]?.index).toBe(120)
-  expect(result.current.rows[0]?.message.id).toBe(120)
+  expect(result.current.rows[0]?.message.message_id).toBe('120')
 })
 
 it('refreshes already-loaded direct history when reasoning is shown again (TAL-996)', async () => {
   let show = false
-  const tail = () => sessionFixture({ session_id: 'reasoning-history', show_reasoning: show, messages: [{ id: 241, role: 'user', content: 'latest' }], message_count: 241, _messages_offset: 240, _messages_truncated: true })
+  const tail = () => sessionFixture({ session_id: 'reasoning-history', show_reasoning: show, messages: [{ message_id: '241', role: 'user', content: 'latest' }], message_count: 241, _messages_offset: 240, _messages_truncated: true })
   vi.mocked(api.fetchSession).mockImplementation((_sid, opts) => Promise.resolve({ session: opts?.msg_before !== undefined
-    ? sessionFixture({ ...tail(), _messages_offset: 239, messages: [{ id: 240, role: 'assistant', content: 'older answer', reasoning: show ? 'Restored older reasoning' : '' }] }) : tail() }))
+    ? sessionFixture({ ...tail(), _messages_offset: 239, messages: [{ message_id: '240', role: 'assistant', content: 'older answer', reasoning: show ? 'Restored older reasoning' : '' }] }) : tail() }))
   const qc = testQueryClient({ staleTime: Infinity })
   qc.setQueryData(keys.sessions.detail('reasoning-history'), { session: tail() })
   configureStream({ queryClient: qc })
@@ -547,6 +547,6 @@ it('refreshes already-loaded direct history when reasoning is shown again (TAL-9
 
 it('keeps an assistant row whose only content is its server scene', () => {
   const scene = { version: 'activity_scene_v1' as const, activity_rows: [], final_answer: '', terminal_state: 'no_response', expanded_by_default: false }
-  const rows = projectMessages([{ role: 'user', content: 'Go' }, { role: 'assistant', content: '', _anchor_activity_scene: scene }])
+  const rows = projectMessages([{ role: 'user', message_id: 'm1', content: 'Go' }, { role: 'assistant', message_id: 'm2', content: '', _anchor_activity_scene: scene }])
   expect(rows.map((row) => row.message.role)).toEqual(['user', 'assistant'])
 })

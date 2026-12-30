@@ -6,7 +6,7 @@ const test = base.extend<{ approval: { send: (event: string, data: unknown) => v
     const sid = 'approval-dismiss'
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
       session_id: sid, title: 'Clean the build', active_stream_id: 'approval-run', is_streaming: true, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
-      transcript_seq: null, messages: [{ role: 'user', id: 1, content: 'Clean the build', _turn_id: 'approval-run' }],
+      transcript_seq: null, messages: [{ role: 'user', message_id: '1', content: 'Clean the build', _turn_id: 'approval-run' }],
     } } }))
     const sessionList = await page.request.get('/api/sessions')
     expect(sessionList.ok()).toBe(true)

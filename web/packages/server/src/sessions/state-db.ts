@@ -14,6 +14,7 @@ import { startupTimingScope } from '../startup-timing.js'
 import { settledFileStatKey } from '../fs/stat.js'
 import type { AgentStorage, CustomSidebarSourceId, ExecutionMode } from '@maudecode/talaria-web-contracts'
 import { str } from '../util.js'
+import { agentMessageId, ensureMessageIds } from './transcript-row.js'
 import { stateDbMessageFingerprint, stateDbMessageKey } from './state-db-identity.js'
 import { userPromptText } from './prompt-text.js'
 import { builtinSourceIdFromRaw, INTERACTIVE_SOURCES, MESSAGING_SOURCES, normalizeCustomSourceRaw } from './source-kind.js'
@@ -1888,8 +1889,8 @@ function stateDbRecoveryTranscript(dbPath: string, sid: string): Dict[] | null {
     const cols = tableColumns(db, 'messages')
     if (!['session_id', 'role', 'content'].every((c) => cols.has(c))) return []
     const order = cols.has('timestamp') && cols.has('id') ? 'timestamp, id' : 'rowid'
-    const rows = db.prepare(`SELECT role, content, ${cols.has('timestamp') ? 'timestamp' : 'NULL AS timestamp'} FROM messages WHERE session_id = ? ORDER BY ${order}`).all(sid) as Dict[]
-    return rows.map((m) => ({ role: m.role, content: m.content || '', ...(m.timestamp !== null ? { timestamp: m.timestamp } : {}) }))
+    const rows = db.prepare(`SELECT role, content, ${cols.has('timestamp') ? 'timestamp' : 'NULL AS timestamp'}, rowid AS row_id, ${cols.has('message_uid') ? 'message_uid' : 'NULL AS message_uid'} FROM messages WHERE session_id = ? ORDER BY ${order}`).all(sid) as Dict[]
+    return rows.map((m) => ({ role: m.role, content: m.content || '', ...(m.timestamp !== null ? { timestamp: m.timestamp } : {}), message_id: agentMessageId(m) }))
   }, STATE_DB_RECOVERY_BUSY_TIMEOUT_MS)
 }
 
@@ -1958,7 +1959,7 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
     const available = tableColumns(db, 'messages')
     if (!['role', 'content', 'timestamp'].every((c) => available.has(c))) return { ...none, ok: available.size > 0 }
     const hasId = available.has('id')
-    const selected = [...(hasId ? ['id'] : []), ...(available.has('message_uid') ? ['message_uid'] : []), 'role', 'content', 'timestamp', ...OPTIONAL_MESSAGE_COLUMNS.filter((c) => available.has(c))]
+    const selected = [hasId ? 'id' : 'rowid AS _rowid', ...(available.has('message_uid') ? ['message_uid'] : []), 'role', 'content', 'timestamp', ...OPTIONAL_MESSAGE_COLUMNS.filter((c) => available.has(c))]
     const { local, chain } = transcriptChain(db, id, opts)
     const activeClause = available.has('active') ? ' AND (active IS NULL OR active != 0)' : ''
     if (opts.afterId !== undefined && !hasId) return { ...none, ok: true }
@@ -2012,6 +2013,7 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
       const carrier = compactionCarrier(row)
       const messages = carrier ? [message, summaryMarker(row, carrier.summary)] : [message]
       if (hasId) for (const m of messages) m._state_db_generation = generation
+      else for (const m of messages) m.message_id = agentMessageId({ ...m, row_id: row._rowid })
       return messages
     }
     const summaryMarker = (row: Dict, summary: string): Dict => ({ role: 'assistant', content: summary, timestamp: row.timestamp,
@@ -2025,12 +2027,15 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
     }
     const model = rows.flatMap(project)
     const projected = display ? display.flatMap(projectDisplay) : model
+    // TAL-3595: an Agent row's `message_id` is its own identity, so every read and page of it agrees.
+    ensureMessageIds(projected)
+    if (display) ensureMessageIds(model)
     let anchor: Dict | undefined
     if (opts.afterId !== undefined) {
       anchor = projected.find((m) => m._state_db_row_id === opts.afterId)
       if (!anchor) {
         const row = db.prepare(`SELECT ${selected.join(', ')}, session_id FROM messages WHERE session_id IN (${chain.map(() => '?').join(', ')}) AND id = ?${activeClause} LIMIT 1`).get(...chain, opts.afterId) as Dict | undefined
-        if (row) anchor = { ...project(row).at(-1)!, _state_db_generation: generation }
+        if (row) ensureMessageIds([anchor = { ...project(row).at(-1)!, _state_db_generation: generation }])
       }
     }
     let requiresFullRead = false

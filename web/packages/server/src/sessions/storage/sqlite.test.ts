@@ -49,7 +49,7 @@ runJournalBackendConformance('SQLite', (env = keepRecent(0)) => {
 const cleanups: (() => Promise<void>)[] = []
 afterEach(async () => { vi.restoreAllMocks(); for (const cleanup of cleanups.splice(0)) await cleanup() })
 function open() { const test = fixture(); cleanups.push(test.cleanup); return test }
-const rows = (count: number, text = (n: number) => `message ${String(n)}`): Message[] => Array.from({ length: count }, (_, n) => ({ role: n % 2 ? 'assistant' : 'user', content: text(n) }))
+const rows = (count: number, text = (n: number) => `message ${String(n)}`): Message[] => Array.from({ length: count }, (_, n) => ({ message_id: `row-${String(n)}`, role: n % 2 ? 'assistant' : 'user', content: text(n) }))
 const doc = (sid: string) => ({ session_id: sid, title: 'Synthetic', updated_at: 100 })
 
 /** Row writes per table, counted by temporary triggers on the backend's own connection. */
@@ -102,7 +102,7 @@ it('finds matches across 200 sessions with one statement driven by the trigram i
   const statements = [vi.spyOn(StatementSync.prototype, 'all'), vi.spyOn(StatementSync.prototype, 'get'), vi.spyOn(StatementSync.prototype, 'run'), vi.spyOn(StatementSync.prototype, 'iterate')]
   const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare')
   const found = await storage.sessions.searchMessages(sids, sessionSearchTerms('needle'), 5)
-  expect(found).toEqual(new Map([['session-77', { idx: 4, text: 'The NEEDLE is here', key: '4-user' }]]))
+  expect(found).toEqual(new Map([['session-77', { idx: 4, text: 'The NEEDLE is here', key: 'row-4' }]]))
   expect(statements.reduce((total, spy) => total + spy.mock.calls.length, 0)).toBe(1)
   const sql = prepare.mock.calls.at(-1)?.[0] ?? ''
   vi.restoreAllMocks()
@@ -136,10 +136,10 @@ it('keeps the previous revision and an agreeing search index when a write throws
 
 it('finds no match in a hidden row indexed before its text was excluded', async () => {
   const { storage } = open()
-  await storage.sessions.write('session', { doc: doc('session'), messages: { kind: 'replace', rows: [{ role: 'assistant', content: 'older withheld words', display_kind: 'hidden' }, { role: 'assistant', content: 'older shown words' }] } }, null)
+  await storage.sessions.write('session', { doc: doc('session'), messages: { kind: 'replace', rows: [{ role: 'assistant', content: 'older withheld words', display_kind: 'hidden' }, { message_id: 'shown', role: 'assistant', content: 'older shown words' }] } }, null)
   storage.db.db.exec("UPDATE messages SET search_text = 'older withheld words' WHERE idx = 0")
   expect(await storage.sessions.searchMessages(['session'], sessionSearchTerms('withheld'), 0)).toEqual(new Map())
-  expect(await storage.sessions.searchMessages(['session'], sessionSearchTerms('older'), 0)).toEqual(new Map([['session', { idx: 1, text: 'older shown words', key: '1-assistant' }]]))
+  expect(await storage.sessions.searchMessages(['session'], sessionSearchTerms('older'), 0)).toEqual(new Map([['session', { idx: 1, text: 'older shown words', key: 'shown' }]]))
   expect(await storage.sessions.diagnose()).toEqual([])
 })
 

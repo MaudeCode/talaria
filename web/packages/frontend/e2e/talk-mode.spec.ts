@@ -96,8 +96,8 @@ async function fakeDevices(page: Page) {
  * accepted send's turn id differs from its stream id (TAL-3166), so a speech request shows which one it named.
  */
 async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs = 400, speechSeconds = 0.6, holdSpeech = false, speechFormat = undefined as 'pcm' | undefined, answerPcm = false } = {}) {
-  const messages: { role: string; id: number; content: string; _turn_id?: string }[] = [
-    { role: 'user', id: 1, content: 'Plan the weekend' }, { role: 'assistant', id: 2, content: 'Saturday is free.' },
+  const messages: { role: string; message_id: string; content: string; _turn_id?: string }[] = [
+    { role: 'user', message_id: '1', content: 'Plan the weekend' }, { role: 'assistant', message_id: '2', content: 'Saturday is free.' },
   ]
   const starts: Record<string, unknown>[] = []
   const speech: string[] = []
@@ -150,7 +150,7 @@ async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs
     turnId = `talk-turn-${String(starts.length)}`
     frame = 1
     active = true
-    messages.push({ role: 'user', id: messages.length + 1, content: typeof body.message === 'string' ? body.message : '', _turn_id: stream })
+    messages.push({ role: 'user', message_id: String(messages.length + 1), content: typeof body.message === 'string' ? body.message : '', _turn_id: stream })
     return route.fulfill({ json: { status: 'streaming', stream_id: stream, turn_id: turnId } })
   })
   await page.route((url) => /^\/api\/sessions\/[^/]+\/speech$/.test(url.pathname), (route) => {
@@ -184,7 +184,7 @@ async function talkChat(page: Page, liveStream: StartLiveStream, { endOfSpeechMs
     },
     finish(text: string) {
       active = false
-      messages.push({ role: 'assistant', id: messages.length + 1, content: text, _turn_id: stream })
+      messages.push({ role: 'assistant', message_id: String(messages.length + 1), content: text, _turn_id: stream })
       frame += 1
       live.send(sseFrame('done', { session: { session_id: SESSION, title: TITLE, workspace_name: 'home', messages } }, `${stream}:${String(frame)}`), isRun)
     },

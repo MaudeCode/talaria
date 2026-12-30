@@ -103,7 +103,7 @@ test('Play a sample and the Assistant voice engine speak through /api/tts', asyn
   const api = await standIn(page)
   const answer = 'The backup finished.'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'assistant-voice-chat', title: 'Assistant voice', messages: [
-    { role: 'user', id: 1, content: 'Is the backup done?', _turn_id: 't1' }, { role: 'assistant', id: 2, content: answer, _turn_id: 't1' },
+    { role: 'user', message_id: '1', content: 'Is the backup done?', _turn_id: 't1' }, { role: 'assistant', message_id: '2', content: answer, _turn_id: 't1' },
   ] } } }))
   expect((await page.request.post('/api/settings', { data: { tts_enabled: true } })).ok()).toBe(true)
   try {

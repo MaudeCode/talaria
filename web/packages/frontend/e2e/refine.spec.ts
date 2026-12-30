@@ -16,7 +16,7 @@ test('/refine in an open chat runs on the server and shows the review notice abo
   const sid = 'refine-chat'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Deploy', active_stream_id: null, is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
-    transcript_seq: null, messages: [{ role: 'user', id: 1, content: 'Deploy with the blue script' }, { role: 'assistant', id: 2, content: 'Deployed.' }],
+    transcript_seq: null, messages: [{ role: 'user', message_id: '1', content: 'Deploy with the blue script' }, { role: 'assistant', message_id: '2', content: 'Deployed.' }],
   } } }))
   const executed: unknown[] = []
   await page.route('**/api/commands/exec', (route) => { executed.push(route.request().postDataJSON()); return route.fulfill({ json: { output: started } }) })

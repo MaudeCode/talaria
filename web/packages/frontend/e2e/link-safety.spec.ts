@@ -5,8 +5,8 @@ import { answeredTurns } from '../src/test/fixtures'
 test.use({ serviceWorkers: 'block' })
 
 const messages = [
-  { role: 'user', id: 1, content: 'Where are the docs?' },
-  { role: 'assistant', id: 2, content: `See [the guide](https://docs.example.com/guide/getting-started?ref=chat) for setup, or [the long one](https://docs.example.com/${'a'.repeat(6000)}).` },
+  { role: 'user', message_id: '1', content: 'Where are the docs?' },
+  { role: 'assistant', message_id: '2', content: `See [the guide](https://docs.example.com/guide/getting-started?ref=chat) for setup, or [the long one](https://docs.example.com/${'a'.repeat(6000)}).` },
 ]
 
 async function openSession(page: Page) {

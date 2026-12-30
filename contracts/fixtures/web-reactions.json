@@ -1,6 +1,7 @@
 {
   "message": {
     "role": "assistant",
+    "message_id": "agent:row-42",
     "row_id": 42,
     "content": "The tests passed. The change is ready for review.",
     "reaction_view": {

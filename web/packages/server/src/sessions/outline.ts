@@ -55,7 +55,7 @@ export function outlineEntries(rows: readonly { message: unknown; index: number 
     if (!m._steer && (m._display !== 'row' || m._marker_kind || m._delivery || m._notice_kind || m._background_update)) return []
     return [{
       // The transcript's row key, so a jump finds the row this entry names.
-      message_id: transcriptRowKey(m, index),
+      message_id: transcriptRowKey(m),
       index,
       excerpt: outlineExcerpt(m),
       created_at: typeof m.timestamp === 'number' && Number.isFinite(m.timestamp) ? m.timestamp : null,

@@ -9,7 +9,7 @@ async function sideQuestionChat(page: Page, liveStream: StartLiveStream, sid: st
   const run = `${sid}-run`
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Back up the cluster', active_stream_id: run, is_streaming: true, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
-    transcript_seq: null, messages: [{ role: 'user', id: 1, content: 'Back up the cluster', _turn_id: run }],
+    transcript_seq: null, messages: [{ role: 'user', message_id: '1', content: 'Back up the cluster', _turn_id: run }],
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: run, replay_available: false } }))
   await liveStream(page, { open: (request) => request.searchParams.get('stream_id') !== 'side'

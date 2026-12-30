@@ -19,11 +19,11 @@ const persisted = {
   is_messaging_session: false,
   sort_ts: 0,
   messages: [
-    { role: 'user', content: 'list the theme dir', timestamp: 1787791500, id: 7 },
-    { role: 'assistant', content: 'Sure.', reasoning: 'Run ls.', finish_reason: 'tool_calls', id: 8,
+    { role: 'user', content: 'list the theme dir', timestamp: 1787791500, message_id: '7' },
+    { role: 'assistant', content: 'Sure.', reasoning: 'Run ls.', finish_reason: 'tool_calls', message_id: '8',
       tool_calls: [{ id: 'call_a', call_id: 'call_a', response_item_id: 'fc_a', type: 'function', function: { name: 'terminal', arguments: '{"command":"ls src/theme"}' } }] },
-    { role: 'tool', name: 'terminal', tool_name: 'terminal', content: '{"output": "boot.ts\\ncomponents"}', tool_call_id: 'call_a', timestamp: 1787791524.7, _db_persisted: true, id: 9, _display: 'in_scene' as const },
-    { role: 'assistant', content: 'Done.', id: 10, _turnDuration: 3.2 },
+    { role: 'tool', name: 'terminal', tool_name: 'terminal', content: '{"output": "boot.ts\\ncomponents"}', tool_call_id: 'call_a', timestamp: 1787791524.7, _db_persisted: true, message_id: '9', _display: 'in_scene' as const },
+    { role: 'assistant', content: 'Done.', message_id: '10', _turnDuration: 3.2 },
   ],
 }
 
@@ -32,11 +32,11 @@ describe('assistant turn projection', () => {
   it('groups a multi-step turn once while preserving the final raw message index', async () => {
     const { groupAssistantTurns } = await import('./turnActivity')
     const messages = [...persisted.messages.slice(0, 3),
-      { role: 'assistant', id: 11, content: 'Checking another file.', tool_calls: [{ id: 'call_b', name: 'read_file', args: { path: 'b' } }] },
-      { role: 'tool', id: 12, tool_call_id: 'call_b', content: 'b contents', _display: 'in_scene' as const },
+      { role: 'assistant', message_id: '11', content: 'Checking another file.', tool_calls: [{ id: 'call_b', name: 'read_file', args: { path: 'b' } }] },
+      { role: 'tool', message_id: '12', tool_call_id: 'call_b', content: 'b contents', _display: 'in_scene' as const },
       persisted.messages[3]!,
-      { role: 'user', id: 13, content: 'Again' },
-      { role: 'assistant', id: 14, content: 'Done again.' },
+      { role: 'user', message_id: '13', content: 'Again' },
+      { role: 'assistant', message_id: '14', content: 'Done again.' },
     ]
     const rows = groupAssistantTurns(projectMessages(SessionSchema.parse({ ...persisted, messages }).messages!, 120))
     expect(rows.map((r) => r.message.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
@@ -47,42 +47,42 @@ describe('assistant turn projection', () => {
   it('groups consecutive assistant rows by the server turn id alone', async () => {
     const { groupAssistantTurns } = await import('./turnActivity')
     const grouped = groupAssistantTurns(projectMessages([
-      { role: 'assistant', id: 'a', content: 'First', _turn_id: 'one', tool_calls: [{ id: 'x' }] },
+      { role: 'assistant', message_id: 'a', content: 'First', _turn_id: 'one', tool_calls: [{ id: 'x' }] },
       // A completed reply no longer ends the turn; only the server's turn id does.
-      { role: 'assistant', id: 'b', content: 'Second', _turn_id: 'two', finish_reason: 'stop' },
-      { role: 'assistant', id: 'c', content: 'Third', _turn_id: 'two', finish_reason: 'stop' },
-      { role: 'assistant', id: 'd', content: 'Fourth', _turn_id: 'three', _error: true },
+      { role: 'assistant', message_id: 'b', content: 'Second', _turn_id: 'two', finish_reason: 'stop' },
+      { role: 'assistant', message_id: 'c', content: 'Third', _turn_id: 'two', finish_reason: 'stop' },
+      { role: 'assistant', message_id: 'd', content: 'Fourth', _turn_id: 'three', _error: true },
     ]))
     expect(grouped.map((row) => row.turnKey)).toEqual(['one', 'two', 'three'])
-    expect(grouped[1]!.assistantRows?.map((row) => row.message.id)).toEqual(['b', 'c'])
+    expect(grouped[1]!.assistantRows?.map((row) => row.message.message_id)).toEqual(['b', 'c'])
   })
 
   it('renders exactly the rows the server marks `row` (TAL-600)', () => {
     const rows = projectMessages([
-      { role: 'user', id: 1, content: 'Plan the release', _display: 'row' },
-      { role: 'user', id: 2, content: 'Use staging', _steer: { steer_id: 's1' }, _display: 'in_scene' },
-      { role: 'tool', id: 3, content: 'ok', tool_call_id: 'c1', _display: 'in_scene' },
+      { role: 'user', message_id: '1', content: 'Plan the release', _display: 'row' },
+      { role: 'user', message_id: '2', content: 'Use staging', _steer: { steer_id: 's1' }, _display: 'in_scene' },
+      { role: 'tool', message_id: '3', content: 'ok', tool_call_id: 'c1', _display: 'in_scene' },
       // The server decides, whatever the row holds: a reply with text it hid stays hidden, an empty one it shows renders.
-      { role: 'assistant', id: 4, content: 'Silent reply', _display: 'hidden' },
-      { role: 'assistant', id: 5, content: '', _display: 'row' },
+      { role: 'assistant', message_id: '4', content: 'Silent reply', _display: 'hidden' },
+      { role: 'assistant', message_id: '5', content: '', _display: 'row' },
     ])
-    expect(rows.map((row) => row.message.id)).toEqual([1, 5])
+    expect(rows.map((row) => row.message.message_id)).toEqual(['1', '5'])
   })
 
   it('shows a marker card only where the server stamped one (TAL-305)', async () => {
     const { groupAssistantTurns } = await import('./turnActivity')
     const rows = groupAssistantTurns(projectMessages(SessionSchema.parse({ ...persisted, messages: [
-      { role: 'user', id: 1, content: '[CONTEXT COMPACTION] summary', _turn_id: 'legacy:start', _marker_kind: 'context_compaction' },
-      { role: 'user', id: 2, content: '[Your active task list was preserved across context compression]', _turn_id: 'legacy:start', _marker_kind: 'preserved_task_list', _marker_body: '' },
+      { role: 'user', message_id: '1', content: '[CONTEXT COMPACTION] summary', _turn_id: 'legacy:start', _marker_kind: 'context_compaction' },
+      { role: 'user', message_id: '2', content: '[Your active task list was preserved across context compression]', _turn_id: 'legacy:start', _marker_kind: 'preserved_task_list', _marker_body: '' },
       // The client reads the stamp, never the text: an unstamped row stays the message it is.
-      { role: 'user', id: 3, content: '[CONTEXT COMPACTION] typed by hand', _turn_id: 'legacy:2' },
+      { role: 'user', message_id: '3', content: '[CONTEXT COMPACTION] typed by hand', _turn_id: 'legacy:2' },
     ] }).messages!))
-    expect(rows.map((row) => [row.message.id, row.message._marker_kind ?? null])).toEqual([[1, 'context_compaction'], [2, 'preserved_task_list'], [3, null]])
+    expect(rows.map((row) => [row.message.message_id, row.message._marker_kind ?? null])).toEqual([['1', 'context_compaction'], ['2', 'preserved_task_list'], ['3', null]])
   })
 
   it('uses recovered scene order and stable tool ids without duplicating its final answer', async () => {
     const { groupAssistantTurns, persistedActivity } = await import('./turnActivity')
-    const rows = groupAssistantTurns(projectMessages([{ role: 'assistant', id: 4, content: 'Answer', _anchor_stream_id: 'run', _anchor_activity_scene: {
+    const rows = groupAssistantTurns(projectMessages([{ role: 'assistant', message_id: '4', content: 'Answer', _anchor_stream_id: 'run', _anchor_activity_scene: {
       version: 'activity_scene_v1', activity_rows: [
         // Server-normalized: the replayed `a` row already folded into its first position (anchor.test.ts).
         { row_id: 'p', order_index: 0, role: 'prose', text: 'Progress' },
@@ -103,9 +103,9 @@ describe('persisted terminal outcomes', () => {
   it.each(['cancelled', 'interrupted', 'error'])('renders the server outcome %s with its partial work', async (state) => {
     const { groupAssistantTurns, persistedActivity } = await import('./turnActivity')
     const grouped = groupAssistantTurns(projectMessages([
-      { role: 'user', id: 1, content: 'Inspect', _turn_id: 't' },
-      { role: 'assistant', id: 2, content: 'Partial output', _partial: true, tool_calls: [{ id: 'a', name: 'read_file' }], _turn_id: 't' },
-      { role: 'assistant', id: 3, content: 'Terminal explanation', _error: true, _turn_id: 't', _anchor_activity_scene: {
+      { role: 'user', message_id: '1', content: 'Inspect', _turn_id: 't' },
+      { role: 'assistant', message_id: '2', content: 'Partial output', _partial: true, tool_calls: [{ id: 'a', name: 'read_file' }], _turn_id: 't' },
+      { role: 'assistant', message_id: '3', content: 'Terminal explanation', _error: true, _turn_id: 't', _anchor_activity_scene: {
         version: 'activity_scene_v1', final_answer: 'Terminal explanation', terminal_state: state, expanded_by_default: state === 'error', activity_rows: [
           { row_id: '2:prose', order_index: 0, role: 'prose', text: 'Partial output' },
           { row_id: 'tool:a', order_index: 1, role: 'tool', tool: { id: 'a', name: 'read_file', preview: null, done: true, is_error: false, duration: null, cost_usd: null } },
@@ -158,7 +158,7 @@ describe('canonical scene boundaries', () => {
 
   it('drops a row it cannot read and keeps the rest of the scene', async () => {
     const { persistedActivity } = await import('./turnActivity')
-    const activity = persistedActivity(projectMessages([{ role: 'assistant', id: 1, content: 'Done.', _anchor_activity_scene: {
+    const activity = persistedActivity(projectMessages([{ role: 'assistant', message_id: '1', content: 'Done.', _anchor_activity_scene: {
       version: 'activity_scene_v1', final_answer: 'Done.', terminal_state: 'completed', activity_rows: [
         { row_id: 'prose', order_index: 0, role: 'prose', text: 'Looking.' },
         'not a row',

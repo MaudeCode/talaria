@@ -46,7 +46,7 @@ describe('server-issued activity rows', () => {
 
 describe('UserMessageRow attachments', () => {
   it('renders a filename-only attachment as a plain chip and links one with a stored path (TAL-277)', () => {
-    const row = { index: 0, key: 'u0', message: { role: 'user', content: 'look', attachments: [{ name: 'example.png', filename: 'example.png' }, { name: 'upload.txt', path: '/uploads/upload.txt' }] } }
+    const row = { index: 0, key: 'u0', message: { role: 'user', message_id: 'm1', content: 'look', attachments: [{ name: 'example.png', filename: 'example.png' }, { name: 'upload.txt', path: '/uploads/upload.txt' }] } }
     render(<UserMessageRow row={row} renderMarkdown={false} sessionId="abc123def456" actions={{}} />)
     const legacy = screen.getByText('example.png')
     expect(legacy.tagName).toBe('SPAN')
@@ -62,7 +62,7 @@ describe('server-collapsed bodies (TAL-456)', () => {
   it('shows a long user message as its excerpt until the reader expands it, and copies the whole text', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    const row = { index: 0, key: 'u0', message: { role: 'user', content: full, _display_truncated: true, _display_excerpt: 'Opening line.' } }
+    const row = { index: 0, key: 'u0', message: { role: 'user', message_id: 'm2', content: full, _display_truncated: true, _display_excerpt: 'Opening line.' } }
     const view = render(<UserMessageRow row={row} renderMarkdown={false} sessionId={undefined} actions={{}} />)
     const body = () => view.container.querySelector('.msg-body')?.textContent
     expect(body()).toBe('Opening line.')
@@ -75,14 +75,14 @@ describe('server-collapsed bodies (TAL-456)', () => {
   })
 
   it('leaves a message the server did not collapse whole, with no toggle', () => {
-    const view = render(<UserMessageRow row={{ index: 0, key: 'u0', message: { role: 'user', content: 'short' } }} renderMarkdown={false} sessionId={undefined} actions={{}} />)
+    const view = render(<UserMessageRow row={{ index: 0, key: 'u0', message: { role: 'user', message_id: 'm3', content: 'short' } }} renderMarkdown={false} sessionId={undefined} actions={{}} />)
     expect(view.container.querySelector('.msg-body')?.textContent).toBe('short')
     expect(screen.queryByRole('button', { name: 'Show full message' })).toBeNull()
   })
 
   it('shows a long final answer as the scene excerpt until expanded', async () => {
     const scene = { version: 'activity_scene_v1' as const, activity_rows: [], final_answer: full, final_answer_excerpt: 'Opening line.', terminal_state: 'completed' }
-    const row = groupAssistantTurns(projectMessages([{ role: 'assistant', id: 1, content: full, _anchor_activity_scene: scene }]))[0]!
+    const row = groupAssistantTurns(projectMessages([{ role: 'assistant', message_id: '1', content: full, _anchor_activity_scene: scene }]))[0]!
     const view = render(<AssistantMessageRow row={row} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />)
     const answer = () => view.container.querySelector('[data-final-answer="1"]')?.textContent?.trim()
     await waitFor(() => { expect(answer()).toBe('Opening line.') })
@@ -93,7 +93,7 @@ describe('server-collapsed bodies (TAL-456)', () => {
 
 describe('assistant reply copy', () => {
   it('omits the footer Copy button when the server omits eligibility', () => {
-    const row = groupAssistantTurns(projectMessages([{ role: 'assistant', id: 1, content: 'Final answer' }]))[0]!
+    const row = groupAssistantTurns(projectMessages([{ role: 'assistant', message_id: '1', content: 'Final answer' }]))[0]!
     render(<AssistantMessageRow row={row} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />)
     expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
   })
@@ -101,7 +101,7 @@ describe('assistant reply copy', () => {
   it('copies a partial reply when there is no final answer', () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    const row = groupAssistantTurns(projectMessages([{ role: 'assistant', id: 1, content: 'Partial output', _partial: true, _copy_button: true }]))[0]!
+    const row = groupAssistantTurns(projectMessages([{ role: 'assistant', message_id: '1', content: 'Partial output', _partial: true, _copy_button: true }]))[0]!
     render(<AssistantMessageRow row={row} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />)
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     expect(writeText).toHaveBeenCalledWith('Partial output')
@@ -110,7 +110,7 @@ describe('assistant reply copy', () => {
 
 describe('reply token usage (TAL-1076)', () => {
   const usage = { input_tokens: 12_345, output_tokens: 678, cache_read_tokens: 9_000, cache_write_tokens: 120, estimated_cost: 0.0123, cache_hit_percent: 73 }
-  const reply = (extra: Partial<Message> = {}) => groupAssistantTurns(projectMessages([{ role: 'assistant', id: 1, content: 'Done.', _turnDuration: 4.25, _usedModel: 'test-model', ...extra }]))[0]!
+  const reply = (extra: Partial<Message> = {}) => groupAssistantTurns(projectMessages([{ role: 'assistant', message_id: '1', content: 'Done.', _turnDuration: 4.25, _usedModel: 'test-model', ...extra }]))[0]!
 
   it('shows nothing for an older reply without a record or with the setting off', () => {
     const { rerender } = render(<AssistantMessageRow row={reply()} name="Assistant" mode="compact_worklog" actions={{}} tts={false} tokenUsage isLast />)
@@ -123,14 +123,14 @@ describe('reply token usage (TAL-1076)', () => {
 
 describe('reply turn duration (TAL-2321)', () => {
   it('shows a turn under half a second as <1s instead of hiding it', () => {
-    render(<AssistantMessageRow row={groupAssistantTurns(projectMessages([{ role: 'assistant', id: 1, content: 'Done.', _turnDuration: 0.2, _usedModel: 'test-model' }]))[0]!} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />)
+    render(<AssistantMessageRow row={groupAssistantTurns(projectMessages([{ role: 'assistant', message_id: '1', content: 'Done.', _turnDuration: 0.2, _usedModel: 'test-model' }]))[0]!} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />)
     expect(screen.getByText('<1s · test-model')).toBeTruthy()
   })
 })
 
 describe('reply token speed (TAL-2150)', () => {
   const usage = { input_tokens: 12_345, output_tokens: 678, cache_read_tokens: 9_000, cache_write_tokens: 120, estimated_cost: 0.0123, cache_hit_percent: 73 }
-  const reply = (extra: Partial<Message> = {}) => groupAssistantTurns(projectMessages([{ role: 'assistant', id: 1, content: 'Done.', _turnDuration: 4.25, _usedModel: 'test-model', _turnUsage: usage, ...extra }]))[0]!
+  const reply = (extra: Partial<Message> = {}) => groupAssistantTurns(projectMessages([{ role: 'assistant', message_id: '1', content: 'Done.', _turnDuration: 4.25, _usedModel: 'test-model', _turnUsage: usage, ...extra }]))[0]!
 
   it.each([[false, false], [false, true], [true, false], [true, true]])('shows the speed with tps %s and token usage %s, each on its own', (tps, tokenUsage) => {
     render(<AssistantMessageRow row={reply({ _turnTps: 41.6 })} name="Assistant" mode="compact_worklog" actions={{}} tts={false} tokenUsage={tokenUsage} tps={tps} isLast />)
@@ -143,7 +143,7 @@ describe('reply token speed (TAL-2150)', () => {
 })
 
 describe('reply turn summary (TAL-2339)', () => {
-  const reply = (summary?: unknown) => groupAssistantTurns(projectMessages([{ role: 'assistant', id: 1, content: 'Done.', _turnDuration: 12, _usedModel: 'test-model',
+  const reply = (summary?: unknown) => groupAssistantTurns(projectMessages([{ role: 'assistant', message_id: '1', content: 'Done.', _turnDuration: 12, _usedModel: 'test-model',
     _anchor_activity_scene: { version: 'activity_scene_v1', activity_rows: [], final_answer: 'Done.', terminal_state: 'completed', ...(summary === undefined ? {} : { turn_summary: summary as TurnSummaryPart[] }) } }]))[0]!
   const footer = (container: HTMLElement) => container.querySelector<HTMLElement>('.msg-foot')!
 
@@ -210,7 +210,7 @@ describe('background updates (TAL-460)', () => {
   it('renders all server review states in exactly one leading icon slot without visible status words', () => {
     const states = ['waiting', 'reviewing', 'reviewed', 'failed', 'unknown'] as const
     const icons = ['lucide-clock', 'lucide-loader-circle', 'lucide-check', 'lucide-triangle-alert', 'lucide-circle-help']
-    const message: Message = { role: 'user', content: 'Result details', _background_update: { kind: 'delegation', attention: false, count: 5, summary: 'Results', review_state: 'reviewed', lines: states.map((state) => ({ kind: 'agent', status: 'completed', label: `Goal ${state}`, review_state: state })) } }
+    const message: Message = { role: 'user', message_id: 'm4', content: 'Result details', _background_update: { kind: 'delegation', attention: false, count: 5, summary: 'Results', review_state: 'reviewed', lines: states.map((state) => ({ kind: 'agent', status: 'completed', label: `Goal ${state}`, review_state: state })) } }
     const view = render(<BackgroundUpdateRow row={{ index: 0, key: 'review', message }} />)
     const lines = [...view.container.querySelectorAll('summary li')]
     expect(lines).toHaveLength(5)
@@ -256,10 +256,10 @@ describe('compaction markers (TAL-305)', () => {
 
   it('keeps an assistant marker out of the turn around it', () => {
     const rows = groupAssistantTurns(projectMessages([
-      { role: 'user', content: 'Go', _turn_id: 't' },
-      { role: 'assistant', id: 1, content: 'One', _turn_id: 't' },
-      { role: 'assistant', id: 2, content: '[context compaction] summary', _turn_id: 't', _marker_kind: 'context_compaction' },
-      { role: 'assistant', id: 3, content: 'Two', _turn_id: 't' },
+      { role: 'user', message_id: 'm5', content: 'Go', _turn_id: 't' },
+      { role: 'assistant', message_id: '1', content: 'One', _turn_id: 't' },
+      { role: 'assistant', message_id: '2', content: '[context compaction] summary', _turn_id: 't', _marker_kind: 'context_compaction' },
+      { role: 'assistant', message_id: '3', content: 'Two', _turn_id: 't' },
     ]))
     expect(rows.map((row) => [row.message._marker_kind ?? row.message.role, (row.assistantRows ?? []).length])).toEqual([['user', 0], ['assistant', 1], ['context_compaction', 0], ['assistant', 1]])
   })
@@ -298,7 +298,7 @@ describe('scheduled task runs (TAL-2638)', () => {
 
 describe('Agent notices (TAL-815)', () => {
   it('renders a session closing notice without reply controls or a warning icon (TAL-937)', () => {
-    const row = { index: 0, key: 'closing', message: { role: 'local_notice', content: 'bye', _notice_kind: 'session_finalize' as const } }
+    const row = { index: 0, key: 'closing', message: { role: 'local_notice', message_id: 'm6', content: 'bye', _notice_kind: 'session_finalize' as const } }
     const view = render(<NoticeRow row={row} />)
     expect(screen.getByRole('note')).toHaveTextContent('bye')
     expect(view.container.querySelector('[data-role="notice"]')).not.toBeNull()
@@ -320,9 +320,9 @@ describe('Agent notices (TAL-815)', () => {
 
   it('keeps a notice out of the turn around it', () => {
     const rows = groupAssistantTurns(projectMessages([
-      { role: 'user', content: 'Go', _turn_id: 't' },
-      { role: 'assistant', id: 1, content: 'One', _turn_id: 't' },
-      { role: 'assistant', id: 2, content: 'This turn did not complete.', _turn_id: 't', _notice_kind: 'failed_turn' },
+      { role: 'user', message_id: 'm7', content: 'Go', _turn_id: 't' },
+      { role: 'assistant', message_id: '1', content: 'One', _turn_id: 't' },
+      { role: 'assistant', message_id: '2', content: 'This turn did not complete.', _turn_id: 't', _notice_kind: 'failed_turn' },
     ]))
     expect(rows.map((row) => [row.message._notice_kind ?? row.message.role, (row.assistantRows ?? []).length])).toEqual([['user', 0], ['assistant', 1], ['failed_turn', 0]])
   })
@@ -434,8 +434,8 @@ describe('message context menu (TAL-1154)', () => {
   it('jumps from the menu to the question before the answer, and a pending message has no menu', async () => {
     const scrollIntoView = vi.fn()
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
-    const question = { index: 0, key: 'q', message: { role: 'user', content: 'Plan the release' } }
-    const answer = { index: 1, key: 'a', message: { role: 'assistant', content: 'Here is the plan.' } }
+    const question = { index: 0, key: 'q', message: { role: 'user', message_id: 'm8', content: 'Plan the release' } }
+    const answer = { index: 1, key: 'a', message: { role: 'assistant', message_id: 'm9', content: 'Here is the plan.' } }
     const view = render(<div>
       <UserMessageRow row={question} renderMarkdown={false} sessionId={undefined} actions={{}} />
       <AssistantMessageRow row={answer} name="Assistant" mode="compact_worklog" actions={{}} tts={false} isLast />

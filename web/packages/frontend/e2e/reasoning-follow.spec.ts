@@ -7,8 +7,8 @@ test('a live reasoning disclosure follows real layout and holds the reader indep
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Check the calculation', show_reasoning: true,
     messages: [
-      ...Array.from({ length: 12 }, (_, i) => ({ role: 'user', id: i + 10, content: `Earlier calculation ${i + 1}`, _turn_id: `earlier-${i}` })),
-      { role: 'user', id: 1, content: 'Check the calculation', _turn_id: 'reasoning-run' },
+      ...Array.from({ length: 12 }, (_, i) => ({ role: 'user', message_id: String(i + 10), content: `Earlier calculation ${i + 1}`, _turn_id: `earlier-${i}` })),
+      { role: 'user', message_id: '1', content: 'Check the calculation', _turn_id: 'reasoning-run' },
     ], active_stream_id: 'reasoning-run',
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'reasoning-run', replay_available: true } }))

@@ -8,7 +8,7 @@ test('the run status shows a rate-limit wait until the server clears it, with St
   const streamId = `${sid}-run`
   let seq = 0
   const frame = (event: string, data: unknown) => sseFrame(event, data, `${streamId}:${String(++seq)}`)
-  const messages = [{ role: 'user', id: 1, content: 'Summarize the release notes' }]
+  const messages = [{ role: 'user', message_id: '1', content: 'Summarize the release notes' }]
   const cancels: string[] = []
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Release notes', messages, active_stream_id: streamId, is_streaming: true } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: streamId, replay_available: false } }))

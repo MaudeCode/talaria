@@ -11,7 +11,7 @@ it('preserves baseline JSON bytes through save, shrink, compress, index and dele
   const server = await bootTestServer({ now: () => 1700000000 })
   try {
     const store = server.deps.sessionStore
-    const session = new Session({ session_id: 'golden', created_at: 1699999990, updated_at: 1699999990, workspace: '/synthetic', title: 'Golden É', messages: [{ role: 'user', content: 'hello' }, { role: 'assistant', content: 'world' }] }, { workspace: '/synthetic', model: 'synthetic-model' })
+    const session = new Session({ session_id: 'golden', created_at: 1699999990, updated_at: 1699999990, workspace: '/synthetic', title: 'Golden É', messages: [{ role: 'user', content: 'hello', message_id: 'one' }, { role: 'assistant', content: 'world', message_id: 'two' }] }, { workspace: '/synthetic', model: 'synthetic-model' })
     const dir = join(server.state, 'sessions')
     // Index readers wait for the batched index flush that `save` no longer awaits.
     const bytes = async () => { await store.readIndexEntries(); return Object.fromEntries(readdirSync(dir).filter((n) => n.endsWith('.json') || n.endsWith('.bak')).sort().map((n) => [n, readFileSync(join(dir, n), 'utf8')])) }

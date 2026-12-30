@@ -11,7 +11,7 @@ test('the Bot Chat\'s composer chip opens its teammate requests without overflow
   const sid = 'bot-chat-tip'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Bot Chat', is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, transcript_seq: null,
-    messages: [{ role: 'user', content: 'Get the Q3 summary ready' }, { role: 'assistant', content: 'I asked Scout for the numbers and Writer for the draft.' }],
+    messages: [{ role: 'user', message_id: 'm1', content: 'Get the Q3 summary ready' }, { role: 'assistant', message_id: 'm2', content: 'I asked Scout for the numbers and Writer for the draft.' }],
   } } }))
   await page.route('**/api/session/bot-deliveries?**', (route) => route.fulfill({ json: shared.available }))
   await page.goto(`/session/${sid}`)

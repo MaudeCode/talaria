@@ -11,7 +11,7 @@ test('a pending steer shows its actions; Edit returns it to the composer, Cancel
   const sid = 'pending-steers'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Back up the cluster', active_stream_id: 'steer-run', is_streaming: true, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true,
-    transcript_seq: null, messages: [{ role: 'user', id: 1, content: 'Back up the cluster', _turn_id: 'steer-run' }],
+    transcript_seq: null, messages: [{ role: 'user', message_id: '1', content: 'Back up the cluster', _turn_id: 'steer-run' }],
     pending_steers: [steer('s1', 'Check the backup logs too')],
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'steer-run', replay_available: false } }))
@@ -53,7 +53,7 @@ test('a pending steer shows its actions; Edit returns it to the composer, Cancel
 async function runningSession(page: Page, sid: string, liveStream: StartLiveStream) {
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Back up the cluster', active_stream_id: `${sid}-run`, is_streaming: true, read_only: false,
-    transcript_seq: null, messages: [{ role: 'user', id: 1, content: 'Back up the cluster', _turn_id: `${sid}-run` }], pending_steers: [],
+    transcript_seq: null, messages: [{ role: 'user', message_id: '1', content: 'Back up the cluster', _turn_id: `${sid}-run` }], pending_steers: [],
   } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: `${sid}-run`, replay_available: false } }))
   const live = await liveStream(page, { open: () => sseFrame('token', { text: 'Running the backup.' }, `${sid}-run:1`) })

@@ -3,12 +3,12 @@
     "stored": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Inspect the project"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "Reading the project.",
         "tool_calls": [
           {
@@ -22,27 +22,27 @@
       },
       {
         "role": "tool",
-        "id": 3,
+        "message_id": "3",
         "tool_call_id": "read-a",
         "content": "Synthetic project documentation"
       },
       {
         "role": "assistant",
-        "id": 4,
+        "message_id": "4",
         "content": "The project is ready."
       }
     ],
     "messages": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Inspect the project",
         "_turn_id": "legacy:0",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "Reading the project.",
         "tool_calls": [
           {
@@ -68,7 +68,7 @@
       },
       {
         "role": "tool",
-        "id": 3,
+        "message_id": "3",
         "tool_call_id": "read-a",
         "content": "Synthetic project documentation",
         "_turn_id": "legacy:0",
@@ -76,7 +76,7 @@
       },
       {
         "role": "assistant",
-        "id": 4,
+        "message_id": "4",
         "content": "The project is ready.",
         "_turn_id": "legacy:0",
         "_anchor_activity_scene": {
@@ -170,13 +170,13 @@
     "stored": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Inspect the files",
         "_turn_id": "worklog-run"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "First pass",
         "tool_calls": [
           {
@@ -193,7 +193,7 @@
       },
       {
         "role": "assistant",
-        "id": 3,
+        "message_id": "3",
         "content": "Second pass",
         "tool_calls": [
           {
@@ -217,14 +217,14 @@
       },
       {
         "role": "assistant",
-        "id": 4,
+        "message_id": "4",
         "content": "",
         "reasoning": "Verifying the second batch.",
         "_turn_id": "worklog-run"
       },
       {
         "role": "assistant",
-        "id": 5,
+        "message_id": "5",
         "content": "All files checked.",
         "_turn_id": "worklog-run"
       }
@@ -232,14 +232,14 @@
     "messages": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Inspect the files",
         "_turn_id": "worklog-run",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "First pass",
         "tool_calls": [
           {
@@ -267,7 +267,7 @@
       },
       {
         "role": "assistant",
-        "id": 3,
+        "message_id": "3",
         "content": "Second pass",
         "tool_calls": [
           {
@@ -312,7 +312,7 @@
       },
       {
         "role": "assistant",
-        "id": 4,
+        "message_id": "4",
         "content": "",
         "_turn_id": "worklog-run",
         "reasoning": "Verifying the second batch.",
@@ -320,7 +320,7 @@
       },
       {
         "role": "assistant",
-        "id": 5,
+        "message_id": "5",
         "content": "All files checked.",
         "_turn_id": "worklog-run",
         "_anchor_activity_scene": {
@@ -511,13 +511,13 @@
     "stored": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Inspect the files",
         "_turn_id": "worklog-run"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "First pass",
         "tool_calls": [
           {
@@ -534,7 +534,7 @@
       },
       {
         "role": "assistant",
-        "id": 3,
+        "message_id": "3",
         "content": "Second pass",
         "tool_calls": [
           {
@@ -558,14 +558,14 @@
       },
       {
         "role": "assistant",
-        "id": 4,
+        "message_id": "4",
         "content": "",
         "reasoning": "Verifying the second batch.",
         "_turn_id": "worklog-run"
       },
       {
         "role": "assistant",
-        "id": 5,
+        "message_id": "5",
         "content": "Tool budget exhausted; saved closing explanation.",
         "_terminal_state": "tool_limit_reached",
         "_turn_id": "worklog-run"
@@ -574,14 +574,14 @@
     "messages": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Inspect the files",
         "_turn_id": "worklog-run",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "First pass",
         "tool_calls": [
           {
@@ -609,7 +609,7 @@
       },
       {
         "role": "assistant",
-        "id": 3,
+        "message_id": "3",
         "content": "Second pass",
         "tool_calls": [
           {
@@ -654,7 +654,7 @@
       },
       {
         "role": "assistant",
-        "id": 4,
+        "message_id": "4",
         "content": "",
         "_turn_id": "worklog-run",
         "reasoning": "Verifying the second batch.",
@@ -662,7 +662,7 @@
       },
       {
         "role": "assistant",
-        "id": 5,
+        "message_id": "5",
         "content": "Tool budget exhausted; saved closing explanation.",
         "_terminal_state": "tool_limit_reached",
         "_turn_id": "worklog-run",
@@ -854,13 +854,13 @@
     "stored": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Read a.txt",
         "_turn_id": "thinking-run"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "Reading a.txt.",
         "reasoning": "Planning the read of a.txt.",
         "tool_calls": [
@@ -877,7 +877,7 @@
       },
       {
         "role": "assistant",
-        "id": 3,
+        "message_id": "3",
         "content": "a.txt holds A.",
         "reasoning": "Checking what came back.",
         "_turn_id": "thinking-run"
@@ -886,14 +886,14 @@
     "messages": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Read a.txt",
         "_turn_id": "thinking-run",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "Reading a.txt.",
         "tool_calls": [
           {
@@ -921,7 +921,7 @@
       },
       {
         "role": "assistant",
-        "id": 3,
+        "message_id": "3",
         "content": "a.txt holds A.",
         "_turn_id": "thinking-run",
         "_anchor_activity_scene": {
@@ -1040,13 +1040,13 @@
     "stored": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Call the API",
         "_turn_id": "secret-run"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "",
         "tool_calls": [
           {
@@ -1062,14 +1062,14 @@
       },
       {
         "role": "tool",
-        "id": 3,
+        "message_id": "3",
         "tool_call_id": "curl",
         "content": "ok",
         "_turn_id": "secret-run"
       },
       {
         "role": "assistant",
-        "id": 4,
+        "message_id": "4",
         "content": "Called it.",
         "_turn_id": "secret-run"
       }
@@ -1077,14 +1077,14 @@
     "messages": [
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Call the API",
         "_turn_id": "secret-run",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "",
         "tool_calls": [
           {
@@ -1110,7 +1110,7 @@
       },
       {
         "role": "tool",
-        "id": 3,
+        "message_id": "3",
         "tool_call_id": "curl",
         "content": "ok",
         "_turn_id": "secret-run",
@@ -1118,7 +1118,7 @@
       },
       {
         "role": "assistant",
-        "id": 4,
+        "message_id": "4",
         "content": "Called it.",
         "_turn_id": "secret-run",
         "_anchor_activity_scene": {
@@ -1205,107 +1205,107 @@
     "stored": [
       {
         "role": "user",
-        "id": 100,
+        "message_id": "100",
         "content": "Earlier question 1"
       },
       {
         "role": "assistant",
-        "id": 101,
+        "message_id": "101",
         "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. "
       },
       {
         "role": "user",
-        "id": 102,
+        "message_id": "102",
         "content": "Earlier question 2"
       },
       {
         "role": "assistant",
-        "id": 103,
+        "message_id": "103",
         "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. "
       },
       {
         "role": "user",
-        "id": 104,
+        "message_id": "104",
         "content": "Earlier question 3"
       },
       {
         "role": "assistant",
-        "id": 105,
+        "message_id": "105",
         "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. "
       },
       {
         "role": "user",
-        "id": 106,
+        "message_id": "106",
         "content": "Earlier question 4"
       },
       {
         "role": "assistant",
-        "id": 107,
+        "message_id": "107",
         "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. "
       },
       {
         "role": "user",
-        "id": 108,
+        "message_id": "108",
         "content": "Earlier question 5"
       },
       {
         "role": "assistant",
-        "id": 109,
+        "message_id": "109",
         "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. "
       },
       {
         "role": "user",
-        "id": 110,
+        "message_id": "110",
         "content": "Earlier question 6"
       },
       {
         "role": "assistant",
-        "id": 111,
+        "message_id": "111",
         "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. "
       },
       {
         "role": "user",
-        "id": 112,
+        "message_id": "112",
         "content": "Earlier question 7"
       },
       {
         "role": "assistant",
-        "id": 113,
+        "message_id": "113",
         "content": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. "
       },
       {
         "role": "user",
-        "id": 114,
+        "message_id": "114",
         "content": "Earlier question 8"
       },
       {
         "role": "assistant",
-        "id": 115,
+        "message_id": "115",
         "content": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. "
       },
       {
         "role": "user",
-        "id": 116,
+        "message_id": "116",
         "content": "Earlier question 9"
       },
       {
         "role": "assistant",
-        "id": 117,
+        "message_id": "117",
         "content": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. "
       },
       {
         "role": "user",
-        "id": 118,
+        "message_id": "118",
         "content": "Earlier question 10"
       },
       {
         "role": "assistant",
-        "id": 119,
+        "message_id": "119",
         "content": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. "
       },
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Check the config files",
         "_turn_id": "steady-run"
       }
@@ -1313,14 +1313,14 @@
     "messages": [
       {
         "role": "user",
-        "id": 100,
+        "message_id": "100",
         "content": "Earlier question 1",
         "_turn_id": "legacy:0",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 101,
+        "message_id": "101",
         "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. ",
         "_turn_id": "legacy:0",
         "_anchor_activity_scene": {
@@ -1350,14 +1350,14 @@
       },
       {
         "role": "user",
-        "id": 102,
+        "message_id": "102",
         "content": "Earlier question 2",
         "_turn_id": "legacy:2",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 103,
+        "message_id": "103",
         "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. ",
         "_turn_id": "legacy:2",
         "_anchor_activity_scene": {
@@ -1387,14 +1387,14 @@
       },
       {
         "role": "user",
-        "id": 104,
+        "message_id": "104",
         "content": "Earlier question 3",
         "_turn_id": "legacy:4",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 105,
+        "message_id": "105",
         "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. ",
         "_turn_id": "legacy:4",
         "_anchor_activity_scene": {
@@ -1424,14 +1424,14 @@
       },
       {
         "role": "user",
-        "id": 106,
+        "message_id": "106",
         "content": "Earlier question 4",
         "_turn_id": "legacy:6",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 107,
+        "message_id": "107",
         "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. ",
         "_turn_id": "legacy:6",
         "_anchor_activity_scene": {
@@ -1461,14 +1461,14 @@
       },
       {
         "role": "user",
-        "id": 108,
+        "message_id": "108",
         "content": "Earlier question 5",
         "_turn_id": "legacy:8",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 109,
+        "message_id": "109",
         "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. ",
         "_turn_id": "legacy:8",
         "_anchor_activity_scene": {
@@ -1498,14 +1498,14 @@
       },
       {
         "role": "user",
-        "id": 110,
+        "message_id": "110",
         "content": "Earlier question 6",
         "_turn_id": "legacy:10",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 111,
+        "message_id": "111",
         "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. ",
         "_turn_id": "legacy:10",
         "_anchor_activity_scene": {
@@ -1535,14 +1535,14 @@
       },
       {
         "role": "user",
-        "id": 112,
+        "message_id": "112",
         "content": "Earlier question 7",
         "_turn_id": "legacy:12",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 113,
+        "message_id": "113",
         "content": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. ",
         "_turn_id": "legacy:12",
         "_anchor_activity_scene": {
@@ -1572,14 +1572,14 @@
       },
       {
         "role": "user",
-        "id": 114,
+        "message_id": "114",
         "content": "Earlier question 8",
         "_turn_id": "legacy:14",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 115,
+        "message_id": "115",
         "content": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. ",
         "_turn_id": "legacy:14",
         "_anchor_activity_scene": {
@@ -1609,14 +1609,14 @@
       },
       {
         "role": "user",
-        "id": 116,
+        "message_id": "116",
         "content": "Earlier question 9",
         "_turn_id": "legacy:16",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 117,
+        "message_id": "117",
         "content": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. ",
         "_turn_id": "legacy:16",
         "_anchor_activity_scene": {
@@ -1646,14 +1646,14 @@
       },
       {
         "role": "user",
-        "id": 118,
+        "message_id": "118",
         "content": "Earlier question 10",
         "_turn_id": "legacy:18",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 119,
+        "message_id": "119",
         "content": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. ",
         "_turn_id": "legacy:18",
         "_anchor_activity_scene": {
@@ -1683,7 +1683,7 @@
       },
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Check the config files",
         "_turn_id": "steady-run",
         "_display": "row"
@@ -1694,113 +1694,113 @@
     "stored": [
       {
         "role": "user",
-        "id": 100,
+        "message_id": "100",
         "content": "Earlier question 1"
       },
       {
         "role": "assistant",
-        "id": 101,
+        "message_id": "101",
         "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. "
       },
       {
         "role": "user",
-        "id": 102,
+        "message_id": "102",
         "content": "Earlier question 2"
       },
       {
         "role": "assistant",
-        "id": 103,
+        "message_id": "103",
         "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. "
       },
       {
         "role": "user",
-        "id": 104,
+        "message_id": "104",
         "content": "Earlier question 3"
       },
       {
         "role": "assistant",
-        "id": 105,
+        "message_id": "105",
         "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. "
       },
       {
         "role": "user",
-        "id": 106,
+        "message_id": "106",
         "content": "Earlier question 4"
       },
       {
         "role": "assistant",
-        "id": 107,
+        "message_id": "107",
         "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. "
       },
       {
         "role": "user",
-        "id": 108,
+        "message_id": "108",
         "content": "Earlier question 5"
       },
       {
         "role": "assistant",
-        "id": 109,
+        "message_id": "109",
         "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. "
       },
       {
         "role": "user",
-        "id": 110,
+        "message_id": "110",
         "content": "Earlier question 6"
       },
       {
         "role": "assistant",
-        "id": 111,
+        "message_id": "111",
         "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. "
       },
       {
         "role": "user",
-        "id": 112,
+        "message_id": "112",
         "content": "Earlier question 7"
       },
       {
         "role": "assistant",
-        "id": 113,
+        "message_id": "113",
         "content": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. "
       },
       {
         "role": "user",
-        "id": 114,
+        "message_id": "114",
         "content": "Earlier question 8"
       },
       {
         "role": "assistant",
-        "id": 115,
+        "message_id": "115",
         "content": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. "
       },
       {
         "role": "user",
-        "id": 116,
+        "message_id": "116",
         "content": "Earlier question 9"
       },
       {
         "role": "assistant",
-        "id": 117,
+        "message_id": "117",
         "content": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. "
       },
       {
         "role": "user",
-        "id": 118,
+        "message_id": "118",
         "content": "Earlier question 10"
       },
       {
         "role": "assistant",
-        "id": 119,
+        "message_id": "119",
         "content": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. "
       },
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Check the config files",
         "_turn_id": "steady-run"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "Reading both files.",
         "reasoning": "Compare the ports.",
         "tool_calls": [
@@ -1825,7 +1825,7 @@
       },
       {
         "role": "assistant",
-        "id": 3,
+        "message_id": "3",
         "content": "Both files agree: the service binds to port 8080 on host 0.0.0.0. No changes are needed, and the defaults in the second file only apply when the first is missing. You can start the service as it is.",
         "_turn_id": "steady-run"
       }
@@ -1833,14 +1833,14 @@
     "messages": [
       {
         "role": "user",
-        "id": 100,
+        "message_id": "100",
         "content": "Earlier question 1",
         "_turn_id": "legacy:0",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 101,
+        "message_id": "101",
         "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. ",
         "_turn_id": "legacy:0",
         "_anchor_activity_scene": {
@@ -1870,14 +1870,14 @@
       },
       {
         "role": "user",
-        "id": 102,
+        "message_id": "102",
         "content": "Earlier question 2",
         "_turn_id": "legacy:2",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 103,
+        "message_id": "103",
         "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. ",
         "_turn_id": "legacy:2",
         "_anchor_activity_scene": {
@@ -1907,14 +1907,14 @@
       },
       {
         "role": "user",
-        "id": 104,
+        "message_id": "104",
         "content": "Earlier question 3",
         "_turn_id": "legacy:4",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 105,
+        "message_id": "105",
         "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. ",
         "_turn_id": "legacy:4",
         "_anchor_activity_scene": {
@@ -1944,14 +1944,14 @@
       },
       {
         "role": "user",
-        "id": 106,
+        "message_id": "106",
         "content": "Earlier question 4",
         "_turn_id": "legacy:6",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 107,
+        "message_id": "107",
         "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. ",
         "_turn_id": "legacy:6",
         "_anchor_activity_scene": {
@@ -1981,14 +1981,14 @@
       },
       {
         "role": "user",
-        "id": 108,
+        "message_id": "108",
         "content": "Earlier question 5",
         "_turn_id": "legacy:8",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 109,
+        "message_id": "109",
         "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. ",
         "_turn_id": "legacy:8",
         "_anchor_activity_scene": {
@@ -2018,14 +2018,14 @@
       },
       {
         "role": "user",
-        "id": 110,
+        "message_id": "110",
         "content": "Earlier question 6",
         "_turn_id": "legacy:10",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 111,
+        "message_id": "111",
         "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. ",
         "_turn_id": "legacy:10",
         "_anchor_activity_scene": {
@@ -2055,14 +2055,14 @@
       },
       {
         "role": "user",
-        "id": 112,
+        "message_id": "112",
         "content": "Earlier question 7",
         "_turn_id": "legacy:12",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 113,
+        "message_id": "113",
         "content": "Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. Earlier answer 7. ",
         "_turn_id": "legacy:12",
         "_anchor_activity_scene": {
@@ -2092,14 +2092,14 @@
       },
       {
         "role": "user",
-        "id": 114,
+        "message_id": "114",
         "content": "Earlier question 8",
         "_turn_id": "legacy:14",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 115,
+        "message_id": "115",
         "content": "Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. Earlier answer 8. ",
         "_turn_id": "legacy:14",
         "_anchor_activity_scene": {
@@ -2129,14 +2129,14 @@
       },
       {
         "role": "user",
-        "id": 116,
+        "message_id": "116",
         "content": "Earlier question 9",
         "_turn_id": "legacy:16",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 117,
+        "message_id": "117",
         "content": "Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. Earlier answer 9. ",
         "_turn_id": "legacy:16",
         "_anchor_activity_scene": {
@@ -2166,14 +2166,14 @@
       },
       {
         "role": "user",
-        "id": 118,
+        "message_id": "118",
         "content": "Earlier question 10",
         "_turn_id": "legacy:18",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 119,
+        "message_id": "119",
         "content": "Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. Earlier answer 10. ",
         "_turn_id": "legacy:18",
         "_anchor_activity_scene": {
@@ -2203,14 +2203,14 @@
       },
       {
         "role": "user",
-        "id": 1,
+        "message_id": "1",
         "content": "Check the config files",
         "_turn_id": "steady-run",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 2,
+        "message_id": "2",
         "content": "Reading both files.",
         "tool_calls": [
           {
@@ -2256,7 +2256,7 @@
       },
       {
         "role": "assistant",
-        "id": 3,
+        "message_id": "3",
         "content": "Both files agree: the service binds to port 8080 on host 0.0.0.0. No changes are needed, and the defaults in the second file only apply when the first is missing. You can start the service as it is.",
         "_turn_id": "steady-run",
         "_anchor_activity_scene": {
@@ -2401,76 +2401,76 @@
     "stored": [
       {
         "role": "user",
-        "id": 100,
+        "message_id": "100",
         "content": "Earlier question 1"
       },
       {
         "role": "assistant",
-        "id": 101,
+        "message_id": "101",
         "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. "
       },
       {
         "role": "user",
-        "id": 102,
+        "message_id": "102",
         "content": "Earlier question 2"
       },
       {
         "role": "assistant",
-        "id": 103,
+        "message_id": "103",
         "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. "
       },
       {
         "role": "user",
-        "id": 104,
+        "message_id": "104",
         "content": "Earlier question 3"
       },
       {
         "role": "assistant",
-        "id": 105,
+        "message_id": "105",
         "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. "
       },
       {
         "role": "user",
-        "id": 106,
+        "message_id": "106",
         "content": "Earlier question 4"
       },
       {
         "role": "assistant",
-        "id": 107,
+        "message_id": "107",
         "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. "
       },
       {
         "role": "user",
-        "id": 108,
+        "message_id": "108",
         "content": "Earlier question 5"
       },
       {
         "role": "assistant",
-        "id": 109,
+        "message_id": "109",
         "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. "
       },
       {
         "role": "user",
-        "id": 110,
+        "message_id": "110",
         "content": "Earlier question 6"
       },
       {
         "role": "assistant",
-        "id": 111,
+        "message_id": "111",
         "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. "
       }
     ],
     "messages": [
       {
         "role": "user",
-        "id": 100,
+        "message_id": "100",
         "content": "Earlier question 1",
         "_turn_id": "legacy:0",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 101,
+        "message_id": "101",
         "content": "Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. Earlier answer 1. ",
         "_turn_id": "legacy:0",
         "_anchor_activity_scene": {
@@ -2500,14 +2500,14 @@
       },
       {
         "role": "user",
-        "id": 102,
+        "message_id": "102",
         "content": "Earlier question 2",
         "_turn_id": "legacy:2",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 103,
+        "message_id": "103",
         "content": "Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. Earlier answer 2. ",
         "_turn_id": "legacy:2",
         "_anchor_activity_scene": {
@@ -2537,14 +2537,14 @@
       },
       {
         "role": "user",
-        "id": 104,
+        "message_id": "104",
         "content": "Earlier question 3",
         "_turn_id": "legacy:4",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 105,
+        "message_id": "105",
         "content": "Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. Earlier answer 3. ",
         "_turn_id": "legacy:4",
         "_anchor_activity_scene": {
@@ -2574,14 +2574,14 @@
       },
       {
         "role": "user",
-        "id": 106,
+        "message_id": "106",
         "content": "Earlier question 4",
         "_turn_id": "legacy:6",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 107,
+        "message_id": "107",
         "content": "Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. Earlier answer 4. ",
         "_turn_id": "legacy:6",
         "_anchor_activity_scene": {
@@ -2611,14 +2611,14 @@
       },
       {
         "role": "user",
-        "id": 108,
+        "message_id": "108",
         "content": "Earlier question 5",
         "_turn_id": "legacy:8",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 109,
+        "message_id": "109",
         "content": "Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. Earlier answer 5. ",
         "_turn_id": "legacy:8",
         "_anchor_activity_scene": {
@@ -2648,14 +2648,14 @@
       },
       {
         "role": "user",
-        "id": 110,
+        "message_id": "110",
         "content": "Earlier question 6",
         "_turn_id": "legacy:10",
         "_display": "row"
       },
       {
         "role": "assistant",
-        "id": 111,
+        "message_id": "111",
         "content": "Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. Earlier answer 6. ",
         "_turn_id": "legacy:10",
         "_anchor_activity_scene": {

@@ -8,7 +8,7 @@ test('a scheduled-chat refusal shows its recovery instruction without Retry or r
   const sid = 'scheduled-refusal', stream = 'scheduled-turn'
   const error = fixture.event.data
   let finished = false
-  const session = () => ({ session_id: sid, title: 'Scheduled chat', messages: [{ role: 'user', id: 1, content: 'Summarize this report', _turn_id: stream }], active_stream_id: finished ? null : stream })
+  const session = () => ({ session_id: sid, title: 'Scheduled chat', messages: [{ role: 'user', message_id: '1', content: 'Summarize this report', _turn_id: stream }], active_stream_id: finished ? null : stream })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: session() } }))
   await page.route('**/api/health/agent', (route) => route.fulfill({ json: { alive: true, chat: { available: true, condition: null } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: !finished, stream_id: stream, replay_available: true } }))

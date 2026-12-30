@@ -32,8 +32,8 @@ afterEach(() => {
   vi.mocked(speak).mockClear()
 })
 
-const question: Message = { role: 'user', id: 1, content: 'Inspect', _turn_id: 'run' }
-const answer: Message = { role: 'assistant', id: 2, content: 'All files checked.', _turn_id: 'run' }
+const question: Message = { role: 'user', message_id: '1', content: 'Inspect', _turn_id: 'run' }
+const answer: Message = { role: 'assistant', message_id: '2', content: 'All files checked.', _turn_id: 'run' }
 
 function turns() {
   const running = streamReducer(initialStreamState, { type: 'start', sessionId: 's', streamId: 'run', turnId: 'run', userMessageId: '1', userText: 'Inspect', now: 0 }).turns.s!

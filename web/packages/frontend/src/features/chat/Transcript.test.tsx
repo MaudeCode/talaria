@@ -38,7 +38,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); vi.restoreAllMocks() })
 
 const props = (): TranscriptProps => ({
-  rows: projectMessages([{ id: 121, role: 'user', content: 'Current window' }]),
+  rows: projectMessages([{ message_id: '121', role: 'user', content: 'Current window' }]),
   live: null, assistantName: 'Assistant', mode: 'compact_worklog', renderUserMarkdown: false,
   autoFollow: false, sessionId: 'history', actions: {}, tts: false, truncated: true,
   loadedFrom: 120, onLoadOlder: vi.fn(), loadingOlder: false, emptyState: null,
@@ -48,12 +48,12 @@ const props = (): TranscriptProps => ({
 it('keeps the server-recovered final answer when done replaces the live row (TAL-1030)', async () => {
   dispatch({ type: 'start', sessionId: 'history', streamId: 'run', turnId: 'run', userMessageId: '1', userText: 'Question', now: 0 })
   dispatch({ type: 'event', sessionId: 'history', streamId: 'run', event: { event: 'token', data: { text: 'Unique final answer' } }, lastEventId: 'run:1', now: 1 })
-  const input = { ...props(), truncated: false, rows: projectMessages([{ id: 1, role: 'user' as const, content: 'Question', _turn_id: 'run' }]) }
+  const input = { ...props(), truncated: false, rows: projectMessages([{ message_id: '1', role: 'user' as const, content: 'Question', _turn_id: 'run' }]) }
   const view = render(<Transcript {...input} live={getStreamState().turns.history!} />)
   expect(await screen.findByText('Unique final answer')).toBeVisible()
   const session = sessionFixture({ session_id: 'history', messages: [
-    { id: 1, role: 'user', content: 'Question', _turn_id: 'run' },
-    { id: 2, role: 'assistant', content: 'Unique final answer', _turn_id: 'run' },
+    { message_id: '1', role: 'user', content: 'Question', _turn_id: 'run' },
+    { message_id: '2', role: 'assistant', content: 'Unique final answer', _turn_id: 'run' },
   ] })
   dispatch({ type: 'event', sessionId: 'history', streamId: 'run', event: { event: 'done', data: { session, terminal_state: 'completed' } }, lastEventId: 'run:2', now: 2 })
   view.rerender(<Transcript {...input} rows={projectMessages(session.messages!)} live={getStreamState().turns.history!} />)
@@ -66,7 +66,7 @@ it('keeps the server-recovered final answer when done replaces the live row (TAL
 it('owns virtualizer scroll listeners only while the virtualized window is active', () => {
   const added = vi.spyOn(HTMLElement.prototype, 'addEventListener')
   const removed = vi.spyOn(HTMLElement.prototype, 'removeEventListener')
-  const input = { ...props(), truncated: false, rows: projectMessages(Array.from({ length: 240 }, (_, i) => ({ id: i + 1, role: 'user' as const, content: `Row ${i + 1}` }))) }
+  const input = { ...props(), truncated: false, rows: projectMessages(Array.from({ length: 240 }, (_, i) => ({ message_id: String(i + 1), role: 'user' as const, content: `Row ${i + 1}` }))) }
   const view = render(<Transcript {...input} />)
   const pane = view.container.querySelector<HTMLElement>('#messages')!
   const scrollListeners = () => added.mock.calls.filter(([event, , options], i) => added.mock.contexts[i] === pane && event === 'scroll' && typeof options === 'object' && options.passive)
@@ -80,9 +80,9 @@ it('owns virtualizer scroll listeners only while the virtualized window is activ
 
 it('keeps row filtering and element creation cached across ten streamed tokens', () => {
   const input = { ...props(), truncated: false, rows: projectMessages([
-    { id: 1, role: 'user', content: 'Question', _turn_id: 'turn' },
-    { id: 2, role: 'assistant', content: 'Persisted reply', _turn_id: 'turn' },
-    { id: 3, role: 'assistant', content: 'Earlier reply', _turn_id: 'old' },
+    { message_id: '1', role: 'user', content: 'Question', _turn_id: 'turn' },
+    { message_id: '2', role: 'assistant', content: 'Persisted reply', _turn_id: 'turn' },
+    { message_id: '3', role: 'assistant', content: 'Earlier reply', _turn_id: 'old' },
   ]) }
   const elementInputs = vi.fn()
   Object.defineProperty(input.rows[0]!.message, '_background_update', { configurable: true, get: elementInputs })
@@ -273,7 +273,7 @@ it.each([
   { name: 'one tall intersecting row', top: -40, height: 800, reads: 2 },
 ])('captures the reader anchor without measuring later rows: $name', ({ top: firstTop, height, reads }) => {
   const flush = animationFrames()
-  const input = { ...props(), truncated: false, rows: projectMessages(Array.from({ length: 10 }, (_, i) => ({ id: i + 1, role: 'user' as const, content: `Row ${i + 1}` }))) }
+  const input = { ...props(), truncated: false, rows: projectMessages(Array.from({ length: 10 }, (_, i) => ({ message_id: String(i + 1), role: 'user' as const, content: `Row ${i + 1}` }))) }
   const view = render(<Transcript {...input} />), pane = view.container.querySelector<HTMLElement>('#messages')!
   Object.defineProperty(pane, 'scrollHeight', { configurable: true, value: 2600 })
   vi.spyOn(pane, 'scrollTo').mockImplementation(() => { pane.scrollTop = 2000 })
@@ -299,7 +299,7 @@ it.each([
   { rows: 1200, budget: 28 },
 ])('captures a reader anchor near the tail of $rows rows within $budget row reads (TAL-1631)', ({ rows: count, budget }) => {
   const flush = animationFrames()
-  const input = { ...props(), truncated: false, rows: projectMessages(Array.from({ length: count }, (_, i) => ({ id: i + 1, role: 'user' as const, content: `Row ${i + 1}` }))) }
+  const input = { ...props(), truncated: false, rows: projectMessages(Array.from({ length: count }, (_, i) => ({ message_id: String(i + 1), role: 'user' as const, content: `Row ${i + 1}` }))) }
   const view = render(<Transcript {...input} />), pane = view.container.querySelector<HTMLElement>('#messages')!
   Object.defineProperty(pane, 'scrollHeight', { configurable: true, value: count * 100 })
   vi.spyOn(pane, 'scrollTo').mockImplementation(() => { pane.scrollTop = count * 100 - 600 })
@@ -330,7 +330,7 @@ it('captures before-prepend anchors from the middle of 600 rows within 24 row re
   vi.stubGlobal('CSS', { escape: (key: string) => key })
   vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
   vi.stubGlobal('cancelAnimationFrame', vi.fn())
-  const rows = projectMessages(Array.from({ length: 600 }, (_, i) => ({ id: i + 2, role: 'user' as const, content: `Row ${i + 2}` })))
+  const rows = projectMessages(Array.from({ length: 600 }, (_, i) => ({ message_id: String(i + 2), role: 'user' as const, content: `Row ${i + 2}` })))
   let added = 0
   const reads = vi.fn()
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -356,7 +356,7 @@ it('captures before-prepend anchors from the middle of 600 rows within 24 row re
   expect(reads.mock.calls.length).toBeLessThanOrEqual(24)
   // Row 302 was partly visible at -20px; the restored pane keeps it there after one older row lands above.
   added = 1; height = 60_100
-  view.rerender(<Transcript {...input} loadedFrom={0} rows={[...projectMessages([{ id: 1, role: 'user', content: 'Older' }]), ...rows]} />)
+  view.rerender(<Transcript {...input} loadedFrom={0} rows={[...projectMessages([{ message_id: '1', role: 'user', content: 'Older' }]), ...rows]} />)
   expect(pane.scrollTop).toBe(30_120)
 })
 
@@ -372,7 +372,7 @@ it('prefetches from a sentinel one viewport before the top, with no load button'
 it('fades the streaming reply in only while the fade setting is on, following it without a reload (TAL-2148)', async () => {
   dispatch({ type: 'start', sessionId: 'history', streamId: 'run', turnId: 'run', userMessageId: '1', userText: 'Question', now: 0 })
   dispatch({ type: 'event', sessionId: 'history', streamId: 'run', event: { event: 'token', data: { text: 'Words still arriving' } }, lastEventId: 'run:1', now: 1 })
-  const input = { ...props(), truncated: false, rows: projectMessages([{ id: 1, role: 'user' as const, content: 'Question', _turn_id: 'run' }]), live: getStreamState().turns.history! }
+  const input = { ...props(), truncated: false, rows: projectMessages([{ message_id: '1', role: 'user' as const, content: 'Question', _turn_id: 'run' }]), live: getStreamState().turns.history! }
   const view = render(<Transcript {...input} fadeText />)
   // The Markdown chunk loads asynchronously; the plain-text fallback before it has no spans either way.
   await waitFor(() => { expect(view.container.querySelector('.msg-body [data-sd-animate]')).not.toBeNull() })
@@ -438,7 +438,7 @@ it('keeps the prepend anchor when a duplicate observer callback is rejected', ()
   // The hook rejects this duplicate without committing another page.
   act(() => intersect([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver))
   rowTop = 380
-  view.rerender(<Transcript {...input} loadedFrom={0} rows={projectMessages([{ id: 1, role: 'user', content: 'Older' }, { id: 121, role: 'user', content: 'Current window' }])} />)
+  view.rerender(<Transcript {...input} loadedFrom={0} rows={projectMessages([{ message_id: '1', role: 'user', content: 'Older' }, { message_id: '121', role: 'user', content: 'Current window' }])} />)
   expect(pane.scrollTop).toBe(320)
   rect.mockRestore()
 })
@@ -471,7 +471,7 @@ it('reader input cancels prepend and stale reader anchors at the top', () => {
   act(() => intersect([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver))
   act(() => capture?.())
   oldTop = 80
-  view.rerender(<Transcript {...input} loadedFrom={0} truncated={false} rows={projectMessages([{ id: 1, role: 'user', content: 'Older content' }, { id: 121, role: 'user', content: 'Current window' }])} />)
+  view.rerender(<Transcript {...input} loadedFrom={0} truncated={false} rows={projectMessages([{ message_id: '1', role: 'user', content: 'Older content' }, { message_id: '121', role: 'user', content: 'Current window' }])} />)
   expect(pane.scrollTop).toBe(0)
   // The reader stays at the start while newly revealed content acquires its full height.
   fireEvent.wheel(pane, { deltaY: -1 })
@@ -486,7 +486,7 @@ it('a terminal snapshot that beats admission replaces the pending row by server 
   dispatch({ type: 'start', sessionId: 's1', streamId: 'new', turnId: 'turn-new', userMessageId: '3', userText: 'Same', now: 1 })
   dispatch({ type: 'event', sessionId: 's1', streamId: 'new', event: { event: 'done', data: { session: sessionFixture({ session_id: 's1' }) } }, lastEventId: 'new:2', now: 2 })
   const props: TranscriptProps = {
-    rows: [{ index: 0, key: '1', message: { role: 'user', id: 1, content: 'Same', _turn_id: 'old' } }, { index: 1, key: '3', message: { role: 'user', id: 3, content: 'Same', _turn_id: 'turn-new' } }],
+    rows: [{ index: 0, key: '1', message: { role: 'user', message_id: '1', content: 'Same', _turn_id: 'old' } }, { index: 1, key: '3', message: { role: 'user', message_id: '3', content: 'Same', _turn_id: 'turn-new' } }],
     live: getStreamState().turns.s1!, assistantName: 'Hermes', mode: 'compact_worklog', renderUserMarkdown: false, autoFollow: false, sessionId: 's1', actions: {}, tts: false,
     truncated: false, loadedFrom: 0, onLoadOlder: vi.fn(), loadingOlder: false, emptyState: null, pendingUserText: 'Same', pendingPreviousStreamId: 'old', showJumpButtons: false, virtualizeLongTranscripts: false,
   }

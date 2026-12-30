@@ -14,7 +14,7 @@ test('Stop uses the shared action in Background work and Agents and waits for co
   })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Background work', workspace: '/repo', is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, transcript_seq: null,
-    messages: [{ role: 'user', id: 1, content: 'Check the tests and review the logs.' }],
+    messages: [{ role: 'user', message_id: '1', content: 'Check the tests and review the logs.' }],
   } } }))
   await page.route('**/api/background/tasks?**', (route) => {
     const tasks = [row('d1', 'delegation', 'Review the logs'), row('proc_1', 'process', 'Run the tests')]

@@ -88,7 +88,7 @@ class PostgresDialect implements SqlDialect {
         FROM ${this.s}messages WHERE ${where.join(' AND ')}) AS candidates
       WHERE exact_before = 0 ORDER BY session_id, idx`, ...params)) {
       if (matches.has(row.session_id)) continue
-      const entry = sessionSearchEntry(JSON.parse(row.body), row.idx)
+      const entry = sessionSearchEntry(JSON.parse(row.body))
       if (sessionSearchMatches(entry.text, terms)) matches.set(row.session_id, { idx: row.idx, ...entry })
     }
     return matches

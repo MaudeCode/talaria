@@ -16,7 +16,7 @@ test('typing keeps the model picker and clarification answer usable', async ({ p
   }, route.request().url()) }))
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Composer typing', model: selectedModel, model_option_id: selectedModel,
-    active_stream_id: streamId, is_streaming: true, messages: [{ role: 'user', id: 1, content: 'Check the draft and controls' }],
+    active_stream_id: streamId, is_streaming: true, messages: [{ role: 'user', message_id: '1', content: 'Check the draft and controls' }],
   } } }))
   await page.route('**/api/session/update', async (route) => {
     selectedModel = (route.request().postDataJSON() as { model: string }).model

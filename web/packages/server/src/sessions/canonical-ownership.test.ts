@@ -527,6 +527,7 @@ describe('canonical Agent ownership (TAL-1036)', () => {
     const sid = fixture.sessions.cli!
     makeLegacy(sid)
     const session = (await cache(sid))
+    const messages = structuredClone(session.messages)
     mkdirSync(join(s.workspace, 'next'), { recursive: true })
     const saved = readFileSync(join(s.state, 'sessions', `${sid}.json`), 'utf8')
     let entered!: () => void
@@ -551,7 +552,7 @@ describe('canonical Agent ownership (TAL-1036)', () => {
       expect(await pending).toBe(403)
       expect(stored()).toEqual(before)
       expect(readFileSync(join(s.state, 'sessions', `${sid}.json`), 'utf8')).toBe(saved)
-      expect(session.messages).toEqual([{ role: 'user', content: 'earlier question' }, { role: 'assistant', content: 'earlier answer' }])
+      expect(session.messages).toEqual(messages)
     } finally { release(); await lock; await pending }
   })
 

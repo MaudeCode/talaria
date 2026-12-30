@@ -90,7 +90,7 @@ test('the left rail carries run and attention status, apart from selection and t
   })
   await page.route('**/api/session?**', (route) => {
     const sid = new URL(route.request().url()).searchParams.get('session_id') ?? ''
-    return route.fulfill({ json: { session: { session_id: sid, title: sid, messages: [{ role: 'user', id: 1, content: `${sid} question` }] } } })
+    return route.fulfill({ json: { session: { session_id: sid, title: sid, messages: [{ role: 'user', message_id: '1', content: `${sid} question` }] } } })
   })
 
   const widths = testInfo.project.name === 'mobile' ? [390] : [1280, 600]

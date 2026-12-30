@@ -78,7 +78,7 @@ describe('shared monorepo contracts', () => {
     const turns = groupAssistantTurns(projectMessages(MessageSchema.array().parse(example.messages))).filter((row) => row.message.role === 'assistant')
     const shown = Object.fromEntries(turns.map((row) => {
       const activity = persistedActivity(row)
-      return [String(row.message.message_id), { prose: activity.finalAnswer, reasoning: activity.items.flatMap((item) => (item.kind === 'reasoning' ? [item.text] : [])).join('\n\n') }]
+      return [row.message.message_id, { prose: activity.finalAnswer, reasoning: activity.items.flatMap((item) => (item.kind === 'reasoning' ? [item.text] : [])).join('\n\n') }]
     }))
     expect(shown).toEqual(example.expected)
   })

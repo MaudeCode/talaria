@@ -3,7 +3,7 @@
     {
       "query": "landprobe alpha",
       "match_message_idx": 3,
-      "match_message_key": "3-user",
+      "match_message_key": "landing-alpha",
       "offset": 2,
       "messages": [
         {
@@ -13,19 +13,22 @@
         },
         {
           "role": "user",
+          "message_id": "landing-alpha",
           "_display": "row"
         },
         {
           "role": "assistant",
+          "message_id": "landing-work",
           "_display": "row"
         },
         {
           "role": "tool",
+          "message_id": "landing-tool",
           "_display": "in_scene"
         },
         {
           "role": "assistant",
-          "id": "a-77",
+          "message_id": "landing-beta",
           "_display": "row"
         }
       ]
@@ -33,7 +36,7 @@
     {
       "query": "landprobe beta",
       "match_message_idx": 6,
-      "match_message_key": "a-77",
+      "match_message_key": "landing-beta",
       "offset": 2,
       "messages": [
         {
@@ -43,19 +46,22 @@
         },
         {
           "role": "user",
+          "message_id": "landing-alpha",
           "_display": "row"
         },
         {
           "role": "assistant",
+          "message_id": "landing-work",
           "_display": "row"
         },
         {
           "role": "tool",
+          "message_id": "landing-tool",
           "_display": "in_scene"
         },
         {
           "role": "assistant",
-          "id": "a-77",
+          "message_id": "landing-beta",
           "_display": "row"
         }
       ]

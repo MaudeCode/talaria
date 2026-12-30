@@ -135,8 +135,8 @@ describe('manual session compression', () => {
 
   it('keeps state.db-only continuations visible once the boundary covers them', async () => {
     const sid = await seeded()
-    const cli = { role: 'user', content: 'continued from the CLI', timestamp: 4.5 }
-    const cliAnswer = { role: 'assistant', content: 'CLI answer', timestamp: 4.6 }
+    const cli = { role: 'user', content: 'continued from the CLI', timestamp: 4.5, message_id: 'agent:row-5' }
+    const cliAnswer = { role: 'assistant', content: 'CLI answer', timestamp: 4.6, message_id: 'agent:row-6' }
     const spy = vi.spyOn(s.deps.sessions, 'stateDbRead').mockImplementation(() => Promise.resolve({ rows: [...structuredClone(ORIGINAL), structuredClone(cli), structuredClone(cliAnswer)], idCapable: false, ok: true, reason: null, generation: null }))
     try {
       let sent: Json[] = []

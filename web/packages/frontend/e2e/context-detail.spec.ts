@@ -10,7 +10,7 @@ test('the existing context inspector renders allocation and safe file metadata o
   let currentDetail = { ...detail, window_source: 'fallback' as const, last_turn_output_tokens: 12 }
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: 'context-detail', title: 'Context inspection', model: 'fixture-model', context_detail_key: 'synthetic-owner-context',
-    messages: [{ role: 'user', content: 'Inspect the context allocation.' }, { role: 'assistant', content: 'Context metadata is available from the conversation control.' }],
+    messages: [{ role: 'user', message_id: 'm1', content: 'Inspect the context allocation.' }, { role: 'assistant', message_id: 'm2', content: 'Context metadata is available from the conversation control.' }],
     context_used_tokens: 3790, context_window_tokens: 256000, context_window_source: 'fallback', context_usage_percent: 1, can_compress: true,
   } } }))
   await page.route('**/api/session/context-detail?**', (route) => { expect(new URL(route.request().url()).searchParams.get('context_detail_key')).toBe('synthetic-owner-context'); reads += 1; return route.fulfill({ json: currentDetail }) })

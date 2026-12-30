@@ -11,6 +11,7 @@ import { lstat, open, readdir, realpath, stat, type FileHandle } from 'node:fs/p
 import { dirname, join } from 'node:path'
 import type { Message } from './session.js'
 import { singleFlightRead, str, type SingleFlightEntry } from '../util.js'
+import { ensureMessageIds } from './transcript-row.js'
 
 export const CLAUDE_CODE_SOURCE = 'claude_code'
 const MAX_FILES = 200
@@ -99,7 +100,7 @@ function parse(body: string): Parsed {
   let summaryTitle: string | null = null
   let firstTs: number | null = null
   let lastTs: number | null = null
-  for (const line of body.split('\n')) {
+  for (const [at, line] of body.split('\n').entries()) {
     if (messages.length >= MAX_MESSAGES_PER_FILE) break
     if (!line.trim()) continue
     let raw: Row | null
@@ -125,9 +126,10 @@ function parse(body: string): Parsed {
         firstTs = firstTs === null ? ts : Math.min(firstTs, ts)
         lastTs = lastTs === null ? ts : Math.max(lastTs, ts)
       }
-      messages.push(ts === null ? { role, content } : { role, content, timestamp: ts })
+      messages.push({ role, content, ...(ts === null ? {} : { timestamp: ts }), message_id: `claude-code:${str(rec.uuid || raw.uuid) || `line-${String(at)}`}` })
     }
   }
+  ensureMessageIds(messages)
   return { messages, summaryTitle, firstTs, lastTs }
 }
 

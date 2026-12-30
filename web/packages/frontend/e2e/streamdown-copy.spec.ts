@@ -10,7 +10,7 @@ const CODE = 'print("copied over plain HTTP")'
 
 /** Opens a session whose final answer is `content`, as the server would send it. */
 async function openAnswer(page: Page, url: string, content: string): Promise<Locator> {
-  const messages = [{ role: 'user', id: 1, content: 'Show it' }, { role: 'assistant', id: 2, content }]
+  const messages = [{ role: 'user', message_id: '1', content: 'Show it' }, { role: 'assistant', message_id: '2', content }]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: 'streamdown-copy', title: 'Show it', messages: answeredTurns(messages),
   } } }))

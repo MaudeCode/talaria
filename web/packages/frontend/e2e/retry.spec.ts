@@ -11,8 +11,8 @@ async function mockRetry(page: Page, sid: string) {
   let retried = false
   const starts: Record<string, unknown>[] = []
   const messages = [
-    { role: 'user', id: 1, content: 'Summarize the logs', attachments: [FILE], _turn_id: 't1' },
-    { role: 'assistant', id: 2, content: 'The logs look fine.', _turn_id: 't1' },
+    { role: 'user', message_id: '1', content: 'Summarize the logs', attachments: [FILE], _turn_id: 't1' },
+    { role: 'assistant', message_id: '2', content: 'The logs look fine.', _turn_id: 't1' },
   ]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Retry', model: 'm1', workspace: '/tmp/retry', messages: retried ? [] : messages } } }))
   await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))

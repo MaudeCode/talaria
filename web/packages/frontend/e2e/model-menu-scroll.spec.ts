@@ -43,7 +43,7 @@ test('long model menu reveals the selection and keeps search and keyboard rows v
   await page.route(MODELS_URL, (route) => route.fulfill({ json: modelsAnswer(CATALOG, route.request().url()) }))
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Long model menu', model: SELECTED, model_provider: 'test', model_option_id: SELECTED, is_streaming: false,
-    messages: [{ role: 'user', id: 1, content: 'Pick a model' }],
+    messages: [{ role: 'user', message_id: '1', content: 'Pick a model' }],
   } } }))
   await page.goto(`/session/${sid}`)
   await settle(page)

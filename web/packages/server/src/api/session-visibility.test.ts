@@ -185,7 +185,7 @@ describe.each(['json', 'sqlite'])('a refused session request on %s storage', (ba
   }
   /** The document kept in storage with its duplicate rows, resident under the same revision. */
   async function resident(sid: string): Promise<Session> {
-    const session = (await store().load(sid, { repairDuplicates: false }))!
+    const session = (await store().load(sid, { saveRepairs: false }))!
     await store().touch(session)
     return session
   }
