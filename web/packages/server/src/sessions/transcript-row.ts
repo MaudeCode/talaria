@@ -36,13 +36,15 @@ export const promptMessageId = (turnId: string): string => `prompt:${turnId}`
  */
 export function ensureMessageIds(rows: readonly unknown[], opts: { taken?: ReadonlySet<string>; mint?: (index: number) => string } = {}): boolean {
   const seen = new Set<string>()
+  const copies = new Map<string, number>()
   const used = (id: string): boolean => seen.has(id) || opts.taken?.has(id) === true
   let changed = false
   rows.forEach((row, index) => {
     if (!isRow(row)) return
     const own = (typeof row.message_id === 'number' ? String(row.message_id) : str(row.message_id)) || agentMessageId(row) || (opts.mint?.(index) ?? randomUUID())
     let id = own
-    for (let copy = 2; used(id); copy += 1) id = `${own}:${String(copy)}`
+    // Each id's next suffix is remembered: an import can hold any number of rows with one id.
+    for (let copy = copies.get(own) ?? 2; used(id); copy += 1) { id = `${own}:${String(copy)}`; copies.set(own, copy + 1) }
     seen.add(id)
     if (row.message_id === id) return
     row.message_id = id

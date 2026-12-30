@@ -7,6 +7,7 @@ import { bootTestServer, chatResult, json, openStateDb, type TestServer } from '
 import { runTurn } from '../test/turns.js'
 import { insertCompactionRow } from './compress.js'
 import { Session } from './session.js'
+import { ensureMessageIds } from './transcript-row.js'
 
 type Row = Record<string, unknown>
 const twin = { role: 'user', content: 'same words', timestamp: 10 }
@@ -48,6 +49,15 @@ describe('stable message ids', () => {
   it('tells two rows with the same role, content and timestamp apart', async () => {
     await save('ids_twins', [twin, twin])
     expect(await ids('ids_twins')).toHaveLength(2)
+  })
+
+  it('tells rows that arrive with one shared id apart in linear work', () => {
+    const rows: Row[] = Array.from({ length: 200 }, () => ({ role: 'user', content: 'imported', message_id: 'shared' }))
+    const taken = new Set(['shared', ...rows.map((_, index) => `shared:${String(index + 2)}`)])
+    const lookups = vi.spyOn(taken, 'has')
+    ensureMessageIds(rows, { taken })
+    expect(rows.map((m) => m.message_id)).toEqual(rows.map((_, index) => `shared:${String(index + rows.length + 2)}`))
+    expect(lookups.mock.calls.length).toBeLessThan(rows.length * 5)
   })
 
   it('gives an old document its ids once, kept by the next load and a restart', async () => {
