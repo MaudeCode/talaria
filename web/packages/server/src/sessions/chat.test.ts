@@ -16,6 +16,7 @@ import { JsonJournalWriter } from './storage/json-journal.js'
 import { StreamChannel } from './streams.js'
 import { settler, runTurn } from '../test/turns.js'
 import { tempDir } from '../test/temp-dir.js'
+import { deferred } from '../test/deferred.js'
 
 useJsonStorage()
 
@@ -33,11 +34,6 @@ const completed = (messages: Json[], extra: Partial<ChatResult> = {}): ChatResul
 
 const eventNames = (frames: SseFrame[]): string[] => frames.map((f) => f.event)
 /** A promise the test resolves from a fake or spy, so a wait ends on the event itself under the suite's own timeout. */
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve: () => void = () => undefined
-  const promise = new Promise<void>((r) => { resolve = r })
-  return { promise, resolve }
-}
 /** Opens a stream and resolves once its `initial` frame arrived; the route subscribes before sending it, so nothing the test does next is missed. */
 async function subscribe(s: TestServer, path: string, until: (f: SseFrame) => boolean): Promise<{ frames: Promise<SseFrame[]> }> {
   let opened: () => void = () => undefined

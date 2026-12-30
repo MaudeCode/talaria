@@ -56,9 +56,13 @@ describe('retry and undo cut the model context at the selected turn (TAL-1027)',
 
   it.each(['/api/session/retry', '/api/session/undo'])('%s drops the selected turn and the hidden work after it, keeping the summary', async (path) => {
     const sid = await seeded(DISPLAY, [SUMMARY, DISPLAY[2]!, DISPLAY[3]!, HIDDEN, FOLLOWUP])
+    // TAL-3399: the Agent cached for the session still holds the removed turn, so it goes once the rewind is saved.
+    const evictedAt: unknown[] = []
+    sidecar.respond('chat.evict_agent', (params) => { evictedAt.push([params, contents(s.deps.sessionStore.sessions.get(sid)!.messages)]); return { evicted: true } })
     const res = await post(path, { session_id: sid })
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ ok: true, removed_count: 2 })
+    expect(evictedAt).toEqual([[{ session_id: sid }, ['earlier user', 'answer']]])
     const { persisted, sent } = await afterReload(sid)
     expect(persisted).toEqual([SUMMARY.content])
     expect(sent).toEqual([SUMMARY.content])

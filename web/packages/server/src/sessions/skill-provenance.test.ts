@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SidecarParams, SidecarResultInput, SessionSkills } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, type TestServer, post, chatResult } from '../test/harness.js'
+import { deferred } from '../test/deferred.js'
 
 interface Frame { event: string; data: Record<string, unknown> }
 
@@ -15,12 +16,6 @@ const tool = (tid: string, name: string, rawResult: unknown): Frame[] => [
   { event: 'tool_complete', data: { event_type: 'tool.completed', name, tid, preview: 'ok', raw_result: rawResult } },
 ]
 const view = (tid: string, name: string) => tool(tid, 'skill_view', { success: true, name, description: 'd', content: 'body' })
-
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve!: () => void
-  const promise = new Promise<void>((r) => { resolve = r })
-  return { promise, resolve }
-}
 
 const viewed = (name: string) => ({ success: true as const, name, description: 'd', tags: [], related_skills: [], content: 'body', path: `/skills/${name}/SKILL.md`, skill_dir: `/skills/${name}`, linked_files: {} })
 const LIBRARY = [{ name: 'review', description: 'Code review', category: null, disabled: false, locked: false, source: 'local' as const, toggleable: true }, { name: 'deploy', description: 'Ship it', category: null, disabled: false, locked: false, source: 'local' as const, toggleable: true }]

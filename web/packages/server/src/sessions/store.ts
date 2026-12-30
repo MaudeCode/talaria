@@ -45,6 +45,8 @@ export class SessionStore {
   private readonly locks = new Map<string, Promise<void>>()
   private readonly writes = new Map<string, Promise<void>>()
   private readonly resolutions = new Map<string, Promise<void>>()
+  // ponytail: one counter per id deleted in this process, never pruned.
+  private readonly deletions = new Map<string, number>()
   private readonly persistedMessages = new WeakMap<Session, { rows: Message[] } | { serialized: string[] }>()
   private indexWriter: Promise<void> = Promise.resolve()
   private readonly indexPending = new Map<string, Record<string, unknown>>()
@@ -91,8 +93,13 @@ export class SessionStore {
     const current = new Promise<void>((resolve) => { release = resolve })
     const chained = previous.then(() => current)
     this.locks.set(sid, chained)
+    // A caller that gave up stays in the chain until the holder ends, so later callers still wait for that holder.
+    void chained.then(() => { if (this.locks.get(sid) === chained) this.locks.delete(sid) })
     if (opts.timeoutMs !== undefined) {
-      const acquired = await Promise.race([previous.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => { resolve(false) }, opts.timeoutMs))])
+      let timer: NodeJS.Timeout | undefined
+      const timedOut = new Promise<boolean>((resolve) => { timer = setTimeout(() => { resolve(false) }, opts.timeoutMs) })
+      const acquired = await Promise.race([previous.then(() => true), timedOut])
+      clearTimeout(timer)
       if (!acquired) {
         release()
         throw new SessionBusy(sid)
@@ -104,7 +111,6 @@ export class SessionStore {
       return await fn()
     } finally {
       release()
-      if (this.locks.get(sid) === chained) this.locks.delete(sid)
     }
   }
 
@@ -232,6 +238,12 @@ export class SessionStore {
     } catch { return (await this.load(sid)) }
   }
 
+  /** Whether `sid` is deleted from here on: a read that a delete overtook must not put its copy back in the cache. */
+  private watchDeletion(sid: string): () => boolean {
+    const generation = this.deletions.get(sid)
+    return () => this.deletions.get(sid) !== generation
+  }
+
   get(sid: string, opts: { metadataOnly?: boolean; promote?: boolean; cacheOnMiss?: boolean } = {}): Promise<Session> {
     return this.serializeSession(sid, () => this.getNow(sid, opts), this.resolutions)
   }
@@ -249,14 +261,17 @@ export class SessionStore {
         const lags = await this.cachedLagsStorage(cached)
         if (lags && !await this.backend.exists(sid)) { this.sessions.delete(sid); throw new SessionNotFound(sid) }
         if (!opts.metadataOnly && (cached.loadedMetadataOnly || lags)) {
+          const deleted = this.watchDeletion(sid)
           const fresh = await this.load(sid)
+          if (deleted()) throw new SessionNotFound(sid)
           if (fresh) { this.sessions.set(sid, fresh); return fresh }
         }
         return cached
       }
     }
+    const deleted = this.watchDeletion(sid)
     const loaded = opts.metadataOnly ? await this.loadMetadataOnly(sid) : await this.load(sid)
-    if (!loaded) throw new SessionNotFound(sid)
+    if (!loaded || deleted()) throw new SessionNotFound(sid)
     if (opts.cacheOnMiss ?? true) await this.touch(loaded)
     return loaded
   }
@@ -315,8 +330,9 @@ export class SessionStore {
 
   async ensureFull(sid: string, session: Session): Promise<Session> {
     if (!session.loadedMetadataOnly) return session
+    const deleted = this.watchDeletion(sid)
     const full = await this.load(sid)
-    if (!full) throw new SessionNotFound(sid)
+    if (!full || deleted()) throw new SessionNotFound(sid)
     await this.touch(full)
     return full
   }
@@ -537,7 +553,9 @@ export class SessionStore {
   delete(sid: string, opts: { tombstone?: boolean } = {}): Promise<boolean> {
     return this.serializeSession(sid, async () => {
       if (!await this.backend.delete(sid, { tombstone: opts.tombstone ?? true })) return false
+      this.deletions.set(sid, (this.deletions.get(sid) ?? 0) + 1)
       this.sessions.delete(sid)
+      this.indexPending.delete(sid)
       try { await this.pruneFromIndex(sid) } catch { /* ignore */ }
       let draftError: unknown = null
       try { await this.deps.drafts.delete(sid) } catch (error) { draftError = error }
@@ -559,18 +577,20 @@ export class SessionStore {
     const live = this.deps.activeStreamIds()
     for (const sid of sids) {
       try {
-        const cached = this.sessions.get(sid)
-        if (cached && ((cached.active_stream_id && live.has(cached.active_stream_id)) || !await this.backend.exists(sid))) {
-          if (cached.project_id !== projectId) continue
-          cached.project_id = null
-          // Refresh a row the index already holds; never add one for an unsaved draft.
-          if (indexed.has(sid)) void this.queueIndexUpdate([cached])
-          continue
-        }
-        const s = await this.get(sid)
-        if (s.project_id !== projectId) continue
-        s.project_id = null
-        await this.save(s)
+        await this.withLock(sid, async () => {
+          const cached = this.sessions.get(sid)
+          if (cached && ((cached.active_stream_id && live.has(cached.active_stream_id)) || !await this.backend.exists(sid))) {
+            if (cached.project_id !== projectId) return
+            cached.project_id = null
+            // Refresh a row the index already holds; never add one for an unsaved draft.
+            if (indexed.has(sid)) void this.queueIndexUpdate([cached])
+            return
+          }
+          const s = await this.get(sid)
+          if (s.project_id !== projectId) return
+          s.project_id = null
+          await this.save(s)
+        })
       } catch { /* one slow or failing session never aborts the deletion */ }
     }
   }

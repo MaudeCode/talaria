@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A deleted chat stays deleted, an interrupted reply is recovered only once, and simultaneous changes to one chat no longer overwrite each other.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}
