@@ -1,9 +1,9 @@
 /** TAL-3399: a session's saves, deletes and cached reads keep each other's results when they overlap. */
-import { mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { deferred } from '../test/deferred.js'
-import { bootTestServer, type TestServer } from '../test/harness.js'
+import { bootTestServer, post, type TestServer } from '../test/harness.js'
 import type { SessionService } from './service.js'
 import { Session } from './session.js'
 import { SessionBusy, SessionNotFound, SessionStore, type SessionStoreDeps } from './store.js'
@@ -97,17 +97,35 @@ describe('overlapping session writes', () => {
     expect([after.project_id, after.extra.other_writer]).toEqual([null, 'kept'])
   })
 
-  it('recovering a missing workspace keeps what another writer saved while it waited', async () => {
+  async function savedInMissingWorkspace(): Promise<string> {
     const gone = join(s.workspace, 'tal3399-gone')
     mkdirSync(gone)
     const sid = await saved({ workspace: gone })
     rmSync(gone, { recursive: true })
+    return sid
+  }
+
+  it('recovering a missing workspace keeps what another writer saved while it waited', async () => {
+    const sid = await savedInMissingWorkspace()
+    const gone = (await reloaded(sid)).workspace
     let status = 0
     expect(await duringHolder(sid, async () => { status = (await s.get(`/api/list?session_id=${sid}`)).status }, otherWriter(sid))).toEqual([null, null])
     expect(status).toBe(200)
     const after = await reloaded(sid)
     expect(after.workspace).not.toBe(gone)
     expect(after.extra.other_writer).toBe('kept')
+  })
+
+  it('a file delete that recovers a missing workspace acts in the one chosen while it waited', async () => {
+    const chosen = join(s.workspace, 'tal3399-chosen')
+    mkdirSync(chosen)
+    const files = [join(s.workspace, 'tal3399.txt'), join(chosen, 'tal3399.txt')]
+    for (const file of files) writeFileSync(file, 'x')
+    const sid = await savedInMissingWorkspace()
+    await duringHolder(sid, () => post(s, '/api/file/delete', { session_id: sid, path: 'tal3399.txt' }), {
+      write: async () => { const chat = await s.deps.sessionStore.get(sid); chat.workspace = chosen; await s.deps.sessionStore.save(chat) },
+    })
+    expect(files.map((file) => existsSync(file))).toEqual([true, false])
   })
 
   it.each<[string, { cached: boolean; metadataOnly: boolean }]>([
