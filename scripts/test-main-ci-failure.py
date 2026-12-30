@@ -821,6 +821,12 @@ class SupersededRunTests(unittest.TestCase):
             with self.subTest(image_base=image_base):
                 self.assertTrue(self.publishes(published, later, selected, image_base=image_base))
 
+    def test_an_agent_image_run_may_start_after_commits_that_change_no_agent_image(self):
+        published = self.commit("README.md")
+        app = self.commit("app/Talaria/App.swift")  # Its run completed and published nothing (TAL-3594).
+        support = self.commit("web/sidecar/agent_support.json", "a release")
+        self.assertTrue(self.publishes(published, support, self.selected(app, support), image_base=app))
+
     def test_a_cancelled_web_change_publishes_with_the_push_that_tests_it(self):
         published = self.commit("README.md")
         web = self.commit("web/packages/server/src/runtime.ts")

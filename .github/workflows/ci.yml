@@ -23,7 +23,8 @@
 # started takes effect on the next push. Release metadata always validates; uncertain classification selects every
 # suite. A failure on main reaches the repair handoff (docs/main-ci-repair.md).
 # The always-reporting CI Gate is the required check, including skipped jobs. A main push publishes Experimental Web
-# (web-experimental.yml) as soon as the Web artifact's jobs pass, without waiting on the App or Relay (TAL-2848).
+# (web-experimental.yml) as soon as the Web artifact's jobs pass, without waiting on the App or Relay (TAL-2848). So does
+# a full run on main, whose checks cover Web changes that no single push's did (TAL-3594).
 #
 # Every job runs on GitHub-hosted runners and uses no repository secrets (TAL-380) except the main-only failure
 # handoff to T3 (TAL-1103); handoffs between jobs are Actions artifacts. Only Xcode work runs on hosted macOS: the App build, its hosted unit tests and the
@@ -264,7 +265,7 @@ jobs:
     # they pass.
     name: Experimental Web
     needs: [changes, tooling, web, web-agent-image, web-docker, contracts]
-    if: ${{ !cancelled() && github.event_name == 'push' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       packages: write

@@ -3,7 +3,9 @@
 # gets an immutable sha-<commit> tag, and the forward-only `experimental` tag moves
 # to it only when it descends from the commit `experimental` names.
 #
-# CI calls it on each main push once the Web artifact's jobs finish, without waiting on the App or Relay (TAL-2848).
+# CI calls it on each main push once the Web artifact's jobs finish, without waiting on the App or Relay (TAL-2848), and
+# on each full run of main: a push checks only the changes since the last completed run, so when unpublished changes
+# span several runs, the daily full run is what publishes them (TAL-3594).
 # A newer push cancels the run it supersedes, publish and advance included. The next run diffs from the revision
 # `experimental` names, so the cancelled commit's Web changes still ship, and its advance moves the tag to the newest
 # published commit.
@@ -53,8 +55,8 @@ jobs:
           set -euo pipefail
           printf '%s' "$REGISTRY_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # Diff from the commit `experimental` names, so a Web change whose own checks failed ships with the next
-          # green commit (TAL-1986). Only a missing tag falls back to the push's base. An unknown base counts as a Web
-          # change, which publishes.
+          # green commit (TAL-1986). Only a missing tag falls back to the push's base, which a full run lacks. An unknown
+          # base counts as a Web change, which publishes.
           base=$("$RELEASE_PYTHON" releases/experimental.py base --fallback "$PUSH_BASE")
           echo "Diffing ${base:-an unknown base}..${HEAD_SHA}."
           # This run tested only the changes since the last main run that completed, so its checks must also cover
@@ -64,7 +66,7 @@ jobs:
           status=0
           python3 scripts/changed-components.py --check-results=web --base="$verified" --head="$HEAD_SHA" || status=$?
           if [[ "$status" == 3 ]]; then
-            echo "::notice::The Web checks did not pass or skipped unpublished changes; a Web change whose run passes them publishes instead."
+            echo "::notice::The Web checks did not pass or skipped unpublished changes; a run that passes them all, at the latest the daily full run on main, publishes instead."
             exit 0
           fi
           [[ "$status" == 0 ]] || exit "$status"

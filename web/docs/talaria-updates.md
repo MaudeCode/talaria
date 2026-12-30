@@ -43,7 +43,7 @@ rules (TAL-2270).
 Only a direct global npm installation (`npm install -g @maudecode/talaria-web`) updates itself. Stable installs the
 exact package in the newest completed release set; Experimental installs the verified artifact that CI publishes to
 `ghcr.io/maudecode/talaria-web-experimental` for each `main` commit that changes Web or shared contracts, as soon as
-its Web checks pass.
+its Web checks pass. A change those checks could not cover ships with the next daily full CI run that passes.
 Changing the channel switches the installation on its next update, in either direction, after backing up the
 persisted stores.
 

@@ -13,6 +13,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -680,6 +681,19 @@ class RealDiffTests(unittest.TestCase):
                 flags = dict(line.split("=", 1) for line in output.read_text().splitlines())
                 self.assertEqual({key for key in ALL if flags[key] == "true"}, expected)
                 self.assertEqual(flags.get("web_agent_image_base"), image_base)
+
+    def test_only_a_run_of_main_calls_the_experimental_publication(self):
+        # The daily full run on main publishes what no single push's checks cover (TAL-3594). Evaluates ci.yml's own
+        # condition, whose operators are the only GitHub syntax Python does not read.
+        ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
+        condition = re.search(r"if: \$\{\{ (.*) \}\}", routing.workflow_parts(ci)[("job", "experimental")])[1]
+        for github, python in (("!cancelled()", "True"), ("&&", "and"), ("||", "or")):
+            condition = condition.replace(github, python)
+        for event, ref, publishes in (("push", "refs/heads/main", True), ("workflow_dispatch", "refs/heads/main", True),
+                                      ("workflow_dispatch", "refs/heads/pin", False), ("pull_request", "refs/pull/1/merge", False)):
+            with self.subTest(event=event, ref=ref):
+                run = types.SimpleNamespace(event_name=event, ref=ref)
+                self.assertEqual(eval(condition, {"__builtins__": {}, "github": run}), publishes)
 
     def test_a_new_workflow_runs_everything_and_a_deleted_one_only_tooling(self):
         # A new unknown workflow can run anything, but a deleted one can no longer run.
