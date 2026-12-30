@@ -1220,7 +1220,8 @@ export async function fileOpsSession(ctx: RequestContext, sid: string, opts: { s
     return { workspace, profile, recovered: false, session: null }
   }
   if (!ctx.deps.workspaces.profileSupportsLocalIo(session.profile)) throw new HttpError(400, REMOTE_WORKSPACE_UNSUPPORTED_CODE, { message: REMOTE_WORKSPACE_UNSUPPORTED_MESSAGE })
-  let workspace = session.workspace
+  const missing = session.workspace
+  let workspace = missing
   let recovered = false
   try {
     ;[workspace, recovered] = (await ctx.deps.workspaces.resolveImplicitWithRecovery(session.workspace, async (p) => (await ctx.deps.workspaces.lastWorkspace(p)), session.profile, serverOwner))
@@ -1230,13 +1231,18 @@ export async function fileOpsSession(ctx: RequestContext, sid: string, opts: { s
     workspace = session.workspace
   }
   if (recovered) {
-    session.workspace = workspace
-    const cached = ctx.deps.sessionStore.sessions.get(sid)
-    if (cached) cached.workspace = workspace
-    try {
-      const full = (await ctx.deps.sessionStore.load(sid))
-      if (full) { full.workspace = workspace; (await ctx.deps.sessionStore.save(full, { touchUpdatedAt: false })) }
-    } catch { /* recovery persistence is best effort */ }
+    const store = ctx.deps.sessionStore
+    const changed = await store.withLock(sid, async () => {
+      const current = await store.get(sid)
+      if (current.workspace !== missing) return true
+      current.workspace = workspace
+      // A new chat without a message stays unsaved.
+      try { if (await store.backend.exists(sid)) await store.save(current, { touchUpdatedAt: false }) } catch { /* recovery persistence is best effort */ }
+      return false
+    })
+    // The chat may be deleted or given another workspace while this waits; the request then never acts in the fallback.
+    if (changed) return fileOpsSession(ctx, sid, opts)
+    if (session.workspace === missing) session.workspace = workspace
   }
   return { workspace, profile: session.profile, recovered, session }
 }

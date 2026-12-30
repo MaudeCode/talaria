@@ -16,6 +16,7 @@ import { JsonJournalWriter } from './storage/json-journal.js'
 import { StreamChannel } from './streams.js'
 import { settler, runTurn } from '../test/turns.js'
 import { tempDir } from '../test/temp-dir.js'
+import { deferred } from '../test/deferred.js'
 
 useJsonStorage()
 
@@ -33,11 +34,6 @@ const completed = (messages: Json[], extra: Partial<ChatResult> = {}): ChatResul
 
 const eventNames = (frames: SseFrame[]): string[] => frames.map((f) => f.event)
 /** A promise the test resolves from a fake or spy, so a wait ends on the event itself under the suite's own timeout. */
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve: () => void = () => undefined
-  const promise = new Promise<void>((r) => { resolve = r })
-  return { promise, resolve }
-}
 /** Opens a stream and resolves once its `initial` frame arrived; the route subscribes before sending it, so nothing the test does next is missed. */
 async function subscribe(s: TestServer, path: string, until: (f: SseFrame) => boolean): Promise<{ frames: Promise<SseFrame[]> }> {
   let opened: () => void = () => undefined
@@ -7256,7 +7252,7 @@ describe('image attachments in user messages (review round 14)', () => {
     const session = (await s.deps.sessionStore.get(stale))
     Object.assign(session, { active_stream_id: 'dead-stream', pending_user_message: '', pending_attachments: [doc], pending_started_at: Date.now() / 1000 - 120 })
     await s.deps.sessionStore.save(session)
-    expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(stale))))).toBe(true)
+    expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(stale)))).active_stream_id).toBeNull()
     const recovered = (await s.deps.sessionStore.get(stale)).messages
     expect(recovered.filter((m) => m.role === 'user').map((m) => (m.attachments as Json[]).map((a) => a.name))).toEqual([['kept.pdf']])
   })

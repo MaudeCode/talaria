@@ -6,12 +6,7 @@ import { SessionStore } from './store.js'
 import { Session } from './session.js'
 import { ShareStore } from './shares.js'
 import { RevisionConflict, type DocumentBackend, type StoredDocument, type StoredSession, type StorageBackend, type SessionBackend } from './storage/backend.js'
-
-function deferred() {
-  let resolve!: () => void
-  const promise = new Promise<void>((done) => { resolve = done })
-  return { promise, resolve }
-}
+import { deferred } from '../test/deferred.js'
 
 async function fixture() {
   const records = new Map<string, StoredDocument>()

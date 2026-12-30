@@ -3,10 +3,12 @@
  * reads its history, instead of inside the turn's cancellable `chat.start`. A Stop ends only the turn's wait, a resend
  * joins the same job, and a turn that settles over the threshold starts the job in the background.
  */
+import { getEventListeners } from 'node:events'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
+import { deferred } from '../test/deferred.js'
 import { bootTestServer, type SseFrame, type TestServer, post, json, chatResult } from '../test/harness.js'
 import { str } from '../util.js'
 import { isCompactionRow } from './merge.js'
@@ -205,6 +207,21 @@ describe('compaction before the next turn', () => {
     const stored = (await s.deps.sessionStore.get(sid))
     expect(contents(stored.context_messages)).toEqual(['one', 'four'])
     expect(stored.updated_at).toBe(before)
+  })
+
+  it('stops listening for a Stop once the job it waited on has ended (TAL-3399)', async () => {
+    const sid = await seeded(OVER)
+    const { signal } = new AbortController()
+    const listening = (): number => getEventListeners(signal, 'abort').length
+    const started = deferred()
+    const release = deferred()
+    sidecar.respond('chat.compress', async (params) => { started.resolve(); await release.promise; return compressed(params) })
+    const waiting = s.deps.sessions.ensureCompacted(sid, { signal })
+    await started.promise
+    await vi.waitFor(() => { expect(listening()).toBe(1) })
+    release.resolve()
+    expect(await waiting).toBe(true)
+    expect(listening()).toBe(0)
   })
 
   it("forgets the old model's figures on a switch, so the first turn on the new model never waits", async () => {

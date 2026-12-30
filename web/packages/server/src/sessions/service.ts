@@ -1131,6 +1131,15 @@ export class SessionService {
   }
 
   /**
+   * Changes one chat under its lock. The target is checked before the wait, so a refusal never queues behind a busy chat,
+   * and read again under the lock: `fn` gets the record as the previous holder left it, and a deleted chat stays deleted.
+   */
+  private async mutateTarget<T>(sid: string, verb: string, fn: (s: Session) => Promise<T> | T, opts: { timeoutMs?: number; reads?: SessionGateReads } = {}): Promise<T> {
+    await this.mutationTarget(sid, verb, opts.reads)
+    return this.withMutationLock(sid, async () => fn(await this.mutationTarget(sid, verb)), opts)
+  }
+
+  /**
    * TAL-551: a Claude Code import is a live view of a transcript Claude Code keeps writing. Web never stores a copy,
    * which would freeze its messages and pin it to one profile.
    */
@@ -1422,7 +1431,8 @@ export class SessionService {
     const revisionBefore = (await this.loadRevision(s))
     // The document can change owner after the inspection above.
     this.assertDetailVisible(sid, s)
-    await this.clearStaleStreamState(s)
+    s = await this.clearStaleStreamState(s)
+    this.assertDetailVisible(sid, s)
     detail = await this.detailPayload(s, loadMessages, msgLimit, msgBefore, revisionBefore)
     return await this.withScreen(detail)
   }
@@ -1695,30 +1705,39 @@ export class SessionService {
     return this.publicProjection(this.owner ? await this.owner.project(publicRow, msgLimit, msgBefore, loadMessages) : publicRow, synth.profile, { activeTurnId })
   }
 
-  /** Clear persisted streaming flags when no live stream backs them (Python `_clear_stale_stream_state`). */
-  async clearStaleStreamState(session: Session): Promise<boolean> {
+  /**
+   * Clear persisted streaming flags when no live stream backs them (Python `_clear_stale_stream_state`). Callers go on
+   * with the record it returns: their own may have been replaced while this waited.
+   */
+  async clearStaleStreamState(session: Session): Promise<Session> {
+    // Checked again under the lock; most reads hold no dead stream and never wait for it.
+    if (!this.hasDeadStream(session)) return session
+    return this.store.withLock(session.session_id, async () => {
+      // Reading a display-only session must not settle the previous Talaria worker's transcript.
+      if ((await this.isReadOnly(session))) return session
+      let target: Session
+      try { target = await this.store.get(session.session_id) } catch { return session }
+      if (this.hasDeadStream(target)) await this.settleDeadStream(target)
+      if (target === session || !session.loadedMetadataOnly) return target
+      // A header stays a header; it takes the stream another reader or a new turn left while this one waited.
+      session.active_stream_id = target.active_stream_id
+      session.pending_user_message = target.pending_user_message
+      session.pending_attachments = [...target.pending_attachments]
+      session.pending_started_at = target.pending_started_at
+      session.pending_user_source = target.pending_user_source
+      return session
+    })
+  }
+
+  private hasDeadStream(session: Session): boolean {
     const streamId = session.active_stream_id
-    if (!streamId) return false
-    if (this.deps.runtime.activeStreamIds.has(streamId)) return false
-    if (this.deps.runtime.activeRunStream(session.session_id)) return false
+    if (!streamId || this.deps.runtime.activeStreamIds.has(streamId) || this.deps.runtime.activeRunStream(session.session_id)) return false
     const pendingAge = session.pending_started_at ? this.deps.now() - session.pending_started_at : null
-    if (session.hasPendingPrompt && pendingAge !== null && pendingAge < 30) return false
-    // Reading a display-only session must not settle the previous Talaria worker's transcript.
-    if ((await this.isReadOnly(session))) return false
-    let target = session
-    if (session.loadedMetadataOnly) {
-      const full = (await this.store.load(session.session_id))
-      if (!full) return false
-      target = full
-      if (!target.active_stream_id) {
-        session.active_stream_id = null
-        session.pending_user_message = null
-        session.pending_attachments = []
-        session.pending_started_at = null
-        session.pending_user_source = null
-        return false
-      }
-    }
+    return !(session.hasPendingPrompt && pendingAge !== null && pendingAge < 30)
+  }
+
+  /** Runs under the session's lock, on its resident record. */
+  private async settleDeadStream(target: Session): Promise<void> {
     // Python `_materialize_pending_user_turn_before_error` (#1361) and `_recover_dead_run_journal`: the prompt that was in
     // flight becomes a durable user turn, the output its journal holds follows it, and an interruption marker closes a
     // run that never finished with an answer, so a dead stream never silently drops what the user sent or what streamed.
@@ -1731,6 +1750,8 @@ export class SessionService {
     // The run's starting read died with its worker: the state.db rows from before it started stand in for it. Its own
     // rows open with its prompt and run to the next prompt; anything else another client wrote meanwhile stays.
     const read = await this.settlementRead(target)
+    // A turn admits itself without the lock, so the run read above may no longer be the session's.
+    if (target.active_stream_id !== turnId || !this.hasDeadStream(target)) return
     const runStart = target.pending_started_at || events[0]?.created_at || this.deps.now()
     const before = read.rows.filter((m) => Number(m.timestamp) < runStart)
     const runRows = read.rows.filter((m) => Number(m.timestamp) >= runStart)
@@ -1763,16 +1784,7 @@ export class SessionService {
     target.pending_attachments = []
     target.pending_started_at = null
     target.pending_user_source = null
-    try { (await this.store.save(target, { touchUpdatedAt: false })) } catch { return false }
-    if (target !== session) {
-      session.active_stream_id = null
-      session.pending_user_message = null
-      session.pending_attachments = []
-      session.pending_started_at = null
-      session.pending_user_source = null
-      await this.store.touch(target)
-    }
-    return true
+    try { (await this.store.save(target, { touchUpdatedAt: false })) } catch { /* the stored chat still names the dead stream, so a later load recovers it */ }
   }
 
   // ── list / search ────────────────────────────────────────────────────────
@@ -2465,6 +2477,7 @@ export class SessionService {
     try { current = (await this.store.get(sid)) } catch { throw new HttpFailure(404, 'Session not found') }
     if ((await this.isReadOnly(current))) throw new HttpFailure(403, `Session ${sid} is read-only`)
     await this.withMutationLock(sid, async () => {
+      try { current = (await this.store.get(sid)) } catch { throw new HttpFailure(404, 'Session not found') }
       current.title = title
       markSessionTitleGenerated(current)
       await this.store.save(current, { touchUpdatedAt: false })
@@ -2477,11 +2490,11 @@ export class SessionService {
 
   async rename(sid: string, rawTitle: unknown): Promise<Record<string, unknown>> {
     const reads = this.sessionGateReads(sid)
-    const s = (await this.mutationTarget(sid, 'renamed', reads))
-    await this.withMutationLock(sid, async () => {
+    const s = await this.mutateTarget(sid, 'renamed', async (s) => {
       applySessionTitleRename(s, rawTitle)
       await this.store.save(s)
-    })
+      return s
+    }, { reads })
     await this.deps.syncTitle(s, 'user')
     this.publish('session_rename', s.profile, s.session_id)
     const session = await this.wireRow(s)
@@ -2515,6 +2528,7 @@ export class SessionService {
       if (pinnedLineages.size >= limit) throw new HttpFailure(400, `Up to ${limit} sessions can be pinned. Unpin one before pinning another.`)
     }
     await this.withMutationLock(sid, async () => {
+      s = (await this.store.ensureFull(sid, await this.get404(sid)))
       s.pinned = pinRequested
       await this.store.save(s)
     }, { allowReadOnly: true })
@@ -2649,16 +2663,17 @@ export class SessionService {
   }
 
   async move(sid: string, targetProjectId: string | null): Promise<Record<string, unknown>> {
-    const s = (await this.mutationTarget(sid, 'moved'))
-    if (targetProjectId) {
-      const sessionProfile = s.profile || this.deps.activeProfile()
-      const target = (await this.deps.projects.load()).find((p) => p.project_id === targetProjectId)
-      if (!target || !this.deps.profilesMatch(target.profile ?? null, sessionProfile)) throw new HttpFailure(404, 'Project not found')
-    }
+    let s: Session
     try {
-      await this.withMutationLock(sid, async () => {
-        s.project_id = targetProjectId
-        await this.store.save(s)
+      s = await this.mutateTarget(sid, 'moved', async (current) => {
+        if (targetProjectId) {
+          const sessionProfile = current.profile || this.deps.activeProfile()
+          const target = (await this.deps.projects.load()).find((p) => p.project_id === targetProjectId)
+          if (!target || !this.deps.profilesMatch(target.profile ?? null, sessionProfile)) throw new HttpFailure(404, 'Project not found')
+        }
+        current.project_id = targetProjectId
+        await this.store.save(current)
+        return current
       }, { timeoutMs: 5000 })
     } catch (error) {
       if (error instanceof SessionBusy) throw new HttpFailure(503, 'Session is busy (streaming). Please try again in a moment.')
@@ -2783,23 +2798,21 @@ export class SessionService {
   async setToolsets(sid: string, toolsets: unknown): Promise<Record<string, unknown>> {
     await this.rejectViewOnly(sid, 'modified')
     const cleaned = this.validateToolsetsShape(toolsets)
-    const s = (await this.mutationTarget(sid, 'modified'))
-    await this.withMutationLock(sid, async () => {
+    return this.mutateTarget(sid, 'modified', async (s) => {
       s.enabled_toolsets = cleaned
       await this.store.save(s)
+      return { ok: true, enabled_toolsets: s.enabled_toolsets }
     })
-    return { ok: true, enabled_toolsets: s.enabled_toolsets }
   }
 
   /** Python `/api/personality/set` persistence: the name only; the prompt is resolved by the caller. */
   async setPersonality(sid: string, name: string | null): Promise<string | null> {
     await this.rejectViewOnly(sid, 'modified')
-    const s = (await this.mutationTarget(sid, 'modified'))
-    await this.withMutationLock(sid, async () => {
+    return this.mutateTarget(sid, 'modified', async (s) => {
       s.personality = name
       await this.store.save(s)
+      return name
     })
-    return typeof s.personality === 'string' ? s.personality : null
   }
 
   /**
@@ -2840,7 +2853,6 @@ export class SessionService {
   async truncate(sid: string, keepRaw: unknown, hold: { confirmToken: string | null } | null = null): Promise<Record<string, unknown>> {
     await this.rejectViewOnly(sid, 'modified')
     if (keepRaw === null || keepRaw === undefined) throw new HttpFailure(400, 'Missing required field(s): keep_count')
-    const s = (await this.mutationTarget(sid, 'modified'))
     // Python `int(body["keep_count"])`: a float truncates, a non-integer string is rejected.
     let keep: number
     if (typeof keepRaw === 'number') keep = Number.isFinite(keepRaw) ? Math.trunc(keepRaw) : Number.NaN
@@ -2848,7 +2860,9 @@ export class SessionService {
     else keep = /^[+-]?\d+$/.test(str(keepRaw).trim()) ? Number.parseInt(str(keepRaw).trim(), 10) : Number.NaN
     if (!Number.isInteger(keep)) throw new HttpFailure(400, 'keep_count must be an integer')
     if (keep < 0) throw new HttpFailure(400, 'keep_count must be non-negative')
-    const result = await this.withMutationLock(sid, async () => {
+    let s!: Session
+    const result = await this.mutateTarget(sid, 'modified', async (current) => {
+      s = current
       // One state.db read decides and marks the boundary, so a row committed meanwhile is neither counted nor hidden.
       const read = await this.stateDbRead(s)
       if (hold) {
@@ -2963,8 +2977,10 @@ export class SessionService {
       if (!job || signal?.aborted) return false
       if (turn) job.turns.add(turn)
       await opts.onWait?.()
-      const aborted = new Promise<void>((resolve) => { signal?.addEventListener('abort', () => { resolve() }, { once: true }) })
-      await Promise.race([job.done, aborted])
+      let stopWaiting = (): void => undefined
+      const aborted = new Promise<void>((resolve) => { stopWaiting = resolve })
+      signal?.addEventListener('abort', stopWaiting, { once: true })
+      try { await Promise.race([job.done, aborted]) } finally { signal?.removeEventListener('abort', stopWaiting) }
       return !signal?.aborted && job.status === 'done'
     } catch (error) {
       this.deps.log(`[webui] compaction before the next turn of ${sid} did not run: ${(error as Error).message}`)
@@ -3365,8 +3381,7 @@ export class SessionService {
 
   async clear(sid: string): Promise<Record<string, unknown>> {
     await this.rejectViewOnly(sid, 'modified')
-    const s = (await this.mutationTarget(sid, 'modified'))
-    await this.withMutationLock(sid, async () => {
+    const s = await this.mutateTarget(sid, 'modified', async (s) => {
       const messages = await this.finalizeSession(sid, s.profile, 'clear')
       // The boundary covers every row this read saw, the session's finalization rows included.
       const read = await this.stateDbRead(s)
@@ -3400,6 +3415,7 @@ export class SessionService {
       this.markStateDbSeen(s, read, { boundary: true })
       await this.store.save(s)
       if (hadMessages) { try { await this.store.backend.shrinkBackup.discard(sid) } catch { /* ignore */ } }
+      return s
     })
     await this.deps.runtime.evictAgent(sid, true)
     return { ok: true, session: (await this.wireRow(s)) }
@@ -3441,7 +3457,7 @@ export class SessionService {
 
   async retry(sid: string): Promise<Record<string, unknown>> {
     await this.rejectViewOnly(sid, 'modified')
-    return this.withMutationLock(sid, async () => {
+    const retried = await this.withMutationLock(sid, async () => {
       const s = (await this.mutationTarget(sid, 'modified'))
       const read = await this.stateDbRead(s)
       const history = s.messages
@@ -3461,6 +3477,8 @@ export class SessionService {
       const redact = this.deps.redactEnabled()
       return { ok: true, last_user_text: redactString(lastUserText, redact), last_user_prompt: redactString(lastUserPrompt, redact), last_user_attachments: lastUserAttachments, removed_count: removed, retry_token: this.holdRetryPrompt(sid, lastUserPrompt) }
     })
+    if (!('error' in retried)) await this.deps.runtime.evictAgent(sid)
+    return retried
   }
 
   /** TAL-1881: holds what `chat.start` resends for this session, replacing any earlier hold, and names it with a new token. */
@@ -3501,6 +3519,7 @@ export class SessionService {
       return { span, result: { ok: true, removed_count: removed, removed_preview: preview } }
     })
     if ('error' in undone) return undone
+    await this.deps.runtime.evictAgent(sid)
     // Read after the lock: the rewind is saved, and a slow store read never holds the session's mutations.
     return { ...undone.result, changed_files: await this.undoChangedFiles(undone.span) }
   }
@@ -3549,11 +3568,16 @@ export class SessionService {
 
   async branch(sid: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
     await this.rejectViewOnly(sid, 'branched')
-    const source = (await this.get404(sid))
-    if ((await this.isReadOnly(source))) {
-      if (str(source.source_tag || source.raw_source).trim().toLowerCase() !== 'cron') throw new HttpFailure(403, 'Read-only sessions cannot be branched from WebUI')
-      source.branchSourceReadonly = true
+    // Read before the wait, so a refusal never queues behind a busy chat, and again under the lock.
+    const branchSource = async (): Promise<Session> => {
+      const source = (await this.get404(sid))
+      if ((await this.isReadOnly(source))) {
+        if (str(source.source_tag || source.raw_source).trim().toLowerCase() !== 'cron') throw new HttpFailure(403, 'Read-only sessions cannot be branched from WebUI')
+        source.branchSourceReadonly = true
+      }
+      return source
     }
+    await branchSource()
     let keepCount: number | null = null
     if (body.keep_count !== null && body.keep_count !== undefined) {
       keepCount = Number(body.keep_count)
@@ -3561,9 +3585,20 @@ export class SessionService {
       if (keepCount < 0) throw new HttpFailure(400, 'keep_count must be non-negative')
     }
     const customTitle = body.title ? str(body.title).trim().slice(0, 80) || null : null
+    const branch = await this.withMutationLock(sid, async () => this.forkOf(await branchSource(), keepCount, customTitle), { allowReadOnly: true })
+    await this.store.touch(branch)
+    if (branch.messages.length) {
+      await this.store.save(branch)
+      this.publish('session_branch', branch.profile, branch.session_id)
+    }
+    return { session_id: branch.session_id, title: branch.title, parent_session_id: branch.parent_session_id }
+  }
+
+  /** The unsaved branch of `source`. Runs under the source's lock, so its rows and its copied fields are one state. */
+  private async forkOf(source: Session, keepCount: number | null, customTitle: string | null): Promise<Session> {
     if (!source.branchSourceReadonly) { try { (await this.store.save(source)) } catch { /* ignore */ } }
-    // Python: `keep_count` indexes the merged display transcript, never the raw sidecar array.
     const stateRows = await this.stateDbRows(source)
+    // Python: `keep_count` indexes the merged display transcript, never the raw sidecar array.
     const sourceMessages = this.mergedTranscript(source, source.messages, stateRows)
     // TAL-3263: a whole-session branch of a running chat stops before the running turn's prompt; the rows its tool rounds
     // flushed to state.db have not settled, and an unanswered tool call would poison the branch's model context.
@@ -3576,7 +3611,7 @@ export class SessionService {
     // own, and the runner prefers a non-empty context over the displayed messages.
     const sourceContext = stateRows.length ? this.mergedTranscript(source, source.context_messages.length ? source.context_messages : source.messages.map(withheldRowForModel), stateRows) : source.context_messages
     const forkedContext = copyJson(truncateContextForDisplayKeep(sourceContext, sourceMessages, forkKeep))
-    const branch = new Session(
+    return new Session(
       {
         owner_person_id: this.store.newSessionOwner(),
         workspace: source.workspace, model: source.model, model_provider: source.model_provider, profile: source.profile, title, messages: withMirrorSources(forked, source), project_id: source.project_id,
@@ -3589,12 +3624,6 @@ export class SessionService {
       },
       { workspace: source.workspace, model: source.model },
     )
-    await this.store.touch(branch)
-    if (forked.length) {
-      await this.store.save(branch)
-      this.publish('session_branch', branch.profile, branch.session_id)
-    }
-    return { session_id: branch.session_id, title, parent_session_id: source.session_id }
   }
 
   /** Python `read_session_lineage_report` on the active profile's state.db. */
@@ -3952,6 +3981,7 @@ export class SessionService {
     }
     if (!this.visibleToRequest(s)) throw new HttpFailure(404, 'Session not found')
     return this.withMutationLock(sid, async () => {
+      s = (await this.getForMutation(sid))
       let placement
       try {
         placement = storeAnchorScene(s, body, this.deps.now())

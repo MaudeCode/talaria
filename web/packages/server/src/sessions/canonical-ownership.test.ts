@@ -64,7 +64,7 @@ describe('canonical Agent ownership (TAL-1036)', () => {
     const before = stored()
     const file = readFileSync(join(s.state, 'sessions', `${sid}.json`), 'utf8')
     s.deps.sessionStore.sessions.delete(sid)
-    if (route === 'direct') expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(sid))))).toBe(false)
+    if (route === 'direct') expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(sid)))).active_stream_id).toBe(stream)
     else {
       const response = await s.get(route === 'status' ? `/api/session/status?session_id=${sid}` : `/api/session?session_id=${sid}${route === 'metadata' ? '&messages=0' : ''}`)
       expect(response.status).toBe(200)

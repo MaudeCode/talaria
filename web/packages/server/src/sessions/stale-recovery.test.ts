@@ -1,8 +1,9 @@
 /** TAL-536: stale-stream cleanup recovers a dead run's journaled output instead of dropping it. */
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, type TestServer, openStateDb } from '../test/harness.js'
+import { deferred } from '../test/deferred.js'
+import { bootTestServer, chatResult, json, post, type TestServer, openStateDb } from '../test/harness.js'
 import { messageText, pendingUserRow, stripWorkspacePrefix } from './merge.js'
 import type { Message } from './session.js'
 
@@ -13,7 +14,8 @@ const said = (rows: Message[]) => rows.map((m) => [m.role, stripWorkspacePrefix(
 
 describe('stale-stream cleanup with a run journal', () => {
   let s: TestServer
-  beforeAll(async () => { s = await bootTestServer({ sidecar: new FakeSidecar() }) })
+  const sidecar = new FakeSidecar()
+  beforeAll(async () => { s = await bootTestServer({ sidecar }) })
   afterAll(() => s.close())
 
   /** A session whose run died with the server, its journal holding `frames`. */
@@ -30,7 +32,7 @@ describe('stale-stream cleanup with a run journal', () => {
     return sid
   }
   const recovered = async (sid: string) => {
-    expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(sid))))).toBe(true)
+    expect((await s.deps.sessions.clearStaleStreamState((await s.deps.sessionStore.get(sid)))).active_stream_id).toBeNull()
     return (await s.deps.sessionStore.get(sid))
   }
   const work: [string, Json][] = [
@@ -182,5 +184,85 @@ describe('stale-stream cleanup with a run journal', () => {
     const summary = { role: 'assistant', content: [{ type: 'thinking', thinking: 'Wrap up.' }, { type: 'text', text: 'The tree has a README.' }], _turn_id: streamId }
     const sid = await deadRun(streamId, [...work, ['done', { terminal_state: 'tool_limit_reached', session: { messages: [summary] } }]])
     expect((await recovered(sid)).messages.map((m) => m.content)).toEqual(['summarize the repo', 'Checking the tree.', 'The tree has a README.'])
+  })
+
+  /** Holds the first recovery at its journal read; `overlapping` resolves once `other` waits for the lock, reads the journal too, or `ended`. */
+  const holdRecovery = (sid: string) => {
+    const reading = deferred()
+    const release = deferred()
+    const original = s.deps.journal.readRunEventTail.bind(s.deps.journal)
+    const reads = vi.spyOn(s.deps.journal, 'readRunEventTail').mockImplementationOnce(async (...args) => { reading.resolve(); await release.promise; return original(...args) })
+    const lock = vi.spyOn(s.deps.sessionStore, 'withLock')
+    onTestFinished(() => { reads.mockRestore(); lock.mockRestore() })
+    return {
+      reading: reading.promise,
+      release: () => { release.resolve() },
+      overlapping: (ended: () => boolean) => vi.waitFor(() => { expect(ended() || reads.mock.calls.length > 1 || lock.mock.calls.filter(([id]) => id === sid).length > 1).toBe(true) }),
+    }
+  }
+
+  it('two reads of a dead run recover it once (TAL-3399)', async () => {
+    const sid = await deadRun('deadrun3399reads', [...work, ['token', { text: 'It is a mono' }]])
+    const held = holdRecovery(sid)
+    let ended = false
+    const detail = s.deps.sessions.detail(sid, {})
+    await held.reading
+    const status = s.deps.sessions.status(sid).finally(() => { ended = true })
+    await held.overlapping(() => ended)
+    held.release()
+    const [shown, counted] = await Promise.all([detail, status])
+    const rows = ['summarize the repo', 'Checking the tree.', 'It is a mono', MARKER]
+    expect((await s.deps.sessionStore.load(sid))!.messages.map((m) => m.content)).toEqual(rows)
+    expect((shown.messages as Json[]).map((m) => m.content)).toEqual(rows)
+    expect(counted.message_count).toBe(rows.length)
+  })
+
+  it('a turn started during the recovery of a dead run keeps its stream and prompt (TAL-3399)', async () => {
+    const sid = await deadRun('deadrun3399turn', [...work, ['token', { text: 'It is a mono' }]])
+    const answer = deferred()
+    sidecar.respond('chat.start', async (params) => { await answer.promise; return chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'live answer' }]) })
+    const held = holdRecovery(sid)
+    const detail = s.deps.sessions.detail(sid, {})
+    await held.reading
+    let started = false
+    const start = post(s, '/api/chat/start', { session_id: sid, message: 'live prompt' }).finally(() => { started = true })
+    await held.overlapping(() => started)
+    held.release()
+    await detail
+    const { stream_id: streamId } = await json(await start)
+    try {
+      expect(await s.deps.sessionStore.get(sid)).toMatchObject({ active_stream_id: streamId, pending_user_message: 'live prompt' })
+    } finally { answer.resolve() }
+    await s.sse(`/api/chat/stream?stream_id=${String(streamId)}`, (f) => f.event === 'stream_end')
+    expect((await s.deps.sessionStore.load(sid))!.messages.map((m) => m.content)).toEqual(['summarize the repo', 'Checking the tree.', 'It is a mono', MARKER, 'live prompt', 'live answer'])
+  })
+
+  /** Runs `op` until it waits for the lock, then lets the holder drop the resident record, as a failed share save does. */
+  const replacedWhileWaiting = async <T>(sid: string, op: () => Promise<T>): Promise<T> => {
+    const store = s.deps.sessionStore
+    const release = deferred()
+    const held = store.withLock(sid, async () => { await release.promise; store.sessions.delete(sid) })
+    const lock = vi.spyOn(store, 'withLock')
+    onTestFinished(() => { lock.mockRestore() })
+    const result = op()
+    await vi.waitFor(() => { expect(lock.mock.calls.some(([id]) => id === sid)).toBe(true) })
+    release.resolve()
+    await held
+    return result
+  }
+
+  it('a detail whose copy was replaced while it waited shows the recovered chat (TAL-3399)', async () => {
+    const sid = await deadRun('deadrun3399detail', [['token', { text: 'It is a mono' }]])
+    const shown = await replacedWhileWaiting(sid, () => s.deps.sessions.detail(sid, {}))
+    expect((shown.messages as Json[]).map((m) => m.content)).toEqual(['summarize the repo', 'It is a mono', MARKER])
+  })
+
+  it('a turn whose copy was replaced while it waited starts on the recovered chat (TAL-3399)', async () => {
+    const sid = await deadRun('deadrun3399start', [['token', { text: 'It is a mono' }]])
+    sidecar.respond('chat.start', (params) => chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: 'live answer' }]))
+    const response = await replacedWhileWaiting(sid, () => post(s, '/api/chat/start', { session_id: sid, message: 'live prompt' }))
+    expect(response.status).toBe(200)
+    await s.sse(`/api/chat/stream?stream_id=${String((await json(response)).stream_id)}`, (f) => f.event === 'stream_end')
+    expect((await s.deps.sessionStore.load(sid))!.messages.map((m) => m.content)).toEqual(['summarize the repo', 'It is a mono', MARKER, 'live prompt', 'live answer'])
   })
 })
