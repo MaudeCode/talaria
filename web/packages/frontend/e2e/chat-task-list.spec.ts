@@ -25,8 +25,8 @@ test('the chat task list strip stays off until enabled, opens by keyboard, caps 
     const todos = Array.from({ length: TASKS }, (_, i) => ({ id: `t${String(i)}`, content: `Task ${String(i + 1)}`, status: i === 0 ? 'completed' : i === 1 ? 'in_progress' : 'pending' }))
     const messages = [
       ...Array.from({ length: 30 }, (_, i) => [
-        { role: 'user', content: `Question ${String(i + 1)}`, timestamp: now - 10_000 + i * 10 },
-        { role: 'assistant', content: `Answer ${String(i + 1)}. ${'A paragraph of the answer. '.repeat(6)}`, timestamp: now - 10_000 + i * 10 + 5 },
+        { message_id: `${String(i * 2)}-user`, role: 'user', content: `Question ${String(i + 1)}`, timestamp: now - 10_000 + i * 10 },
+        { message_id: `${String(i * 2 + 1)}-assistant`, role: 'assistant', content: `Answer ${String(i + 1)}. ${'A paragraph of the answer. '.repeat(6)}`, timestamp: now - 10_000 + i * 10 + 5 },
       ]).flat(),
       { role: 'tool', content: JSON.stringify({ todos }), timestamp: now - 100 },
       { role: 'assistant', content: 'Last answer.', timestamp: now - 99 },

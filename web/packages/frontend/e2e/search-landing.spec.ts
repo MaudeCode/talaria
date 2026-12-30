@@ -6,8 +6,8 @@ test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'only-on-failure' 
 
 /** A chat longer than the first transcript window, with each searched phrase among its first five messages. */
 const transcript = (tag: string) => Array.from({ length: 150 }, (_, i) => [
-  { role: 'user', content: i === 1 ? `${tag} alpha question` : `${tag} question ${String(i)}` },
-  { role: 'assistant', content: i === 1 ? `${tag} beta answer` : `${tag} answer ${String(i)}. `.repeat(8) },
+  { message_id: `${String(i * 2)}-user`, role: 'user', content: i === 1 ? `${tag} alpha question` : `${tag} question ${String(i)}` },
+  { message_id: `${String(i * 2 + 1)}-assistant`, role: 'assistant', content: i === 1 ? `${tag} beta answer` : `${tag} answer ${String(i)}. `.repeat(8) },
 ]).flat()
 
 const seed = async (page: Page, title: string, messages: unknown[]): Promise<string> => {
@@ -81,7 +81,7 @@ test('the landing mark fades when motion is allowed (TAL-1922)', async ({ page }
 test('opening another chat before a landing completes leaves the new chat unmarked at its bottom (TAL-1922)', async ({ page }, testInfo) => {
   const tag = `landingcancel${String(Date.now())}${testInfo.project.name}`
   const sid = await seed(page, 'Search landing cancel', transcript(tag))
-  const other = await seed(page, `${tag} other chat`, Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `${tag} other ${String(i)}. `.repeat(8) })))
+  const other = await seed(page, `${tag} other chat`, Array.from({ length: 30 }, (_, i) => ({ message_id: `${String(i)}-${i % 2 ? 'assistant' : 'user'}`, role: i % 2 ? 'assistant' : 'user', content: `${tag} other ${String(i)}. `.repeat(8) })))
   // Hold the older page the landing asks for, so it cannot complete before the other chat opens.
   const older = hold()
   await page.route(`**/api/session?**session_id=${sid}**msg_before=**`, async (route) => { await older.gate; await route.fallback() })
