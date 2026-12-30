@@ -25,8 +25,8 @@ async function outlineServer(page: Page, { questions = QUESTIONS, on = true } = 
   mkdirSync(workspace, { recursive: true })
   const now = Math.floor(Date.now() / 1000)
   const messages = Array.from({ length: questions }, (_, i) => [
-    { role: 'user', content: `**Question ${String(i + 1)}**: what about part ${String(i + 1)}?`, timestamp: now - 10_000 + i * 10 },
-    { role: 'assistant', content: `Answer ${String(i + 1)}.\n\n${'A paragraph of the answer. '.repeat(8)}`, timestamp: now - 10_000 + i * 10 + 5 },
+    { message_id: `${String(i * 2)}-user`, role: 'user', content: `**Question ${String(i + 1)}**: what about part ${String(i + 1)}?`, timestamp: now - 10_000 + i * 10 },
+    { message_id: `${String(i * 2 + 1)}-assistant`, role: 'assistant', content: `Answer ${String(i + 1)}.\n\n${'A paragraph of the answer. '.repeat(8)}`, timestamp: now - 10_000 + i * 10 + 5 },
   ]).flat()
   const sid = '20261110_090000_outline'
   await server.deps.sessionStore.save(new Session({ session_id: sid, title: 'Long chat', profile: 'default', workspace, messages }, { workspace, model: null }))

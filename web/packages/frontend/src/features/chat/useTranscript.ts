@@ -42,16 +42,9 @@ export function projectMessages(messages: Message[], base = 0): VisibleMessage[]
   messages.forEach((message, i) => {
     const index = base + i
     if ((message._display ?? 'row') !== 'row') return
-    rows.push({ index, message, key: messageKey(message) ?? `${index}-${message.role}` })
+    rows.push({ index, message, key: message.message_id })
   })
   return rows
-}
-
-
-/** Stable string id of a message (`message_id` wins; persisted rows carry integer `id`s). */
-export function messageKey(message: Message): string | undefined {
-  const raw = message.message_id ?? message.id
-  return raw === undefined || raw === null ? undefined : String(raw)
 }
 
 
@@ -68,7 +61,7 @@ function settlePages(pages: OlderPages, sessionId: string | null, streamContext:
   const previous = pages.tail ?? []
   const passed = offset - pages.offset
   const nextRow = previous[passed]
-  const advanced = sameSource && !pages.cut && passed > 0 && passed <= previous.length && !!tail?.[0] && (!nextRow || messageKey(nextRow) === messageKey(tail[0]))
+  const advanced = sameSource && !pages.cut && passed > 0 && passed <= previous.length && !!tail?.[0] && (!nextRow || nextRow.message_id === tail[0].message_id)
   return { sessionId, streamContext, offset, tail, cut: false, epoch: advanced ? pages.epoch : pages.epoch + 1, items: advanced ? [...pages.items, ...previous.slice(0, passed)] : [] }
 }
 

@@ -139,7 +139,7 @@ it('retries a load if an atomic replacement changes the revision after reading',
     store.sessions.clear()
     const path = sessionPath(store, session.session_id)
     const doc = JSON.parse(fs.readFileSync(path, 'utf8')) as Record<string, unknown>
-    const messages = [{ role: 'user', content: 'replacement' }, { role: 'assistant', content: 'new answer' }]
+    const messages = [{ role: 'user', content: 'replacement', message_id: 'one' }, { role: 'assistant', content: 'new answer', message_id: 'two' }]
     fs.writeFileSync(`${path}.replacement`, JSON.stringify({ ...doc, title: 'replacement', messages, message_count: messages.length }))
     const revision = store.deps.storage.sessions.revision.bind(store.deps.storage.sessions)
     vi.spyOn(store.deps.storage.sessions, 'revision').mockImplementationOnce(async (sid) => {

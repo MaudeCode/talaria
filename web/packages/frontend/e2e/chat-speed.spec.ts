@@ -8,7 +8,7 @@ test('a chat picks its own speed from the effort chip and keeps it across a relo
   const status = { reasoning_effort: 'high', supported_efforts: ['low', 'medium', 'high'], effort_options: ['low', 'medium', 'high'], supports_reasoning_effort: true, supports_session_scope: true,
     service_tier: 'default', supported_speed_tiers: [{ id: 'standard', service_tier: 'default' }, { id: 'priority', service_tier: 'priority' }, { id: 'ultrafast', service_tier: 'ultrafast' }] }
   const writes: unknown[] = []
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Pick a speed', model: 'gpt-6-astra', model_provider: 'openai-codex', messages: [{ role: 'user', id: 1, content: 'Summarize the release notes' }, { role: 'assistant', id: 2, content: 'Here is the summary.' }] } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Pick a speed', model: 'gpt-6-astra', model_provider: 'openai-codex', messages: [{ role: 'user', message_id: '1', content: 'Summarize the release notes' }, { role: 'assistant', message_id: '2', content: 'Here is the summary.' }] } } }))
   await page.route('**/api/reasoning**', async (route) => {
     if (route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as { service_tier: string }

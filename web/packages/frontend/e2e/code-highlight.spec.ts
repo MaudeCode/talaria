@@ -18,8 +18,8 @@ const lineColors = (body: Locator) => body.locator('code > span').evaluateAll((l
 /** Opens a stored session whose answer holds ts, python, json and unlabeled fences. */
 async function openFences(page: Page) {
   const messages = [
-    { role: 'user', id: 1, content: 'Show some code' },
-    { role: 'assistant', id: 2, content: `\`\`\`ts\n${CODE}\n\`\`\`\n\n\`\`\`python\nprint("hi")\n\`\`\`\n\n\`\`\`json\n{"answer": 42}\n\`\`\`\n\n\`\`\`\nplain fence\nsecond line\n\`\`\`` },
+    { role: 'user', message_id: '1', content: 'Show some code' },
+    { role: 'assistant', message_id: '2', content: `\`\`\`ts\n${CODE}\n\`\`\`\n\n\`\`\`python\nprint("hi")\n\`\`\`\n\n\`\`\`json\n{"answer": 42}\n\`\`\`\n\n\`\`\`\nplain fence\nsecond line\n\`\`\`` },
   ]
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: 'code-highlight', title: 'Show some code', messages: answeredTurns(messages),

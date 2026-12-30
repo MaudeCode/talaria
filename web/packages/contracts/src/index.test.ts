@@ -345,7 +345,7 @@ describe('contracts package', () => {
     const fixture = shared('fixtures/background-review.json') as { messages: unknown[] }
     const messages = fixture.messages.map((m) => MessageSchema.parse(m))
     expect(messages.map((m) => m._background_update?.lines[0]?.review_state)).toEqual(['waiting', 'reviewing', 'reviewed', 'failed', 'unknown'])
-    expect(MessageSchema.parse({ role: 'user', _background_update: { kind: 'other', attention: false, count: 1, summary: '', lines: [] } })._background_update?.review_state).toBeUndefined()
+    expect(MessageSchema.parse({ role: 'user', message_id: 'older', _background_update: { kind: 'other', attention: false, count: 1, summary: '', lines: [] } })._background_update?.review_state).toBeUndefined()
   })
 
   it('carries every delegation summary state, and an older server sends none (TAL-1579)', () => {

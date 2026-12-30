@@ -32,7 +32,7 @@ describe('GET /api/session/outline (TAL-2152)', () => {
       { role: 'assistant', content: 'done', timestamp: 13 },
       { role: 'user', content: `\n\nuse this key ${SECRET} please`, message_id: 'u2', timestamp: 20 },
       { role: 'assistant', content: 'ok', timestamp: 21 },
-      { role: 'user', content: 'a'.repeat(300), timestamp: 30 },
+      { role: 'user', content: 'a'.repeat(300), message_id: 'u3', timestamp: 30 },
       { role: 'user', content: '```ts\nconst x = 1\n```', message_id: 'u4', timestamp: 40 },
     ])
     const { entries, shown, shown_after } = await outline(sid)
@@ -40,7 +40,7 @@ describe('GET /api/session/outline (TAL-2152)', () => {
     expect(entries).toEqual([
       { message_id: 'u1', index: 0, excerpt: 'Plan the release', created_at: 10 },
       { message_id: 'u2', index: 4, excerpt: 'use this key ghp_ab...6789 please', created_at: 20 },
-      { message_id: '6-user', index: 6, excerpt: `${'a'.repeat(119)}…`, created_at: 30 },
+      { message_id: 'u3', index: 6, excerpt: `${'a'.repeat(119)}…`, created_at: 30 },
       { message_id: 'u4', index: 7, excerpt: 'const x = 1', created_at: 40 },
     ])
     // Each index is the `msg_before` coordinate: the page ending just past it ends with that question.

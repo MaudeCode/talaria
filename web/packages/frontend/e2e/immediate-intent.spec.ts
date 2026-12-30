@@ -5,7 +5,7 @@ import type { Attachment, Message } from '@maudecode/talaria-web-contracts'
 
 test.use({ serviceWorkers: 'block' })
 const sid = 'immediate-intent'
-const initial: Message[] = [{ role: 'user', id: 1, content: 'Earlier question' }, { role: 'assistant', id: 2, content: 'Earlier answer' }]
+const initial: Message[] = [{ role: 'user', message_id: '1', content: 'Earlier question' }, { role: 'assistant', message_id: '2', content: 'Earlier answer' }]
 const snapshot = (messages = initial) => sessionFixture({ session_id: sid, title: 'Immediate feedback', messages, model: 'fixture-model' })
 const hold = () => { const pending = deferred<undefined>(); return { promise: pending.promise, resolve: () => pending.resolve(undefined) } }
 
@@ -17,7 +17,7 @@ test('existing and identical sends show one pending occurrence before admission'
   await page.route('**/api/chat/start', async (route) => {
     requests++
     await start.promise
-    messages = [...messages, { role: 'user', id: 3, content: 'Earlier question' }]
+    messages = [...messages, { role: 'user', message_id: '3', content: 'Earlier question' }]
     await route.fulfill({ json: { status: 'suppressed' } })
   })
   await page.goto(`/session/${sid}`)
@@ -204,7 +204,7 @@ test('queue admission completing after navigation is acknowledged before the ses
   let admitted = false
   await page.route('**/api/session?**', (route) => {
     const id = new URL(route.request().url()).searchParams.get('session_id')!
-    return route.fulfill({ json: { session: sessionFixture({ session_id: id, title: id, messages: id !== sid ? [{ role: 'assistant', id: 11, content: 'Other session ready' }] : admitted ? [...initial, { role: 'user', id: 3, content: 'Send once while leaving' }] : initial }) } })
+    return route.fulfill({ json: { session: sessionFixture({ session_id: id, title: id, messages: id !== sid ? [{ role: 'assistant', message_id: '11', content: 'Other session ready' }] : admitted ? [...initial, { role: 'user', message_id: '3', content: 'Send once while leaving' }] : initial }) } })
   })
   const admission = hold()
   let starts = 0

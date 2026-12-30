@@ -59,7 +59,7 @@ describe('malformed session rows (TAL-37)', () => {
       const files = new Map<string, string>()
       for (const [name, row] of [['good-row', valid], ['drifted-row', drifted], ['missing-row', missing]] as const) {
         const path = join(dir, `${name}.json`)
-        const bytes = JSON.stringify({ ...row, messages: [{ role: 'user', content: 'needle' }] })
+        const bytes = JSON.stringify({ ...row, messages: [{ role: 'user', message_id: 'm1', content: 'needle' }] })
         writeFileSync(path, bytes)
         files.set(path, bytes)
       }
@@ -886,10 +886,10 @@ describe('content search landing (TAL-1922)', () => {
       { role: 'user', content: 'opening question', timestamp: 9000 },
       { role: 'assistant', content: 'landprobe withheld', display_kind: 'hidden', timestamp: 9001 },
       compactionRow('Context compacted', 9002, 'landing'),
-      { role: 'user', content: 'landprobe alpha question', timestamp: 9003 },
-      { role: 'assistant', content: '', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'terminal', arguments: '{}' } }], timestamp: 9004 },
-      { role: 'tool', tool_call_id: 'call-1', content: 'landprobe tool output', timestamp: 9005 },
-      { role: 'assistant', content: 'landprobe beta answer', id: 'a-77', timestamp: 9006 },
+      { role: 'user', content: 'landprobe alpha question', message_id: 'landing-alpha', timestamp: 9003 },
+      { role: 'assistant', content: '', message_id: 'landing-work', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'terminal', arguments: '{}' } }], timestamp: 9004 },
+      { role: 'tool', tool_call_id: 'call-1', content: 'landprobe tool output', message_id: 'landing-tool', timestamp: 9005 },
+      { role: 'assistant', content: 'landprobe beta answer', message_id: 'landing-beta', timestamp: 9006 },
       ...Array.from({ length: 12 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `later ${String(i)}`, timestamp: 9007 + i })),
     ]
     await s.deps.sessionStore.save(stored)
@@ -898,15 +898,15 @@ describe('content search landing (TAL-1922)', () => {
     const landing = (row: Json | undefined) => row && { match_type: row.match_type, match_message_idx: row.match_message_idx, match_message_key: row.match_message_key }
     const expectHits = async () => {
       for (const route of ['&depth=0', `&depth=0${sidebar}`]) {
-        expect(landing(await hit('landprobe alpha', route)), route).toEqual({ match_type: 'content', match_message_idx: 3, match_message_key: '3-user' })
-        expect(landing(await hit('landprobe beta', route)), route).toEqual({ match_type: 'content', match_message_idx: 6, match_message_key: 'a-77' })
+        expect(landing(await hit('landprobe alpha', route)), route).toEqual({ match_type: 'content', match_message_idx: 3, match_message_key: 'landing-alpha' })
+        expect(landing(await hit('landprobe beta', route)), route).toEqual({ match_type: 'content', match_message_idx: 6, match_message_key: 'landing-beta' })
         // A tool result shows inside its turn, so the hit opens the chat at the bottom.
         expect(landing(await hit('landprobe tool', route)), route).toEqual({ match_type: 'content', match_message_idx: undefined, match_message_key: undefined })
         expect(await hit('landprobe withheld', route), route).toBeUndefined()
         expect(landing(await hit('landing chat', route)), route).toEqual({ match_type: 'title', match_message_idx: undefined, match_message_key: undefined })
         // The default depth searches only the first five messages.
         expect(landing(await hit('landprobe alpha', route.replace('depth=0', 'depth=3'))), route).toBeUndefined()
-        expect(landing(await hit('landprobe alpha', route.replace('&depth=0', ''))), route).toEqual({ match_type: 'content', match_message_idx: 3, match_message_key: '3-user' })
+        expect(landing(await hit('landprobe alpha', route.replace('&depth=0', ''))), route).toEqual({ match_type: 'content', match_message_idx: 3, match_message_key: 'landing-alpha' })
       }
       expect(landing(await hit('landmodel', sidebar))).toEqual({ match_type: 'metadata', match_message_idx: undefined, match_message_key: undefined })
     }
@@ -926,7 +926,7 @@ describe('content search landing (TAL-1922)', () => {
       const offset = Number(page._messages_offset)
       const messages = page.messages as Json[]
       expect(str(messages[idx - offset]?.content), query).toContain(query)
-      cases.push({ query, match_message_idx: idx, match_message_key: row.match_message_key, offset, messages: messages.map((m) => Object.fromEntries(['role', 'id', 'message_id', '_display'].flatMap((k) => (k in m ? [[k, m[k]]] : [])))) })
+      cases.push({ query, match_message_idx: idx, match_message_key: row.match_message_key, offset, messages: messages.map((m) => Object.fromEntries(['role', 'message_id', '_display'].flatMap((k) => (k in m ? [[k, m[k]]] : [])))) })
     }
     expect({ cases }).toEqual(JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/session-search-landing.json'), 'utf8')))
   })
@@ -2848,7 +2848,8 @@ describe('session detail stamps compaction markers (TAL-305)', () => {
     s.deps.sessionStore.sessions.delete(sid)
     const served = (await json(await s.get(`/api/session?session_id=${sid}&${String(fixture.query)}`))).session as Json
     const expected = fixture.session as Json
-    for (const key of ['_messages_offset', 'messages']) expect(served[key]).toEqual(expected[key])
+    const named = <T>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(sid, 'compaction-row')) as T
+    for (const key of ['_messages_offset', 'messages']) expect(named(served[key])).toEqual(expected[key])
     expect(served).not.toHaveProperty('compression_reference')
   })
 })
@@ -3346,16 +3347,16 @@ describe('session detail resolves each tool call\'s outcome (TAL-313)', () => {
   const transcript: Json[] = [
     { role: 'user', content: 'Read a.txt and run the tests', message_id: 'tool-user-openai', timestamp: 2000, _turn_id: 'tool-run-openai' },
     { role: 'assistant', content: '', message_id: 'tool-openai-calls', timestamp: 2001, _turn_id: 'tool-run-openai', tool_calls: [call('call-read', 'read_file', { path: 'a.txt' }), call('call-exit', 'terminal', { command: 'make test' })] },
-    { role: 'tool', tool_call_id: 'call-read', content: 'A contents', timestamp: 2002, _turn_id: 'tool-run-openai' },
-    { role: 'tool', tool_call_id: 'call-exit', content: '{"exit_code": 2, "output": "1 failed"}', timestamp: 2003, _turn_id: 'tool-run-openai' },
+    { role: 'tool', message_id: 'result-call-read', tool_call_id: 'call-read', content: 'A contents', timestamp: 2002, _turn_id: 'tool-run-openai' },
+    { role: 'tool', message_id: 'result-call-exit', tool_call_id: 'call-exit', content: '{"exit_code": 2, "output": "1 failed"}', timestamp: 2003, _turn_id: 'tool-run-openai' },
     { role: 'assistant', content: 'a.txt is read; one test fails.', message_id: 'tool-openai-answer', timestamp: 2004, _turn_id: 'tool-run-openai' },
     { role: 'user', content: 'Search for TODOs', message_id: 'tool-user-anthropic', timestamp: 2010, _turn_id: 'tool-run-anthropic' },
     { role: 'assistant', content: [{ type: 'text', text: 'Searching.' }, { type: 'tool_use', id: 'toolu-search', name: 'search_files', input: { pattern: 'TODO' } }], message_id: 'tool-anthropic-calls', timestamp: 2011, _turn_id: 'tool-run-anthropic' },
-    { role: 'tool', tool_use_id: 'toolu-search', content: '{"error": "permission denied"}', timestamp: 2012, _turn_id: 'tool-run-anthropic' },
+    { role: 'tool', message_id: 'result-toolu-search', tool_use_id: 'toolu-search', content: '{"error": "permission denied"}', timestamp: 2012, _turn_id: 'tool-run-anthropic' },
     { role: 'assistant', content: 'The search failed.', message_id: 'tool-anthropic-answer', timestamp: 2013, _turn_id: 'tool-run-anthropic' },
     { role: 'user', content: 'What day is it?', message_id: 'tool-user-session', timestamp: 2020, _turn_id: 'tool-run-session' },
     { role: 'assistant', content: 'Checking.', message_id: 'tool-session-calls', timestamp: 2021, _turn_id: 'tool-run-session' },
-    { role: 'tool', content: 'Sat Sep 27', timestamp: 2022, _turn_id: 'tool-run-session' },
+    { role: 'tool', message_id: 'result-call-date', content: 'Sat Sep 27', timestamp: 2022, _turn_id: 'tool-run-session' },
     { role: 'assistant', content: 'It is Saturday.', message_id: 'tool-session-answer', timestamp: 2023, _turn_id: 'tool-run-session' },
     { role: 'user', content: 'Run the build', message_id: 'tool-user-live', timestamp: 2030, _turn_id: RUN },
     { role: 'assistant', content: 'Building.', message_id: 'tool-live-calls', timestamp: 2031, _turn_id: RUN, tool_calls: [call('call-build', 'terminal', { command: 'make' })] },
@@ -3572,10 +3573,10 @@ describe('session detail ships each tool result view (TAL-315)', () => {
     { role: 'assistant', content: '', message_id: 'view-calls', timestamp: 3001, _turn_id: 'view-run', tool_calls: [
       call('call-make', 'terminal', { command: 'make' }), call('call-nested', 'read_file', { path: 'notes.txt' }), call('call-parts', 'web_search', { query: 'hermes' }), call('call-date', 'terminal', { command: 'date' }),
     ] },
-    { role: 'tool', tool_call_id: 'call-make', content: '{"output": "built\\nok", "stderr": "warning: deprecated", "exit_code": 2, "error": null, "approval": "Command was flagged (synthetic pattern) and auto-approved by an approval the user gave earlier in this session."}', timestamp: 3002, _turn_id: 'view-run' },
-    { role: 'tool', tool_call_id: 'call-nested', content: JSON.stringify(JSON.stringify({ content: 'line one\nline two' })), timestamp: 3003, _turn_id: 'view-run' },
-    { role: 'tool', tool_call_id: 'call-parts', content: '[{"type": "text", "text": "first"}, {"type": "text", "text": "second"}]', timestamp: 3004, _turn_id: 'view-run' },
-    { role: 'tool', tool_call_id: 'call-date', content: 'Sat Sep 27', timestamp: 3005, _turn_id: 'view-run' },
+    { role: 'tool', message_id: 'result-call-make', tool_call_id: 'call-make', content: '{"output": "built\\nok", "stderr": "warning: deprecated", "exit_code": 2, "error": null, "approval": "Command was flagged (synthetic pattern) and auto-approved by an approval the user gave earlier in this session."}', timestamp: 3002, _turn_id: 'view-run' },
+    { role: 'tool', message_id: 'result-call-nested', tool_call_id: 'call-nested', content: JSON.stringify(JSON.stringify({ content: 'line one\nline two' })), timestamp: 3003, _turn_id: 'view-run' },
+    { role: 'tool', message_id: 'result-call-parts', tool_call_id: 'call-parts', content: '[{"type": "text", "text": "first"}, {"type": "text", "text": "second"}]', timestamp: 3004, _turn_id: 'view-run' },
+    { role: 'tool', message_id: 'result-call-date', tool_call_id: 'call-date', content: 'Sat Sep 27', timestamp: 3005, _turn_id: 'view-run' },
     { role: 'assistant', content: 'Done.', message_id: 'view-answer', timestamp: 3006, _turn_id: 'view-run' },
   ]
 
@@ -3614,12 +3615,12 @@ describe('session detail ships read_file and search_files sections (TAL-2323)', 
       call('call-count', 'search_files', { pattern: 'run', output_mode: 'count' }), call('call-again', 'read_file', { path: 'src/app.ts', offset: 12, limit: 2 }),
       call('call-archive', 'read_file', { path: '/home/u/.hermes/cache/tool_results/call_1.json' }),
     ] },
-    { role: 'tool', tool_call_id: 'call-read', content: JSON.stringify({ content: '12|import { run } from \'./run\'\n13|run(2)', total_lines: 40, file_size: 600, truncated: true, hint: 'Use offset=14 to continue reading (showing 12-13 of 40 lines)' }), timestamp: 6002, _turn_id: 'file-run' },
-    { role: 'tool', tool_call_id: 'call-search', content: JSON.stringify({ total_count: 5, matches_format: 'path-grouped', matches_text: 'src/app.ts\n  1: import { run } from \'./run\'\n  13: run(2)\nsrc/run.ts\n  1: export function run(n: number) {}\n  4: run(0)\n  9: run(1)' }), timestamp: 6003, _turn_id: 'file-run' },
-    { role: 'tool', tool_call_id: 'call-count', content: JSON.stringify({ total_count: 5, counts: { 'src/app.ts': 2, 'src/run.ts': 3 } }), timestamp: 6004, _turn_id: 'file-run' },
-    { role: 'tool', tool_call_id: 'call-again', content: JSON.stringify({ status: 'unchanged', message: 'File unchanged since last read.', path: 'src/app.ts', dedup: true, content_returned: false }), timestamp: 6005, _turn_id: 'file-run' },
+    { role: 'tool', message_id: 'result-call-read', tool_call_id: 'call-read', content: JSON.stringify({ content: '12|import { run } from \'./run\'\n13|run(2)', total_lines: 40, file_size: 600, truncated: true, hint: 'Use offset=14 to continue reading (showing 12-13 of 40 lines)' }), timestamp: 6002, _turn_id: 'file-run' },
+    { role: 'tool', message_id: 'result-call-search', tool_call_id: 'call-search', content: JSON.stringify({ total_count: 5, matches_format: 'path-grouped', matches_text: 'src/app.ts\n  1: import { run } from \'./run\'\n  13: run(2)\nsrc/run.ts\n  1: export function run(n: number) {}\n  4: run(0)\n  9: run(1)' }), timestamp: 6003, _turn_id: 'file-run' },
+    { role: 'tool', message_id: 'result-call-count', tool_call_id: 'call-count', content: JSON.stringify({ total_count: 5, counts: { 'src/app.ts': 2, 'src/run.ts': 3 } }), timestamp: 6004, _turn_id: 'file-run' },
+    { role: 'tool', message_id: 'result-call-again', tool_call_id: 'call-again', content: JSON.stringify({ status: 'unchanged', message: 'File unchanged since last read.', path: 'src/app.ts', dedup: true, content_returned: false }), timestamp: 6005, _turn_id: 'file-run' },
     // TAL-2686: Agent v0.23.3 paging a pruned tool-result archive, a long line wrapped into numbered lines of 20 characters.
-    { role: 'tool', tool_call_id: 'call-archive', content: JSON.stringify({ content: `1|${'a'.repeat(20)}\n2|tail`, total_lines: 2, file_size: 24, truncated: false, extracted_document: true, long_lines_wrapped_at: 20 }), timestamp: 6006, _turn_id: 'file-run' },
+    { role: 'tool', message_id: 'result-call-archive', tool_call_id: 'call-archive', content: JSON.stringify({ content: `1|${'a'.repeat(20)}\n2|tail`, total_lines: 2, file_size: 24, truncated: false, extracted_document: true, long_lines_wrapped_at: 20 }), timestamp: 6006, _turn_id: 'file-run' },
     { role: 'assistant', content: 'Done.', message_id: 'file-answer', timestamp: 6007, _turn_id: 'file-run' },
   ]
 
@@ -3658,9 +3659,9 @@ describe('session detail ships web_search, x_search and web_extract sections (TA
       call('call-web', 'web_search', { query: 'hermes agent' }), call('call-x', 'x_search', { query: 'hermes agent' }),
       call('call-extract', 'web_extract', { urls: ['https://example.com/hermes', 'https://blocked.example/'] }),
     ] },
-    { role: 'tool', tool_call_id: 'call-web', content: JSON.stringify({ success: true, data: { web: [{ title: 'Hermes Agent', url: 'https://www.example.com/hermes', description: 'An open agent.', position: 1 }, { title: 'Docs', url: 'https://docs.example.org/start', description: 'Getting started.', position: 2 }] } }), timestamp: 7002, _turn_id: 'web-run' },
-    { role: 'tool', tool_call_id: 'call-x', content: JSON.stringify({ success: true, provider: 'xai', tool: 'x_search', query: 'hermes agent', answer: 'People **like** it.', citations: ['https://x.com/a/status/1', 'https://x.com/b/status/2'], inline_citations: [{ url: 'https://x.com/b/status/2', title: 'Post by b', start_index: 0, end_index: 6 }], degraded: false, degraded_reason: null }), timestamp: 7003, _turn_id: 'web-run' },
-    { role: 'tool', tool_call_id: 'call-extract', content: JSON.stringify({ results: [{ url: 'https://example.com/hermes', title: 'Hermes', content: '# Hermes\n\nAn open agent.', error: null }, { url: 'https://blocked.example/', title: '', content: '', error: 'Blocked by website policy', blocked_by_policy: { host: 'blocked.example', rule: 'blocked.example', source: 'config' } }] }), timestamp: 7004, _turn_id: 'web-run' },
+    { role: 'tool', message_id: 'result-call-web', tool_call_id: 'call-web', content: JSON.stringify({ success: true, data: { web: [{ title: 'Hermes Agent', url: 'https://www.example.com/hermes', description: 'An open agent.', position: 1 }, { title: 'Docs', url: 'https://docs.example.org/start', description: 'Getting started.', position: 2 }] } }), timestamp: 7002, _turn_id: 'web-run' },
+    { role: 'tool', message_id: 'result-call-x', tool_call_id: 'call-x', content: JSON.stringify({ success: true, provider: 'xai', tool: 'x_search', query: 'hermes agent', answer: 'People **like** it.', citations: ['https://x.com/a/status/1', 'https://x.com/b/status/2'], inline_citations: [{ url: 'https://x.com/b/status/2', title: 'Post by b', start_index: 0, end_index: 6 }], degraded: false, degraded_reason: null }), timestamp: 7003, _turn_id: 'web-run' },
+    { role: 'tool', message_id: 'result-call-extract', tool_call_id: 'call-extract', content: JSON.stringify({ results: [{ url: 'https://example.com/hermes', title: 'Hermes', content: '# Hermes\n\nAn open agent.', error: null }, { url: 'https://blocked.example/', title: '', content: '', error: 'Blocked by website policy', blocked_by_policy: { host: 'blocked.example', rule: 'blocked.example', source: 'config' } }] }), timestamp: 7004, _turn_id: 'web-run' },
     { role: 'assistant', content: 'Done.', message_id: 'web-answer', timestamp: 7005, _turn_id: 'web-run' },
   ]
 
@@ -3704,13 +3705,13 @@ describe('session detail ships memory, skill, session, scheduled job, connection
       call('call-connect', 'manage_connections', { action: 'connect', connectors: ['github'] }),
       call('call-clarify', 'clarify', { questions: [{ question: 'Which branch?', choices: ['main', 'dev'] }] }),
     ] },
-    { role: 'tool', tool_call_id: 'call-memory', content: JSON.stringify({ success: true, done: true, target: 'user', usage: '4% — 88/2,200 chars', entry_count: 2, message: 'Applied 1 operation(s).', note: 'Write saved.' }), timestamp: 9002, _turn_id: 'rows-run' },
-    { role: 'tool', tool_call_id: 'call-skill', content: JSON.stringify({ success: true, staged: true, pending_id: 'pend-1', gist: 'New digest skill', message: 'Waiting for the user to approve.' }), timestamp: 9003, _turn_id: 'rows-run' },
-    { role: 'tool', tool_call_id: 'call-view', content: JSON.stringify({ success: true, name: 'pdf', description: 'Read PDFs', tags: [], content: '# PDF\n\nUse **pdftotext**.', path: 'pdf/SKILL.md', linked_files: null, readiness_status: 'setup_needed', setup_needed: true, setup_note: 'Set $PDF_KEY.' }), timestamp: 9004, _turn_id: 'rows-run' },
-    { role: 'tool', tool_call_id: 'call-search', content: JSON.stringify({ success: true, mode: 'discover', query: 'deploy', detail: 'summary', results: [{ session_id: 'past-1', when: 'November 16, 2026 at 09:00 AM', source: 'web', model: 'm', title: 'Deploy fix', matched_role: 'user', snippet: 'the deploy failed' }], count: 1 }), timestamp: 9005, _turn_id: 'rows-run' },
-    { role: 'tool', tool_call_id: 'call-cron', content: JSON.stringify({ success: true, job: { job_id: 'job-1', name: 'Morning digest', schedule: 'every day at 09:00', next_run_at: null, last_status: 'ok', enabled: false, state: 'paused' } }), timestamp: 9006, _turn_id: 'rows-run' },
-    { role: 'tool', tool_call_id: 'call-connect', content: JSON.stringify({ targets: [{ name: 'github', kind: 'connector', action: 'connect', state: 'initiated', connect_url: 'https://portal.example/authorize?code=abc' }], status: 'initiated', note: 'Show each connect_url to the user.' }), timestamp: 9007, _turn_id: 'rows-run' },
-    { role: 'tool', tool_call_id: 'call-clarify', content: JSON.stringify({ responses: [{ question: 'Which branch?', choices_offered: ['main', 'dev'], status: 'answered', user_response: 'dev' }], outcome: 'answered' }), timestamp: 9008, _turn_id: 'rows-run' },
+    { role: 'tool', message_id: 'result-call-memory', tool_call_id: 'call-memory', content: JSON.stringify({ success: true, done: true, target: 'user', usage: '4% — 88/2,200 chars', entry_count: 2, message: 'Applied 1 operation(s).', note: 'Write saved.' }), timestamp: 9002, _turn_id: 'rows-run' },
+    { role: 'tool', message_id: 'result-call-skill', tool_call_id: 'call-skill', content: JSON.stringify({ success: true, staged: true, pending_id: 'pend-1', gist: 'New digest skill', message: 'Waiting for the user to approve.' }), timestamp: 9003, _turn_id: 'rows-run' },
+    { role: 'tool', message_id: 'result-call-view', tool_call_id: 'call-view', content: JSON.stringify({ success: true, name: 'pdf', description: 'Read PDFs', tags: [], content: '# PDF\n\nUse **pdftotext**.', path: 'pdf/SKILL.md', linked_files: null, readiness_status: 'setup_needed', setup_needed: true, setup_note: 'Set $PDF_KEY.' }), timestamp: 9004, _turn_id: 'rows-run' },
+    { role: 'tool', message_id: 'result-call-search', tool_call_id: 'call-search', content: JSON.stringify({ success: true, mode: 'discover', query: 'deploy', detail: 'summary', results: [{ session_id: 'past-1', when: 'November 16, 2026 at 09:00 AM', source: 'web', model: 'm', title: 'Deploy fix', matched_role: 'user', snippet: 'the deploy failed' }], count: 1 }), timestamp: 9005, _turn_id: 'rows-run' },
+    { role: 'tool', message_id: 'result-call-cron', tool_call_id: 'call-cron', content: JSON.stringify({ success: true, job: { job_id: 'job-1', name: 'Morning digest', schedule: 'every day at 09:00', next_run_at: null, last_status: 'ok', enabled: false, state: 'paused' } }), timestamp: 9006, _turn_id: 'rows-run' },
+    { role: 'tool', message_id: 'result-call-connect', tool_call_id: 'call-connect', content: JSON.stringify({ targets: [{ name: 'github', kind: 'connector', action: 'connect', state: 'initiated', connect_url: 'https://portal.example/authorize?code=abc' }], status: 'initiated', note: 'Show each connect_url to the user.' }), timestamp: 9007, _turn_id: 'rows-run' },
+    { role: 'tool', message_id: 'result-call-clarify', tool_call_id: 'call-clarify', content: JSON.stringify({ responses: [{ question: 'Which branch?', choices_offered: ['main', 'dev'], status: 'answered', user_response: 'dev' }], outcome: 'answered' }), timestamp: 9008, _turn_id: 'rows-run' },
     { role: 'assistant', content: 'Done.', message_id: 'rows-answer', timestamp: 9009, _turn_id: 'rows-run' },
   ]
 
@@ -3754,10 +3755,10 @@ describe('session detail ships Kanban rows (TAL-2327)', () => {
       call('call-complete', 'kanban_complete', { task_id: 't_1', summary: 'Shipped' }),
       call('call-comment', 'kanban_comment', { task_id: 't_1', body: 'Looks good' }),
     ] },
-    { role: 'tool', tool_call_id: 'call-list', content: JSON.stringify({ tasks: [{ id: 't_1', title: 'Fix login', assignee: 'scout', status: 'ready', priority: 0 }], count: 1, limit: 50, truncated: false, next_limit: null, promoted: 0 }), timestamp: 9102, _turn_id: 'kanban-run' },
-    { role: 'tool', tool_call_id: 'call-create', content: JSON.stringify({ ok: true, task_id: 't_9', status: 'running', workspace_kind: null, workspace_path: null, project_id: null, gated: false, subscribed: false }), timestamp: 9103, _turn_id: 'kanban-run' },
-    { role: 'tool', tool_call_id: 'call-complete', content: JSON.stringify({ ok: true, task_id: 't_1', run_id: 4, attachments: [] }), timestamp: 9104, _turn_id: 'kanban-run' },
-    { role: 'tool', tool_call_id: 'call-comment', content: JSON.stringify({ ok: true, task_id: 't_1', comment_id: 7 }), timestamp: 9105, _turn_id: 'kanban-run' },
+    { role: 'tool', message_id: 'result-call-list', tool_call_id: 'call-list', content: JSON.stringify({ tasks: [{ id: 't_1', title: 'Fix login', assignee: 'scout', status: 'ready', priority: 0 }], count: 1, limit: 50, truncated: false, next_limit: null, promoted: 0 }), timestamp: 9102, _turn_id: 'kanban-run' },
+    { role: 'tool', message_id: 'result-call-create', tool_call_id: 'call-create', content: JSON.stringify({ ok: true, task_id: 't_9', status: 'running', workspace_kind: null, workspace_path: null, project_id: null, gated: false, subscribed: false }), timestamp: 9103, _turn_id: 'kanban-run' },
+    { role: 'tool', message_id: 'result-call-complete', tool_call_id: 'call-complete', content: JSON.stringify({ ok: true, task_id: 't_1', run_id: 4, attachments: [] }), timestamp: 9104, _turn_id: 'kanban-run' },
+    { role: 'tool', message_id: 'result-call-comment', tool_call_id: 'call-comment', content: JSON.stringify({ ok: true, task_id: 't_1', comment_id: 7 }), timestamp: 9105, _turn_id: 'kanban-run' },
     { role: 'assistant', content: 'Done.', message_id: 'kanban-answer', timestamp: 9106, _turn_id: 'kanban-run' },
   ]
 
@@ -3799,9 +3800,9 @@ describe('session detail names MCP and connector calls by app and action (TAL-23
       call('call-mail', 'connectors__gmail__GMAIL_SEND_EMAIL', { to: 'team@example.com', subject: 'Bug filed', connector_alias: 'work' }),
       call('call-notion', 'connectors__notion__NOTION_CREATE_PAGE', { title: 'Bug notes' }),
     ] },
-    { role: 'tool', tool_call_id: 'call-mcp', content: JSON.stringify({ number: 42, url: 'https://github.com/acme/web/issues/42' }), timestamp: 9302, _turn_id: 'app-run' },
-    { role: 'tool', tool_call_id: 'call-mail', content: JSON.stringify({ successful: true, data: { id: 'm1' } }), timestamp: 9303, _turn_id: 'app-run' },
-    { role: 'tool', tool_call_id: 'call-notion', content: JSON.stringify({ successful: true, data: { id: 'p1' } }), timestamp: 9304, _turn_id: 'app-run' },
+    { role: 'tool', message_id: 'result-call-mcp', tool_call_id: 'call-mcp', content: JSON.stringify({ number: 42, url: 'https://github.com/acme/web/issues/42' }), timestamp: 9302, _turn_id: 'app-run' },
+    { role: 'tool', message_id: 'result-call-mail', tool_call_id: 'call-mail', content: JSON.stringify({ successful: true, data: { id: 'm1' } }), timestamp: 9303, _turn_id: 'app-run' },
+    { role: 'tool', message_id: 'result-call-notion', tool_call_id: 'call-notion', content: JSON.stringify({ successful: true, data: { id: 'p1' } }), timestamp: 9304, _turn_id: 'app-run' },
     { role: 'assistant', content: 'Filed #42 and told the team.', message_id: 'app-answer', timestamp: 9305, _turn_id: 'app-run' },
   ]
 
@@ -3870,7 +3871,7 @@ describe('session detail applies each Tool calls switch (TAL-2341)', () => {
 
   const at = (m: Json, i: number): Json => ({ ...m, timestamp: 9500 + i, _turn_id: 'switch-run' })
   const call = (id: string, name: string, args: Json): Json => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
-  const reply = (id: string, content: string): Json => ({ role: 'tool', tool_call_id: id, content })
+  const reply = (id: string, content: string): Json => ({ role: 'tool', message_id: `result-${id}`, tool_call_id: id, content })
   /** Two reads that merge, a memory write with an outcome the turn summary counts, a background command and a media call. */
   const transcript = [
     { role: 'user', content: 'Tidy up', message_id: 'switch-user' },
@@ -3943,13 +3944,13 @@ describe('session detail ships browser and computer-use views (TAL-2328)', () =>
       call('call-capture', 'computer_use', { action: 'capture', app: 'Safari' }),
       call('call-click', 'computer_use', { action: 'click', element: 1, app: 'Safari' }),
     ] },
-    { role: 'tool', tool_call_id: 'call-exec', content: [{ type: 'text', text: `${JSON.stringify(ran)}\n\nThe screenshot from this call is attached — inspect it with your native vision.` }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${png}` } }], timestamp: 9202, _turn_id: 'browser-run' },
-    { role: 'tool', tool_call_id: 'call-cdp', content: JSON.stringify({ success: true, method: 'Page.captureScreenshot', result: { data: png } }), timestamp: 9203, _turn_id: 'browser-run' },
-    { role: 'tool', tool_call_id: 'call-dialog', content: JSON.stringify({ success: true, action: 'accept', dialog: { type: 'alert', message: 'Saved', default_prompt: '' } }), timestamp: 9204, _turn_id: 'browser-run' },
-    { role: 'tool', tool_call_id: 'call-list', content: JSON.stringify({ success: true, items: [{ handle: 'h1', backend: 'local', label: 'Example', kind: 'login', origin: 'https://example.com', available: true, identifier: 'owner@example.com', identifier_type: 'email' }] }), timestamp: 9205, _turn_id: 'browser-run' },
-    { role: 'tool', tool_call_id: 'call-fill', content: JSON.stringify({ success: true, filled_fields: 2, backend: 'local', kind: 'login', origin: 'https://example.com', next: 'Submit.' }), timestamp: 9206, _turn_id: 'browser-run' },
-    { role: 'tool', tool_call_id: 'call-capture', content: [{ type: 'text', text: summary }, { type: 'image_url', image_url: { url: `data:image/png;base64,${png}` } }], timestamp: 9207, _turn_id: 'browser-run' },
-    { role: 'tool', tool_call_id: 'call-click', content: JSON.stringify({ ok: true, action: 'click', message: 'Clicked AXButton "Buy"', verdict: { decision: 'done' } }), timestamp: 9208, _turn_id: 'browser-run' },
+    { role: 'tool', message_id: 'result-call-exec', tool_call_id: 'call-exec', content: [{ type: 'text', text: `${JSON.stringify(ran)}\n\nThe screenshot from this call is attached — inspect it with your native vision.` }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${png}` } }], timestamp: 9202, _turn_id: 'browser-run' },
+    { role: 'tool', message_id: 'result-call-cdp', tool_call_id: 'call-cdp', content: JSON.stringify({ success: true, method: 'Page.captureScreenshot', result: { data: png } }), timestamp: 9203, _turn_id: 'browser-run' },
+    { role: 'tool', message_id: 'result-call-dialog', tool_call_id: 'call-dialog', content: JSON.stringify({ success: true, action: 'accept', dialog: { type: 'alert', message: 'Saved', default_prompt: '' } }), timestamp: 9204, _turn_id: 'browser-run' },
+    { role: 'tool', message_id: 'result-call-list', tool_call_id: 'call-list', content: JSON.stringify({ success: true, items: [{ handle: 'h1', backend: 'local', label: 'Example', kind: 'login', origin: 'https://example.com', available: true, identifier: 'owner@example.com', identifier_type: 'email' }] }), timestamp: 9205, _turn_id: 'browser-run' },
+    { role: 'tool', message_id: 'result-call-fill', tool_call_id: 'call-fill', content: JSON.stringify({ success: true, filled_fields: 2, backend: 'local', kind: 'login', origin: 'https://example.com', next: 'Submit.' }), timestamp: 9206, _turn_id: 'browser-run' },
+    { role: 'tool', message_id: 'result-call-capture', tool_call_id: 'call-capture', content: [{ type: 'text', text: summary }, { type: 'image_url', image_url: { url: `data:image/png;base64,${png}` } }], timestamp: 9207, _turn_id: 'browser-run' },
+    { role: 'tool', message_id: 'result-call-click', tool_call_id: 'call-click', content: JSON.stringify({ ok: true, action: 'click', message: 'Clicked AXButton "Buy"', verdict: { decision: 'done' } }), timestamp: 9208, _turn_id: 'browser-run' },
     { role: 'assistant', content: 'Done.', message_id: 'browser-answer', timestamp: 9209, _turn_id: 'browser-run' },
   ]
 
@@ -4018,13 +4019,13 @@ describe('session detail ships media and analysis sections (TAL-2325)', () => {
       call('call-video', 'video_generate', { prompt: 'a wave' }), call('call-failed', 'image_generate', { prompt: 'a dog' }),
       call('call-vision', 'vision_analyze', { image_url: '/srv/hermes/in.png', question: 'What is it?' }), call('call-native', 'vision_analyze', { image_url: '/srv/hermes/in.png', question: 'And now?' }),
     ] },
-    { role: 'tool', tool_call_id: 'call-image', content: JSON.stringify({ success: true, image: '/srv/hermes/cache/generated/images/cat.png', additional_images: ['https://cdn.example/cat-2.png'], model: 'flux', prompt: 'a cat', aspect_ratio: 'square', modality: 'text', provider: 'fal' }), timestamp: 8002, _turn_id: 'media-run' },
-    { role: 'tool', tool_call_id: 'call-speech', content: JSON.stringify({ success: true, file_path: '/srv/hermes/cache/audio/tts_1.mp3', file_paths: ['/srv/hermes/cache/audio/tts_1.mp3'], media_tag: 'MEDIA:/srv/hermes/cache/audio/tts_1.mp3', provider: 'edge', voice_compatible: false }), timestamp: 8003, _turn_id: 'media-run' },
-    { role: 'tool', tool_call_id: 'call-video', content: JSON.stringify({ success: true, video: 'https://cdn.example/wave.mp4', model: 'grok', prompt: 'a wave', modality: 'text', aspect_ratio: '16:9', duration: 5, provider: 'xai' }), timestamp: 8004, _turn_id: 'media-run' },
-    { role: 'tool', tool_call_id: 'call-failed', content: JSON.stringify({ success: false, image: null, error: 'FAL_KEY is not set', error_type: 'auth_required' }), timestamp: 8005, _turn_id: 'media-run' },
-    { role: 'tool', tool_call_id: 'call-vision', content: JSON.stringify({ success: true, analysis: 'A **cat** on a sofa.' }), timestamp: 8006, _turn_id: 'media-run' },
+    { role: 'tool', message_id: 'result-call-image', tool_call_id: 'call-image', content: JSON.stringify({ success: true, image: '/srv/hermes/cache/generated/images/cat.png', additional_images: ['https://cdn.example/cat-2.png'], model: 'flux', prompt: 'a cat', aspect_ratio: 'square', modality: 'text', provider: 'fal' }), timestamp: 8002, _turn_id: 'media-run' },
+    { role: 'tool', message_id: 'result-call-speech', tool_call_id: 'call-speech', content: JSON.stringify({ success: true, file_path: '/srv/hermes/cache/audio/tts_1.mp3', file_paths: ['/srv/hermes/cache/audio/tts_1.mp3'], media_tag: 'MEDIA:/srv/hermes/cache/audio/tts_1.mp3', provider: 'edge', voice_compatible: false }), timestamp: 8003, _turn_id: 'media-run' },
+    { role: 'tool', message_id: 'result-call-video', tool_call_id: 'call-video', content: JSON.stringify({ success: true, video: 'https://cdn.example/wave.mp4', model: 'grok', prompt: 'a wave', modality: 'text', aspect_ratio: '16:9', duration: 5, provider: 'xai' }), timestamp: 8004, _turn_id: 'media-run' },
+    { role: 'tool', message_id: 'result-call-failed', tool_call_id: 'call-failed', content: JSON.stringify({ success: false, image: null, error: 'FAL_KEY is not set', error_type: 'auth_required' }), timestamp: 8005, _turn_id: 'media-run' },
+    { role: 'tool', message_id: 'result-call-vision', tool_call_id: 'call-vision', content: JSON.stringify({ success: true, analysis: 'A **cat** on a sofa.' }), timestamp: 8006, _turn_id: 'media-run' },
     // The Agent's history keeps a native-vision result as the content list it handed the model.
-    { role: 'tool', tool_call_id: 'call-native', content: [{ type: 'text', text: 'Image loaded into your context.' }, { type: 'image_url', image_url: { url: base64 } }], timestamp: 8007, _turn_id: 'media-run' },
+    { role: 'tool', message_id: 'result-call-native', tool_call_id: 'call-native', content: [{ type: 'text', text: 'Image loaded into your context.' }, { type: 'image_url', image_url: { url: base64 } }], timestamp: 8007, _turn_id: 'media-run' },
     { role: 'assistant', content: 'Done.', message_id: 'media-answer', timestamp: 8008, _turn_id: 'media-run' },
   ]
 
@@ -4093,8 +4094,8 @@ describe('session detail ships each file edit\'s diff (TAL-448)', () => {
   const transcript: Json[] = [
     { role: 'user', content: 'Edit app.ts and write notes', message_id: 'edit-user', timestamp: 4000, _turn_id: 'edit-run' },
     { role: 'assistant', content: '', message_id: 'edit-calls', timestamp: 4001, _turn_id: 'edit-run', tool_calls: [call('call-patch', 'patch', { path: 'src/app.ts' }), call('call-write', 'write_file', { path: 'notes.txt' })] },
-    { role: 'tool', tool_call_id: 'call-patch', content: JSON.stringify({ success: true, diff, files_modified: ['src/app.ts'] }), timestamp: 4002, _turn_id: 'edit-run' },
-    { role: 'tool', tool_call_id: 'call-write', content: JSON.stringify({ bytes_written: 5, dirs_created: false }), timestamp: 4003, _turn_id: 'edit-run' },
+    { role: 'tool', message_id: 'result-call-patch', tool_call_id: 'call-patch', content: JSON.stringify({ success: true, diff, files_modified: ['src/app.ts'] }), timestamp: 4002, _turn_id: 'edit-run' },
+    { role: 'tool', message_id: 'result-call-write', tool_call_id: 'call-write', content: JSON.stringify({ bytes_written: 5, dirs_created: false }), timestamp: 4003, _turn_id: 'edit-run' },
     { role: 'assistant', content: 'Done.', message_id: 'edit-answer', timestamp: 4004, _turn_id: 'edit-run' },
   ]
 
@@ -4126,8 +4127,8 @@ describe('session detail ships each file edit\'s diff (TAL-448)', () => {
     session.messages = [
       { role: 'user', content: 'Write notes and update the skill', message_id: 'meta-user', timestamp: 5000, _turn_id: 'meta-run' },
       { role: 'assistant', content: '', message_id: 'meta-calls', timestamp: 5001, _turn_id: 'meta-run', tool_calls: [call('call-write', 'write_file', { path: 'notes.txt' }), call('call-skill', 'skill_manage', { action: 'edit', name: 'demo' })] },
-      { role: 'tool', tool_call_id: 'call-write', content: JSON.stringify({ bytes_written: 10, dirs_created: false }), display_metadata: { diff: write }, timestamp: 5002, _turn_id: 'meta-run' },
-      { role: 'tool', tool_call_id: 'call-skill', content: JSON.stringify({ success: true, message: 'Skill demo updated.' }), display_metadata: { diff: skill }, timestamp: 5003, _turn_id: 'meta-run' },
+      { role: 'tool', message_id: 'result-call-write', tool_call_id: 'call-write', content: JSON.stringify({ bytes_written: 10, dirs_created: false }), display_metadata: { diff: write }, timestamp: 5002, _turn_id: 'meta-run' },
+      { role: 'tool', message_id: 'result-call-skill', tool_call_id: 'call-skill', content: JSON.stringify({ success: true, message: 'Skill demo updated.' }), display_metadata: { diff: skill }, timestamp: 5003, _turn_id: 'meta-run' },
       { role: 'assistant', content: 'Done.', message_id: 'meta-answer', timestamp: 5004, _turn_id: 'meta-run' },
     ]
     session.title = 'Tool edit diffs from metadata'
@@ -4587,7 +4588,7 @@ describe('session detail ships each call\'s outcome (TAL-2335)', () => {
 
   const fixturePath = join(import.meta.dirname, '../../../../../contracts/fixtures/web-session.json')
   const call = (id: string, name: string, args: Json): Json => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
-  const reply = (id: string, result: Json, timestamp: number, turn: string): Json => ({ role: 'tool', tool_call_id: id, content: JSON.stringify(result), timestamp, _turn_id: turn })
+  const reply = (id: string, result: Json, timestamp: number, turn: string): Json => ({ role: 'tool', message_id: `result-${id}`, tool_call_id: id, content: JSON.stringify(result), timestamp, _turn_id: turn })
   const diff = '--- a/src/auth/session.ts\n+++ b/src/auth/session.ts\n@@ -10,3 +10,4 @@\n-const expiry = Math.floor(ttl)\n+const expiry = Math.ceil(ttl)\n+// Round up so the cookie outlives the token.\n export { expiry }\n'
   /** The owner-approved mock's three turns: Talaria tools and agent state, code and search, then web, a question, Kanban, apps and a skill. The apps are MCP tools, which carry no catalog logo another test may have cached. */
   const transcript: Json[] = [
@@ -4784,7 +4785,7 @@ describe('import scrubbing and ephemeral projection', () => {
     expect((await s.deps.sessionStore.backend.ids()).size).toBe(before)
   })
 
-  it('a btw turn ends with only role and content per message', async () => {
+  it('a btw turn ends with only role, content and an id per message', async () => {
     const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
     sidecar.respond('chat.start', (params) => ({
       status: 'completed', messages: [{ role: 'user', content: str(params.user_message), api_content: 'secret', _state_db_row_id: 1 }, { role: 'assistant', content: 'because', api_content: 'secret' }], final_response: 'because', error: null, failed: false, partial: false, compression_exhausted: false,
@@ -4796,7 +4797,7 @@ describe('import scrubbing and ephemeral projection', () => {
     expect(done.ephemeral).toBe(true)
     const session = done.session as Json
     expect(session.session_id).toBe(started.session_id)
-    expect(session.messages).toEqual([{ role: 'user', content: expect.any(String) as unknown }, { role: 'assistant', content: 'because' }])
+    expect(session.messages).toEqual([{ role: 'user', content: expect.any(String) as unknown, message_id: expect.any(String) as unknown }, { role: 'assistant', content: 'because', message_id: expect.any(String) as unknown }])
     await vi.waitFor(() => { expect(existsSync(join(s.state, 'sessions', `${String(started.session_id)}.json`))).toBe(false) })
   })
 })

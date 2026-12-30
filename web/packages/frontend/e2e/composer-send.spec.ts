@@ -13,7 +13,7 @@ test.describe('composer send motion (TAL-1796)', () => {
       const response = await route.fetch()
       return route.fulfill({ response, json: { ...await response.json(), hide_composer_voice_mode: true } })
     })
-    await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Release checks', messages: [{ role: 'user', id: 1, content: 'Check the release' }, { role: 'assistant', id: 2, content: 'Ready to check.' }], is_streaming: active, ...(active ? { active_stream_id: streamId } : {}) } } }))
+    await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Release checks', messages: [{ role: 'user', message_id: '1', content: 'Check the release' }, { role: 'assistant', message_id: '2', content: 'Ready to check.' }], is_streaming: active, ...(active ? { active_stream_id: streamId } : {}) } } }))
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: streamId, replay_available: false } }))
     const live = await liveStream(page, { open: () => `id: ${streamId}:1\nevent: token\ndata: {"text":"Checking the release."}\n\n` })
     await page.route('**/api/chat/start', (route) => { active = true; return route.fulfill({ json: { status: 'streaming', stream_id: streamId, turn_id: 'send-motion-turn' } }) })

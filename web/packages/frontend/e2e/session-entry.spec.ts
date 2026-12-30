@@ -8,8 +8,8 @@ test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'only-on-failure' 
 
 /** A synthetic overflowing transcript; every session numbers its messages from 1, so their first row keys collide. */
 const transcript = (sid: string, turns: number, from = 0) => Array.from({ length: turns }, (_, i) => [
-  { role: 'user', id: (from + i) * 2 + 1, content: `${sid} question ${from + i + 1}` },
-  { role: 'assistant', id: (from + i) * 2 + 2, content: `${sid} answer ${from + i + 1}. `.repeat(8) },
+  { role: 'user', message_id: String((from + i) * 2 + 1), content: `${sid} question ${from + i + 1}` },
+  { role: 'assistant', message_id: String((from + i) * 2 + 2), content: `${sid} answer ${from + i + 1}. `.repeat(8) },
 ]).flat()
 
 const distance = (page: Page) => page.locator('#messages').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
@@ -385,9 +385,9 @@ test('a message deep link loads older rows until it finds its message', async ({
 test('a message deep link finds a later message inside a grouped turn', async ({ page }) => {
   // Each turn is a prompt and two assistant rows the server stamped with one turn id; the grouped row is keyed by the first.
   const messages = Array.from({ length: 20 }, (_, i) => [
-    { role: 'user', id: i * 3 + 1, content: `entry-turn question ${i + 1}` },
-    { role: 'assistant', id: i * 3 + 2, content: `entry-turn first part ${i + 1}. `.repeat(4), _turn_id: `turn-${i}` },
-    { role: 'assistant', id: i * 3 + 3, content: `entry-turn second part ${i + 1}. `.repeat(4), _turn_id: `turn-${i}` },
+    { role: 'user', message_id: String(i * 3 + 1), content: `entry-turn question ${i + 1}` },
+    { role: 'assistant', message_id: String(i * 3 + 2), content: `entry-turn first part ${i + 1}. `.repeat(4), _turn_id: `turn-${i}` },
+    { role: 'assistant', message_id: String(i * 3 + 3), content: `entry-turn second part ${i + 1}. `.repeat(4), _turn_id: `turn-${i}` },
   ]).flat()
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'entry-turn', title: 'Turns', messages } } }))
   await page.goto('/session/entry-turn?msg=6')
@@ -399,9 +399,9 @@ test('a message deep link finds a later message inside a grouped turn', async ({
 test('a message deep link pages through one turn that spans several windows', async ({ page }) => {
   // One server-stamped turn of 60 assistant rows, then 20 ordinary turns; the server pages 20 messages at a time.
   const messages = [
-    { role: 'user', id: 1, content: 'entry-long question' },
-    ...Array.from({ length: 60 }, (_, i) => ({ role: 'assistant', id: i + 2, content: `entry-long step ${i + 1}.`, _turn_id: 'long-turn' })),
-    ...transcript('entry-long', 20).map((m) => ({ ...m, id: m.id + 61 })),
+    { role: 'user', message_id: '1', content: 'entry-long question' },
+    ...Array.from({ length: 60 }, (_, i) => ({ role: 'assistant', message_id: String(i + 2), content: `entry-long step ${i + 1}.`, _turn_id: 'long-turn' })),
+    ...transcript('entry-long', 20).map((m) => ({ ...m, message_id: String(Number(m.message_id) + 61) })),
   ]
   const size = 20
   await page.route('**/api/session?**', (route) => {
@@ -416,10 +416,10 @@ test('a message deep link pages through one turn that spans several windows', as
 test('a message deep link pages past a window with no visible rows', async ({ page }) => {
   // A persisted steer renders inside its turn, so a page holding only steers adds no rows; 20 messages per page.
   const messages = [
-    { role: 'user', id: 1, content: 'entry-hidden question' },
-    { role: 'assistant', id: 2, content: 'entry-hidden answer.' },
-    ...Array.from({ length: 20 }, (_, i) => ({ role: 'user', id: i + 3, content: `steer ${i + 1}`, _steer: true, _display: 'in_scene' })),
-    ...transcript('entry-hidden', 20).map((m) => ({ ...m, id: m.id + 22 })),
+    { role: 'user', message_id: '1', content: 'entry-hidden question' },
+    { role: 'assistant', message_id: '2', content: 'entry-hidden answer.' },
+    ...Array.from({ length: 20 }, (_, i) => ({ role: 'user', message_id: String(i + 3), content: `steer ${i + 1}`, _steer: true, _display: 'in_scene' })),
+    ...transcript('entry-hidden', 20).map((m) => ({ ...m, message_id: String(Number(m.message_id) + 22) })),
   ]
   const size = 20
   await page.route('**/api/session?**', (route) => {
@@ -580,8 +580,8 @@ for (const [virtualize, repeats] of [[false, 1], [true, 1], [false, 50], [true, 
 
 /** 300 turns whose assistant rows run from a few lines to several screens, so every estimate is wrong by a different amount. */
 const tallTranscript = (sid: string) => Array.from({ length: 300 }, (_, i) => [
-  { role: 'user', id: i * 2 + 1, content: `${sid} question ${i + 1}` },
-  { role: 'assistant', id: i * 2 + 2, content: Array.from({ length: 2 + (i * 7) % 11 }, (_, p) => `${sid} answer ${i + 1}, paragraph ${p + 1}. `.repeat(6)).join('\n\n') },
+  { role: 'user', message_id: String(i * 2 + 1), content: `${sid} question ${i + 1}` },
+  { role: 'assistant', message_id: String(i * 2 + 2), content: Array.from({ length: 2 + (i * 7) % 11 }, (_, p) => `${sid} answer ${i + 1}, paragraph ${p + 1}. `.repeat(6)).join('\n\n') },
 ]).flat()
 
 /** Each frame's rows inside the pane, as their keys and offsets from its top, for `ms` after the call. */

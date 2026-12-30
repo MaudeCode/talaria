@@ -6,8 +6,8 @@ test.use({ serviceWorkers: 'block', video: 'on' })
 /** Switching sessions leaves nothing of the previous one behind: its queue, YOLO state, or compression (TAL-517). */
 
 const transcript = (sid: string) => [
-  { role: 'user', id: 1, content: `${sid} question` },
-  { role: 'assistant', id: 2, content: `${sid} answer` },
+  { role: 'user', message_id: '1', content: `${sid} question` },
+  { role: 'assistant', message_id: '2', content: `${sid} answer` },
 ]
 
 /** Sidebar-style entry: the router changes the session without reloading the page. */

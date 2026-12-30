@@ -6,8 +6,8 @@ test.use({ serviceWorkers: 'block' })
 /** TAL-562: queued messages can be edited, deleted and reordered, survive a reload, and drain in the shown order. */
 
 const transcript = (sid: string) => [
-  { role: 'user', id: 1, content: `${sid} question` },
-  { role: 'assistant', id: 2, content: `${sid} answer` },
+  { role: 'user', message_id: '1', content: `${sid} question` },
+  { role: 'assistant', message_id: '2', content: `${sid} answer` },
 ]
 
 /** A session whose run streams from a local SSE server until the test settles it; every `chat.start` body is recorded. */

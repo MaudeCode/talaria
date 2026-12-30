@@ -15,7 +15,7 @@ test('prompt-reading progress uses the existing status and survives a cold attac
   }
   await page.route('**/api/session?**', (route) => {
     const requestedSid = new URL(route.request().url()).searchParams.get('session_id') ?? sid
-    return route.fulfill({ json: { session: { session_id: requestedSid, title: 'Local model', messages: [{ role: 'user', id: 1, content: 'Summarize the release notes' }], active_stream_id: stopped || requestedSid !== sid ? null : streamId, is_streaming: !stopped && requestedSid === sid, run_status: snapshotStatus ?? status } } })
+    return route.fulfill({ json: { session: { session_id: requestedSid, title: 'Local model', messages: [{ role: 'user', message_id: '1', content: 'Summarize the release notes' }], active_stream_id: stopped || requestedSid !== sid ? null : streamId, is_streaming: !stopped && requestedSid === sid, run_status: snapshotStatus ?? status } } })
   })
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: !stopped, blocking_stream_id: null, stream_id: streamId, replay_available: false } }))
   const live = await liveStream(page, { open: () => 'event: hello\ndata: {}\n\n' })

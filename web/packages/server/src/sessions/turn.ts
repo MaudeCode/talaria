@@ -54,6 +54,7 @@ import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
 import { CHECKPOINT_STORE_BUSY_MESSAGE } from '../workspace/rollback.js'
 import type { WorkspaceRegistry } from '../workspace/workspaces.js'
 import { isDict, oneLine, str } from '../util.js'
+import { ensureMessageIds, promptMessageId } from './transcript-row.js'
 import { toolEditDiff } from './tool-display.js'
 import { backgroundWorkIds, settledActivityPhase } from './background-tasks.js'
 import { skillGeneration, successfulSkillViewName } from './skill-provenance.js'
@@ -1602,8 +1603,10 @@ export class TurnRunner {
         }
         succeeded = true
         await opts.onDone?.(answer)
-        // Python `_ephemeral_session_payload`: only role and content leave the server for a btw turn.
-        await put('done', { session: { session_id: sessionId, messages: resultMessages.map((m) => ({ role: m.role, content: m.content })) }, usage: { input_tokens: 0, output_tokens: 0 }, ephemeral: true, answer, terminal_state: answer.trim() ? 'completed' : 'no_response' })
+        const messages: Message[] = resultMessages.map((m) => ({ role: m.role, content: m.content }))
+        ensureMessageIds(messages)
+        // Python `_ephemeral_session_payload`: only role, content and a throwaway id leave the server for a btw turn.
+        await put('done', { session: { session_id: sessionId, messages }, usage: { input_tokens: 0, output_tokens: 0 }, ephemeral: true, answer, terminal_state: answer.trim() ? 'completed' : 'no_response' })
         try { await deps.store.delete(sessionId, { tombstone: false }) } catch { /* ignore */ }
         deps.store.sessions.delete(sessionId)
         return
@@ -2080,7 +2083,7 @@ export class TurnRunner {
     const last = s.messages[s.messages.length - 1]
     // Python `_synthesize_user_message_on_cancel`: a worker that already merged this prompt (same text, not older than the pending start) wins.
     if (last?.role === 'user' && messageText(last.content).trim() === pendingText.trim() && Math.trunc(Number(last.timestamp)) >= Math.trunc(recoveredTs)) return false
-    const recovered: Message = { role: 'user', content: pendingText, timestamp: recoveredTs, _recovered: true, _turn_id: turnId }
+    const recovered: Message = { role: 'user', content: pendingText, timestamp: recoveredTs, message_id: promptMessageId(turnId), _recovered: true, _turn_id: turnId }
     if (source !== 'webui') recovered._source = source
     if (attachments.length) recovered.attachments = attachments
     s.messages.push(recovered)
@@ -2761,7 +2764,7 @@ export class TurnRunner {
     let boundary = typeof startedAt === 'number' && startedAt > 0 ? startedAt : steers[0]!.submitted_at
     for (const steer of steers) {
       const row: Message = {
-        role: 'user', content: steer.text, timestamp: steer.consumed_at, _turn_id: streamId,
+        role: 'user', content: steer.text, message_id: `steer:${steer.steer_id}`, timestamp: steer.consumed_at, _turn_id: streamId,
         _steer: { steer_id: steer.steer_id, submitted_at: steer.submitted_at, consumed_at: steer.consumed_at, phase_duration: roundDuration(steer.consumed_at - boundary) },
       }
       // An Agent that records the steer it delivered does so at its exact place: that row becomes the steer, not a copy.

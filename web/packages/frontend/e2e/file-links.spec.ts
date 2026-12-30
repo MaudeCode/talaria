@@ -24,9 +24,9 @@ test('settled chat file:// links open workspace and authorized local files in th
         title: 'File Links E2E',
         workspace,
         messages: [
-          { role: 'user', content: 'Show the relevant files.' },
+          { role: 'user', message_id: 'm1', content: 'Show the relevant files.' },
           {
-            role: 'assistant',
+            role: 'assistant', message_id: 'm2',
             content: `Inspect [app.ts](file://${appPath}#L2-L3), [SOUL.md](file://${soulPath}), and [config.yaml](file://${configPath}).`,
           },
         ],

@@ -4028,7 +4028,7 @@
                           },
                           "match_message_key": {
                             "type": "string",
-                            "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                            "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                           },
                           "project_name": {
                             "anyOf": [
@@ -5708,7 +5708,7 @@
                           },
                           "match_message_key": {
                             "type": "string",
-                            "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                            "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                           },
                           "project_name": {
                             "anyOf": [
@@ -7207,7 +7207,7 @@
                           },
                           "match_message_key": {
                             "type": "string",
-                            "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                            "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                           },
                           "project_name": {
                             "anyOf": [
@@ -9055,7 +9055,7 @@
                           },
                           "match_message_key": {
                             "type": "string",
-                            "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                            "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                           },
                           "project_name": {
                             "anyOf": [
@@ -10215,14 +10215,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -13445,7 +13440,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -16486,7 +16482,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -19137,14 +19133,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -22367,7 +22358,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -25408,7 +25400,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -26136,14 +26128,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -29366,7 +29353,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -32407,7 +32395,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -33805,7 +33793,7 @@
                         },
                         "match_message_key": {
                           "type": "string",
-                          "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                          "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                         },
                         "project_name": {
                           "anyOf": [
@@ -35352,7 +35340,7 @@
                         },
                         "match_message_key": {
                           "type": "string",
-                          "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                          "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                         },
                         "project_name": {
                           "anyOf": [
@@ -36906,7 +36894,7 @@
                         },
                         "match_message_key": {
                           "type": "string",
-                          "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                          "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                         },
                         "project_name": {
                           "anyOf": [
@@ -37750,14 +37738,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -40980,7 +40963,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -44021,7 +44005,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -45447,7 +45431,7 @@
                             },
                             "match_message_key": {
                               "type": "string",
-                              "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                              "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                             },
                             "project_name": {
                               "anyOf": [
@@ -47081,7 +47065,7 @@
                         },
                         "match_message_key": {
                           "type": "string",
-                          "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                          "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                         },
                         "project_name": {
                           "anyOf": [
@@ -48260,14 +48244,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -51490,7 +51469,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -54531,7 +54511,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -56142,7 +56122,7 @@
                         },
                         "match_message_key": {
                           "type": "string",
-                          "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                          "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                         },
                         "project_name": {
                           "anyOf": [
@@ -57687,7 +57667,7 @@
                         },
                         "match_message_key": {
                           "type": "string",
-                          "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                          "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                         },
                         "project_name": {
                           "anyOf": [
@@ -59322,14 +59302,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -62552,7 +62527,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -65593,7 +65569,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -66265,14 +66241,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -69495,7 +69466,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -72536,7 +72508,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -73270,14 +73242,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -76500,7 +76467,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -79541,7 +79509,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -80273,14 +80241,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -83503,7 +83466,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -86544,7 +86508,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -92045,7 +92009,7 @@
                         },
                         "match_message_key": {
                           "type": "string",
-                          "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                          "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                         },
                         "project_name": {
                           "anyOf": [
@@ -93589,7 +93553,7 @@
                         },
                         "match_message_key": {
                           "type": "string",
-                          "description": "TAL-1922: the transcript row key of the matched message (its `message_id` or `id`, else `<index>-<role>`), for `?msg=`; present exactly when `match_message_idx` is."
+                          "description": "TAL-1922: the `message_id` of the matched message, for `?msg=`; present exactly when `match_message_idx` is."
                         },
                         "project_name": {
                           "anyOf": [
@@ -102576,14 +102540,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -105806,7 +105765,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -108847,7 +108807,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -109694,14 +109654,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -112924,7 +112879,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -115965,7 +115921,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -117510,14 +117466,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -120740,7 +120691,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           }
@@ -123781,7 +123733,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                          "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                         },
                         "sidebar_group": {
                           "anyOf": [
@@ -125204,14 +125156,9 @@
                                     ]
                                   },
                                   "message_id": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "number"
-                                      }
-                                    ]
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                                   },
                                   "timestamp": {
                                     "anyOf": [
@@ -127998,7 +127945,8 @@
                                   }
                                 },
                                 "required": [
-                                  "role"
+                                  "role",
+                                  "message_id"
                                 ],
                                 "additionalProperties": {}
                               }
@@ -131029,7 +130977,7 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "TAL-2676: the transcript row key (`message_id`, else `id`, else `<index>-<role>`) of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
+                              "description": "TAL-2676: the `message_id` of the first standalone row (`_display: 'row'`) added since the requesting profile last reported this chat viewed (`POST /api/talaria/viewed`); null when nothing is new, the chat was never viewed, or the viewed row is gone (a clear, truncation or retry replaced it, or it lies more than one page before the window). Only the chat-open read (`GET /api/session` with messages and no `msg_before`) carries it; older servers omit it."
                             },
                             "sidebar_group": {
                               "anyOf": [
@@ -191830,14 +191778,9 @@
                                 ]
                               },
                               "message_id": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "number"
-                                  }
-                                ]
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "TAL-3595: the row's identity and transcript key, unique in its transcript. Assigned when the row enters the session, never derived from its content or position, and unchanged by inserts, merges, compaction, paging and reloads. A running turn's prompt settles under the id it was pending with."
                               },
                               "timestamp": {
                                 "anyOf": [
@@ -195060,7 +195003,8 @@
                               }
                             },
                             "required": [
-                              "role"
+                              "role",
+                              "message_id"
                             ],
                             "additionalProperties": {}
                           },

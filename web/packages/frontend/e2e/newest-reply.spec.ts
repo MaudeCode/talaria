@@ -12,10 +12,10 @@ for (const follows of [false, true]) test(`newest reply transfers its excerpt at
   const excerptA = a.slice(0, a.lastIndexOf('\n\n', 3000)).trimEnd()
   let settled = false
   const rows = () => [
-    { role: 'user', id: 1, content: 'Question A', _turn_id: 'A' },
-    { role: 'assistant', id: 2, content: a, _turn_id: 'A', _anchor_activity_scene: scene(a, settled ? excerptA : undefined), ...(settled ? { _display_truncated: true, _display_excerpt: excerptA } : {}) },
-    { role: 'user', id: 3, content: 'Question B', _turn_id: 'B' },
-    ...(settled ? [{ role: 'assistant', id: 4, content: b, _turn_id: 'B', _anchor_activity_scene: scene(b) }] : []),
+    { role: 'user', message_id: '1', content: 'Question A', _turn_id: 'A' },
+    { role: 'assistant', message_id: '2', content: a, _turn_id: 'A', _anchor_activity_scene: scene(a, settled ? excerptA : undefined), ...(settled ? { _display_truncated: true, _display_excerpt: excerptA } : {}) },
+    { role: 'user', message_id: '3', content: 'Question B', _turn_id: 'B' },
+    ...(settled ? [{ role: 'assistant', message_id: '4', content: b, _turn_id: 'B', _anchor_activity_scene: scene(b) }] : []),
   ]
   const session = () => ({ session_id: sid, title: 'Excerpt lifecycle', messages: rows(), active_stream_id: settled ? null : 'B' })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: session() } }))

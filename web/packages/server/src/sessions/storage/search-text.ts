@@ -11,14 +11,15 @@ export function sessionSearchMessageText(message: unknown): string {
 }
 
 /**
- * TAL-1922: the stored row at absolute index `idx` as search sees it: its text, and the transcript key a content hit on it
- * lands on, null when the transcript does not show the row on its own (a tool result or steer inside its turn).
+ * TAL-1922: a stored row as search sees it: its text, and the `message_id` a content hit on it lands on: '' while its
+ * document has not been loaded since rows got ids, null when the transcript does not show the row on its own (a tool
+ * result or steer inside its turn).
  */
-export function sessionSearchEntry(message: unknown, idx: number): { text: string; key: string | null } {
+export function sessionSearchEntry(message: unknown): { text: string; key: string | null } {
   const text = sessionSearchMessageText(message)
   if (!text) return { text, key: null }
   const row = message as Row
-  return { text, key: kindDisplay(row) === null ? transcriptRowKey(row, idx) : null }
+  return { text, key: kindDisplay(row) === null ? transcriptRowKey(row) : null }
 }
 
 /** TAL-453: a query's distinct whitespace-separated terms, lowercased; a row matches when one field holds them all. */

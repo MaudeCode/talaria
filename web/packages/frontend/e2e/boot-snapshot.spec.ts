@@ -6,7 +6,7 @@ const sid = 'boot-snapshot'
 
 test('a reload paints the sidebar and open session from the boot snapshot', async ({ page }) => {
   const now = Math.floor(Date.now() / 1000)
-  const session = sessionFixture({ session_id: sid, title: 'Snapshot session', sort_ts: now, messages: [{ role: 'user', id: 1, content: 'Snapshot question' }, { role: 'assistant', id: 2, content: 'Snapshot answer' }] })
+  const session = sessionFixture({ session_id: sid, title: 'Snapshot session', sort_ts: now, messages: [{ role: 'user', message_id: '1', content: 'Snapshot question' }, { role: 'assistant', message_id: '2', content: 'Snapshot answer' }] })
   const row = {
     session_id: sid, title: 'Snapshot session', updated_at: now, sort_ts: now, last_message_at: now,
     pinned: false, archived: false, project_id: null, is_streaming: false, attention: null,

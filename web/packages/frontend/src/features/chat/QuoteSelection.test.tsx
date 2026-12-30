@@ -18,7 +18,7 @@ function layOut(view: { container: HTMLElement }) {
 // The client entry preloads the renderer before any history arrives; a transcript holds its rows until then (TAL-2410).
 beforeAll(() => preloadMarkdownRenderer())
 const props = (sessionId = 's1', onQuoteSelection = vi.fn()): TranscriptProps => ({
-  rows: [{ key: 'u1', index: 0, message: { role: 'user', content: 'Displayed café 🦜\nsecond line' } }],
+  rows: [{ key: 'u1', index: 0, message: { role: 'user', message_id: 'm1', content: 'Displayed café 🦜\nsecond line' } }],
   sessionId, actions: { onQuoteSelection }, live: null, assistantName: 'Assistant', mode: 'compact_worklog',
   renderUserMarkdown: false, autoFollow: false, tts: false, truncated: false, loadedFrom: 0,
   onLoadOlder: vi.fn(), loadingOlder: false, emptyState: null, showJumpButtons: false, virtualizeLongTranscripts: false,

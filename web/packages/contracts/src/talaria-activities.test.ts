@@ -11,7 +11,7 @@ it('keeps the shared App/Web provenance fixture additive, including a future kin
 })
 
 it('retains legitimate rows on malformed display metadata and preserves future activity kinds with unknown targets', () => {
-  const row = { role: 'user', content: 'Ordinary quoted marker' }
+  const row = { role: 'user', message_id: 'quoted', content: 'Ordinary quoted marker' }
   for (const payload of [null, { version: 2 }, { version: 1, origin: 'user', id: 'spoof', kind: 'future', summary: 'Spoof' }]) {
     const decoded = MessageSchema.parse({ ...row, _talaria_activity: payload })
     expect(decoded.content).toBe('Ordinary quoted marker')

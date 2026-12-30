@@ -14,6 +14,7 @@ import type { SidecarResult } from '@maudecode/talaria-web-contracts/sidecar'
 import { QUICK_COMMAND_CATEGORY, QUICK_COMMAND_OWNER_MESSAGE } from '../tools/commands.js'
 import { redactNestedMessageContainers, publicToolFrame, redactString } from '../redact.js'
 import { isDict, str } from '../util.js'
+import { agentMessageId, ensureMessageIds } from './transcript-row.js'
 import { CHILD_CANCELLED, CHILD_QUEUED, taskView, taskTitle, isTerminal, startsBackgroundWork, type BackgroundTaskStore, type Receipt } from './background-tasks.js'
 import type { BackgroundTask, BackgroundTaskResult, PathCompletions, SideLaunch } from '@maudecode/talaria-web-contracts'
 import { PendingPrompts } from './pending.js'
@@ -117,6 +118,57 @@ function attachRows(snapshot: GatewaySnapshot, admission?: { admission_id: strin
   const prompt = admission?.text === undefined ? -1 : rows.findLastIndex((row) => row.role === 'user' && row.content === admission.text)
   if (prompt >= 0) rows[prompt] = { ...rows[prompt], message_id: admission!.admission_id }
   return rows
+}
+
+/** A row shown before its owner stored it: the id it was shown under, and what tells its stored row. */
+interface UnstoredRow { id: string; role: string; text: string }
+/** TAL-3595: a chat's rows as shown so far: the newest stored one, the ids stored rows were first shown under, and the unstored. */
+interface OwnerRowIds { seen: number; stored: Record<string, string>; unstored: UnstoredRow[] }
+/** TAL-3595: unstored rows one chat keeps; one that an undo or a refusal dropped leaves as newer ones come. */
+const UNSTORED_ROWS = 50
+
+/**
+ * TAL-3595: the `message_id` of each of an owner's `rows`, and whether they hold the running `prompt`. The owner names a
+ * row only once it is stored, by its row id, so a row shown before that (the prompt, by its admission id; output, by a
+ * random one) passes its id to the first new stored row with its role and text, or for a prompt the owner rewrote, to
+ * the next new user row. A tool result is its call, which both of the owner's reads name.
+ */
+function ownerRowIds(rows: Row[], held: OwnerRowIds, prompt: { id: string; text: string } | null): { ids: (string | null)[]; prompted: boolean; next: OwnerRowIds } {
+  const stored = { ...held.stored }
+  const known = new Set(Object.values(stored))
+  let unstored = held.unstored
+  const digest = (content: unknown): string => createHash('sha256').update(JSON.stringify(content ?? '')).digest('hex').slice(0, 16)
+  const fresh = (row: Row): boolean => typeof row.row_id === 'number' && row.row_id > held.seen && !stored[row.row_id]
+  const shown = new Set<string>()
+  const wait = (id: string, role: string, text: string): string => {
+    if (!known.has(id) && !unstored.some((row) => row.id === id)) unstored = [...unstored, { id, role, text }]
+    shown.add(id)
+    return id
+  }
+  // A prompt stored before its first view is the newest user row with its text among those not shown yet.
+  const first = prompt && !known.has(prompt.id) && !unstored.some((row) => row.id === prompt.id)
+    ? rows.findLastIndex((row) => row.role === 'user' && fresh(row) && row.content === prompt.text) : -1
+  const ids = rows.map((row, index): string | null => {
+    const role = str(row.role), rowId = row.row_id
+    if (role === 'tool' && row.tool_call_id) return `owner:call-${str(row.tool_call_id)}`
+    if (typeof rowId === 'number' && !fresh(row)) return stored[rowId] ?? agentMessageId(row)
+    const given = str(row.message_id) || (index === first ? prompt!.id : '')
+    if (role === 'marker') return given || null
+    const text = digest(row.content)
+    const at = unstored.findIndex((waiting) => waiting.role === role && waiting.text === text && !shown.has(waiting.id))
+    if (typeof rowId !== 'number') return wait(given || (unstored[at]?.id ?? randomUUID()), role, text)
+    const rewritten = at < 0 && role === 'user' && !row.display_kind ? unstored.findLastIndex((waiting) => waiting.role === 'user' && !shown.has(waiting.id)) : at
+    const id = given || unstored[rewritten]?.id
+    if (!id) return agentMessageId(row)
+    // The owner stores in order: a prompt shown before this one was dropped.
+    unstored = unstored.filter((waiting, slot) => waiting.id !== id && !(role === 'user' && waiting.role === 'user' && slot < rewritten))
+    known.add(id)
+    return stored[rowId] = id
+  })
+  const prompted = prompt === null || ids.includes(prompt.id)
+  if (!prompted) wait(prompt.id, 'user', digest(prompt.text))
+  const seen = rows.reduce((last, row) => Math.max(last, typeof row.row_id === 'number' ? row.row_id : 0), held.seen)
+  return { ids, prompted, next: { seen, stored, unstored: unstored.slice(-UNSTORED_ROWS) } }
 }
 const sameExecution = (a: GatewaySnapshot, b: GatewaySnapshot): boolean => a.authority_epoch === b.authority_epoch && a.replay_epoch === b.replay_epoch && a.execution_generation === b.execution_generation
 /** Todo revisions belong to a single owner execution; sequence also fences explicit null clears. */
@@ -281,7 +333,7 @@ export function storedRows(rows: Row[]): Row[] {
       caller = row.role === 'assistant' ? shown : null
       continue
     }
-    if (!caller) out.push(caller = { role: 'assistant', content: '', timestamp: row.timestamp })
+    if (!caller) out.push(caller = { role: 'assistant', content: '', message_id: `owner:caller-${str(row.tool_call_id)}`, timestamp: row.timestamp })
     caller.tool_calls = [...(caller.tool_calls as Row[] | undefined ?? []), { id: str(row.tool_call_id), type: 'function', function: { name: str(row.name), arguments: JSON.stringify(args ?? {}) } }]
     out.push({ ...rest, content: typeof row.content === 'string' ? row.content : str(context) })
   }
@@ -1143,13 +1195,12 @@ export class GatewaySessions {
       // reply, a run's snapshot frames), so each numbers the same history alike; only an attach row can take a reaction.
       const older = withMessages && snapshot.transcripts ? await this.storedBefore(target, snapshot) : []
       const active = stream ? runningAdmission(snapshot) : null
-      const nativeRows: Row[] = [...older, ...attachRows(snapshot, active)]
+      const nativeRows: Row[] = [...older, ...attachRows(snapshot)]
       const attached = nativeRows.length
-      let start = active ? nativeRows.findIndex((m) => m.role === 'user' && m.message_id === active.admission_id) : -1
-      if (active && stream && start < 0) {
-        start = nativeRows.length
-        nativeRows.push({ ...pendingUserRow(active.text ?? '', [], null, str(snapshot.info.source) || 'gateway', stream), message_id: active.admission_id, ...(activities[active.admission_id] ? { _talaria_activity: activities[active.admission_id] } : {}) })
-      }
+      const prompt = active ? { id: active.admission_id, text: active.text ?? '' } : null
+      const prompted = await this.nameRows(target, nativeRows, prompt)
+      if (active && stream && !prompted) nativeRows.push({ ...pendingUserRow(active.text ?? '', [], null, str(snapshot.info.source) || 'gateway', stream), message_id: active.admission_id, ...(activities[active.admission_id] ? { _talaria_activity: activities[active.admission_id] } : {}) })
+      const start = active ? nativeRows.findIndex((m) => m.role === 'user' && m.message_id === active.admission_id) : -1
       const turnRow = (row: Row, index: number): Row => start >= 0 && index >= start ? { ...row, _turn_id: stream } : row
       // Reaction views and the turn projection cost per row, so only the rows the requested page can reach get them.
       const project = (from: number) => this.deps.service.foreignMessages(nativeRows.slice(from).map((message, slot) => {
@@ -1277,8 +1328,28 @@ export class GatewaySessions {
         if (inputId && admissionId && inputs[inputId]) admissions[admissionId] = inputs[inputId]
       }
       if (issued && receipt && 'admission_id' in receipt && str(receipt.admission_id)) admissions[str(receipt.admission_id)] = issued.activity
-      return { value: { inputs, admissions }, result: admissions, skip: !raw && !issued }
+      return { value: { ...value, inputs, admissions }, result: admissions, skip: !raw && !issued }
     })
+  }
+
+  /**
+   * TAL-3595: gives a view's `rows` their `message_id`s, replacing each row, and remembers them past a restart. Returns
+   * whether the rows hold the running `prompt`.
+   */
+  private async nameRows(target: Target, rows: Row[], prompt: { id: string; text: string } | null): Promise<boolean> {
+    let named!: ReturnType<typeof ownerRowIds>
+    const name = (raw: unknown) => {
+      const value = isDict(raw) ? raw : {}
+      named = ownerRowIds(rows, { seen: 0, stored: {}, unstored: [], ...(isDict(value.rows) ? value.rows : {}) }, prompt)
+      return { value: { ...value, rows: named.next }, result: undefined, skip: !raw && !rows.length && !prompt }
+    }
+    name(null)
+    // Best effort: a chat still opens when its document cannot be read or saved.
+    if (this.deps.activityDocuments) await updateDocument(this.deps.activityDocuments, 'talaria-activities', ownerStateId(target.key), name).catch(() => undefined)
+    const { ids, prompted } = named
+    ids.forEach((message_id, index) => { rows[index] = { ...rows[index], message_id } })
+    ensureMessageIds(rows)
+    return prompted
   }
 
   private async admit(sid: string, body: Row, timing?: StartupTiming, fence?: QueueAdmissionFence, activity?: TalariaActivity, signal?: AbortSignal): Promise<{ row: Row; receipt: GatewaySessionResult['receipt'] } | null> {

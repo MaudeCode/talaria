@@ -99,7 +99,7 @@ describe('turn boundary cache invalidation (TAL-1210)', () => {
 
   it.each(['done', 'apperror', 'error', 'cancel'] as const)('%s keeps the embedded session fresh and refreshes only its metadata and lists', async (event) => {
     await attachToStream(SID, 'run-a')
-    const session = sessionFixture({ session_id: SID, messages: [{ role: 'assistant', id: 2, content: 'Settled reply' }] })
+    const session = sessionFixture({ session_id: SID, messages: [{ role: 'assistant', message_id: '2', content: 'Settled reply' }] })
     const write = vi.spyOn(qc, 'setQueryData')
     opened[0]!.onEvent(parseChatEvent(event, JSON.stringify({ session, error: 'Synthetic error' }))!, 'run-a:1')
     expect(write).toHaveBeenCalledExactlyOnceWith(keys.sessions.detail(SID), { session })
@@ -131,7 +131,7 @@ describe('terminal cache handoff', () => {
   it.each(['done', 'cancel', 'apperror', 'error'])('installs %s without refetching, but reloads an incomplete terminal snapshot', async (event) => {
     const qc = testQueryClient()
     configureStream({ queryClient: qc })
-    const settled = sessionFixture({ session_id: SID, messages: [{ role: 'assistant', content: 'Settled' }] })
+    const settled = sessionFixture({ session_id: SID, messages: [{ role: 'assistant', message_id: 'm1', content: 'Settled' }] })
     const fetch = vi.fn(() => Promise.resolve({ session: settled }))
     const observer = new QueryObserver(qc, { queryKey: keys.sessions.detail(SID), initialData: { session: sessionFixture({ session_id: SID, messages: [] }) }, staleTime: Infinity, queryFn: fetch })
     const release = observer.subscribe(() => undefined)
@@ -333,7 +333,7 @@ describe('navigation ownership and retention (TAL-1050)', () => {
     teardown(SID)
     vi.mocked(api.fetchStreamStatus).mockResolvedValueOnce({ active: false, replay_available: true, stream_id: 'run-a', blocking_stream_id: null })
     await attachToStream(SID, 'run-a')
-    const session = { session_id: SID, messages: [{ role: 'assistant' as const, content: 'Settled' }] }
+    const session = { session_id: SID, messages: [{ role: 'assistant' as const, message_id: 'm2', content: 'Settled' }] }
     opened[1]!.onEvent(parseChatEvent(event, JSON.stringify({ session, terminal_state: event === 'done' ? 'completed' : event === 'cancel' ? 'cancelled' : 'error', type: 'error', message: 'Failed' }))!, 'run-a:2')
     expect(getStreamState().turns[SID]?.doneSession).toEqual(session)
     teardown(SID)
@@ -358,11 +358,11 @@ describe('navigation ownership and retention (TAL-1050)', () => {
     const stale = attachToStream(SID, 'run-a')
     await Promise.resolve()
     await attachToStream(SID, 'run-new')
-    detail.resolve({ session: sessionFixture({ session_id: SID, messages: [{ role: 'assistant', content: 'STALE' }] }) })
+    detail.resolve({ session: sessionFixture({ session_id: SID, messages: [{ role: 'assistant', message_id: 'm3', content: 'STALE' }] }) })
     await stale
     expect(hasLiveConnection(SID)).toBe(true)
     expect(getStreamState().turns[SID]?.streamId).toBe('run-new')
-    expect(qc.getQueryData(keys.sessions.detail(SID))).not.toEqual({ session: sessionFixture({ session_id: SID, messages: [{ role: 'assistant', content: 'STALE' }] }) })
+    expect(qc.getQueryData(keys.sessions.detail(SID))).not.toEqual({ session: sessionFixture({ session_id: SID, messages: [{ role: 'assistant', message_id: 'm4', content: 'STALE' }] }) })
   })
 
   it('a bare stream_end cannot reopen a hidden session after its detail request resolves', async () => {
@@ -509,7 +509,7 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
   })
 
   it.each([false, true])('settles no-stream ownership with embedded session=%s without an eager detail refresh', async (embedded) => {
-    const session = sessionFixture({ session_id: SID, messages: [{ role: 'user', id: 1, content: 'First occurrence' }] })
+    const session = sessionFixture({ session_id: SID, messages: [{ role: 'user', message_id: '1', content: 'First occurrence' }] })
     const detail = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
     const qc = testQueryClient()
     configureStream({ queryClient: qc })
@@ -629,7 +629,7 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
     await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).rejects.toThrow('Timed out')
     expect(getTurnIntent(SID).send?.uncertain).toBe(true)
-    const fresh = sessionFixture({ session_id: SID, messages: [{ role: 'user', id: 1, content: 'Same' }], active_stream_id: 'run-a' })
+    const fresh = sessionFixture({ session_id: SID, messages: [{ role: 'user', message_id: '1', content: 'Same' }], active_stream_id: 'run-a' })
     const detail = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
     vi.mocked(api.fetchSession).mockReturnValue(detail.promise)
     const reloading = reloadUncertainSend(SID)

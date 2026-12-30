@@ -16,7 +16,7 @@ test('an unpinned completion stays reachable until delivery, then its chip and d
   await page.clock.install()
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Check the repo', is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, transcript_seq: null,
-    messages: [{ role: 'user', content: 'Check the repo' }, { role: 'assistant', content: 'The check finished.' }],
+    messages: [{ role: 'user', message_id: 'm1', content: 'Check the repo' }, { role: 'assistant', message_id: 'm2', content: 'The check finished.' }],
   } } }))
   await page.route('**/api/background/tasks?**', (route) => route.fulfill({ json: {
     session_id: sid, agent_available: true, tasks: [], pinned_count: 0,
@@ -46,8 +46,8 @@ test('the background card shows the server\'s records with their result and Dism
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Audit the repo', is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, transcript_seq: null,
     messages: [
-      { role: 'user', id: 1, content: 'Split the audit', _turn_id: 'split' },
-      { role: 'assistant', id: 2, content: 'Started three subagents.', _turn_id: 'split', _anchor_activity_scene: {
+      { role: 'user', message_id: '1', content: 'Split the audit', _turn_id: 'split' },
+      { role: 'assistant', message_id: '2', content: 'Started three subagents.', _turn_id: 'split', _anchor_activity_scene: {
         version: 'activity_scene_v1', final_answer: 'Started three subagents.', activity_rows_total: 1, activity_rows_offset: 0, activity_rows_complete: true, activity_rows_omitted: 0,
         activity_rows: [{ row_id: 'tool:c1', order_index: 0, role: 'tool', tool: { id: 'c1', name: 'delegate_task', kind: 'delegate', target: '', args: {}, preview: null, result: null, done: true, is_error: false, duration: 1.2, cost_usd: null,
           background: { task_ids: ['split-1', 'split-2'], status: 'completed', agents: { total: 3, completed: 2, failed: 1, running: 0 } } } }],
@@ -95,7 +95,7 @@ test('background work the Agent starts during a turn shows on the chip when the 
     urls: ['**/api/chat/stream?**', '**/api/sessions/events*'],
     open: (request) => isSessions(request) ? ': open\n\n' : sseFrame('token', { text: 'Delegating.' }, `${streamId}:1`),
   })
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Delegate', messages: [{ role: 'user', id: 1, content: 'Split it' }], active_stream_id: streamId, is_streaming: true } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Delegate', messages: [{ role: 'user', message_id: '1', content: 'Split it' }], active_stream_id: streamId, is_streaming: true } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: streamId, replay_available: false } }))
   await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
   await page.route('**/api/background/tasks?**', (route) => route.fulfill({ json: { session_id: sid, agent_available: true, pinned_count: started ? 1 : 0, tasks: started ? [task({ task_id: 'call_d', kind: 'delegation', title: 'Check logs' })] : [] } }))

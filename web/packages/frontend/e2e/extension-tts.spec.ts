@@ -27,7 +27,7 @@ test('an extension TTS engine is picked in Settings > Speech and reads replies w
   await page.route('**/extensions/voicebox/index.html', (route) => route.fulfill({ contentType: 'text/html', body: voiceBoxPanel() }))
   const answer = 'The backup finished.'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'voicebox-chat', title: 'Voice Box', messages: [
-    { role: 'user', id: 1, content: 'Is the backup done?', _turn_id: 't1' }, { role: 'assistant', id: 2, content: answer, _turn_id: 't1' },
+    { role: 'user', message_id: '1', content: 'Is the backup done?', _turn_id: 't1' }, { role: 'assistant', message_id: '2', content: answer, _turn_id: 't1' },
   ] } } }))
   expect((await page.request.post('/api/settings', { data: { tts_enabled: true } })).ok()).toBe(true)
   try {

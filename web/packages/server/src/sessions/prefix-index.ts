@@ -24,6 +24,7 @@ export class SessionPrefixIndex {
   private latestActivityTurnId: string | null = null
   readonly prompts = new Map<string, number>()
   readonly refCounts = new Map<string, number>()
+  readonly messageIds = new Set<string>()
   readonly identities = [new Set<string>(), new Set<string>()] as const
   readonly unidentified = [new Map<string, number>(), new Map<string, number>()] as const
   private readonly snapshots: Snapshot[] = [{ maxTimestamp: 0, maxTodoTimestamp: 0, todo: null, userCount: 0, lastTimestamp: null }]
@@ -68,6 +69,7 @@ export class SessionPrefixIndex {
       const index = this.baseIndex + local
       const raw = this.rows[local]!
       this.rowHashes.push(this.hash(raw))
+      this.messageIds.add(str(raw.message_id))
       this.model.add(raw)
       const cursor = nextTurn(raw, index, this.current), id = cursor.id
       if (!local || id !== this.current.id) this.turnStarts.push(index)

@@ -39,7 +39,7 @@ test('a shared conversation copies its link, refreshes its snapshot, and revokes
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...(await response.json()), sessions: [row(token)] } })
   })
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: SID, title: 'Shared conversation', messages: [{ role: 'user', id: 1, content: 'hello' }] } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: SID, title: 'Shared conversation', messages: [{ role: 'user', message_id: '1', content: 'hello' }] } } }))
   await page.route('**/api/share/create', (route) => {
     calls.create += 1
     token = 'tok-new'

@@ -1,5 +1,6 @@
 {
   "role": "assistant",
+  "message_id": "diagram-reply",
   "content": "```SVG sample\n<svg/>\n```\n\n```text\n<svg/>\n```\n\n~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~",
   "_display_content": "```SVG sample\n<svg/>\n```\n\n```text\n<svg/>\n```\n\n~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~",
   "_diagram_previews": [

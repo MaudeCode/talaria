@@ -75,7 +75,7 @@ it.each([
   ['hides at once under reduced motion', true],
 ])('the live status chip steps aside while an approval card is up and comes back after: %s (TAL-1783)', async (_, reduced) => {
   window.matchMedia = vi.fn(() => ({ matches: reduced, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia
-  const session = sessionFixture({ session_id: 'approval-chat', messages: [{ id: 1, role: 'user', content: 'Question' }] })
+  const session = sessionFixture({ session_id: 'approval-chat', messages: [{ message_id: '1', role: 'user', content: 'Question' }] })
   const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
@@ -104,7 +104,7 @@ it.each([
 })
 
 it('replaces a withdrawn approval with the server reason', async () => {
-  const session = sessionFixture({ session_id: 'withdrawn-chat', messages: [{ id: 1, role: 'user', content: 'Question' }] })
+  const session = sessionFixture({ session_id: 'withdrawn-chat', messages: [{ message_id: '1', role: 'user', content: 'Question' }] })
   const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
@@ -121,7 +121,7 @@ it('replaces a withdrawn approval with the server reason', async () => {
 })
 
 it('renders the composer once for a draft while only its status pill follows three token frames', async () => {
-  const session = sessionFixture({ session_id: 'composer-chat', worktree_branch: 'synthetic-worktree', messages: [{ id: 1, role: 'user', content: 'Question' }] })
+  const session = sessionFixture({ session_id: 'composer-chat', worktree_branch: 'synthetic-worktree', messages: [{ message_id: '1', role: 'user', content: 'Question' }] })
   const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
@@ -306,7 +306,7 @@ it.each([
   ['the interrupt busy mode', { chat: 'interrupt-mode', interrupt: (text: string) => ({ value: text, keys: { altKey: true } }), queue: (text: string) => ({ value: text, keys: { ctrlKey: true } }) }],
   ['/interrupt', { chat: 'interrupt-command', interrupt: (text: string) => ({ value: `/interrupt ${text}`, keys: {} }), queue: (text: string) => ({ value: `/queue ${text}`, keys: {} }) }],
 ] as const)('%s sends its message next, after earlier interrupts and ahead of queued messages (TAL-3264)', async (_, send) => {
-  const session = sessionFixture({ session_id: send.chat, messages: [{ id: 1, role: 'user', content: 'Question' }] })
+  const session = sessionFixture({ session_id: send.chat, messages: [{ message_id: '1', role: 'user', content: 'Question' }] })
   const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })

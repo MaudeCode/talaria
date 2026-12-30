@@ -982,12 +982,12 @@ describe('redactSessionData', () => {
   it('ships a held turn\'s tool calls and rewritten reply, and none of its withheld text', () => {
     const commentary = (text: string) => ({ type: 'message', role: 'assistant', phase: 'commentary', content: [{ type: 'output_text', text }] })
     const messages = withTurnIds([
-      { role: 'user', content: 'Go', _turn_id: 'held' },
-      { role: 'assistant', id: 1, content: 'HIDDEN-CONTENT', reasoning: 'HIDDEN-REASONING', reasoning_content: 'HIDDEN-RC', thinking: 'HIDDEN-THINK', _inline_thinking: 'HIDDEN-INLINE', reasoning_titles: ['HIDDEN-TITLE'], reasoning_details: [{ type: 'reasoning.text', text: 'HIDDEN-DETAIL' }], codex_reasoning_items: [{ type: 'reasoning', summary: [{ text: 'HIDDEN-SUMMARY' }] }], codex_message_items: [commentary('HIDDEN-COMMENTARY')], display_kind: 'hidden', tool_calls: [{ id: 'a', name: 'read_file', args: { path: 'one' } }], _turn_id: 'held' },
-      { role: 'tool', tool_call_id: 'a', content: 'one', _turn_id: 'held' },
-      { role: 'assistant', id: 2, content: [{ type: 'text', text: 'HIDDEN-BLOCK' }, { type: 'thinking', thinking: 'HIDDEN-BLOCK-THINK' }, { type: 'tool_use', id: 'b', name: 'read_file', input: { path: 'two' } }], display_kind: 'hidden', _turn_id: 'held' },
-      { role: 'tool', tool_call_id: 'b', content: 'two', _turn_id: 'held' },
-      { role: 'assistant', id: 3, content: 'Rewritten.', reasoning: 'Plan.\n\nWITHHELD-COMMENTARY', codex_message_items: [commentary('WITHHELD-COMMENTARY')], display_metadata: { commentary_withheld: true }, _turn_id: 'held' },
+      { role: 'user', message_id: '0', content: 'Go', _turn_id: 'held' },
+      { role: 'assistant', message_id: '1', content: 'HIDDEN-CONTENT', reasoning: 'HIDDEN-REASONING', reasoning_content: 'HIDDEN-RC', thinking: 'HIDDEN-THINK', _inline_thinking: 'HIDDEN-INLINE', reasoning_titles: ['HIDDEN-TITLE'], reasoning_details: [{ type: 'reasoning.text', text: 'HIDDEN-DETAIL' }], codex_reasoning_items: [{ type: 'reasoning', summary: [{ text: 'HIDDEN-SUMMARY' }] }], codex_message_items: [commentary('HIDDEN-COMMENTARY')], display_kind: 'hidden', tool_calls: [{ id: 'a', name: 'read_file', args: { path: 'one' } }], _turn_id: 'held' },
+      { role: 'tool', message_id: 'a', tool_call_id: 'a', content: 'one', _turn_id: 'held' },
+      { role: 'assistant', message_id: '2', content: [{ type: 'text', text: 'HIDDEN-BLOCK' }, { type: 'thinking', thinking: 'HIDDEN-BLOCK-THINK' }, { type: 'tool_use', id: 'b', name: 'read_file', input: { path: 'two' } }], display_kind: 'hidden', _turn_id: 'held' },
+      { role: 'tool', message_id: 'b', tool_call_id: 'b', content: 'two', _turn_id: 'held' },
+      { role: 'assistant', message_id: '3', content: 'Rewritten.', reasoning: 'Plan.\n\nWITHHELD-COMMENTARY', codex_message_items: [commentary('WITHHELD-COMMENTARY')], display_metadata: { commentary_withheld: true }, _turn_id: 'held' },
     ])
     const out = redactSessionData({ messages: hydrateAnchorActivityScenes(messages, {}) }, true)
     expect(JSON.stringify(out)).not.toMatch(/HIDDEN|WITHHELD/)
@@ -1081,7 +1081,7 @@ describe('redactSessionData', () => {
   })
 
   it('ships a stored row\'s turn stats, `_ts` and reasoning titles in their contract types (TAL-598)', () => {
-    const stored = { role: 'assistant', content: 'Done.', _ts: '1700000001.5', _turnDuration: '4.25', _turnTps: 'fast', reasoning_titles: ['Plan', 7, '', 'Check'] }
+    const stored = { role: 'assistant', message_id: 'm1', content: 'Done.', _ts: '1700000001.5', _turnDuration: '4.25', _turnTps: 'fast', reasoning_titles: ['Plan', 7, '', 'Check'] }
     const [row] = redactSessionData({ messages: [stored] }, true).messages as Record<string, unknown>[]
     expect(MessageSchema.safeParse(row).success).toBe(true)
     expect(row).toMatchObject({ _ts: 1700000001.5, _turnDuration: 4.25, reasoning_titles: ['Plan', 'Check'] })
@@ -1096,7 +1096,7 @@ describe('redactSessionData', () => {
 
   it('ships a stored turn usage record only in its contract shape (TAL-1076)', () => {
     const usage = { input_tokens: 10, output_tokens: 2, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost: null, cache_hit_percent: null }
-    const rows = redactSessionData({ messages: [{ role: 'assistant', content: 'a', _turnUsage: usage }, { role: 'assistant', content: 'b', _turnUsage: { input_tokens: '10' } }] }, true).messages as Record<string, unknown>[]
+    const rows = redactSessionData({ messages: [{ role: 'assistant', message_id: 'a', content: 'a', _turnUsage: usage }, { role: 'assistant', message_id: 'b', content: 'b', _turnUsage: { input_tokens: '10' } }] }, true).messages as Record<string, unknown>[]
     expect(rows.every((row) => MessageSchema.safeParse(row).success)).toBe(true)
     expect(rows[0]?._turnUsage).toEqual(usage)
     expect(rows[1]).not.toHaveProperty('_turnUsage')

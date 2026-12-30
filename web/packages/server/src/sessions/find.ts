@@ -100,14 +100,14 @@ export function findRanges(text: string, query: string, limit = Number.POSITIVE_
 /** Find answers at most this many matches; `truncated` says more exist. */
 export const FIND_MATCH_LIMIT = 1000
 
-/** The first `FIND_MATCH_LIMIT` matches among public detail `rows` starting at absolute `offset`, in transcript order. */
-export function sessionFindMatches(rows: readonly unknown[], offset: number, query: string): {
+/** The first `FIND_MATCH_LIMIT` matches among public detail `rows`, in transcript order. */
+export function sessionFindMatches(rows: readonly unknown[], query: string): {
   matches: SessionFindMatch[]
   count: number
   truncated: boolean
 } {
   const matches: SessionFindMatch[] = []
-  for (const [index, m] of rows.entries()) {
+  for (const m of rows) {
     if (matches.length > FIND_MATCH_LIMIT) break
     if (!isDict(m)) continue
     const source = shownText(m)
@@ -115,7 +115,7 @@ export function sessionFindMatches(rows: readonly unknown[], offset: number, que
     const markdown = m.role === 'assistant'
     const blocks = markdown ? markdownTextBlocks(fromMarkdown(source, transcriptMarkdown)) : [{ text: source, code: false }]
     const occurrences = new Map<string, number>()
-    const message_id = transcriptRowKey(m, offset + index)
+    const message_id = transcriptRowKey(m)
     for (const { text, code } of blocks) {
       // One past the limit, to know whether more exist.
       const ranges = findRanges(text, query, FIND_MATCH_LIMIT + 1 - matches.length)

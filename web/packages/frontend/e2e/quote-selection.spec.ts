@@ -18,8 +18,8 @@ test('quotes displayed selection into the existing draft without submitting', as
   const text = 'Selected café 🦜\nsecond line'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: 'quote-selection', title: 'Quote selection', messages: [
-      { role: 'user', id: 1, content: text },
-      { role: 'assistant', id: 2, content: 'A [reference](https://example.com/).\n\n```ts\nconst café = "🦜"\n```' },
+      { role: 'user', message_id: '1', content: text },
+      { role: 'assistant', message_id: '2', content: 'A [reference](https://example.com/).\n\n```ts\nconst café = "🦜"\n```' },
     ],
   } } }))
   let submissions = 0

@@ -198,7 +198,7 @@ it('rejects a stale save and reloads the externally committed transcript', async
     await store.save(session)
     const path = join(server.state, 'sessions', `${session.session_id}.json`)
     const external = (JSON.parse(readFileSync(path, 'utf8')) as { messages: Record<string, unknown>[]; message_count: number })
-    external.messages.push({ role: 'assistant', content: 'externally committed' })
+    external.messages.push({ role: 'assistant', content: 'externally committed', message_id: 'external' })
     external.message_count = 2
     writeFileSync(path, JSON.stringify(external, null, 2))
     session.title = 'stale edit'

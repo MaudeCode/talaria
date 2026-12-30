@@ -8,7 +8,7 @@ import type { LiveTurn } from '../../stream/reducer'
 import { isTerminal } from '../../stream/reducer'
 import { AssistantMessageRow, BackgroundUpdateRow, DeliveryRow, MarkerRow, NoticeRow, UserMessageRow, type RowActions } from './MessageRow'
 import { LiveTurnView } from './LiveTurnView'
-import { messageKey, type VisibleMessage } from './useTranscript'
+import type { VisibleMessage } from './useTranscript'
 import { WorklogDisclosureProvider, type ActivityMode } from './blocks/Worklog'
 import { groupAssistantTurns, isReplyRow, persistedActivity, toolIdsOf } from './turnActivity'
 import { cn } from '../../ui/cn'
@@ -130,8 +130,8 @@ export function Transcript(props: TranscriptProps) {
     const rows = showLive && claimsPersistedRows ? grouped.filter((row) => row.message.role !== 'assistant' || (row.turnKey !== streamId && row.turnKey !== turnId)) : grouped
     return {
       rows,
-      hasLiveUser: rows.some((row) => row.message.role === 'user' && messageKey(row.message) === userMessageId),
-      hasPersistedPending: streamId !== undefined && rows.some((row) => row.message.role === 'user' && ((userMessageId !== null && messageKey(row.message) === userMessageId) || row.message._turn_id === streamId || (turnId !== null && row.message._turn_id === turnId))),
+      hasLiveUser: rows.some((row) => row.message.role === 'user' && row.message.message_id === userMessageId),
+      hasPersistedPending: streamId !== undefined && rows.some((row) => row.message.role === 'user' && ((userMessageId !== null && row.message.message_id === userMessageId) || row.message._turn_id === streamId || (turnId !== null && row.message._turn_id === turnId))),
     }
   })()
   // A live turn attached without replay continues the running scene the server shipped for its persisted rows (TAL-374).
@@ -146,7 +146,7 @@ export function Transcript(props: TranscriptProps) {
   const liveUserText = pending ? pendingUserText : showLiveUser ? (live?.userText ?? '') : ''
   // Built once per text and attachments, so a streamed token frame leaves the user's bubble unrendered.
   const liveUserAttachments = pending ? props.pendingAttachments ?? NO_ATTACHMENTS : live?.userAttachments ?? NO_ATTACHMENTS
-  const liveUserRow: VisibleMessage = ({ index: -1, key: 'pending-user', message: { role: 'user', content: liveUserText, attachments: liveUserAttachments } })
+  const liveUserRow: VisibleMessage = ({ index: -1, key: 'pending-user', message: { role: 'user', message_id: 'pending-user', content: liveUserText, attachments: liveUserAttachments } })
   useAutoRead(props.autoRead === true, rows, live, !showLive)
   const lastAssistantIndex = rows.findLastIndex((row) => isReplyRow(row.message))
   const virtualize = virtualizeLongTranscripts && rows.length > VIRTUALIZE_AT

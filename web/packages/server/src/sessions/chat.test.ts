@@ -123,8 +123,8 @@ describe('chat turns through the sidecar', () => {
         await runTurn(s, sid, message)
       }
       const { messages, context_messages } = await s.deps.sessionStore.get(sid)
-      // Each turn stamps its own stream id and clock on the rows it settled.
-      return JSON.parse(JSON.stringify({ messages, context_messages }, (key, value: unknown) => (['_turn_id', 'timestamp', '_turnDuration', '_turnTps'].includes(key) ? undefined : value))) as unknown
+      // Each turn stamps its own stream id, row ids and clock on the rows it settled.
+      return JSON.parse(JSON.stringify({ messages, context_messages }, (key, value: unknown) => (['_turn_id', 'message_id', 'timestamp', '_turnDuration', '_turnTps'].includes(key) ? undefined : value))) as unknown
     }
     const whole = await settle('whole') as { messages: Json[] }
     expect(whole.messages.map((m) => m.content).filter(Boolean)).toEqual(['first', 'body', 'answer to first', 'second', 'body', 'answer to second'])
@@ -1770,7 +1770,7 @@ describe('chat turns through the sidecar', () => {
     const full = ((await json(await s.get('/api/session?session_id=' + sid))).session as Json).messages as Json[]
     for (const messages of [doneMessages, full]) {
       const settled = messages.find((m) => m.role === 'assistant')
-      expect(settled).toMatchObject(fixture)
+      expect(settled).toMatchObject({ ...fixture, message_id: expect.any(String) as string })
       expect(messages.find((m) => m.role === 'user')).not.toHaveProperty('_diagram_previews')
     }
   })

@@ -12,10 +12,10 @@ for (const shown of [true, false]) {
 
     const live = 'token-speed-live'
     const messages = [
-      { role: 'user', id: 1, content: 'Summarize the release notes' },
-      { role: 'assistant', id: 2, content: 'Three fixes and one new setting.', _turnDuration: 4.2, _usedModel: 'test-model', _turnTps: 41.6 },
-      { role: 'user', id: 3, content: 'And the older reply?' },
-      { role: 'assistant', id: 4, content: 'Stored before the speed was kept.', _turnDuration: 2.1, _usedModel: 'test-model' },
+      { role: 'user', message_id: '1', content: 'Summarize the release notes' },
+      { role: 'assistant', message_id: '2', content: 'Three fixes and one new setting.', _turnDuration: 4.2, _usedModel: 'test-model', _turnTps: 41.6 },
+      { role: 'user', message_id: '3', content: 'And the older reply?' },
+      { role: 'assistant', message_id: '4', content: 'Stored before the speed was kept.', _turnDuration: 2.1, _usedModel: 'test-model' },
     ]
     await page.route('**/api/session?**', (route) => {
       const sid = new URL(route.request().url()).searchParams.get('session_id')

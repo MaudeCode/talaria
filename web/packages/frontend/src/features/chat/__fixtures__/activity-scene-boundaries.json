@@ -211,6 +211,7 @@
   "malformedRows": {
     "role": "assistant",
     "content": "Finished.",
+    "message_id": "assistant-final",
     "_anchor_activity_scene": {
       "version": "activity_scene_v1",
       "final_answer": "Finished.",
@@ -254,6 +255,7 @@
   "emptyRows": {
     "role": "assistant",
     "content": "Done.",
+    "message_id": "assistant-final",
     "_anchor_activity_scene": {
       "version": "activity_scene_v1",
       "final_answer": "Done.",

@@ -75,8 +75,8 @@ afterEach(() => { resetConnectionsForTests() })
 
 function chat(streaming = true) {
   const session = sessionFixture({ session_id: 'memo-chat', messages: [
-    { id: 1, role: 'user', content: 'Persisted question' },
-    { id: 2, role: 'assistant', content: 'Persisted answer' },
+    { message_id: '1', role: 'user', content: 'Persisted question' },
+    { message_id: '2', role: 'assistant', content: 'Persisted answer' },
   ] })
   const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
@@ -89,7 +89,7 @@ function chat(streaming = true) {
 it.each([{ cached: true, reduced: false }, { cached: false, reduced: false }, { cached: true, reduced: true }])('settles only switched transcripts, cached=$cached reduced=$reduced', async ({ cached, reduced }) => {
   const motion = stubAnimate({ reduced })
   const qc = testQueryClient({ staleTime: Infinity })
-  const make = (id: string) => sessionFixture({ session_id: id, title: id, messages: Array.from({ length: 6 }, (_, i) => ({ id: i, role: 'user' as const, content: `${id} message ${i}` })) })
+  const make = (id: string) => sessionFixture({ session_id: id, title: id, messages: Array.from({ length: 6 }, (_, i) => ({ message_id: String(i), role: 'user' as const, content: `${id} message ${i}` })) })
   qc.setQueryData(keys.sessions.detail('first'), { session: make('first') })
   qc.setQueryData(keys.sessions.detail('third'), { session: make('third') })
   if (cached) qc.setQueryData(keys.sessions.detail('second'), { session: make('second') })
@@ -243,7 +243,7 @@ interface ComposerProps { onModelChange: (model: string, provider: string | null
 const lastComposer = () => composer.mock.calls.at(-1)![0] as ComposerProps
 
 it('reads and writes reasoning per chat, and a late answer never reaches the next chat (TAL-1647)', async () => {
-  const chats = Object.fromEntries(['chat-a', 'chat-b'].map((id) => [id, sessionFixture({ session_id: id, model: 'claude-sonnet-4-6', model_provider: 'anthropic', messages: [{ id: 1, role: 'user', content: 'Persisted question' }, { id: 2, role: 'assistant', content: `Answer ${id}` }] })]))
+  const chats = Object.fromEntries(['chat-a', 'chat-b'].map((id) => [id, sessionFixture({ session_id: id, model: 'claude-sonnet-4-6', model_provider: 'anthropic', messages: [{ message_id: '1', role: 'user', content: 'Persisted question' }, { message_id: '2', role: 'assistant', content: `Answer ${id}` }] })]))
   const stored: Record<string, string> = { 'chat-a': 'low', 'chat-b': 'high' }
   vi.mocked(api.fetchReasoning).mockImplementation((sid) => Promise.resolve({ reasoning_effort: stored[sid ?? ''] ?? null }))
   vi.mocked(api.fetchSession).mockImplementation((sid) => Promise.resolve({ session: chats[sid]! }))
@@ -307,7 +307,7 @@ describe('an owner chat\'s reasoning level (TAL-1319)', () => {
   const owner: OwnerAttachment = { state: 'attached', reason: null, restarting: false, can_submit: true, can_interrupt: false, can_attach: false, revision: 2, execution_generation: 1, admissions: [], queued_input_count: 0 }
   const control = { reasoning_effort: 'high', supported_efforts: ['low', 'medium', 'high'], effort_options: ['low', 'medium', 'high'], supports_reasoning_effort: true, supports_thinking_toggle: true, actions: ['set' as const, 'reset' as const], deferred: null }
   const open = (attachment: OwnerAttachment) => {
-    const session = sessionFixture({ session_id: 'owner-chat', read_only: true, owner_attachment: attachment, messages: [{ id: 1, role: 'assistant', content: 'Owner answer' }] })
+    const session = sessionFixture({ session_id: 'owner-chat', read_only: true, owner_attachment: attachment, messages: [{ message_id: '1', role: 'assistant', content: 'Owner answer' }] })
     const qc = testQueryClient({ staleTime: Infinity })
     vi.mocked(api.fetchSession).mockResolvedValue({ session })
     qc.setQueryData(keys.sessions.detail(session.session_id), { session })

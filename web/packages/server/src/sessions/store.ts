@@ -1,11 +1,13 @@
+import { createHash } from 'node:crypto'
 import { markedStateDbGeneration } from './state-db-identity.js'
 import { isDict, str } from '../util.js'
 import { sanitizeSessionRow } from './list.js'
+import { ensureMessageIds } from './transcript-row.js'
 import type { DraftStore } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { withBackgroundDisplayKinds } from './background-updates.js'
 import { withTalariaActivities } from './talaria-activities.js'
-import { anchorSceneIndexFromRecords, collapseAdjacentDuplicatePartials, isSafeSessionId, Session, type SessionDefaults, type SessionInit, type Message } from './session.js'
+import { anchorSceneIndexFromRecords, collapseAdjacentDuplicatePartials, isSafeSessionId, Session, VIEWED_POSITIONS_KEY, type SessionDefaults, type SessionInit, type Message } from './session.js'
 import { RevisionConflict, type StorageBackend, type StorageIssue, type StoredSession, type SessionChange, type MessageMatch } from './storage/backend.js'
 import { sessionSearchEntry, sessionSearchMatches, sessionSearchMessageText } from './storage/search-text.js'
 import type { PersonAccess } from '../auth/person.js'
@@ -15,6 +17,25 @@ export class SessionNotFound extends Error {
     super(`Session not found: ${sid}`)
     this.name = 'SessionNotFound'
   }
+}
+
+/**
+ * TAL-3595: gives a document saved before rows had ids (last written by v1.27.0) its `message_id`s; returns whether it
+ * needed any. They derive from the stored revision and position, so a load that could not save them and the next one
+ * agree. A last-viewed position recorded under that release's row key (the row's `id`, else its position and role)
+ * follows its row.
+ */
+function migrateMessageIds(session: Session, revision: string | null): boolean {
+  const oldKeys = session.messages.map((m, index) => str(m.message_id ?? m.id) || `${String(index)}-${str(m.role)}`)
+  const mint = (index: number): string => `stored:${createHash('sha256').update(JSON.stringify([session.session_id, revision, index])).digest('hex').slice(0, 32)}`
+  if (!ensureMessageIds(session.messages, { mint })) return false
+  const positions = session.extra[VIEWED_POSITIONS_KEY]
+  for (const viewed of isDict(positions) ? Object.values(positions) : []) {
+    if (!isDict(viewed)) continue
+    const at = oldKeys.findLastIndex((key, index) => key === viewed.message_id && session.messages[index]!.timestamp === viewed.timestamp)
+    if (at >= 0) viewed.message_id = session.messages[at]!.message_id
+  }
+  return true
 }
 
 export interface SessionStoreDeps {
@@ -198,7 +219,7 @@ export class SessionStore {
     await this.evictOverCap()
   }
 
-  async load(sid: string, opts: { drafts?: boolean; repairDuplicates?: boolean } = {}): Promise<Session | null> {
+  async load(sid: string, opts: { drafts?: boolean; saveRepairs?: boolean } = {}): Promise<Session | null> {
     if (!isSafeSessionId(sid)) return null
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const stored = await this.backend.readDocument(sid)
@@ -213,7 +234,8 @@ export class SessionStore {
       const session = (await this.construct(data, (data.profile as string | null | undefined) ?? null))
       session.sidecarLoadedSignature = stored.revision
       this.persistedMessages.set(session, { rows: messages })
-      if (collapsed && (opts.repairDuplicates ?? true)) { try { await this.save(session, { touchUpdatedAt: false, skipIndex: true }) } catch { /* best effort */ } }
+      const migrated = migrateMessageIds(session, stored.revision)
+      if ((collapsed || migrated) && (opts.saveRepairs ?? true)) { try { await this.save(session, { touchUpdatedAt: false, skipIndex: true }) } catch { /* best effort */ } }
       try { if (opts.drafts ?? true) session.composer_draft = (await this.deps.drafts.read(sid, session.composer_draft)) } catch { /* ignore */ }
       return session
     }
@@ -303,7 +325,7 @@ export class SessionStore {
       const { cached, lags, gone } = await this.resident(sid)
       if (gone) return null
       if (cached && !lags && !cached.loadedMetadataOnly) return cached
-      return (await this.load(sid, { drafts: false, repairDuplicates: false })) ?? cached ?? null
+      return (await this.load(sid, { drafts: false, saveRepairs: false })) ?? cached ?? null
     }, this.resolutions)
   }
 
@@ -363,6 +385,7 @@ export class SessionStore {
     if (markerCurrent) session.state_db_seen_stamp = session.updated_at
     if (cutCurrent) session.truncation_cut_stamp = session.updated_at
     session.messages = withTalariaActivities(withBackgroundDisplayKinds(session.messages, session), session)
+    ensureMessageIds(session.messages)
     if (!session.messages.length && (session.active_stream_id || session.pending_user_message)) {
       const stored = await this.backend.readDocument(sid, { metadataOnly: true })
       if ((stored?.messageCount ?? 0) > 0) {
@@ -401,7 +424,7 @@ export class SessionStore {
     catch (error) {
       if (error instanceof RevisionConflict) {
         this.sessions.delete(sid)
-        const fresh = await this.load(sid, { repairDuplicates: false })
+        const fresh = await this.load(sid, { saveRepairs: false })
         if (fresh) this.sessions.set(sid, fresh)
       }
       throw error
@@ -418,14 +441,24 @@ export class SessionStore {
   async searchMessages(sids: readonly string[], terms: readonly string[], depth: number): Promise<Map<string, MessageMatch>> {
     const matches = new Map<string, MessageMatch>()
     const remaining: string[] = []
+    const search = (sid: string, session: Session): void => {
+      const rows = depth ? session.messages.slice(0, depth) : session.messages
+      const idx = rows.findIndex((row) => sessionSearchMatches(sessionSearchMessageText(row), terms))
+      if (idx >= 0) matches.set(sid, { idx, ...sessionSearchEntry(rows[idx]) })
+    }
     for (const sid of sids) {
       const cached = this.sessions.get(sid)
-      if (!cached || cached.loadedMetadataOnly || await this.cachedLagsStorage(cached)) { remaining.push(sid); continue }
-      const rows = depth ? cached.messages.slice(0, depth) : cached.messages
-      const idx = rows.findIndex((row) => sessionSearchMatches(sessionSearchMessageText(row), terms))
-      if (idx >= 0) matches.set(sid, { idx, ...sessionSearchEntry(rows[idx], idx) })
+      if (!cached || cached.loadedMetadataOnly || await this.cachedLagsStorage(cached)) remaining.push(sid)
+      else search(sid, cached)
     }
-    for (const [sid, match] of await this.backend.searchMessages(remaining, terms, depth)) matches.set(sid, match)
+    for (const [sid, match] of await this.backend.searchMessages(remaining, terms, depth)) {
+      matches.set(sid, { ...match, key: match.key || null })
+      if (match.key !== '') continue
+      // A document saved before rows had ids gets them on its first load, so its hit can name the row it lands on.
+      // ponytail: one load per old chat hit, once each; migrate in the background if a first search is ever too slow.
+      const session = await this.get(sid, { promote: false, cacheOnMiss: false }).catch(() => null)
+      if (session) search(sid, session)
+    }
     return matches
   }
 
@@ -451,7 +484,7 @@ export class SessionStore {
     const map = new Map<string, Record<string, unknown>>()
     for (const sid of await this.backend.ids()) {
       try {
-        const session = await this.load(sid, { drafts: false, repairDuplicates: false })
+        const session = await this.load(sid, { drafts: false, saveRepairs: false })
         if (session) map.set(session.session_id, session.compact())
       } catch { /* corrupt sessions are omitted */ }
     }

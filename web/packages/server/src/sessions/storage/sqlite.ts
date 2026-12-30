@@ -90,7 +90,7 @@ class SqliteDialect implements SqlDialect {
     const params = [...long.map(globContaining), JSON.stringify(sids), depth, depth, ...short]
     for (const row of this.db.all<{ session_id: string; idx: number; body: string }>(`SELECT m.session_id, m.idx, m.body FROM ${from} WHERE ${where} ORDER BY m.session_id, m.idx`, ...params)) {
       if (matches.has(row.session_id)) continue
-      const entry = sessionSearchEntry(JSON.parse(row.body), row.idx)
+      const entry = sessionSearchEntry(JSON.parse(row.body))
       if (sessionSearchMatches(entry.text, terms)) matches.set(row.session_id, { idx: row.idx, ...entry })
     }
     return matches

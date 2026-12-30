@@ -3,7 +3,7 @@
  * `_handle_session_compress` helpers) and the per-session job table shared by `/api/session/compress` and the
  * `compress/start` + `compress/status` pair.
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { isDict, oneLine, str } from '../util.js'
 import { compactionRow, isCompactionRow, isContextCompressionMarker, messageText } from './merge.js'
 import type { Message, Session } from './session.js'
@@ -66,7 +66,7 @@ export function insertCompactionRow(s: Pick<Session, 'messages' | 'tool_calls'>,
  * loads with that compaction's row in place: after the anchor key's newest match, else the stored visible index, else
  * first. Nothing changes without a summary, without rows, or when a row already shows it.
  */
-export function withLegacyCompactionRow(s: Pick<Session, 'messages' | 'tool_calls' | 'compression_anchor_summary' | 'compression_anchor_message_key' | 'compression_anchor_visible_idx'>): void {
+export function withLegacyCompactionRow(s: Pick<Session, 'session_id' | 'messages' | 'tool_calls' | 'compression_anchor_summary' | 'compression_anchor_message_key' | 'compression_anchor_visible_idx'>): void {
   const text = oneLine(str(s.compression_anchor_summary))
   const messages = s.messages
   if (!text || !messages.length) return
@@ -76,7 +76,7 @@ export function withLegacyCompactionRow(s: Pick<Session, 'messages' | 'tool_call
   const match = isDict(key) ? candidates.findLast((index) => { const row = anchorMessageKey(messages[index]); return row !== null && keyMatches(key, row) }) : undefined
   const visibleIdx = s.compression_anchor_visible_idx
   const after = match ?? (typeof visibleIdx === 'number' && Number.isInteger(visibleIdx) && visibleIdx >= 0 && candidates.length ? candidates[Math.min(visibleIdx, candidates.length - 1)]! : -1)
-  insertCompactionRow(s, after, text, 0, `legacy-${createHash('sha256').update(text).digest('hex').slice(0, 16)}`)
+  insertCompactionRow(s, after, text, 0, `legacy-${s.session_id}`)
 }
 
 /** TAL-540, Python `_compression_summary_from_messages`: an auto-compression's anchor summary is its newest marker's text. */

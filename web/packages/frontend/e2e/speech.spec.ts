@@ -50,8 +50,8 @@ test('enabling speech shows Read aloud, and auto-read speaks a new reply', async
 
 /** Real storage and real hook, with only the speech device and server turn transport replaced. */
 async function watchReply(pages: Page[], liveStream: StartLiveStream, { session = 'shared-speech', turn = 'stable-turn', stream = 'speech-stream', root = '' } = {}) {
-  const question = { role: 'user', id: 1, content: 'Check the services', _turn_id: turn }
-  const reply = { role: 'assistant', id: 2, content: 'All three services are healthy.', _turn_id: turn }
+  const question = { role: 'user', message_id: '1', content: 'Check the services', _turn_id: turn }
+  const reply = { role: 'assistant', message_id: '2', content: 'All three services are healthy.', _turn_id: turn }
   let finished = false
   const live = await liveStream(pages, { open: () => sseFrame('server_turn_started', { session_id: session, stream_id: stream, turn_id: turn, user_message_id: 1 }, `${stream}:1`) })
   for (const page of pages) {

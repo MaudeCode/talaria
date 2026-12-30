@@ -13,7 +13,7 @@ test('a cold session open reads the transcript once', async ({ page }) => {
     const url = new URL(request.url)
     if (url.pathname === '/api/session' && url.searchParams.get('session_id') === sid) reads.push(request.url)
   })
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: sessionFixture({ session_id: sid, title: 'Cold read', messages: [{ role: 'user', id: 1, content: 'Earlier question' }, { role: 'assistant', id: 2, content: 'Earlier answer' }] }) } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: sessionFixture({ session_id: sid, title: 'Cold read', messages: [{ role: 'user', message_id: '1', content: 'Earlier question' }, { role: 'assistant', message_id: '2', content: 'Earlier answer' }] }) } }))
   // The page's clock runs the 3 s after load on demand, so every timer due in it (boot invalidation, polls) fires.
   await page.clock.install()
   await page.goto(`/session/${sid}`)

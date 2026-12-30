@@ -41,7 +41,7 @@ function View({ activity, mode = 'compact_worklog', scope = 'profile/s', eventTi
 function tool(id: string, group = 'group:0') { return { event: 'tool', data: { id, name: 'read_file', kind: 'read', target: `${id}.txt`, args: { path: `${id}.txt` }, group_id: group } } as const }
 /** A settled turn as the server ships it: its scene decides the answer, the outcome and what folds. */
 function settled(scene: Record<string, unknown>): TurnActivity {
-  const message = { role: 'assistant', id: 'settled', content: '', _turn_id: 'turn', _anchor_activity_scene: { version: 'activity_scene_v1', terminal_state: 'completed', final_answer: '', ...scene } } as Message
+  const message = { role: 'assistant', message_id: 'settled', content: '', _turn_id: 'turn', _anchor_activity_scene: { version: 'activity_scene_v1', terminal_state: 'completed', final_answer: '', ...scene } } as Message
   return persistedActivity(groupAssistantTurns(projectMessages([message]))[0]!)
 }
 const proseRow = (id: string, text: string) => ({ row_id: id, role: 'prose', text })
@@ -446,10 +446,10 @@ describe('turn worklog presentation', () => {
 
   it.each([null, 'u'])('settles tool-limit snapshots once with user identity %s', (userMessageId) => {
     const session: Session = { session_id: 's', title: 'Limited turn', is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, sort_ts: 0, _messages_offset: 40, messages: [
-      { role: 'user', id: 'u', content: 'Inspect' },
-      { role: 'assistant', id: 'a', content: 'Working', tool_calls: [{ id: 'a', name: 'read_file' }], _turn_id: 'run' },
+      { role: 'user', message_id: 'u', content: 'Inspect' },
+      { role: 'assistant', message_id: 'a', content: 'Working', tool_calls: [{ id: 'a', name: 'read_file' }], _turn_id: 'run' },
       // The server persists the tool-limit outcome and ships it in the settled turn's scene.
-      { role: 'assistant', id: 'closing', content: 'Tool budget exhausted; here is the saved explanation.', _turn_id: 'run', _terminal_state: 'tool_limit_reached', _anchor_activity_scene: {
+      { role: 'assistant', message_id: 'closing', content: 'Tool budget exhausted; here is the saved explanation.', _turn_id: 'run', _terminal_state: 'tool_limit_reached', _anchor_activity_scene: {
         version: 'activity_scene_v1', final_answer: 'Tool budget exhausted; here is the saved explanation.', terminal_state: 'tool_limit_reached', expanded_by_default: true, activity_rows: [
           { row_id: 'a:prose', order_index: 0, role: 'prose', text: 'Working' },
           { row_id: 'tool:a', order_index: 1, role: 'tool', tool: { id: 'a', name: 'read_file', preview: null, done: true, is_error: false, duration: null, cost_usd: null } },
@@ -469,8 +469,8 @@ describe('turn worklog presentation', () => {
 
   it.each(['apperror', 'cancel'] as const)('replaces the live turn with the server\'s settled turn on %s', (event) => {
     const session: Session = { session_id: 's', title: 'Failed turn', is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, sort_ts: 0, messages: [
-      { role: 'user', id: 'u', content: 'Inspect' },
-      { role: 'assistant', id: 'e', content: '**Error:** boom', _error: true, _turn_id: 'run', _anchor_activity_scene: {
+      { role: 'user', message_id: 'u', content: 'Inspect' },
+      { role: 'assistant', message_id: 'e', content: '**Error:** boom', _error: true, _turn_id: 'run', _anchor_activity_scene: {
         version: 'activity_scene_v1', final_answer: '**Error:** boom', terminal_state: 'error', expanded_by_default: true, activity_rows: rows(toolRow('a')) } },
     ] }
     const run = liveRun()
@@ -532,7 +532,7 @@ describe('turn worklog presentation', () => {
   })
 
   it('shows prose-only answers without empty worklogs', () => {
-    const row = groupAssistantTurns(projectMessages([{ role: 'assistant', id: 1, content: 'Answer' }]))[0]!
+    const row = groupAssistantTurns(projectMessages([{ role: 'assistant', message_id: '1', content: 'Answer' }]))[0]!
     const view = render(<View activity={persistedActivity(row)} />)
     expect(view.container.querySelector('.activity')).toBeNull()
     expect(screen.getByText('Answer')).toBeVisible()
@@ -550,7 +550,7 @@ describe('thinking card disclosure across settle (TAL-1175)', () => {
     run.emit(completed('a'))
     run.emit({ event: 'reasoning', data: { text: 'Checking', disclosure_key: 'turn:reasoning:1' } })
     run.emit({ event: 'token', data: { text: 'Answer' } })
-    const user: Message = { role: 'user', content: 'Inspect', _turn_id: 'turn' }
+    const user: Message = { role: 'user', message_id: 'm1', content: 'Inspect', _turn_id: 'turn' }
     const view = render(transcript([user], run.turn, mode))
     expect(thinking(view.container)).toEqual(['false', 'false'])
     fireEvent.click(view.container.querySelector('.thinking-card-header')!)
@@ -558,7 +558,7 @@ describe('thinking card disclosure across settle (TAL-1175)', () => {
     expect(thinking(view.container)).toEqual(['true', 'false'])
     expect(toolOpen(view.container)).toBe('true')
 
-    const settledMessages: Message[] = [user, { role: 'assistant', id: 'settled', content: 'Answer', _turn_id: 'turn', _anchor_activity_scene: { version: 'activity_scene_v1', terminal_state: 'completed', final_answer: 'Answer', expanded_by_default: false, activity_rows: rows(
+    const settledMessages: Message[] = [user, { role: 'assistant', message_id: 'settled', content: 'Answer', _turn_id: 'turn', _anchor_activity_scene: { version: 'activity_scene_v1', terminal_state: 'completed', final_answer: 'Answer', expanded_by_default: false, activity_rows: rows(
       { row_id: 'settled:reasoning', role: 'reasoning', text: 'Planning', titles: [], disclosure_key: 'turn:reasoning:0' }, toolRow('a'), { row_id: 'settled:reasoning:2', role: 'reasoning', text: 'Checking', titles: [], disclosure_key: 'turn:reasoning:1' },
     ) } }]
     const session: Session = { session_id: 's', title: 'Settled', is_streaming: false, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, sort_ts: 0, messages: settledMessages }
@@ -652,8 +652,8 @@ describe('a running turn with no journal to replay (TAL-374)', () => {
 
   it('marks only the newest row active: the persisted tail until live frames arrive, then the live tail', () => {
     const messages: Message[] = [
-      { role: 'user', content: 'Go', _turn_id: streamId },
-      { role: 'assistant', id: 'r1', content: 'Looking.', _turn_id: streamId, _anchor_activity_scene: { version: 'activity_scene_v1', terminal_state: 'running', final_answer: '', expanded_by_default: true, activity_rows: rows(proseRow('r1:prose', 'Looking.'), { row_id: 'r1:reasoning', role: 'reasoning', text: 'Still planning', titles: [] }) } },
+      { role: 'user', message_id: 'm2', content: 'Go', _turn_id: streamId },
+      { role: 'assistant', message_id: 'r1', content: 'Looking.', _turn_id: streamId, _anchor_activity_scene: { version: 'activity_scene_v1', terminal_state: 'running', final_answer: '', expanded_by_default: true, activity_rows: rows(proseRow('r1:prose', 'Looking.'), { row_id: 'r1:reasoning', role: 'reasoning', text: 'Still planning', titles: [] }) } },
     ]
     const run = attached()
     const view = render(transcript(messages, run.turn))

@@ -6,6 +6,7 @@
     "messages": [
       {
         "role": "assistant",
+        "message_id": "reasoning-1",
         "content": "Public answer",
         "reasoning": "Synthetic thought"
       }
@@ -30,6 +31,7 @@
     "messages": [
       {
         "role": "assistant",
+        "message_id": "reasoning-1",
         "content": "Public answer",
         "reasoning": "",
         "reasoning_titles": []
@@ -54,6 +56,7 @@
     "messages": [
       {
         "role": "assistant",
+        "message_id": "reasoning-1",
         "content": "Public answer",
         "reasoning": "Synthetic thought"
       }

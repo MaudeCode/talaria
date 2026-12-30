@@ -34,7 +34,7 @@ import type { CliLoadOptions } from './cli-sessions.js'
 import { completionIncomplete, fallbackHandoffSummary, HANDOFF_SYSTEM_PROMPT, handoffMarker, handoffPayload, handoffTranscript, messageHandoffPayload, sameHandoff } from './handoff.js'
 import { sessionOutline } from './outline.js'
 import { sessionFindMatches } from './find.js'
-import { unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
+import { ensureMessageIds, promptMessageId, unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutputRows, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
@@ -833,8 +833,12 @@ export class SessionService {
    * /api/session` exposes, so branching and the next model history slice/extend the same list.
    */
   mergedTranscript(s: Session, local: Message[], stateRows: Message[]): Message[] {
+    // A resident row a settlement has not saved yet already shows the id it will be saved with.
+    if (local === s.messages) ensureMessageIds(local)
     if (!stateRows.length) return local
-    return mergeSessionMessagesAppendOnly(local, stateRows, { ...truncationOpts(s), stateDbSeenId: currentStateDbSeenId(s, stateRows), stateDbGeneration: markedStateDbGeneration(s) })
+    const merged = mergeSessionMessagesAppendOnly(local, stateRows, { ...truncationOpts(s), stateDbSeenId: currentStateDbSeenId(s, stateRows), stateDbGeneration: markedStateDbGeneration(s) })
+    ensureMessageIds(merged.slice(local.length), { taken: messageIds(local) })
+    return merged
   }
 
   /**
@@ -911,6 +915,11 @@ export class SessionService {
       if (left > 0) { added.set(key, left - 1); return false }
       return !(ownWorkAfter !== null && typeof id === 'number' && id > ownWorkAfter)
     })
+    if (earlier.length || missed.length) {
+      // The rows joining the transcript give way to an id one of its rows already holds.
+      ensureMessageIds(s.messages)
+      ensureMessageIds([...earlier, ...missed], { taken: messageIds(s.messages) })
+    }
     if (earlier.length) {
       const at = s.messages.findIndex((m) => m._turn_id === turn.turnId)
       s.messages.splice(at < 0 ? s.messages.length : at, 0, ...copyJson(earlier))
@@ -1172,6 +1181,7 @@ export class SessionService {
 
   /** `compact()` plus messages, redacted for the wire (Python `_public_session_projection`). */
   async publicSession(s: Session, withMessages = true, messages: Message[] = s.messages): Promise<Record<string, unknown>> {
+    ensureMessageIds(messages)
     const payload = (await this.wireRow(s))
     if (payload.read_only !== true) Object.assign(payload, await this.directIdleFields(s))
     // Mutation replies replace a client's transcript, so they carry the same server-built scenes as the detail.
@@ -1265,6 +1275,7 @@ export class SessionService {
 
   private prefixIndex(s: Session, revision: string | null): SessionPrefixIndex {
     const previous = s.prefixIndex
+    if (previous?.rows !== s.messages || previous.length !== s.messages.length) ensureMessageIds(s.messages)
     if (previous?.rows === s.messages && previous.revision === revision && previous.length <= s.messages.length) {
       previous.extend()
       return previous
@@ -1329,6 +1340,7 @@ export class SessionService {
         effectiveSeenId = currentStateDbSeenId(s, stateRows)
         appended = this.mergedTranscript(s, s.messages, stateRows).slice(s.messages.length)
       }
+      ensureMessageIds(appended, { taken: index.messageIds })
       let tail = [...s.messages.slice(prefixEnd), ...appended]
       if (pending) tail = withPendingUserTurn(tail, { ...pending, localCount: s.messages.length - prefixEnd })
       if (journaled) tail = withoutRunningTurnOutput(tail, { ...journaled, localCount: s.messages.length - prefixEnd })
@@ -1473,7 +1485,7 @@ export class SessionService {
     }
     let transcript = loadMessages && !limited ? this.mergedTranscript(s, s.messages, stateRows) : []
     if (pending && !limited) transcript = withPendingUserTurn(transcript, pending)
-    if (journaled && !limited)transcript = withoutRunningTurnOutput(transcript, { ...journaled, localCount: s.messages.length })
+    if (journaled && !limited) transcript = withoutRunningTurnOutput(transcript, { ...journaled, localCount: s.messages.length })
     // Turn ids, tool outcomes and scenes are computed over the full transcript, so every window reports the same values.
     const all: unknown[] = loadMessages && !limited ? (await this.backgroundLinked(s, hydrateAnchorActivityScenes(withToolCallOutcomes((await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(withAttachmentObjects(transcript)), s))), s.tool_calls, s.active_stream_id), s.anchor_activity_scenes, { activeTurnId: s.active_stream_id, ...(await this.sceneDisplay(s.profile)), runningScene: !journaled, clipToolResults: msgLimit !== null }))) : []
     let truncated: unknown[] = limited?.messages ?? []
@@ -1761,7 +1773,7 @@ export class SessionService {
     if (target.hasPendingPrompt) {
       const startedAt = typeof target.pending_started_at === 'number' && target.pending_started_at > 0 ? target.pending_started_at : this.deps.now()
       // An eager save already checkpointed this prompt as the turn's user row.
-      if (!target.messages.some((m) => m.role === 'user' && !m._steer && m._turn_id === turnId)) target.messages.push({ role: 'user', content: pendingText, timestamp: Math.trunc(startedAt), ...(attachments.length ? { attachments } : {}), _recovered: true, _source: target.pending_user_source ?? 'webui', _turn_id: turnId })
+      if (!target.messages.some((m) => m.role === 'user' && !m._steer && m._turn_id === turnId)) target.messages.push({ role: 'user', content: pendingText, message_id: promptMessageId(turnId), timestamp: Math.trunc(startedAt), ...(attachments.length ? { attachments } : {}), _recovered: true, _source: target.pending_user_source ?? 'webui', _turn_id: turnId })
       // The model context settles as a Stop's does: the Agent's own rows when it committed the prompt, else the prompt it
       // was sent; then the prose that streamed past them.
       const prompt = attachedFilesPrompt(pendingText, attachments)
@@ -2173,7 +2185,7 @@ export class SessionService {
     // A blank query matches nothing; its metadata read still answers 404 for an unknown session.
     const detail = await this.detail(sid, { messages: q.trim() ? '1' : '0' })
     const rows = q.trim() && Array.isArray(detail.messages) ? detail.messages : []
-    return { session_id: str(detail.session_id) || sid, ...sessionFindMatches(rows, Number(detail._messages_offset) || 0, q) }
+    return { session_id: str(detail.session_id) || sid, ...sessionFindMatches(rows, q) }
   }
 
   /**
@@ -2185,7 +2197,7 @@ export class SessionService {
     sid = await this.resolveSessionId(sid)
     try { if (!this.visibleToRequest(await this.store.get(sid, { metadataOnly: true }))) return } catch (error) { if (error instanceof SessionNotFound) return; throw error }
     const tail = await this.detail(sid, { msg_limit: '1' })
-    const viewed = viewedRow(Array.isArray(tail.messages) ? tail.messages : [], Number(tail._messages_offset) || 0)
+    const viewed = viewedRow(Array.isArray(tail.messages) ? tail.messages : [])
     await this.withMutationLock(sid, async () => {
       // The resident document, so a turn's concurrent rows are never saved over.
       const current = await this.store.ensureFull(sid, await this.store.get(sid))
@@ -2206,8 +2218,11 @@ export class SessionService {
     try { s = await this.store.get(sid) } catch (error) { if (error instanceof SessionNotFound) return null; throw error }
     const viewed = viewedPosition(s, profile)
     if (!viewed) return null
-    const rows = Array.isArray(page.messages) ? page.messages : []
+    const rows: unknown[] = Array.isArray(page.messages) ? page.messages : []
     const offset = Number(page._messages_offset) || 0
+    // v1.27.0 and older recorded a CLI continuation row, which the document does not hold, as its position and role.
+    const old = rows[Number(/^(\d+)-/.exec(viewed.message_id ?? '')?.[1] ?? Number.NaN) - offset]
+    if (isDict(old) && viewed.message_id?.endsWith(`-${str(old.role)}`) && old.timestamp === viewed.timestamp) viewed.message_id = str(old.message_id)
     const found = unreadAfter(rows, offset, viewed)
     if (found !== undefined || offset === 0) return found ?? null
     // ponytail: one extra bounded page; more new rows than both pages hold, or a vanished viewed row, names none.
@@ -4572,6 +4587,8 @@ export function worktreeRetainedPayload(session: Session | null): Record<string,
 }
 
 export { titleFrom }
+
+const messageIds = (rows: readonly Message[]): Set<string> => new Set(rows.map((m) => str(m.message_id)))
 
 /** TAL-2676: where `profile` last viewed `s`, or null when it never did. */
 function viewedPosition(s: Session, profile: string): ViewedRow | null {

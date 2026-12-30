@@ -3016,7 +3016,7 @@ SessionDetail
       role: "tool"
       content: "A contents"
       timestamp: 2002.0
-      messageId: nil
+      messageId: "result-call-read"
       serverRowID: nil
       name: nil
       toolCallId: "call-read"
@@ -3052,7 +3052,7 @@ SessionDetail
       role: "tool"
       content: "{\"exit_code\": 2, \"output\": \"1 failed\"}"
       timestamp: 2003.0
-      messageId: nil
+      messageId: "result-call-exit"
       serverRowID: nil
       name: nil
       toolCallId: "call-exit"
@@ -3441,7 +3441,7 @@ SessionDetail
       role: "tool"
       content: "{\"error\": \"permission denied\"}"
       timestamp: 2012.0
-      messageId: nil
+      messageId: "result-toolu-search"
       serverRowID: nil
       name: nil
       toolCallId: nil
@@ -3730,7 +3730,7 @@ SessionDetail
       role: "tool"
       content: "Sat Sep 27"
       timestamp: 2022.0
-      messageId: nil
+      messageId: "result-call-date"
       serverRowID: nil
       name: nil
       toolCallId: nil
@@ -6284,7 +6284,7 @@ SessionDetail
       role: "tool"
       content: "A"
       timestamp: 1004.0
-      messageId: nil
+      messageId: "result-contract-read"
       serverRowID: nil
       name: nil
       toolCallId: "contract-read"
@@ -7423,7 +7423,7 @@ SessionDetail
       role: "user"
       content: "Question one"
       timestamp: 1792027540.186901
-      messageId: nil
+      messageId: "canonical-1"
       serverRowID: nil
       name: nil
       toolCallId: nil
@@ -7459,7 +7459,7 @@ SessionDetail
       role: "assistant"
       content: "Answer one"
       timestamp: 1792027540.187386
-      messageId: nil
+      messageId: "canonical-2"
       serverRowID: nil
       name: nil
       toolCallId: nil
@@ -7511,7 +7511,7 @@ SessionDetail
       role: "user"
       content: "Question two"
       timestamp: 1792027540.187697
-      messageId: nil
+      messageId: "canonical-3"
       serverRowID: nil
       name: nil
       toolCallId: nil
@@ -7547,7 +7547,7 @@ SessionDetail
       role: "assistant"
       content: "Answer two"
       timestamp: 1792027540.187957
-      messageId: nil
+      messageId: "canonical-4"
       serverRowID: nil
       name: nil
       toolCallId: nil
@@ -8079,7 +8079,7 @@ SessionDetail
       role: "tool"
       content: "{\"output\": \"built\\nok\", \"stderr\": \"warning: deprecated\", \"exit_code\": 2, \"error\": null, \"approval\": \"Command was flagged (synthetic pattern) and auto-approved by an approval the user gave earlier in this session.\"}"
       timestamp: 3002.0
-      messageId: nil
+      messageId: "result-call-make"
       serverRowID: nil
       name: nil
       toolCallId: "call-make"
@@ -8115,7 +8115,7 @@ SessionDetail
       role: "tool"
       content: "\"{\\\"content\\\":\\\"line one\\\\nline two\\\"}\""
       timestamp: 3003.0
-      messageId: nil
+      messageId: "result-call-nested"
       serverRowID: nil
       name: nil
       toolCallId: "call-nested"
@@ -8151,7 +8151,7 @@ SessionDetail
       role: "tool"
       content: "[{\"type\": \"text\", \"text\": \"first\"}, {\"type\": \"text\", \"text\": \"second\"}]"
       timestamp: 3004.0
-      messageId: nil
+      messageId: "result-call-parts"
       serverRowID: nil
       name: nil
       toolCallId: "call-parts"
@@ -8187,7 +8187,7 @@ SessionDetail
       role: "tool"
       content: "Sat Sep 27"
       timestamp: 3005.0
-      messageId: nil
+      messageId: "result-call-date"
       serverRowID: nil
       name: nil
       toolCallId: "call-date"
@@ -8928,7 +8928,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"diff\":\"--- a/src/app.ts\\n+++ b/src/app.ts\\n@@ -1,3 +1,4 @@\\n import { run } from \'./run\'\\n-run(1)\\n+run(2)\\n+run(3)\\n export {}\\n\",\"files_modified\":[\"src/app.ts\"]}"
       timestamp: 4002.0
-      messageId: nil
+      messageId: "result-call-patch"
       serverRowID: nil
       name: nil
       toolCallId: "call-patch"
@@ -8964,7 +8964,7 @@ SessionDetail
       role: "tool"
       content: "{\"bytes_written\":5,\"dirs_created\":false}"
       timestamp: 4003.0
-      messageId: nil
+      messageId: "result-call-write"
       serverRowID: nil
       name: nil
       toolCallId: "call-write"
@@ -9445,7 +9445,7 @@ SessionDetail
       role: "marker"
       content: "Earlier turns were summarised."
       timestamp: 1770000403.0
-      messageId: "compaction:legacy-67832c7f53bd7a4b"
+      messageId: "compaction:legacy-compaction-row"
       serverRowID: nil
       name: nil
       toolCallId: nil
@@ -10020,7 +10020,7 @@ SessionDetail
       role: "tool"
       content: "{\"bytes_written\":10,\"dirs_created\":false}"
       timestamp: 5002.0
-      messageId: nil
+      messageId: "result-call-write"
       serverRowID: nil
       name: nil
       toolCallId: "call-write"
@@ -10056,7 +10056,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"message\":\"Skill demo updated.\"}"
       timestamp: 5003.0
-      messageId: nil
+      messageId: "result-call-skill"
       serverRowID: nil
       name: nil
       toolCallId: "call-skill"
@@ -10966,7 +10966,7 @@ SessionDetail
       role: "tool"
       content: "{\"content\":\"12|import { run } from \'./run\'\\n13|run(2)\",\"total_lines\":40,\"file_size\":600,\"truncated\":true,\"hint\":\"Use offset=14 to continue reading (showing 12-13 of 40 lines)\"}"
       timestamp: 6002.0
-      messageId: nil
+      messageId: "result-call-read"
       serverRowID: nil
       name: nil
       toolCallId: "call-read"
@@ -11002,7 +11002,7 @@ SessionDetail
       role: "tool"
       content: "{\"total_count\":5,\"matches_format\":\"path-grouped\",\"matches_text\":\"src/app.ts\\n  1: import { run } from \'./run\'\\n  13: run(2)\\nsrc/run.ts\\n  1: export function run(n: number) {}\\n  4: run(0)\\n  9: run(1)\"}"
       timestamp: 6003.0
-      messageId: nil
+      messageId: "result-call-search"
       serverRowID: nil
       name: nil
       toolCallId: "call-search"
@@ -11038,7 +11038,7 @@ SessionDetail
       role: "tool"
       content: "{\"total_count\":5,\"counts\":{\"src/app.ts\":2,\"src/run.ts\":3}}"
       timestamp: 6004.0
-      messageId: nil
+      messageId: "result-call-count"
       serverRowID: nil
       name: nil
       toolCallId: "call-count"
@@ -11074,7 +11074,7 @@ SessionDetail
       role: "tool"
       content: "{\"status\":\"unchanged\",\"message\":\"File unchanged since last read.\",\"path\":\"src/app.ts\",\"dedup\":true,\"content_returned\":false}"
       timestamp: 6005.0
-      messageId: nil
+      messageId: "result-call-again"
       serverRowID: nil
       name: nil
       toolCallId: "call-again"
@@ -11110,7 +11110,7 @@ SessionDetail
       role: "tool"
       content: "{\"content\":\"1|aaaaaaaaaaaaaaaaaaaa\\n2|tail\",\"total_lines\":2,\"file_size\":24,\"truncated\":false,\"extracted_document\":true,\"long_lines_wrapped_at\":20}"
       timestamp: 6006.0
-      messageId: nil
+      messageId: "result-call-archive"
       serverRowID: nil
       name: nil
       toolCallId: "call-archive"
@@ -12065,7 +12065,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"data\":{\"web\":[{\"title\":\"Hermes Agent\",\"url\":\"https://www.example.com/hermes\",\"description\":\"An open agent.\",\"position\":1},{\"title\":\"Docs\",\"url\":\"https://docs.example.org/start\",\"description\":\"Getting started.\",\"position\":2}]}}"
       timestamp: 7002.0
-      messageId: nil
+      messageId: "result-call-web"
       serverRowID: nil
       name: nil
       toolCallId: "call-web"
@@ -12101,7 +12101,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"provider\":\"xai\",\"tool\":\"x_search\",\"query\":\"hermes agent\",\"answer\":\"People **like** it.\",\"citations\":[\"https://x.com/a/status/1\",\"https://x.com/b/status/2\"],\"inline_citations\":[{\"url\":\"https://x.com/b/status/2\",\"title\":\"Post by b\",\"start_index\":0,\"end_index\":6}],\"degraded\":false,\"degraded_reason\":null}"
       timestamp: 7003.0
-      messageId: nil
+      messageId: "result-call-x"
       serverRowID: nil
       name: nil
       toolCallId: "call-x"
@@ -12137,7 +12137,7 @@ SessionDetail
       role: "tool"
       content: "{\"results\":[{\"url\":\"https://example.com/hermes\",\"title\":\"Hermes\",\"content\":\"# Hermes\\n\\nAn open agent.\",\"error\":null},{\"url\":\"https://blocked.example/\",\"title\":\"\",\"content\":\"\",\"error\":\"Blocked by website policy\",\"blocked_by_policy\":{\"host\":\"blocked.example\",\"rule\":\"blocked.example\",\"source\":\"config\"}}]}"
       timestamp: 7004.0
-      messageId: nil
+      messageId: "result-call-extract"
       serverRowID: nil
       name: nil
       toolCallId: "call-extract"
@@ -13164,7 +13164,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"image\":\"/srv/hermes/cache/generated/images/cat.png\",\"additional_images\":[\"https://cdn.example/cat-2.png\"],\"model\":\"flux\",\"prompt\":\"a cat\",\"aspect_ratio\":\"square\",\"modality\":\"text\",\"provider\":\"fal\"}"
       timestamp: 8002.0
-      messageId: nil
+      messageId: "result-call-image"
       serverRowID: nil
       name: nil
       toolCallId: "call-image"
@@ -13200,7 +13200,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"file_path\":\"/srv/hermes/cache/audio/tts_1.mp3\",\"file_paths\":[\"/srv/hermes/cache/audio/tts_1.mp3\"],\"media_tag\":\"MEDIA:/srv/hermes/cache/audio/tts_1.mp3\",\"provider\":\"edge\",\"voice_compatible\":false}"
       timestamp: 8003.0
-      messageId: nil
+      messageId: "result-call-speech"
       serverRowID: nil
       name: nil
       toolCallId: "call-speech"
@@ -13236,7 +13236,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"video\":\"https://cdn.example/wave.mp4\",\"model\":\"grok\",\"prompt\":\"a wave\",\"modality\":\"text\",\"aspect_ratio\":\"16:9\",\"duration\":5,\"provider\":\"xai\"}"
       timestamp: 8004.0
-      messageId: nil
+      messageId: "result-call-video"
       serverRowID: nil
       name: nil
       toolCallId: "call-video"
@@ -13272,7 +13272,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":false,\"image\":null,\"error\":\"FAL_KEY is not set\",\"error_type\":\"auth_required\"}"
       timestamp: 8005.0
-      messageId: nil
+      messageId: "result-call-failed"
       serverRowID: nil
       name: nil
       toolCallId: "call-failed"
@@ -13308,7 +13308,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"analysis\":\"A **cat** on a sofa.\"}"
       timestamp: 8006.0
-      messageId: nil
+      messageId: "result-call-vision"
       serverRowID: nil
       name: nil
       toolCallId: "call-vision"
@@ -13344,7 +13344,7 @@ SessionDetail
       role: "tool"
       content: "Image loaded into your context."
       timestamp: 8007.0
-      messageId: nil
+      messageId: "result-call-native"
       serverRowID: nil
       name: nil
       toolCallId: "call-native"
@@ -14729,7 +14729,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"done\":true,\"target\":\"user\",\"usage\":\"4% — 88/2,200 chars\",\"entry_count\":2,\"message\":\"Applied 1 operation(s).\",\"note\":\"Write saved.\"}"
       timestamp: 9002.0
-      messageId: nil
+      messageId: "result-call-memory"
       serverRowID: nil
       name: nil
       toolCallId: "call-memory"
@@ -14765,7 +14765,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"staged\":true,\"pending_id\":\"pend-1\",\"gist\":\"New digest skill\",\"message\":\"Waiting for the user to approve.\"}"
       timestamp: 9003.0
-      messageId: nil
+      messageId: "result-call-skill"
       serverRowID: nil
       name: nil
       toolCallId: "call-skill"
@@ -14801,7 +14801,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"name\":\"pdf\",\"description\":\"Read PDFs\",\"tags\":[],\"content\":\"# PDF\\n\\nUse **pdftotext**.\",\"path\":\"pdf/SKILL.md\",\"linked_files\":null,\"readiness_status\":\"setup_needed\",\"setup_needed\":true,\"setup_note\":\"Set $PDF_KEY.\"}"
       timestamp: 9004.0
-      messageId: nil
+      messageId: "result-call-view"
       serverRowID: nil
       name: nil
       toolCallId: "call-view"
@@ -14837,7 +14837,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"mode\":\"discover\",\"query\":\"deploy\",\"detail\":\"summary\",\"results\":[{\"session_id\":\"past-1\",\"when\":\"November 16, 2026 at 09:00 AM\",\"source\":\"web\",\"model\":\"m\",\"title\":\"Deploy fix\",\"matched_role\":\"user\",\"snippet\":\"the deploy failed\"}],\"count\":1}"
       timestamp: 9005.0
-      messageId: nil
+      messageId: "result-call-search"
       serverRowID: nil
       name: nil
       toolCallId: "call-search"
@@ -14873,7 +14873,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"job\":{\"job_id\":\"job-1\",\"name\":\"Morning digest\",\"schedule\":\"every day at 09:00\",\"next_run_at\":null,\"last_status\":\"ok\",\"enabled\":false,\"state\":\"paused\"}}"
       timestamp: 9006.0
-      messageId: nil
+      messageId: "result-call-cron"
       serverRowID: nil
       name: nil
       toolCallId: "call-cron"
@@ -14909,7 +14909,7 @@ SessionDetail
       role: "tool"
       content: "{\"targets\":[{\"name\":\"github\",\"kind\":\"connector\",\"action\":\"connect\",\"state\":\"initiated\",\"connect_url\":\"https://portal.example/authorize?code=abc\"}],\"status\":\"initiated\",\"note\":\"Show each connect_url to the user.\"}"
       timestamp: 9007.0
-      messageId: nil
+      messageId: "result-call-connect"
       serverRowID: nil
       name: nil
       toolCallId: "call-connect"
@@ -14945,7 +14945,7 @@ SessionDetail
       role: "tool"
       content: "{\"responses\":[{\"question\":\"Which branch?\",\"choices_offered\":[\"main\",\"dev\"],\"status\":\"answered\",\"user_response\":\"dev\"}],\"outcome\":\"answered\"}"
       timestamp: 9008.0
-      messageId: nil
+      messageId: "result-call-clarify"
       serverRowID: nil
       name: nil
       toolCallId: "call-clarify"
@@ -16236,7 +16236,7 @@ SessionDetail
       role: "tool"
       content: "{\"tasks\":[{\"id\":\"t_1\",\"title\":\"Fix login\",\"assignee\":\"scout\",\"status\":\"ready\",\"priority\":0}],\"count\":1,\"limit\":50,\"truncated\":false,\"next_limit\":null,\"promoted\":0}"
       timestamp: 9102.0
-      messageId: nil
+      messageId: "result-call-list"
       serverRowID: nil
       name: nil
       toolCallId: "call-list"
@@ -16272,7 +16272,7 @@ SessionDetail
       role: "tool"
       content: "{\"ok\":true,\"task_id\":\"t_9\",\"status\":\"running\",\"workspace_kind\":null,\"workspace_path\":null,\"project_id\":null,\"gated\":false,\"subscribed\":false}"
       timestamp: 9103.0
-      messageId: nil
+      messageId: "result-call-create"
       serverRowID: nil
       name: nil
       toolCallId: "call-create"
@@ -16308,7 +16308,7 @@ SessionDetail
       role: "tool"
       content: "{\"ok\":true,\"task_id\":\"t_1\",\"run_id\":4,\"attachments\":[]}"
       timestamp: 9104.0
-      messageId: nil
+      messageId: "result-call-complete"
       serverRowID: nil
       name: nil
       toolCallId: "call-complete"
@@ -16344,7 +16344,7 @@ SessionDetail
       role: "tool"
       content: "{\"ok\":true,\"task_id\":\"t_1\",\"comment_id\":7}"
       timestamp: 9105.0
-      messageId: nil
+      messageId: "result-call-comment"
       serverRowID: nil
       name: nil
       toolCallId: "call-comment"
@@ -17409,7 +17409,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"exit_code\":0,\"output\":\"Pricing: $10/month\",\"screenshot_path\":\"/srv/hermes/cache/browser-use/workspace/default/pricing.png\"}\n\nThe screenshot from this call is attached — inspect it with your native vision."
       timestamp: 9202.0
-      messageId: nil
+      messageId: "result-call-exec"
       serverRowID: nil
       name: nil
       toolCallId: "call-exec"
@@ -17451,7 +17451,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"method\":\"Page.captureScreenshot\",\"result\":{\"data\":\"[binary data]\"}}"
       timestamp: 9203.0
-      messageId: nil
+      messageId: "result-call-cdp"
       serverRowID: nil
       name: nil
       toolCallId: "call-cdp"
@@ -17487,7 +17487,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"action\":\"accept\",\"dialog\":{\"type\":\"alert\",\"message\":\"Saved\",\"default_prompt\":\"\"}}"
       timestamp: 9204.0
-      messageId: nil
+      messageId: "result-call-dialog"
       serverRowID: nil
       name: nil
       toolCallId: "call-dialog"
@@ -17523,7 +17523,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"items\":[{\"handle\":\"h1\",\"backend\":\"local\",\"label\":\"Example\",\"kind\":\"login\",\"origin\":\"https://example.com\",\"available\":true,\"identifier\":\"owner@example.com\",\"identifier_type\":\"email\"}]}"
       timestamp: 9205.0
-      messageId: nil
+      messageId: "result-call-list"
       serverRowID: nil
       name: nil
       toolCallId: "call-list"
@@ -17559,7 +17559,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"filled_fields\":2,\"backend\":\"local\",\"kind\":\"login\",\"origin\":\"https://example.com\",\"next\":\"Submit.\"}"
       timestamp: 9206.0
-      messageId: nil
+      messageId: "result-call-fill"
       serverRowID: nil
       name: nil
       toolCallId: "call-fill"
@@ -17595,7 +17595,7 @@ SessionDetail
       role: "tool"
       content: "capture mode=som 1440x900 app=Safari window=\'Pricing\'\n2 interactable element(s):\n  (shareable screenshot saved to /srv/hermes/cache/computer_use/cap_1.png)\n  #1 AXButton \'Buy\' @ [10, 10, 80, 30]\n  #2 AXLink \'Docs\' @ [100, 10, 40, 20]"
       timestamp: 9207.0
-      messageId: nil
+      messageId: "result-call-capture"
       serverRowID: nil
       name: nil
       toolCallId: "call-capture"
@@ -17637,7 +17637,7 @@ SessionDetail
       role: "tool"
       content: "{\"ok\":true,\"action\":\"click\",\"message\":\"Clicked AXButton \\\"Buy\\\"\",\"verdict\":{\"decision\":\"done\"}}"
       timestamp: 9208.0
-      messageId: nil
+      messageId: "result-call-click"
       serverRowID: nil
       name: nil
       toolCallId: "call-click"
@@ -18735,7 +18735,7 @@ SessionDetail
       role: "tool"
       content: "{\"number\":42,\"url\":\"https://github.com/acme/web/issues/42\"}"
       timestamp: 9302.0
-      messageId: nil
+      messageId: "result-call-mcp"
       serverRowID: nil
       name: nil
       toolCallId: "call-mcp"
@@ -18771,7 +18771,7 @@ SessionDetail
       role: "tool"
       content: "{\"successful\":true,\"data\":{\"id\":\"m1\"}}"
       timestamp: 9303.0
-      messageId: nil
+      messageId: "result-call-mail"
       serverRowID: nil
       name: nil
       toolCallId: "call-mail"
@@ -18807,7 +18807,7 @@ SessionDetail
       role: "tool"
       content: "{\"successful\":true,\"data\":{\"id\":\"p1\"}}"
       timestamp: 9304.0
-      messageId: nil
+      messageId: "result-call-notion"
       serverRowID: nil
       name: nil
       toolCallId: "call-notion"
@@ -19475,7 +19475,7 @@ SessionDetail
       role: "tool"
       content: "{\"tools\":[{\"name\":\"session_list\",\"description\":\"List chats\"}]}"
       timestamp: 9402.0
-      messageId: nil
+      messageId: "result-call-describe"
       serverRowID: nil
       name: nil
       toolCallId: "call-describe"
@@ -19511,7 +19511,7 @@ SessionDetail
       role: "tool"
       content: "{\"error\":\"Tool search is unavailable\"}"
       timestamp: 9403.0
-      messageId: nil
+      messageId: "result-call-search"
       serverRowID: nil
       name: nil
       toolCallId: "call-search"
@@ -19547,7 +19547,7 @@ SessionDetail
       role: "tool"
       content: "{\"sessions\":[{\"title\":\"Deploy notes\"}]}"
       timestamp: 9404.0
-      messageId: nil
+      messageId: "result-call-list"
       serverRowID: nil
       name: nil
       toolCallId: "call-list"
@@ -20422,7 +20422,7 @@ SessionDetail
       role: "tool"
       content: "{\"sessions\":[{\"session_id\":\"release-chat\",\"title\":\"Release\"}]}"
       timestamp: 9502.0
-      messageId: nil
+      messageId: "result-call-list"
       serverRowID: nil
       name: nil
       toolCallId: "call-list"
@@ -20458,7 +20458,7 @@ SessionDetail
       role: "tool"
       content: "{\"outcome\":\"queued\",\"stream_id\":null,\"steer_id\":\"steer-1\"}"
       timestamp: 9503.0
-      messageId: nil
+      messageId: "result-call-send"
       serverRowID: nil
       name: nil
       toolCallId: "call-send"
@@ -20494,7 +20494,7 @@ SessionDetail
       role: "tool"
       content: "{\"ok\":true,\"choice\":\"once\"}"
       timestamp: 9504.0
-      messageId: nil
+      messageId: "result-call-approve"
       serverRowID: nil
       name: nil
       toolCallId: "call-approve"
@@ -20530,7 +20530,7 @@ SessionDetail
       role: "tool"
       content: "{\"ok\":true,\"action\":\"set\"}"
       timestamp: 9505.0
-      messageId: nil
+      messageId: "result-call-goal"
       serverRowID: nil
       name: nil
       toolCallId: "call-goal"
@@ -20566,7 +20566,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"done\":true,\"target\":\"user\",\"usage\":\"5% — 110/2,200 chars\",\"entry_count\":3,\"message\":\"Applied 1 operation(s).\"}"
       timestamp: 9506.0
-      messageId: nil
+      messageId: "result-call-memory"
       serverRowID: nil
       name: nil
       toolCallId: "call-memory"
@@ -20602,7 +20602,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"job\":{\"job_id\":\"digest\",\"name\":\"Daily digest\",\"schedule\":\"every day at 08:00\",\"next_run_at\":null,\"enabled\":false,\"state\":\"paused\"}}"
       timestamp: 9507.0
-      messageId: nil
+      messageId: "result-call-pause"
       serverRowID: nil
       name: nil
       toolCallId: "call-pause"
@@ -21754,7 +21754,7 @@ SessionDetail
       role: "tool"
       content: "{\"output\":\"FAIL auth.spec.ts\\n  expected cookie to outlive token\",\"exit_code\":1,\"error\":null}"
       timestamp: 9512.0
-      messageId: nil
+      messageId: "result-call-test"
       serverRowID: nil
       name: nil
       toolCallId: "call-test"
@@ -21790,7 +21790,7 @@ SessionDetail
       role: "tool"
       content: "{\"output\":\"On branch main\\nnothing to commit\",\"exit_code\":0,\"error\":null}"
       timestamp: 9513.0
-      messageId: nil
+      messageId: "result-call-status"
       serverRowID: nil
       name: nil
       toolCallId: "call-status"
@@ -21826,7 +21826,7 @@ SessionDetail
       role: "tool"
       content: "{\"total_count\":0,\"matches\":[]}"
       timestamp: 9514.0
-      messageId: nil
+      messageId: "result-call-grep"
       serverRowID: nil
       name: nil
       toolCallId: "call-grep"
@@ -21862,7 +21862,7 @@ SessionDetail
       role: "tool"
       content: "{\"content\":\"10|const expiry = Math.floor(ttl)\",\"total_lines\":40}"
       timestamp: 9515.0
-      messageId: nil
+      messageId: "result-call-read"
       serverRowID: nil
       name: nil
       toolCallId: "call-read"
@@ -21898,7 +21898,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"diff\":\"--- a/src/auth/session.ts\\n+++ b/src/auth/session.ts\\n@@ -10,3 +10,4 @@\\n-const expiry = Math.floor(ttl)\\n+const expiry = Math.ceil(ttl)\\n+// Round up so the cookie outlives the token.\\n export { expiry }\\n\"}"
       timestamp: 9516.0
-      messageId: nil
+      messageId: "result-call-patch"
       serverRowID: nil
       name: nil
       toolCallId: "call-patch"
@@ -23032,7 +23032,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"data\":{\"web\":[{\"title\":\"Hermes Agent 0.23.2\",\"url\":\"https://example.com/hermes/0.23.2\",\"description\":\"Release notes\"}]}}"
       timestamp: 9522.0
-      messageId: nil
+      messageId: "result-call-web"
       serverRowID: nil
       name: nil
       toolCallId: "call-web"
@@ -23068,7 +23068,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"data\":{\"web\":[]}}"
       timestamp: 9523.0
-      messageId: nil
+      messageId: "result-call-web-none"
       serverRowID: nil
       name: nil
       toolCallId: "call-web-none"
@@ -23104,7 +23104,7 @@ SessionDetail
       role: "tool"
       content: "{\"responses\":[{\"question\":\"Which repository to file in?\",\"choices_offered\":[\"MaudeCode/talaria\",\"MaudeCode/hermes\"],\"status\":\"answered\",\"user_response\":\"MaudeCode/talaria\"}],\"outcome\":\"answered\"}"
       timestamp: 9524.0
-      messageId: nil
+      messageId: "result-call-ask"
       serverRowID: nil
       name: nil
       toolCallId: "call-ask"
@@ -23140,7 +23140,7 @@ SessionDetail
       role: "tool"
       content: "{\"ok\":true,\"task_id\":\"t_login\",\"status\":\"review\"}"
       timestamp: 9525.0
-      messageId: nil
+      messageId: "result-call-move"
       serverRowID: nil
       name: nil
       toolCallId: "call-move"
@@ -23176,7 +23176,7 @@ SessionDetail
       role: "tool"
       content: "{\"error\":\"Resource not accessible by integration\"}"
       timestamp: 9526.0
-      messageId: nil
+      messageId: "result-call-issue"
       serverRowID: nil
       name: nil
       toolCallId: "call-issue"
@@ -23212,7 +23212,7 @@ SessionDetail
       role: "tool"
       content: "{\"id\":\"message-1\",\"threadId\":\"thread-1\"}"
       timestamp: 9527.0
-      messageId: nil
+      messageId: "result-call-mail"
       serverRowID: nil
       name: nil
       toolCallId: "call-mail"
@@ -23248,7 +23248,7 @@ SessionDetail
       role: "tool"
       content: "{\"success\":true,\"staged\":true,\"pending_id\":\"pending-1\",\"gist\":\"Add a rollback step\",\"message\":\"Waiting for the user to approve.\"}"
       timestamp: 9528.0
-      messageId: nil
+      messageId: "result-call-skill"
       serverRowID: nil
       name: nil
       toolCallId: "call-skill"

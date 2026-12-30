@@ -10,7 +10,7 @@ vi.mock('./render/MarkdownRenderer', async () => {
 })
 
 it('holds the history until the renderer loads and shows the message the user sends meanwhile (TAL-2410)', async () => {
-  render(<Transcript rows={[{ key: '1', index: 0, message: { role: 'user', content: 'Earlier question' } }, { key: '2', index: 1, message: { role: 'assistant', content: 'Earlier answer' } }]}
+  render(<Transcript rows={[{ key: '1', index: 0, message: { role: 'user', message_id: 'm1', content: 'Earlier question' } }, { key: '2', index: 1, message: { role: 'assistant', message_id: 'm2', content: 'Earlier answer' } }]}
     pendingUserText="Sent while loading" live={null} assistantName="Assistant" mode="compact_worklog" renderUserMarkdown={false} autoFollow
     sessionId="s" actions={{}} tts={false} truncated={false} loadedFrom={0} onLoadOlder={vi.fn()} loadingOlder={false} emptyState={null}
     showJumpButtons={false} virtualizeLongTranscripts={false} />)

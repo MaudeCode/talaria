@@ -263,7 +263,7 @@ test('recovered worklog can fetch its omitted history', async ({ page, errors },
   await page.route('**/api/settings', (route) => route.fulfill({ json: { chat_activity_display_mode: mode } }))
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     // A server tail preview: the first two of four rows are omitted and fetched on demand.
-    session_id: 'worklog-history', title: 'Recovered work', messages: [{ role: 'assistant', id: 4, content: 'Recovered answer', _anchor_activity_scene: {
+    session_id: 'worklog-history', title: 'Recovered work', messages: [{ role: 'assistant', message_id: '4', content: 'Recovered answer', _anchor_activity_scene: {
       version: 'activity_scene_v1', final_answer: 'Recovered answer', terminal_state: 'completed', expanded_by_default: false,
       activity_rows_total: 4, activity_rows_offset: 2, activity_rows_complete: false, activity_rows_omitted: 2, activity_scene_ref: 'scene-ref',
       activity_rows: [tool('late-a', 2), tool('late-b', 3)],
@@ -323,7 +323,7 @@ test('transcript loading sheen uses stepped timing in the built cascade', async 
   const gate = Promise.withResolvers<undefined>()
   await page.route('**/api/session?**', async (route) => {
     await gate.promise
-    await route.fulfill({ json: { session: { session_id: 'loading-sheen', title: 'Loading', messages: [{ role: 'user', id: 1, content: 'Hello' }] } } })
+    await route.fulfill({ json: { session: { session_id: 'loading-sheen', title: 'Loading', messages: [{ role: 'user', message_id: '1', content: 'Hello' }] } } })
   })
   try {
     await page.goto('/session/loading-sheen')
@@ -344,7 +344,7 @@ test('transcript loading sheen uses stepped timing in the built cascade', async 
 
 test('live status animations use the built cascade and keep readable glyphs', async ({ page, liveStream }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'live-label', title: 'Live label', messages: [{ role: 'user', id: 1, content: 'Hello' }], active_stream_id: 'label-run', pending_started_at: Date.now() / 1000 - 75 } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'live-label', title: 'Live label', messages: [{ role: 'user', message_id: '1', content: 'Hello' }], active_stream_id: 'label-run', pending_started_at: Date.now() / 1000 - 75 } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'label-run', replay_available: true } }))
   const live = await liveStream(page, { open: () => sseFrame('server_turn_started', { session_id: 'live-label', stream_id: 'label-run', user_message_id: 1 }, 'label-run:1') })
   await page.goto('/session/live-label')
@@ -538,7 +538,7 @@ test('a sent message lands at its own height while a pinned transcript keeps its
 
 test('a draft typed mid-turn gets a steer arrow beside Stop (TAL-428)', async ({ page, liveStream }, testInfo) => {
   const sid = 'busy-send'
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Busy send', messages: [{ role: 'user', id: 1, content: 'Inspect the files', _turn_id: 'busy-run' }], active_stream_id: 'busy-run' } } }))
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: 'Busy send', messages: [{ role: 'user', message_id: '1', content: 'Inspect the files', _turn_id: 'busy-run' }], active_stream_id: 'busy-run' } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: true, stream_id: 'busy-run', replay_available: true } }))
   await liveStream(page, { open: () => sseFrame('server_turn_started', { session_id: sid, stream_id: 'busy-run', user_message_id: 1 }, 'busy-run:1') })
   await page.goto(`/session/${sid}`)

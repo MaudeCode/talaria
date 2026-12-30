@@ -40,7 +40,7 @@ async function openSession(page: Page) {
   const sid = 'model-picker-focus'
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Model picker focus', model: IDS[0], model_provider: 'test', model_option_id: IDS[0], is_streaming: false,
-    messages: [{ role: 'user', id: 1, content: 'Pick a model' }],
+    messages: [{ role: 'user', message_id: '1', content: 'Pick a model' }],
   } } }))
   await page.goto(`/session/${sid}`)
   await settle(page)

@@ -201,7 +201,7 @@ the labels. See `contracts/fixtures/bootstrap-shell.json` for examples.
 
 Chat Find uses `GET /api/session/find`. Authenticated `GET /health` advertises
 `session_find: true` when the response names rendered assistant text blocks.
-Matches carry the transcript row key and a half-open UTF-16 range. A user
+Matches carry the row's `message_id` and a half-open UTF-16 range. A user
 message's range starts at the beginning of its body. An assistant range is
 relative to the text block identified by its digest and occurrence. Hidden
 Markdown link destinations and folded work do not produce matches. Older

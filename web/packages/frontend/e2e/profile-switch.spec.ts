@@ -29,7 +29,7 @@ async function twoProfiles(page: Page) {
   await page.route(/\/api\/sessions(\?|$)/, (route) => route.fulfill({ json: { ...sessions, sessions: [row(`${state.active}-chat`, `The ${state.active} profile's chat`)], sidebar_groups: [{ kind: 'recent', title: 'Recent' }] } }))
   await page.route('**/api/session?**', (route) => {
     const sid = new URL(route.request().url()).searchParams.get('session_id') ?? ''
-    return route.fulfill({ json: { session: { ...row(sid, `Chat ${sid}`), active_stream_id: null, transcript_seq: null, messages: [{ role: 'user', id: 1, content: `Hello from ${sid}` }] } } })
+    return route.fulfill({ json: { session: { ...row(sid, `Chat ${sid}`), active_stream_id: null, transcript_seq: null, messages: [{ role: 'user', message_id: '1', content: `Hello from ${sid}` }] } } })
   })
   // Each read after the switch belongs to the new profile.
   const reads: string[] = []

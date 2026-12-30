@@ -598,7 +598,7 @@ describe('anchor scenes over HTTP', () => {
     const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
     const session = (await s.deps.sessionStore.get(sid))
     const work = Array.from({ length: 45 }, (_, i) => [
-      { role: 'assistant', content: `step ${String(i)}`, tool_calls: [{ id: `c${String(i)}`, name: 'read_file' }], _turn_id: 'run-1' },
+      { role: 'assistant', message_id: `step-${String(i)}`, content: `step ${String(i)}`, tool_calls: [{ id: `c${String(i)}`, name: 'read_file' }], _turn_id: 'run-1' },
       { role: 'tool', tool_call_id: `c${String(i)}`, content: `r${String(i)}`, _turn_id: 'run-1' },
     ]).flat()
     session.messages = [
@@ -623,7 +623,7 @@ describe('anchor scenes over HTTP', () => {
     expect(windowed.find((m) => m.content === 'All done.')?._anchor_activity_scene).toEqual(scene)
     const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_ref=${String(scene.activity_scene_ref)}&message_index=${String(doneIndex)}&before=10`))
     expect(page).toMatchObject({ start: 0, end: 10, total: 90, complete: true })
-    expect((page.rows as Json[]).map((r) => r.row_id)).toEqual(['i3:prose', 'tool:c0', 'i5:prose', 'tool:c1', 'i7:prose', 'tool:c2', 'i9:prose', 'tool:c3', 'i11:prose', 'tool:c4'])
+    expect((page.rows as Json[]).map((r) => r.row_id)).toEqual(['step-0:prose', 'tool:c0', 'step-1:prose', 'tool:c1', 'step-2:prose', 'tool:c2', 'step-3:prose', 'tool:c3', 'step-4:prose', 'tool:c4'])
     expect(readFileSync(sessionPath(s.deps.sessionStore, sid), 'utf8')).toBe(stored)
   })
 

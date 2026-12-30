@@ -219,7 +219,7 @@ class JsonlSessions implements SessionBackend {
             pieces.push(chunk.subarray(start, newline))
             const line = pieces.length === 1 ? pieces[0]! : Buffer.concat(pieces)
             pieces = []
-            const entry = sessionSearchEntry(JSON.parse(line.toString('utf8')), idx)
+            const entry = sessionSearchEntry(JSON.parse(line.toString('utf8')))
             if (sessionSearchMatches(entry.text, terms)) return { idx, ...entry }
             idx += 1
             start = newline + 1

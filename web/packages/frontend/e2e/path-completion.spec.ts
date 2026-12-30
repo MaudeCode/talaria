@@ -10,7 +10,7 @@ test('an owner chat inserts the picked path at the caret and keeps the rest of t
   const asked: string[] = []
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: {
     session_id: sid, title: 'Gateway chat', workspace: '/repo', is_streaming: false, read_only: true, can_branch: false, can_pin: true, can_archive: true, can_delete: false, can_rename: false, can_move: false, can_duplicate: false, can_share: false, transcript_seq: null,
-    owner_attachment: owner, messages: [{ role: 'user', id: 1, content: 'Summarize the notes.' }],
+    owner_attachment: owner, messages: [{ role: 'user', message_id: '1', content: 'Summarize the notes.' }],
   } } }))
   await page.route('**/api/chat/path-completions', async (route) => {
     const { before } = route.request().postDataJSON() as { before: string }

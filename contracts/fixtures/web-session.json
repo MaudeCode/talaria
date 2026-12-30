@@ -1411,6 +1411,7 @@
       },
       {
         "role": "tool",
+        "message_id": "result-call-read",
         "content": "A contents",
         "timestamp": 2002,
         "tool_call_id": "call-read",
@@ -1419,6 +1420,7 @@
       },
       {
         "role": "tool",
+        "message_id": "result-call-exit",
         "content": "{\"exit_code\": 2, \"output\": \"1 failed\"}",
         "timestamp": 2003,
         "tool_call_id": "call-exit",
@@ -1635,6 +1637,7 @@
       },
       {
         "role": "tool",
+        "message_id": "result-toolu-search",
         "content": "{\"error\": \"permission denied\"}",
         "timestamp": 2012,
         "tool_use_id": "toolu-search",
@@ -1784,6 +1787,7 @@
       },
       {
         "role": "tool",
+        "message_id": "result-call-date",
         "content": "Sat Sep 27",
         "timestamp": 2022,
         "_turn_id": "tool-run-session",
@@ -4434,6 +4438,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-make",
           "content": "{\"output\": \"built\\nok\", \"stderr\": \"warning: deprecated\", \"exit_code\": 2, \"error\": null, \"approval\": \"Command was flagged (synthetic pattern) and auto-approved by an approval the user gave earlier in this session.\"}",
           "timestamp": 3002,
           "tool_call_id": "call-make",
@@ -4442,6 +4447,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-nested",
           "content": "\"{\\\"content\\\":\\\"line one\\\\nline two\\\"}\"",
           "timestamp": 3003,
           "tool_call_id": "call-nested",
@@ -4450,6 +4456,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-parts",
           "content": "[{\"type\": \"text\", \"text\": \"first\"}, {\"type\": \"text\", \"text\": \"second\"}]",
           "timestamp": 3004,
           "tool_call_id": "call-parts",
@@ -4458,6 +4465,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-date",
           "content": "Sat Sep 27",
           "timestamp": 3005,
           "tool_call_id": "call-date",
@@ -5048,6 +5056,7 @@
       },
       {
         "role": "tool",
+        "message_id": "result-contract-read",
         "tool_call_id": "contract-read",
         "content": "A",
         "timestamp": 1004,
@@ -5149,6 +5158,7 @@
       },
       {
         "role": "tool",
+        "message_id": "result-contract-read",
         "content": "A",
         "timestamp": 1004,
         "tool_call_id": "contract-read",
@@ -5474,6 +5484,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-patch",
           "content": "{\"success\":true,\"diff\":\"--- a/src/app.ts\\n+++ b/src/app.ts\\n@@ -1,3 +1,4 @@\\n import { run } from './run'\\n-run(1)\\n+run(2)\\n+run(3)\\n export {}\\n\",\"files_modified\":[\"src/app.ts\"]}",
           "timestamp": 4002,
           "tool_call_id": "call-patch",
@@ -5482,6 +5493,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-write",
           "content": "{\"bytes_written\":5,\"dirs_created\":false}",
           "timestamp": 4003,
           "tool_call_id": "call-write",
@@ -5798,7 +5810,7 @@
         {
           "role": "marker",
           "content": "Earlier turns were summarised.",
-          "message_id": "compaction:legacy-67832c7f53bd7a4b",
+          "message_id": "compaction:legacy-compaction-row",
           "timestamp": 1770000403,
           "_turn_id": "legacy:2",
           "_marker_kind": "context_compaction",
@@ -6754,6 +6766,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-write",
           "content": "{\"bytes_written\":10,\"dirs_created\":false}",
           "timestamp": 5002,
           "tool_call_id": "call-write",
@@ -6762,6 +6775,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-skill",
           "content": "{\"success\":true,\"message\":\"Skill demo updated.\"}",
           "timestamp": 5003,
           "tool_call_id": "call-skill",
@@ -7037,6 +7051,7 @@
     "messages": [
       {
         "role": "user",
+        "message_id": "canonical-1",
         "content": "Question one",
         "timestamp": 1792027540.186901,
         "_turn_id": "legacy:0",
@@ -7045,6 +7060,7 @@
       {
         "_copy_button": true,
         "role": "assistant",
+        "message_id": "canonical-2",
         "content": "Answer one",
         "timestamp": 1792027540.187386,
         "_anchor_activity_scene": {
@@ -7075,6 +7091,7 @@
       },
       {
         "role": "user",
+        "message_id": "canonical-3",
         "content": "Question two",
         "timestamp": 1792027540.187697,
         "_turn_id": "legacy:2",
@@ -7083,6 +7100,7 @@
       {
         "_copy_button": true,
         "role": "assistant",
+        "message_id": "canonical-4",
         "content": "Answer two",
         "timestamp": 1792027540.187957,
         "_anchor_activity_scene": {
@@ -7651,6 +7669,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-read",
           "content": "{\"content\":\"12|import { run } from './run'\\n13|run(2)\",\"total_lines\":40,\"file_size\":600,\"truncated\":true,\"hint\":\"Use offset=14 to continue reading (showing 12-13 of 40 lines)\"}",
           "timestamp": 6002,
           "tool_call_id": "call-read",
@@ -7659,6 +7678,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-search",
           "content": "{\"total_count\":5,\"matches_format\":\"path-grouped\",\"matches_text\":\"src/app.ts\\n  1: import { run } from './run'\\n  13: run(2)\\nsrc/run.ts\\n  1: export function run(n: number) {}\\n  4: run(0)\\n  9: run(1)\"}",
           "timestamp": 6003,
           "tool_call_id": "call-search",
@@ -7667,6 +7687,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-count",
           "content": "{\"total_count\":5,\"counts\":{\"src/app.ts\":2,\"src/run.ts\":3}}",
           "timestamp": 6004,
           "tool_call_id": "call-count",
@@ -7675,6 +7696,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-again",
           "content": "{\"status\":\"unchanged\",\"message\":\"File unchanged since last read.\",\"path\":\"src/app.ts\",\"dedup\":true,\"content_returned\":false}",
           "timestamp": 6005,
           "tool_call_id": "call-again",
@@ -7683,6 +7705,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-archive",
           "content": "{\"content\":\"1|aaaaaaaaaaaaaaaaaaaa\\n2|tail\",\"total_lines\":2,\"file_size\":24,\"truncated\":false,\"extracted_document\":true,\"long_lines_wrapped_at\":20}",
           "timestamp": 6006,
           "tool_call_id": "call-archive",
@@ -8251,6 +8274,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-web",
           "content": "{\"success\":true,\"data\":{\"web\":[{\"title\":\"Hermes Agent\",\"url\":\"https://www.example.com/hermes\",\"description\":\"An open agent.\",\"position\":1},{\"title\":\"Docs\",\"url\":\"https://docs.example.org/start\",\"description\":\"Getting started.\",\"position\":2}]}}",
           "timestamp": 7002,
           "tool_call_id": "call-web",
@@ -8259,6 +8283,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-x",
           "content": "{\"success\":true,\"provider\":\"xai\",\"tool\":\"x_search\",\"query\":\"hermes agent\",\"answer\":\"People **like** it.\",\"citations\":[\"https://x.com/a/status/1\",\"https://x.com/b/status/2\"],\"inline_citations\":[{\"url\":\"https://x.com/b/status/2\",\"title\":\"Post by b\",\"start_index\":0,\"end_index\":6}],\"degraded\":false,\"degraded_reason\":null}",
           "timestamp": 7003,
           "tool_call_id": "call-x",
@@ -8267,6 +8292,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-extract",
           "content": "{\"results\":[{\"url\":\"https://example.com/hermes\",\"title\":\"Hermes\",\"content\":\"# Hermes\\n\\nAn open agent.\",\"error\":null},{\"url\":\"https://blocked.example/\",\"title\":\"\",\"content\":\"\",\"error\":\"Blocked by website policy\",\"blocked_by_policy\":{\"host\":\"blocked.example\",\"rule\":\"blocked.example\",\"source\":\"config\"}}]}",
           "timestamp": 7004,
           "tool_call_id": "call-extract",
@@ -9017,6 +9043,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-image",
           "content": "{\"success\":true,\"image\":\"/srv/hermes/cache/generated/images/cat.png\",\"additional_images\":[\"https://cdn.example/cat-2.png\"],\"model\":\"flux\",\"prompt\":\"a cat\",\"aspect_ratio\":\"square\",\"modality\":\"text\",\"provider\":\"fal\"}",
           "timestamp": 8002,
           "tool_call_id": "call-image",
@@ -9025,6 +9052,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-speech",
           "content": "{\"success\":true,\"file_path\":\"/srv/hermes/cache/audio/tts_1.mp3\",\"file_paths\":[\"/srv/hermes/cache/audio/tts_1.mp3\"],\"media_tag\":\"MEDIA:/srv/hermes/cache/audio/tts_1.mp3\",\"provider\":\"edge\",\"voice_compatible\":false}",
           "timestamp": 8003,
           "tool_call_id": "call-speech",
@@ -9033,6 +9061,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-video",
           "content": "{\"success\":true,\"video\":\"https://cdn.example/wave.mp4\",\"model\":\"grok\",\"prompt\":\"a wave\",\"modality\":\"text\",\"aspect_ratio\":\"16:9\",\"duration\":5,\"provider\":\"xai\"}",
           "timestamp": 8004,
           "tool_call_id": "call-video",
@@ -9041,6 +9070,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-failed",
           "content": "{\"success\":false,\"image\":null,\"error\":\"FAL_KEY is not set\",\"error_type\":\"auth_required\"}",
           "timestamp": 8005,
           "tool_call_id": "call-failed",
@@ -9049,6 +9079,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-vision",
           "content": "{\"success\":true,\"analysis\":\"A **cat** on a sofa.\"}",
           "timestamp": 8006,
           "tool_call_id": "call-vision",
@@ -9057,6 +9088,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-native",
           "content": [
             {
               "type": "text",
@@ -10039,6 +10071,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-memory",
           "content": "{\"success\":true,\"done\":true,\"target\":\"user\",\"usage\":\"4% — 88/2,200 chars\",\"entry_count\":2,\"message\":\"Applied 1 operation(s).\",\"note\":\"Write saved.\"}",
           "timestamp": 9002,
           "tool_call_id": "call-memory",
@@ -10047,6 +10080,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-skill",
           "content": "{\"success\":true,\"staged\":true,\"pending_id\":\"pend-1\",\"gist\":\"New digest skill\",\"message\":\"Waiting for the user to approve.\"}",
           "timestamp": 9003,
           "tool_call_id": "call-skill",
@@ -10055,6 +10089,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-view",
           "content": "{\"success\":true,\"name\":\"pdf\",\"description\":\"Read PDFs\",\"tags\":[],\"content\":\"# PDF\\n\\nUse **pdftotext**.\",\"path\":\"pdf/SKILL.md\",\"linked_files\":null,\"readiness_status\":\"setup_needed\",\"setup_needed\":true,\"setup_note\":\"Set $PDF_KEY.\"}",
           "timestamp": 9004,
           "tool_call_id": "call-view",
@@ -10063,6 +10098,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-search",
           "content": "{\"success\":true,\"mode\":\"discover\",\"query\":\"deploy\",\"detail\":\"summary\",\"results\":[{\"session_id\":\"past-1\",\"when\":\"November 16, 2026 at 09:00 AM\",\"source\":\"web\",\"model\":\"m\",\"title\":\"Deploy fix\",\"matched_role\":\"user\",\"snippet\":\"the deploy failed\"}],\"count\":1}",
           "timestamp": 9005,
           "tool_call_id": "call-search",
@@ -10071,6 +10107,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-cron",
           "content": "{\"success\":true,\"job\":{\"job_id\":\"job-1\",\"name\":\"Morning digest\",\"schedule\":\"every day at 09:00\",\"next_run_at\":null,\"last_status\":\"ok\",\"enabled\":false,\"state\":\"paused\"}}",
           "timestamp": 9006,
           "tool_call_id": "call-cron",
@@ -10079,6 +10116,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-connect",
           "content": "{\"targets\":[{\"name\":\"github\",\"kind\":\"connector\",\"action\":\"connect\",\"state\":\"initiated\",\"connect_url\":\"https://portal.example/authorize?code=abc\"}],\"status\":\"initiated\",\"note\":\"Show each connect_url to the user.\"}",
           "timestamp": 9007,
           "tool_call_id": "call-connect",
@@ -10087,6 +10125,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-clarify",
           "content": "{\"responses\":[{\"question\":\"Which branch?\",\"choices_offered\":[\"main\",\"dev\"],\"status\":\"answered\",\"user_response\":\"dev\"}],\"outcome\":\"answered\"}",
           "timestamp": 9008,
           "tool_call_id": "call-clarify",
@@ -10881,6 +10920,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-list",
           "content": "{\"tasks\":[{\"id\":\"t_1\",\"title\":\"Fix login\",\"assignee\":\"scout\",\"status\":\"ready\",\"priority\":0}],\"count\":1,\"limit\":50,\"truncated\":false,\"next_limit\":null,\"promoted\":0}",
           "timestamp": 9102,
           "tool_call_id": "call-list",
@@ -10889,6 +10929,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-create",
           "content": "{\"ok\":true,\"task_id\":\"t_9\",\"status\":\"running\",\"workspace_kind\":null,\"workspace_path\":null,\"project_id\":null,\"gated\":false,\"subscribed\":false}",
           "timestamp": 9103,
           "tool_call_id": "call-create",
@@ -10897,6 +10938,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-complete",
           "content": "{\"ok\":true,\"task_id\":\"t_1\",\"run_id\":4,\"attachments\":[]}",
           "timestamp": 9104,
           "tool_call_id": "call-complete",
@@ -10905,6 +10947,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-comment",
           "content": "{\"ok\":true,\"task_id\":\"t_1\",\"comment_id\":7}",
           "timestamp": 9105,
           "tool_call_id": "call-comment",
@@ -11619,6 +11662,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-exec",
           "content": [
             {
               "type": "text",
@@ -11632,6 +11676,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-cdp",
           "content": "{\"success\":true,\"method\":\"Page.captureScreenshot\",\"result\":{\"data\":\"[binary data]\"}}",
           "timestamp": 9203,
           "tool_call_id": "call-cdp",
@@ -11640,6 +11685,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-dialog",
           "content": "{\"success\":true,\"action\":\"accept\",\"dialog\":{\"type\":\"alert\",\"message\":\"Saved\",\"default_prompt\":\"\"}}",
           "timestamp": 9204,
           "tool_call_id": "call-dialog",
@@ -11648,6 +11694,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-list",
           "content": "{\"success\":true,\"items\":[{\"handle\":\"h1\",\"backend\":\"local\",\"label\":\"Example\",\"kind\":\"login\",\"origin\":\"https://example.com\",\"available\":true,\"identifier\":\"owner@example.com\",\"identifier_type\":\"email\"}]}",
           "timestamp": 9205,
           "tool_call_id": "call-list",
@@ -11656,6 +11703,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-fill",
           "content": "{\"success\":true,\"filled_fields\":2,\"backend\":\"local\",\"kind\":\"login\",\"origin\":\"https://example.com\",\"next\":\"Submit.\"}",
           "timestamp": 9206,
           "tool_call_id": "call-fill",
@@ -11664,6 +11712,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-capture",
           "content": [
             {
               "type": "text",
@@ -11677,6 +11726,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-click",
           "content": "{\"ok\":true,\"action\":\"click\",\"message\":\"Clicked AXButton \\\"Buy\\\"\",\"verdict\":{\"decision\":\"done\"}}",
           "timestamp": 9208,
           "tool_call_id": "call-click",
@@ -12259,6 +12309,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-mcp",
           "content": "{\"number\":42,\"url\":\"https://github.com/acme/web/issues/42\"}",
           "timestamp": 9302,
           "tool_call_id": "call-mcp",
@@ -12267,6 +12318,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-mail",
           "content": "{\"successful\":true,\"data\":{\"id\":\"m1\"}}",
           "timestamp": 9303,
           "tool_call_id": "call-mail",
@@ -12275,6 +12327,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-notion",
           "content": "{\"successful\":true,\"data\":{\"id\":\"p1\"}}",
           "timestamp": 9304,
           "tool_call_id": "call-notion",
@@ -12548,6 +12601,7 @@
       },
       {
         "role": "tool",
+        "message_id": "result-call-describe",
         "tool_call_id": "call-describe",
         "content": "{\"tools\":[{\"name\":\"session_list\",\"description\":\"List chats\"}]}",
         "timestamp": 9402,
@@ -12555,6 +12609,7 @@
       },
       {
         "role": "tool",
+        "message_id": "result-call-search",
         "tool_call_id": "call-search",
         "content": "{\"error\":\"Tool search is unavailable\"}",
         "timestamp": 9403,
@@ -12562,6 +12617,7 @@
       },
       {
         "role": "tool",
+        "message_id": "result-call-list",
         "tool_call_id": "call-list",
         "content": "{\"sessions\":[{\"title\":\"Deploy notes\"}]}",
         "timestamp": 9404,
@@ -12783,6 +12839,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-describe",
           "content": "{\"tools\":[{\"name\":\"session_list\",\"description\":\"List chats\"}]}",
           "timestamp": 9402,
           "tool_call_id": "call-describe",
@@ -12791,6 +12848,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-search",
           "content": "{\"error\":\"Tool search is unavailable\"}",
           "timestamp": 9403,
           "tool_call_id": "call-search",
@@ -12799,6 +12857,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-list",
           "content": "{\"sessions\":[{\"title\":\"Deploy notes\"}]}",
           "timestamp": 9404,
           "tool_call_id": "call-list",
@@ -13287,6 +13346,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-list",
           "content": "{\"sessions\":[{\"session_id\":\"release-chat\",\"title\":\"Release\"}]}",
           "timestamp": 9502,
           "tool_call_id": "call-list",
@@ -13295,6 +13355,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-send",
           "content": "{\"outcome\":\"queued\",\"stream_id\":null,\"steer_id\":\"steer-1\"}",
           "timestamp": 9503,
           "tool_call_id": "call-send",
@@ -13303,6 +13364,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-approve",
           "content": "{\"ok\":true,\"choice\":\"once\"}",
           "timestamp": 9504,
           "tool_call_id": "call-approve",
@@ -13311,6 +13373,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-goal",
           "content": "{\"ok\":true,\"action\":\"set\"}",
           "timestamp": 9505,
           "tool_call_id": "call-goal",
@@ -13319,6 +13382,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-memory",
           "content": "{\"success\":true,\"done\":true,\"target\":\"user\",\"usage\":\"5% — 110/2,200 chars\",\"entry_count\":3,\"message\":\"Applied 1 operation(s).\"}",
           "timestamp": 9506,
           "tool_call_id": "call-memory",
@@ -13327,6 +13391,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-pause",
           "content": "{\"success\":true,\"job\":{\"job_id\":\"digest\",\"name\":\"Daily digest\",\"schedule\":\"every day at 08:00\",\"next_run_at\":null,\"enabled\":false,\"state\":\"paused\"}}",
           "timestamp": 9507,
           "tool_call_id": "call-pause",
@@ -13993,6 +14058,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-test",
           "content": "{\"output\":\"FAIL auth.spec.ts\\n  expected cookie to outlive token\",\"exit_code\":1,\"error\":null}",
           "timestamp": 9512,
           "tool_call_id": "call-test",
@@ -14001,6 +14067,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-status",
           "content": "{\"output\":\"On branch main\\nnothing to commit\",\"exit_code\":0,\"error\":null}",
           "timestamp": 9513,
           "tool_call_id": "call-status",
@@ -14009,6 +14076,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-grep",
           "content": "{\"total_count\":0,\"matches\":[]}",
           "timestamp": 9514,
           "tool_call_id": "call-grep",
@@ -14017,6 +14085,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-read",
           "content": "{\"content\":\"10|const expiry = Math.floor(ttl)\",\"total_lines\":40}",
           "timestamp": 9515,
           "tool_call_id": "call-read",
@@ -14025,6 +14094,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-patch",
           "content": "{\"success\":true,\"diff\":\"--- a/src/auth/session.ts\\n+++ b/src/auth/session.ts\\n@@ -10,3 +10,4 @@\\n-const expiry = Math.floor(ttl)\\n+const expiry = Math.ceil(ttl)\\n+// Round up so the cookie outlives the token.\\n export { expiry }\\n\"}",
           "timestamp": 9516,
           "tool_call_id": "call-patch",
@@ -14693,6 +14763,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-web",
           "content": "{\"success\":true,\"data\":{\"web\":[{\"title\":\"Hermes Agent 0.23.2\",\"url\":\"https://example.com/hermes/0.23.2\",\"description\":\"Release notes\"}]}}",
           "timestamp": 9522,
           "tool_call_id": "call-web",
@@ -14701,6 +14772,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-web-none",
           "content": "{\"success\":true,\"data\":{\"web\":[]}}",
           "timestamp": 9523,
           "tool_call_id": "call-web-none",
@@ -14709,6 +14781,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-ask",
           "content": "{\"responses\":[{\"question\":\"Which repository to file in?\",\"choices_offered\":[\"MaudeCode/talaria\",\"MaudeCode/hermes\"],\"status\":\"answered\",\"user_response\":\"MaudeCode/talaria\"}],\"outcome\":\"answered\"}",
           "timestamp": 9524,
           "tool_call_id": "call-ask",
@@ -14717,6 +14790,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-move",
           "content": "{\"ok\":true,\"task_id\":\"t_login\",\"status\":\"review\"}",
           "timestamp": 9525,
           "tool_call_id": "call-move",
@@ -14725,6 +14799,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-issue",
           "content": "{\"error\":\"Resource not accessible by integration\"}",
           "timestamp": 9526,
           "tool_call_id": "call-issue",
@@ -14733,6 +14808,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-mail",
           "content": "{\"id\":\"message-1\",\"threadId\":\"thread-1\"}",
           "timestamp": 9527,
           "tool_call_id": "call-mail",
@@ -14741,6 +14817,7 @@
         },
         {
           "role": "tool",
+          "message_id": "result-call-skill",
           "content": "{\"success\":true,\"staged\":true,\"pending_id\":\"pending-1\",\"gist\":\"Add a rollback step\",\"message\":\"Waiting for the user to approve.\"}",
           "timestamp": 9528,
           "tool_call_id": "call-skill",

@@ -1,5 +1,4 @@
 import { ApprovalAnsweredBySchema, codeRanges, inCode, stripToolCallXml, DecisionReviewRefSchema, DisplayMediaSchema, FileExcerptSchema, OutboundDraftRefSchema, ProposalRefSchema, ResultLinksSchema, ResultPageSchema, SearchMatchesSchema, ShowBlockRefSchema, TerminalRefSchema, ToolFieldSchema, ToolOutcomeSchema, ToolRowsSchema, type ApprovalAnsweredBy, type FileExcerpt, type ResultLinks, type ResultPage, type SearchMatches, type ToolField, type ToolResultView, type ToolRows } from '@maudecode/talaria-web-contracts'
-import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 /**
  * Transcript settlement after an Agent turn (the core of Python
@@ -9,6 +8,7 @@ import { isAbsolute } from 'node:path'
 import { buildActiveTurnToken, completedToolIndex } from '../redact.js'
 import { selectAuthoritativeTerminalEvent, type JournalEvent } from './journal.js'
 import { isDict, oneLine, sortKeys, str } from '../util.js'
+import { promptMessageId } from './transcript-row.js'
 import { stateDbMessageBucket, stateDbMessageKey, stateDbKeyFingerprint, stateDbRowId, stateDbIdentityKeys, stateDbMessageRepresented } from './state-db-identity.js'
 import type { Message } from './session.js'
 import { escapeWorkspacePrefixPath, splitImageNotes, stripWorkspacePrefix, userPromptText } from './prompt-text.js'
@@ -300,8 +300,7 @@ export function isCompactionRow(msg: unknown): boolean {
 
 /** The Agent's compaction marker as a compaction row, keeping its identity. */
 function compactionRowFromMarker(m: Message): Message {
-  const id = str(m.message_id) || str(m.id) || (m._state_db_row_id !== undefined ? `state-db-${str(m._state_db_row_id)}` : randomUUID())
-  return compactionRow(messageText(m.content).trim(), m.timestamp, id)
+  return { ...compactionRow(messageText(m.content).trim(), m.timestamp, ''), message_id: m.message_id }
 }
 
 
@@ -551,7 +550,7 @@ export function mergeDisplayMessagesAfterAgentResult(previousDisplay: Message[],
   const alreadyCheckpointed = Boolean(opts.activeTurnToken) && merged.some((m) => isDict(m) && m.role === 'user' && m._active_turn_token === opts.activeTurnToken)
   const promptless = currentUserKey === null && Boolean(opts.attachments?.length)
   if ((currentUserKey !== null || promptless) && !currentUserIn && !alreadyCheckpointed && candidates.some((m) => isDict(m) && (m.role === 'assistant' || m.role === 'tool'))) {
-    const user: Message = { role: 'user', content: msgText, timestamp: opts.now ?? Date.now() / 1000 }
+    const user: Message = { role: 'user', content: msgText, timestamp: opts.now ?? Date.now() / 1000, ...(opts.turnId ? { message_id: promptMessageId(opts.turnId) } : {}) }
     if (promptless) user.attachments = [...opts.attachments!]
     if (opts.activeTurnToken) user._active_turn_token = opts.activeTurnToken
     if (opts.turnId) user._turn_id = opts.turnId
@@ -572,7 +571,7 @@ export function mergeDisplayMessagesAfterAgentResult(previousDisplay: Message[],
     if (key !== null && isDict(msg) && msg.role === 'assistant' && last && identity(last) === key) continue
     let display: Message = msg
     if (((key !== null && key === currentUserKey) || isCurrentUser) && isDict(msg) && msg.role === 'user') {
-      display = { ...msg, content: msgText }
+      display = { ...msg, content: msgText, ...(opts.turnId ? { message_id: promptMessageId(opts.turnId) } : {}) }
       if (opts.source && opts.source !== 'webui') display._source = opts.source
     }
     const row = structuredClone(display)
@@ -1904,7 +1903,7 @@ export function withBodyExcerpts<T>(messages: T[], activeTurnId: string | null, 
 
 /** The running turn's prompt as eager save checkpoints it (Python `_checkpoint_user_message_for_eager_session_save`). */
 export function pendingUserRow(msg: string, attachments: unknown[], startedAt: number | null, source: string, turnId: string): Message {
-  const user: Message = { role: 'user', content: msg, _turn_id: turnId }
+  const user: Message = { role: 'user', content: msg, message_id: promptMessageId(turnId), _turn_id: turnId }
   const token = buildActiveTurnToken(turnId, startedAt)
   if (token) user._active_turn_token = token
   if (source !== 'webui') user._source = source
@@ -1928,8 +1927,8 @@ export function withPendingUserTurn(rows: Message[], turn: { localCount: number;
     if (row._active_turn_token === turn.activeTurnToken) return rows
     // A state.db prompt has neither the turn's identity nor its attachments, and its text is the Agent's (workspace
     // prefix and all): take them from the pending turn, as settlement will.
-    const { content, _turn_id, _active_turn_token, _source, attachments } = turn.prompt
-    const stamped: Message = { ...row, content, _turn_id, _active_turn_token }
+    const { content, message_id, _turn_id, _active_turn_token, _source, attachments } = turn.prompt
+    const stamped: Message = { ...row, content, _turn_id, _active_turn_token, ...(persisted < turn.localCount ? {} : { message_id }) }
     if (_source !== undefined) stamped._source = _source
     if (!row.attachments && attachments) stamped.attachments = attachments
     return rows.map((m, i) => (i === persisted ? stamped : m))

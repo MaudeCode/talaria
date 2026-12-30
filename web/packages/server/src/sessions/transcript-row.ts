@@ -1,4 +1,5 @@
 /** What the transcript makes of one stored row, shared by the public projection, the outline and content search (TAL-1922). */
+import { randomUUID } from 'node:crypto'
 import { str } from '../util.js'
 
 type Row = Record<string, unknown>
@@ -13,38 +14,72 @@ export function kindDisplay(row: Row): 'in_scene' | 'hidden' | null {
   return null
 }
 
-/** The transcript's key for the row at absolute `index`: its `message_id` or `id` (a string or number), else `${index}-${role}`. */
-export function transcriptRowKey(row: Row, index: number): string {
-  const id = row.message_id ?? row.id
-  return typeof id === 'string' || typeof id === 'number' ? String(id) : `${String(index)}-${str(row.role)}`
+/**
+ * The Agent row's own identity as a `message_id`: its message uid, else its row id. An authored edit that reused the uid is
+ * a row of its own (TAL-1019), and a compaction carrier's summary shares its row id with the kept message. Null: not an
+ * Agent row.
+ */
+export function agentMessageId(row: Row): string | null {
+  const uid = row._state_db_authored_change === true ? '' : str(row._state_db_message_uid ?? row.message_uid)
+  if (uid) return `agent:${uid}`
+  const id = row._state_db_row_id ?? row.row_id
+  return typeof id === 'number' ? `agent:${row._context_compression_marker === true ? 'summary' : 'row'}-${String(id)}` : null
 }
+
+/** The `message_id` of the prompt of turn `turnId`: the same while it is pending, checkpointed, recovered and settled. */
+export const promptMessageId = (turnId: string): string => `prompt:${turnId}`
+
+/**
+ * TAL-3595: the one place a transcript row gets its `message_id`, in place. A row keeps the id it has; an Agent row takes
+ * its own identity, so every read agrees; any other gets a random UUID (`mint` replaces it where the row cannot be saved
+ * first). An id already `taken`, or used by an earlier row, gets a suffix. Returns whether any row changed.
+ */
+export function ensureMessageIds(rows: readonly unknown[], opts: { taken?: ReadonlySet<string>; mint?: (index: number) => string } = {}): boolean {
+  const seen = new Set<string>()
+  const copies = new Map<string, number>()
+  const used = (id: string): boolean => seen.has(id) || opts.taken?.has(id) === true
+  let changed = false
+  rows.forEach((row, index) => {
+    if (!isRow(row)) return
+    const own = (typeof row.message_id === 'number' ? String(row.message_id) : str(row.message_id)) || agentMessageId(row) || (opts.mint?.(index) ?? randomUUID())
+    let id = own
+    // Each id's next suffix is remembered: an import can hold any number of rows with one id.
+    for (let copy = copies.get(own) ?? 2; used(id); copy += 1) { id = `${own}:${String(copy)}`; copies.set(own, copy + 1) }
+    seen.add(id)
+    if (row.message_id === id) return
+    row.message_id = id
+    changed = true
+  })
+  return changed
+}
+
+/** The transcript's key for a row: its `message_id`. */
+export const transcriptRowKey = (row: Row): string => str(row.message_id)
 
 /** TAL-2676: where a profile last viewed a chat: its last row's key and timestamp then (key null: the chat was empty). */
 export interface ViewedRow { message_id: string | null; timestamp: number | null }
 
-/** TAL-2676: the position a public detail page starting at absolute `offset` ends at: its last row. */
-export function viewedRow(rows: readonly unknown[], offset: number): ViewedRow {
-  const last = rows.length - 1
-  const row = rows[last]
-  return isRow(row) ? { message_id: transcriptRowKey(row, offset + last), timestamp: rowTimestamp(row) } : { message_id: null, timestamp: null }
+/** TAL-2676: the position a public detail page ends at: its last row. */
+export function viewedRow(rows: readonly unknown[]): ViewedRow {
+  const row = rows.at(-1)
+  return isRow(row) ? { message_id: transcriptRowKey(row), timestamp: rowTimestamp(row) } : { message_id: null, timestamp: null }
 }
 
 /**
  * TAL-2676: the key of the first standalone row (`_display: 'row'`, the projection's own decision) after `viewed` among
  * public detail rows starting at absolute `offset`; null when none follows. `undefined`: the page does not reach the
- * viewed row. A row is the viewed one only with the same key and timestamp, so one a /clear, truncation or retry put
- * at the same position never is.
+ * viewed row. A row is the viewed one only with the same key and timestamp.
  */
 export function unreadAfter(rows: readonly unknown[], offset: number, viewed: ViewedRow | null): string | null | undefined {
   let start = 0
   if (viewed?.message_id === null && offset > 0) return undefined
   if (viewed && viewed.message_id !== null) {
-    start = rows.findLastIndex((row, index) => isRow(row) && transcriptRowKey(row, offset + index) === viewed.message_id && rowTimestamp(row) === viewed.timestamp) + 1
+    start = rows.findLastIndex((row) => isRow(row) && transcriptRowKey(row) === viewed.message_id && rowTimestamp(row) === viewed.timestamp) + 1
     if (!start) return undefined
   }
   for (let index = start; index < rows.length; index += 1) {
     const row = rows[index]
-    if (isRow(row) && row._display === 'row') return transcriptRowKey(row, offset + index)
+    if (isRow(row) && row._display === 'row') return transcriptRowKey(row)
   }
   return null
 }
