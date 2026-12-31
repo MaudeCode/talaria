@@ -1902,8 +1902,8 @@ export function withBodyExcerpts<T>(messages: T[], activeTurnId: string | null, 
 }
 
 /** The running turn's prompt as eager save checkpoints it (Python `_checkpoint_user_message_for_eager_session_save`). */
-export function pendingUserRow(msg: string, attachments: unknown[], startedAt: number | null, source: string, turnId: string): Message {
-  const user: Message = { role: 'user', content: msg, message_id: promptMessageId(turnId), _turn_id: turnId }
+export function pendingUserRow(msg: string, attachments: unknown[], startedAt: number | null, source: string, turnId: string, requestId?: string): Message {
+  const user: Message = { role: 'user', content: msg, message_id: promptMessageId(turnId), ...(requestId ? { request_id: requestId } : {}), _turn_id: turnId }
   const token = buildActiveTurnToken(turnId, startedAt)
   if (token) user._active_turn_token = token
   if (source !== 'webui') user._source = source
@@ -1927,9 +1927,10 @@ export function withPendingUserTurn(rows: Message[], turn: { localCount: number;
     if (row._active_turn_token === turn.activeTurnToken) return rows
     // A state.db prompt has neither the turn's identity nor its attachments, and its text is the Agent's (workspace
     // prefix and all): take them from the pending turn, as settlement will.
-    const { content, message_id, _turn_id, _active_turn_token, _source, attachments } = turn.prompt
+    const { content, message_id, request_id, _turn_id, _active_turn_token, _source, attachments } = turn.prompt
     const stamped: Message = { ...row, content, _turn_id, _active_turn_token, ...(persisted < turn.localCount ? {} : { message_id }) }
     if (_source !== undefined) stamped._source = _source
+    if (request_id !== undefined) stamped.request_id = request_id
     if (!row.attachments && attachments) stamped.attachments = attachments
     return rows.map((m, i) => (i === persisted ? stamped : m))
   }

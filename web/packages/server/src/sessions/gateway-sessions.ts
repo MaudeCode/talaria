@@ -13,7 +13,7 @@ import type { SidecarLike, StreamFrame } from '../sidecar/client.js'
 import type { SidecarResult } from '@maudecode/talaria-web-contracts/sidecar'
 import { QUICK_COMMAND_CATEGORY, QUICK_COMMAND_OWNER_MESSAGE } from '../tools/commands.js'
 import { redactNestedMessageContainers, publicToolFrame, redactString } from '../redact.js'
-import { isDict, str } from '../util.js'
+import { isDict, keepRecent, str } from '../util.js'
 import { agentMessageId, ensureMessageIds } from './transcript-row.js'
 import { CHILD_CANCELLED, CHILD_QUEUED, taskView, taskTitle, isTerminal, startsBackgroundWork, type BackgroundTaskStore, type Receipt } from './background-tasks.js'
 import type { BackgroundTask, BackgroundTaskResult, PathCompletions, SideLaunch } from '@maudecode/talaria-web-contracts'
@@ -304,13 +304,6 @@ const STORED_CHAT_BYTES = 8 * 1024 * 1024
 const STORED_BYTES = 32 * 1024 * 1024
 /** TAL-2072: finished children kept per chat once the owner's roster drops them. */
 const FINISHED_CHILDREN = 50
-
-/** Keep `key` as the newest entry of `map`, dropping the oldest past `cap`. */
-function keepRecent<K, V>(map: Map<K, V>, key: K, value: V, cap: number): void {
-  map.delete(key)
-  map.set(key, value)
-  if (map.size > cap) map.delete(map.keys().next().value!)
-}
 
 /**
  * TAL-2072: an owner's stored-read rows (its display projection) as a snapshot's rows: `text` is the content, each tool
@@ -1199,7 +1192,7 @@ export class GatewaySessions {
       const attached = nativeRows.length
       const prompt = active ? { id: active.admission_id, text: active.text ?? '' } : null
       const prompted = await this.nameRows(target, nativeRows, prompt)
-      if (active && stream && !prompted) nativeRows.push({ ...pendingUserRow(active.text ?? '', [], null, str(snapshot.info.source) || 'gateway', stream), message_id: active.admission_id, ...(activities[active.admission_id] ? { _talaria_activity: activities[active.admission_id] } : {}) })
+      if (active && stream && !prompted) nativeRows.push({ ...pendingUserRow(active.text ?? '', [], null, str(snapshot.info.source) || 'gateway', stream, active.input_id), message_id: active.admission_id, ...(activities[active.admission_id] ? { _talaria_activity: activities[active.admission_id] } : {}) })
       const start = active ? nativeRows.findIndex((m) => m.role === 'user' && m.message_id === active.admission_id) : -1
       const turnRow = (row: Row, index: number): Row => start >= 0 && index >= start ? { ...row, _turn_id: stream } : row
       // Reaction views and the turn projection cost per row, so only the rows the requested page can reach get them.
@@ -1364,7 +1357,10 @@ export class GatewaySessions {
     const before = await this.fences(target)
     closeSnapshot?.(before.state === 'unavailable' ? 'unknown' : before.state === 'attached' ? 'ok' : 'refused')
     if (!this.attachment(before).can_submit) throw new HttpFailure(before.state === 'attached' ? 409 : 403, 'The owning Agent is unavailable or needs an explicit recovery decision', { owner_attachment: this.attachment(before) })
-    if (typeof body.submission_id !== 'string' || !body.submission_id || body.submission_id.length > 128) throw new HttpFailure(400, 'A stable submission_id is required for an owner chat')
+    // TAL-3596: the owner admits an input once by this id, so a repeated `request_id` is the owner's own duplicate.
+    const requestId = str(body.request_id)
+    const submissionId = requestId || str(body.submission_id)
+    if (!submissionId || submissionId.length > 128) throw new HttpFailure(400, 'A stable submission_id is required for an owner chat')
     if (paths.length && !this.attachment(before).can_attach) throw new HttpFailure(409, 'This chat\'s Agent cannot take images', { code: 'owner_attachments_unavailable' })
     // Resolve display state before admission; a failed post-ACK read must never turn accepted work into a refusal.
     const base = await (timing ? timing.measure('owner_detail', () => this.deps.service.detail(sid, {})) : this.deps.service.detail(sid, {}))
@@ -1376,7 +1372,7 @@ export class GatewaySessions {
     try { refuseClosedClient(signal) } catch (error) { staged?.release(); throw error }
     const images = staged?.images
     const closeSubmit = timing?.begin('owner_submit')
-    if (activity) await this.activityReceipts(target, before.snapshot ?? undefined, { input: str(body.submission_id), activity }).catch((error: unknown) => { staged?.release(); throw error })
+    if (activity) await this.activityReceipts(target, before.snapshot ?? undefined, { input: submissionId, activity }).catch((error: unknown) => { staged?.release(); throw error })
     let settled: () => void = () => undefined
     const pending = this.activityAdmissions.get(target.key) ?? new Set<Promise<void>>()
     const barrier = activity ? new Promise<void>((resolve) => { settled = resolve }) : null
@@ -1384,13 +1380,13 @@ export class GatewaySessions {
     let result: GatewaySessionResult
     try {
       // Images are staged on the owner this snapshot read; a replaced owner refuses them before staging.
-      result = await this.call(target, { action: 'submit', request_id: body.submission_id, text, ...(images ? { images, authority_epoch: before.snapshot!.authority_epoch } : {}) })
+      result = await this.call(target, { action: 'submit', request_id: submissionId, text, ...(images ? { images, authority_epoch: before.snapshot!.authority_epoch } : {}) })
         .finally(() => { staged?.release() })
       if (activity && result.receipt && 'admission_id' in result.receipt) {
-        if (str(result.receipt.input_id) && str(result.receipt.input_id) !== str(body.submission_id)) throw new HttpFailure(409, 'The owner returned a receipt for another input. Reconcile before resending.', { outcome_unknown: true })
+        if (str(result.receipt.input_id) && str(result.receipt.input_id) !== submissionId) throw new HttpFailure(409, 'The owner returned a receipt for another input. Reconcile before resending.', { outcome_unknown: true })
         const refused = result.receipt.status === 'terminal' && result.receipt.outcome === 'failed'
         const presentation = refused ? { ...activity, kind: 'delivery_refused', summary: 'Message delivery refused' } : activity
-        try { await this.activityReceipts(target, result.snapshot ?? undefined, { input: str(body.submission_id), activity: presentation }, result.receipt) }
+        try { await this.activityReceipts(target, result.snapshot ?? undefined, { input: submissionId, activity: presentation }, result.receipt) }
         catch {
           if (refused) throw new HttpFailure(409, MESSAGE_REFUSED)
           throw new HttpFailure(503, 'The owner accepted this message, but its presentation could not be saved. Reconcile before resending.', { outcome_unknown: true, admission_id: result.receipt.admission_id })
@@ -1418,7 +1414,13 @@ export class GatewaySessions {
     this.deps.events.publish('owner_admission', { profile: target.profile, sessionId: sid })
     try {
       const session = await this.view(base, result, watch?.stream ?? null, target)
-      return { receipt: result.receipt, row: { session_id: sid, ...(watch ? { stream_id: watch.stream, turn_id: watch.stream } : {}), owner_attachment: session.owner_attachment, admission_id: result.receipt.admission_id, session } }
+      // TAL-3596: an ended input names its own saved row, never the stream of another turn that runs now.
+      const settled = requestId && result.receipt.status === 'terminal' && !refused
+      const saved = (from: Row) => (Array.isArray(from.messages) ? from.messages as Row[] : []).find((m) => m.request_id === requestId)
+      const prompt = settled ? saved(session) ?? saved(await this.view(base, result, watch?.stream ?? null, target, null)) : null
+      const outcome = settled ? { ok: true, status: 'settled', user_message_id: prompt?.message_id ?? null }
+        : watch ? { stream_id: watch.stream, turn_id: watch.stream } : {}
+      return { receipt: result.receipt, row: { session_id: sid, ...outcome, owner_attachment: session.owner_attachment, admission_id: result.receipt.admission_id, session } }
     } catch (error) {
       if (activity && refused) throw new HttpFailure(409, MESSAGE_REFUSED)
       if (activity) throw new HttpFailure(503, 'The owner accepted this message, but its display could not be read. Reconcile before resending.', { outcome_unknown: true, admission_id: result.receipt.admission_id })

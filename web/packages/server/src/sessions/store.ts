@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { markedStateDbGeneration } from './state-db-identity.js'
-import { isDict, str } from '../util.js'
+import { inOrder, isDict, str } from '../util.js'
 import { sanitizeSessionRow } from './list.js'
 import { ensureMessageIds } from './transcript-row.js'
 import type { DraftStore } from './drafts.js'
@@ -369,10 +369,7 @@ export class SessionStore {
   }
 
   private serializeSession<T>(sid: string, fn: () => Promise<T>, queue = this.writes): Promise<T> {
-    const result = (queue.get(sid) ?? Promise.resolve()).then(fn)
-    const settled = result.then(() => { /* only ordering is retained */ }, () => { /* a failed write must not poison the next */ })
-    queue.set(sid, settled)
-    return result.finally(() => { if (queue.get(sid) === settled) queue.delete(sid) })
+    return inOrder(queue, sid, fn)
   }
 
   private async saveNow(session: Session, opts: { touchUpdatedAt?: boolean; skipIndex?: boolean }): Promise<void> {

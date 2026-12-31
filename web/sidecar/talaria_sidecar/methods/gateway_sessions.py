@@ -225,8 +225,10 @@ def _rows(messages) -> list[dict]:
         # TAL-825: a micro-compaction's join of adjacent user turns is model context; the archived originals display.
         if isinstance(metadata, dict) and metadata.get("model_only") is True:
             continue
+        # TAL-3596: the id its sender submitted it under, by which that client finds its message.
+        submission = metadata.get("submission_id") if isinstance(metadata, dict) else None
         reactions = metadata.get("reactions", []) if isinstance(metadata, dict) else []
-        rows.append({**{k: v for k, v in row.items() if k in message_keys}, "reactions": [
+        rows.append({**{k: v for k, v in row.items() if k in message_keys}, **({"request_id": submission} if isinstance(submission, str) and submission else {}), "reactions": [
             {"author": reaction["author"], "emoji": reaction["emoji"]} for reaction in reactions
             if isinstance(reaction, dict) and reaction.get("author") in ("user", "agent")
             and isinstance(reaction.get("emoji"), str) and reaction["emoji"] in _REACTION_EMOJIS] if isinstance(reactions, list) else []})

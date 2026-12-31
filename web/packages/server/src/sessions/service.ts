@@ -22,7 +22,7 @@ import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, buildSidebarGroups, effectiveListSourceMode, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
 import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, normalizeAnchorSceneMessageRef, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
-import { activeSubmissionId, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
+import { activeRequestId, activeSubmissionId, clearPendingTurn, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
 import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
 import { DraftDeleteFailed, SessionBusy, SessionNotFound, type SessionOwnership, type SessionStore } from './store.js'
@@ -1622,7 +1622,7 @@ export class SessionService {
     const turn = activeTurn(s)
     const text = str(s.pending_user_message)
     if (!turn || (!text && !s.pending_attachments.length)) return null
-    return { ...turn, localCount: s.messages.length, prompt: pendingUserRow(text, s.pending_attachments, turn.startedAt, s.pending_user_source || 'webui', turn.turnId) }
+    return { ...turn, localCount: s.messages.length, prompt: pendingUserRow(text, s.pending_attachments, turn.startedAt, s.pending_user_source || 'webui', turn.turnId, activeRequestId(s)) }
   }
 
   /** A session without a sidecar, synthesized from state.db for this profile; 404/409 like the detail. */
@@ -1791,11 +1791,7 @@ export class SessionService {
       // Settled like a turn: the Agent's own rows are covered by the recovered turn; without them, every row past the run's start is.
       this.settleStateDb(target, { turnId, previousContext, agentRows: ownRows, startId: stateDbSeenId(before) ?? (read.idCapable ? 0 : null), read })
     }
-    target.active_stream_id = null
-    target.pending_user_message = null
-    target.pending_attachments = []
-    target.pending_started_at = null
-    target.pending_user_source = null
+    clearPendingTurn(target)
     try { (await this.store.save(target, { touchUpdatedAt: false })) } catch { /* the stored chat still names the dead stream, so a later load recovers it */ }
   }
 
@@ -3417,11 +3413,7 @@ export class SessionService {
           s.compression_anchor_message_key = null
         }
       }
-      s.active_stream_id = null
-      s.pending_user_message = null
-      s.pending_attachments = []
-      s.pending_started_at = null
-      s.pending_user_source = null
+      clearPendingTurn(s)
       s.clear_generation = hadMessages ? randomUUID().replace(/-/g, '') : null
       // TAL-2303: the cleared conversation's terminal starts where it is configured.
       Reflect.deleteProperty(s.extra, TERMINAL_CWD_KEY)

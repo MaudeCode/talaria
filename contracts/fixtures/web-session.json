@@ -5026,6 +5026,7 @@
         "role": "user",
         "content": "Read both files",
         "message_id": "contract-user-r",
+        "request_id": "0f4c1c1e-6d0f-4c57-8f0a-2f3b7d9e5a10",
         "timestamp": 1002,
         "_turn_id": "contract-run-r"
       },
@@ -5115,6 +5116,7 @@
         "role": "user",
         "content": "Read both files",
         "message_id": "contract-user-r",
+        "request_id": "0f4c1c1e-6d0f-4c57-8f0a-2f3b7d9e5a10",
         "timestamp": 1002,
         "_turn_id": "contract-run-r",
         "_display": "row"

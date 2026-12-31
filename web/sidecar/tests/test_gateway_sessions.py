@@ -1281,8 +1281,9 @@ def test_reaction_snapshot_strips_private_metadata(native_owner_stub, sha):
     owner = native_owner_stub
     owner.endpoint.code_sha = sha
     owner.snapshot_extra = {"messages": [{"role": "assistant", "row_id": 42, "content": "answer",
-        "display_metadata": {"private_principal": "secret", "reactions": [{"author": "user", "emoji": "👍", "seen": True}]}}]}
+        "display_metadata": {"private_principal": "secret", "submission_id": "sent-once", "reactions": [{"author": "user", "emoji": "👍", "seen": True}]}}]}
     result = owner.run(None, {"session_id": "native", "action": "snapshot"})
+    assert result["snapshot"]["messages"][0].get("request_id") == "sent-once", "TAL-3596: its sender finds the row by it"
     assert result["snapshot"]["messages"][0].get("reactions") == [{"author": "user", "emoji": "👍"}]
     assert "display_metadata" not in result["snapshot"]["messages"][0]
     assert result["snapshot"]["reactions_supported"] is True

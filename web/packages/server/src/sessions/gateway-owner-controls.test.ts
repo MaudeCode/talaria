@@ -189,6 +189,33 @@ describe('canonical owner attachment', () => {
     expect(sidecar.calls.some((c) => c.method === 'chat.start')).toBe(false)
   })
 
+  it('answers a repeated request_id with its running turn, then with its saved row while another turn runs (TAL-3596)', async () => {
+    const request_id = '5b0c5f0e-3f6c-4b57-9d3e-6a5d6f0a7c11'
+    const other = { ...admission(), admission_id: 'other-input', input_id: 'another-client', text: 'other work' }
+    const own = { ...admission(), input_id: request_id }
+    let snap = snapshot({ running: true, pending: [own] })
+    let receipt: ReturnType<typeof admission> = own
+    sidecar.respond('gateway.session', (params, send, opts) => {
+      if (params.action !== 'watch') return { ...attached(snap), receipt: params.action === 'submit' ? receipt : null }
+      send({ event: 'snapshot', data: attached(snap) })
+      return new Promise((resolve) => { opts.signal!.addEventListener('abort', () => { resolve(attached(snap)) }, { once: true }) })
+    })
+    const send = async () => await (await post('/api/chat/start', { session_id: sid, message: 'native work', request_id })).json() as { stream_id?: string; session: { messages: Record<string, unknown>[] } }
+    const first = await send()
+    const pending = first.session.messages.at(-1)!
+    expect(pending).toMatchObject({ content: 'native work', request_id })
+    expect((await send()).stream_id).toBe(first.stream_id)
+
+    receipt = { ...own, ...admission('terminal'), input_id: request_id }
+    snap = snapshot({ running: true, execution_generation: 2, pending: [{ ...other, execution_generation: 2 }], messages: [{ role: 'user', content: 'native work', row_id: 7, request_id }, { role: 'assistant', content: 'finished', row_id: 8 },
+      // More than one page of later rows, so the reply's own page no longer holds the prompt.
+      ...Array.from({ length: 150 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `later ${String(i)}`, row_id: 9 + i }))] })
+    const repeat = await send()
+    expect(repeat).toMatchObject({ status: 'settled', user_message_id: pending.message_id })
+    expect(repeat).not.toHaveProperty('stream_id')
+    expect(sidecar.calls.filter((c) => c.method === 'gateway.session' && (c.params as { action: string }).action === 'submit').map((c) => (c.params as { request_id: string }).request_id)).toEqual([request_id, request_id, request_id])
+  })
+
   it('records a lost submit acknowledgement as unknown without replaying admission', async () => {
     sidecar.respond('gateway.session', (params) => params.action === 'submit'
       ? { state: 'unavailable', reason: 'owner_connection_lost', snapshot: null, receipt: null }
