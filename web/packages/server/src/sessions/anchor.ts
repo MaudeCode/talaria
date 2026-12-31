@@ -276,28 +276,30 @@ export function normalizeSceneRows(value: unknown): SceneRow[] {
 }
 
 /**
- * The rows a client shows under "Worked": normalized, without the final answer's own prose row (it renders below).
+ * The rows a client shows under "Worked", normalized. A scene a client stored closes on the final answer's own prose row,
+ * which renders below; its rows name no message, so only that closing row can be it. TAL-3599: any other reply that reads
+ * like the answer is work, and a `built` scene never holds the answer's row.
  * TAL-1175: each reasoning row of turn `turnId` carries its segment's `disclosure_key`, counted over the whole scene so
  * every page agrees. Inline thinking (`:thinking` rows) streamed as text, not as reasoning segments, so it takes none.
  */
-function transportRows(scene: Record<string, unknown>, turnId: string): SceneRow[] {
+function transportRows(scene: Record<string, unknown>, turnId: string, built: boolean): SceneRow[] {
   const normalized = normalizeSceneRows(scene.activity_rows)
   const finalKey = anchorSceneCleanText(scene.final_answer)
-  const at = finalKey ? normalized.findLastIndex((row) => row.role === 'prose' && anchorSceneCleanText(row.text) === finalKey) : -1
-  const rows = at === -1 ? normalized : normalized.filter((_, i) => i !== at).map((row, i) => ({ ...row, order_index: i }))
+  const last = normalized.at(-1)
+  const rows = !built && finalKey && last?.role === 'prose' && anchorSceneCleanText(last.text) === finalKey ? normalized.slice(0, -1) : normalized
   if (!turnId) return rows
   let segment = 0
   return rows.map((row) => (row.role === 'reasoning' && !row.row_id.endsWith(':thinking') ? { ...row, disclosure_key: reasoningDisclosureKey(turnId, segment++) } : row))
 }
 
-/** Tail-only transport preview of a durable scene; `expandWorklog` is the `worklog_details_expanded_default` setting. */
-export function anchorActivitySceneTransportPreview(stored: Record<string, unknown>, sceneRef = '', showReasoning = true, turnId = '', expandWorklog = false): Record<string, unknown> {
+/** Tail-only transport preview of a durable scene; `expandWorklog` is the `worklog_details_expanded_default` setting, and `built` says buildTurnScene made it. */
+export function anchorActivitySceneTransportPreview(stored: Record<string, unknown>, sceneRef = '', showReasoning = true, turnId = '', expandWorklog = false, built = false): Record<string, unknown> {
   // A stored or client-posted answer leaves in the row's display shape too; its excerpt is cut from it afterwards.
   const scene = 'final_answer' in stored ? { ...stored, final_answer: splitDisplayText(str(stored.final_answer))[0] } : stored
   const preview: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(scene)) if (k !== 'activity_rows' && k !== 'final_answer_excerpt') preview[k] = structuredClone(v)
   if ('turn_duration' in scene) preview.turn_duration = finite(Number(scene.turn_duration ?? NaN))
-  const { rows, groups, finalPhase } = withActivityGroups(reasoningProjection(transportRows(scene, turnId), showReasoning))
+  const { rows, groups, finalPhase } = withActivityGroups(reasoningProjection(transportRows(scene, turnId, built), showReasoning))
   const total = rows.length
   const offset = Math.max(0, total - ANCHOR_SCENE_PREVIEW_ROWS)
   preview.activity_rows = rows.slice(offset)
@@ -650,7 +652,7 @@ export function hydrateAnchorActivityScenes(messages: unknown[], records: Record
     } else if (isDict(inline)) {
       next._anchor_activity_scene = withStoredOutcome(anchorActivitySceneTransportPreview(withStoredFinalAnswer(inline, built), str(inline.activity_scene_ref), opts.showReasoning, turnId, opts.expandWorklog), built)
     } else if (built) {
-      next._anchor_activity_scene = anchorActivitySceneTransportPreview(built, refOf(), opts.showReasoning, turnId, opts.expandWorklog)
+      next._anchor_activity_scene = anchorActivitySceneTransportPreview(built, refOf(), opts.showReasoning, turnId, opts.expandWorklog, true)
     }
     out[index] = next
   }
@@ -723,7 +725,7 @@ export function readAnchorSceneRows(session: Session, query: { messageRef: strin
   const scene = stored ?? built
   const sceneRef = record ? str(record.message_ref || query.messageRef) : query.messageRef
   if (!scene || !Array.isArray(scene.activity_rows)) return null
-  const { rows, groups } = withActivityGroups(reasoningProjection(stored ? withBuiltToolFlags(transportRows(scene, turnId), built) : transportRows(scene, turnId), showReasoning))
+  const { rows, groups } = withActivityGroups(reasoningProjection(stored ? withBuiltToolFlags(transportRows(scene, turnId, false), built) : transportRows(scene, turnId, true), showReasoning))
   const total = rows.length
   const before = Math.max(0, Math.min(total, query.before ?? total))
   const limit = Math.max(1, Math.min(200, query.limit ?? 80))
