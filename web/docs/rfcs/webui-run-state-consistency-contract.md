@@ -71,8 +71,17 @@ Each direct worker publishes one outcome frame (`done`, `cancel` or `apperror`),
 and a published `done` is followed by exactly one `stream_end`. Usage sync, title
 and goal work, and completion callbacks after `done` are housekeeping: a failure
 there is logged and never becomes a second outcome, a Relay failure, or failure
-cleanup. A worker whose session another settlement took before its writeback
-saves nothing and still ends its stream: `cancel` (or the shutdown's
+cleanup.
+
+A turn settles on the chat's current record under the session lock, and once
+more on the fresh record when another writer's save came first. When the store
+refuses that save, the turn keeps its outcome: the settled record stays resident
+and in the run journal, is not evicted, and is saved by the chat's next read or
+write. A completed reply is also saved to a chat that a later turn or another
+settlement took meanwhile: it replaces what was recorded for its turn, before
+the later turn's rows, and leaves that turn's state alone. A worker whose chat
+was deleted, or cleared or cut back while it ran, and a failed turn that lost
+its chat save nothing and still end their stream: `cancel` (or the shutdown's
 `interrupted`) after a Stop, otherwise an `interrupted` `apperror`.
 
 The frontend's stream reducer (`packages/frontend/src/stream/reducer.ts`) is a

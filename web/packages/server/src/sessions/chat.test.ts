@@ -2,7 +2,7 @@ import { filterAsync } from '../util.js'
 import { sessionPath, sessionDirectory, useJsonStorage } from '../test/storage.js'
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { SidecarError } from '../sidecar/client.js'
 import { bootTestServer, type SseFrame, type TestServer, openStateDb, post, json, chatResult } from '../test/harness.js'
@@ -10,7 +10,8 @@ import type { SidecarResult } from '@maudecode/talaria-web-contracts'
 import { str } from '../util.js'
 import { sanitizeMessagesForApi } from './merge.js'
 import { UNSETTLED_TODO_KEY } from './todo.js'
-import { Session } from './session.js'
+import { clearPendingTurn, Session } from './session.js'
+import { promptMessageId } from './transcript-row.js'
 import { SessionService } from './service.js'
 import { JsonJournalWriter } from './storage/json-journal.js'
 import { StreamChannel } from './streams.js'
@@ -2571,6 +2572,28 @@ describe('chat turns through the sidecar', () => {
       const frames = await s.sse(stream, (f) => f.event === 'stream_end')
       expect(titles(frames)).toEqual([])
       expect((await s.deps.sessionStore.get(sid)).title).toBe('My rollout')
+    })
+
+    it('waits for a rename that holds the chat when the on-send title arrives (TAL-3600)', async () => {
+      const store = s.deps.sessionStore
+      const asked = deferred()
+      let answer: () => void = () => undefined
+      sidecar.respond('aux.complete', () => new Promise((resolve) => { answer = () => { resolve({ model: 'aux', text: SENT, usage: null }) }; asked.resolve() }))
+      const { sid, stream } = await start('on_send')
+      await asked.promise
+      await store.withLock(sid, async () => {
+        const copy = (await store.load(sid))!
+        const lock = vi.spyOn(store, 'withLock')
+        onTestFinished(() => { lock.mockRestore() })
+        answer()
+        await vi.waitFor(async () => { expect(lock.mock.calls.length > 0 || (await store.load(sid))!.title === SENT).toBe(true) })
+        Object.assign(copy, { title: 'My rollout', manual_title: true })
+        await store.save(copy)
+        store.sessions.set(sid, copy)
+      })
+      gate.resolve()
+      expect(titles(await s.sse(stream, (f) => f.event === 'stream_end'))).toEqual([])
+      expect((await store.load(sid))!.title).toBe('My rollout')
     })
 
     it('refines after an on-send title that answers only once the reply is done', async () => {
@@ -6216,38 +6239,61 @@ describe('chat streams, cancel, and error settlement', () => {
     } finally { vi.restoreAllMocks() }
   })
 
-  it.each<[string, string | null]>([['a successor turn', 'successor-stream'], ['no successor', null]])('a worker whose session %s took over before its writeback publishes its own terminal and saves nothing (TAL-2313)', async (_name, owner) => {
+  /** Runs one turn to an answer; `takeOver` changes the chat while the worker holds that answer, before its settlement. */
+  const answerAfter = async (takeOver: (sid: string, turnId: string) => Promise<void>): Promise<{ saved: Session; terminals: unknown[] }> => {
     const sid = await newSession(s)
-    sidecar.respond('chat.start', (params) => completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'stale answer' }]))
-    // The gate: the worker holds its Agent result when another settlement (a successor's admission, or a server
-    // settlement with no successor) changes the stored session under it.
+    sidecar.respond('chat.start', (params) => completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'the answer' }]))
     const service = s.deps.sessions
     const read = service.settlementRead.bind(service)
     const spy = vi.spyOn(service, 'settlementRead').mockImplementation(async (session) => {
       const rows = await read(session)
       spy.mockRestore()
-      if (owner) {
-        s.deps.registry.liveIds.add(owner)
-        s.deps.registry.activeRuns.set(owner, { stream_id: owner, session_id: sid, started_at: Date.now() / 1000, phase: 'running', workspace: s.state, model: null, provider: null, ephemeral: false })
-      }
-      const stored = await s.deps.sessionStore.get(sid)
-      Object.assign(stored, { active_stream_id: owner, title: 'Renamed elsewhere', pending_user_message: owner ? 'successor prompt' : null })
-      await s.deps.sessionStore.save(stored)
+      await takeOver(sid, session.active_stream_id!)
       return rows
     })
-    try {
-      const streamId = await start(sid, 'first')
-      await s.deps.turns.finished(streamId)
-      expect(await json(await s.get(`/api/chat/stream/status?stream_id=${streamId}`))).toMatchObject({ active: false, journal: { last_event: 'apperror', terminal: true, terminal_state: 'interrupted-by-crash' } })
-      const replay = await frames(streamId, terminal)
-      expect(replay.filter(terminal).map((f) => [f.event, (f.data as Json).type])).toEqual([['apperror', 'interrupted']])
-      const saved = await s.deps.sessionStore.get(sid)
-      expect({ owner: saved.active_stream_id, title: saved.title, pending: saved.pending_user_message }).toEqual({ owner, title: 'Renamed elsewhere', pending: owner ? 'successor prompt' : null })
-      expect(saved.messages.map((m) => str(m.content))).not.toContain('stale answer')
-    } finally {
-      spy.mockRestore()
-      if (owner) { s.deps.registry.activeRuns.delete(owner); s.deps.registry.liveIds.delete(owner) }
-    }
+    onTestFinished(() => { spy.mockRestore() })
+    const streamId = await start(sid, 'first')
+    await s.deps.turns.finished(streamId)
+    const replay = await frames(streamId, terminal)
+    return { saved: (await s.deps.sessionStore.load(sid))!, terminals: replay.filter(terminal).map((f) => [f.event, (f.data as Json).terminal_state]) }
+  }
+  const change = async (sid: string, apply: (session: Session) => void): Promise<void> => {
+    const stored = await s.deps.sessionStore.get(sid)
+    apply(stored)
+    await s.deps.sessionStore.save(stored)
+  }
+
+  it('a reply that finishes after a later turn took its chat is saved before that turn, which keeps its state (TAL-3600)', async () => {
+    const owner = 'successor-stream'
+    onTestFinished(() => { s.deps.registry.activeRuns.delete(owner); s.deps.registry.liveIds.delete(owner) })
+    const { saved, terminals } = await answerAfter((sid) => change(sid, (stored) => {
+      s.deps.registry.liveIds.add(owner)
+      s.deps.registry.activeRuns.set(owner, { stream_id: owner, session_id: sid, started_at: Date.now() / 1000, phase: 'running', workspace: s.state, model: null, provider: null, ephemeral: false })
+      Object.assign(stored, { active_stream_id: owner, title: 'Renamed elsewhere', pending_user_message: 'next', context_messages: [{ role: 'user', content: 'its context' }] })
+      stored.messages.push({ role: 'user', content: 'next', message_id: 'next', _turn_id: owner })
+    }))
+    expect(terminals).toEqual([['done', 'completed']])
+    expect(saved).toMatchObject({ active_stream_id: owner, title: 'Renamed elsewhere', pending_user_message: 'next', context_messages: [{ content: 'its context' }] })
+    expect(saved.messages.map((m) => m.content)).toEqual(['first', 'the answer', 'next'])
+  })
+
+  it('a reply that finishes after another settlement recorded its turn as interrupted replaces that record (TAL-3600)', async () => {
+    const { saved, terminals } = await answerAfter((sid, turnId) => change(sid, (stored) => {
+      clearPendingTurn(stored)
+      stored.messages.push({ role: 'user', content: 'first', message_id: promptMessageId(turnId), _turn_id: turnId }, { role: 'assistant', content: '**Interrupted:** gone.', _error: true, _terminal_state: 'interrupted', _turn_id: turnId })
+    }))
+    expect(terminals).toEqual([['done', 'completed']])
+    expect(saved.messages.map((m) => [m.content, m._error ?? false])).toEqual([['first', false], ['the answer', false]])
+    expect(saved.context_messages.map((m) => m.content)).toEqual(['first', 'the answer'])
+  })
+
+  it('a reply that finishes after its chat was cleared is not saved, and its stream ends interrupted (TAL-2313)', async () => {
+    const { saved, terminals } = await answerAfter(async (sid) => {
+      await change(sid, clearPendingTurn)
+      await s.deps.sessions.clear(sid)
+    })
+    expect(terminals).toEqual([['apperror', 'interrupted']])
+    expect(saved.messages).toEqual([])
   })
 
   it('a follow-up started once a turn\'s terminal frame is journaled is admitted (TAL-1840)', async () => {

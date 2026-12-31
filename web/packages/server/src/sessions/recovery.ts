@@ -204,7 +204,7 @@ async function auditScan(deps: RecoveryDeps, s: Scan): Promise<RecoveryAudit> {
 
 function busy(store: SessionStore, sid: string): boolean {
   const s = store.sessions.get(sid)
-  return Boolean(s && (s.active_stream_id || s.pending_user_message || s.pending_started_at))
+  return Boolean(s && (s.active_stream_id || s.pending_user_message || s.pending_started_at || store.hasUnsavedSettlement(sid)))
 }
 
 async function restoreBackups(deps: RecoveryDeps, s: Scan): Promise<RecoveryRepair['backup_repair']> {

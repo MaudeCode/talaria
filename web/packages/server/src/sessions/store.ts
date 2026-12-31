@@ -60,6 +60,10 @@ export interface SessionStoreDeps {
 /** The fields of a session that decide who may reach it, read as `Session` reads them from its document. */
 export interface SessionOwnership { profile: string | null; owner_person_id: string | null }
 
+/** Puts a settled turn on the chat's current record; false when the turn no longer owns it. The save can need it twice. */
+export type ApplySettlement = (session: Session) => boolean
+interface UnsavedSettlement { session: Session; apply: ApplySettlement; onSaved?: (() => void) | undefined; saving?: Promise<void> | undefined; refused?: boolean }
+
 const UNSAVED_SHELL_GRACE_S = 1800
 export class SessionStore {
   readonly sessions = new Map<string, Session>()
@@ -70,6 +74,8 @@ export class SessionStore {
   private readonly deletions = new Map<string, number>()
   private readonly persistedMessages = new WeakMap<Session, { rows: Message[] } | { serialized: string[] }>()
   private indexWriter: Promise<void> = Promise.resolve()
+  /** TAL-3600: settled turns the store has not taken yet, by session. */
+  private readonly unsaved = new Map<string, UnsavedSettlement>()
   private readonly indexPending = new Map<string, Record<string, unknown>>()
   private indexFlush: Promise<void> | null = null
   private indexFailure: Error | null = null
@@ -100,6 +106,7 @@ export class SessionStore {
   }
   async close(): Promise<void> {
     try {
+      await Promise.allSettled([...this.unsaved.keys()].map((sid) => this.saveSettlement(sid)))
       await Promise.allSettled(this.resolutions.values())
       await Promise.allSettled(this.writes.values())
       await this.waitForIndexWrites()
@@ -132,6 +139,54 @@ export class SessionStore {
       return await fn()
     } finally {
       release()
+    }
+  }
+
+  // ── turn settlement ──────────────────────────────────────────────────────
+
+  /**
+   * TAL-3600: `apply` settles a turn on the chat's current record under its lock. Returns that record, or null when the
+   * chat is gone or `apply` refused it. A save the store refuses fails nothing: the settled record stays resident, is
+   * never evicted, and is saved by the chat's next read or write. `onSaved` runs once it is durable.
+   */
+  settle(session: Session, apply: ApplySettlement, opts: { touchUpdatedAt?: boolean; onSaved?: () => void } = {}): Promise<Session | null> {
+    const sid = session.session_id
+    return this.withLock(sid, async () => {
+      let current = session
+      // A record the store cannot read now is the turn's own.
+      try { current = await this.get(sid) } catch (error) { if (error instanceof SessionNotFound) return null }
+      if (!apply(current)) return null
+      const held: UnsavedSettlement = { session: current, apply, onSaved: opts.onSaved }
+      this.unsaved.set(sid, held)
+      await this.saveSettlement(sid, opts)
+      return held.refused || !this.sessions.has(sid) ? null : held.session
+    })
+  }
+
+  hasUnsavedSettlement(sid: string): boolean { return this.unsaved.has(sid) }
+
+  /** Saves `sid`'s unsaved settlement, if any. Never rejects. */
+  private saveSettlement(sid: string, opts: { touchUpdatedAt?: boolean } = { touchUpdatedAt: false }): Promise<void> {
+    const held = this.unsaved.get(sid)
+    if (!held) return Promise.resolve()
+    return held.saving ??= this.trySettlement(sid, held, opts).finally(() => { held.saving = undefined })
+  }
+
+  private async trySettlement(sid: string, held: UnsavedSettlement, opts: { touchUpdatedAt?: boolean }): Promise<void> {
+    for (let retried = false; ; retried = true) {
+      let failure: unknown
+      try { await this.save(held.session, opts); return } catch (error) { failure = error }
+      // A delete, or another record's settlement, took its place meanwhile.
+      if (this.unsaved.get(sid) !== held) return
+      if (failure instanceof RevisionConflict && !retried) {
+        // The failed save left the other writer's record resident, or none when the chat is deleted or could not be read.
+        const fresh = this.sessions.get(sid)
+        if (fresh ? !held.apply(fresh) : !await this.backend.exists(sid).catch(() => true)) { held.refused = true; this.unsaved.delete(sid); return }
+        if (fresh) { held.session = fresh; continue }
+      }
+      this.sessions.set(sid, held.session)
+      this.deps.log(`[webui] WARNING: settled turn of ${sid} is not saved yet: ${(failure as Error).message}`)
+      return
     }
   }
 
@@ -273,6 +328,7 @@ export class SessionStore {
   private async getNow(sid: string, opts: { metadataOnly?: boolean; promote?: boolean; cacheOnMiss?: boolean }): Promise<Session> {
     // A local commit updates the resident revision before a reader can mistake it for an external edit.
     await this.writes.get(sid)?.catch(() => { /* reload the committed value after a failed save */ })
+    await this.saveSettlement(sid)
     const cached = this.sessions.get(sid)
     if (cached) {
       if (cached.session_id !== sid) {
@@ -360,7 +416,7 @@ export class SessionStore {
   }
 
   private async cachedLagsStorage(cached: Session): Promise<boolean> {
-    if (cached.active_stream_id || cached.pending_user_message || cached.pending_started_at) return false
+    if (cached.active_stream_id || cached.pending_user_message || cached.pending_started_at || this.unsaved.has(cached.session_id)) return false
     return await this.backend.revision(cached.session_id) !== cached.sidecarLoadedSignature
   }
 
@@ -427,6 +483,8 @@ export class SessionStore {
       throw error
     }
     this.persistedMessages.set(session, { serialized: snapshot })
+    const settled = this.unsaved.get(sid)
+    if (settled?.session === session) { this.unsaved.delete(sid); settled.onSaved?.() }
     if (appendOnly && session.messages === liveRows && liveRows.length === rows.length && session.tool_calls === liveCalls && liveCalls.length === callCount) {
       prefix!.savedAppend(liveRows, session.sidecarLoadedSignature, liveCalls)
     } else delete session.prefixIndex
@@ -556,7 +614,7 @@ export class SessionStore {
 
   async isEvictable(s: Session | undefined): Promise<boolean> {
     if (!s) return true
-    if (s.active_stream_id || s.pending_user_message || s.pending_started_at || !s.session_id) return false
+    if (s.active_stream_id || s.pending_user_message || s.pending_started_at || !s.session_id || this.unsaved.has(s.session_id)) return false
     if (s.loadedMetadataOnly) return true
     let count: number | null = null
     try { count = (await this.backend.readDocument(s.session_id, { metadataOnly: true }))?.messageCount ?? null } catch { /* corrupt */ }
@@ -573,7 +631,7 @@ export class SessionStore {
     for (const sid of [...this.sessions.keys()]) {
       if (this.sessions.size <= limit) break
       const session = this.sessions.get(sid)
-      if (await this.isEvictable(session) && this.sessions.get(sid) === session && !session?.active_stream_id && !session?.pending_user_message && !session?.pending_started_at) {
+      if (await this.isEvictable(session) && this.sessions.get(sid) === session && !session?.active_stream_id && !session?.pending_user_message && !session?.pending_started_at && !this.unsaved.has(sid)) {
         this.sessions.delete(sid)
         evicted += 1
       }
@@ -585,6 +643,7 @@ export class SessionStore {
       if (!await this.backend.delete(sid, { tombstone: opts.tombstone ?? true })) return false
       this.deletions.set(sid, (this.deletions.get(sid) ?? 0) + 1)
       this.sessions.delete(sid)
+      this.unsaved.delete(sid)
       this.indexPending.delete(sid)
       try { await this.pruneFromIndex(sid) } catch { /* ignore */ }
       let draftError: unknown = null
