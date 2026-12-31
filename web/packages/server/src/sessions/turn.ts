@@ -47,7 +47,7 @@ import { turnReplyRow, turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { turnFileChanges, type TurnFilesRecord } from './file-changes.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, asRefusedAsk, assistantReplyAddedAfterCurrentTurn, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageIdentity, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages, type IdentityCache } from './merge.js'
+import { agentSteerText, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
@@ -941,8 +941,6 @@ export class TurnRunner {
 
   /** Python `_checkpoint_user_message_for_eager_session_save`. */
   private checkpointUserMessage(s: Session, msg: string, attachments: Record<string, unknown>[], startedAt: number | null, source: string, turnId: string, requestId?: string): void {
-    const latest = s.messages[s.messages.length - 1]
-    if (latest?.role === 'user' && messageText(latest.content).split(/\s+/).join(' ') === msg.split(/\s+/).join(' ')) return
     s.messages.push(pendingUserRow(msg, attachments, startedAt, source, turnId, requestId))
   }
 
@@ -1582,21 +1580,21 @@ export class TurnRunner {
       const recoveredPrompt = pendingUserRow(msgText, opts.attachments ?? [], s.pending_started_at, opts.source ?? 'webui', streamId)
       if (typeof userMessage === 'string') recoveredPrompt.api_content = userMessage
       else recoveredPrompt.content = userMessage
-      // TAL-1688: the settlement's comparisons share each row's identity.
-      const identities: IdentityCache = new WeakMap()
-      const withFallback = (rows: Message[], finalResponse = result.final_response): Message[] => (recoverAnswer || result.tool_limit_reached
-        ? withFinalAssistantAnswer(rows, finalResponse, { previousContext, msgText, prompt: recoveredPrompt, streamedText: recoverAnswer && !opts.ephemeral ? finalStreamedText : '', toolLimitReached: result.tool_limit_reached, identities }) : rows)
+      const agentStart = turnRowsStart(result.messages, { index: result.current_turn_index, sent: conversationHistory.length, compressed: result.compressed })
+      const withFallback = (rows: Message[], finalResponse = result.final_response): { rows: Message[]; turnStart: number } => (recoverAnswer || result.tool_limit_reached
+        ? withFinalAssistantAnswer(rows, finalResponse, { turnStart: agentStart, previousContext, prompt: recoveredPrompt, streamedText: recoverAnswer && !opts.ephemeral ? finalStreamedText : '', toolLimitReached: result.tool_limit_reached }) : { rows, turnStart: agentStart })
       const withoutRequest = (rows: Message[]): Message[] => (result.tool_limit_reached ? withoutMaxIterationSummaryRequest(rows, result.max_iterations_summary_request, msgText) : rows)
-      const agentRows = withFallback(result.messages)
+      const { rows: agentRows, turnStart: resultStart } = withFallback(result.messages)
       const resultMessages = withoutRequest(agentRows)
+      const turnRows = resultMessages.slice(resultStart)
       // Python `_assistant_reply_added_after_current_turn`: replayed history never counts as this turn's answer (the
       // sidecar reports `completed` whenever a failed run still carries messages).
       // Python's second chance: a turn that emitted no new row still counts when the merged transcript it produced
       // ends on a final answer (the current user row or trailing tool activity makes it "lacking").
       let merged: Message[] | undefined
-      const mergedDisplay = (): Message[] => (merged ??= mergeDisplayMessagesAfterAgentResult(previousMessages, previousContext, resultMessages, msgText, { source: opts.source ?? 'webui', activeTurnToken, now: deps.now(), turnId: streamId, attachments: opts.attachments ?? [], identities }))
+      const mergedDisplay = (): Message[] => (merged ??= mergeDisplayMessagesAfterAgentResult(previousMessages, turnRows, msgText, { source: opts.source ?? 'webui', activeTurnToken, now: deps.now(), turnId: streamId, attachments: opts.attachments ?? [] }))
       // TAL-512: a btw answer must be a reply this turn added: everything before it is the parent's replayed history.
-      const assistantAdded = assistantReplyAddedAfterCurrentTurn(resultMessages, previousContext, msgText, identities) || (!opts.ephemeral && !sessionLacksFinalAssistantAnswer(mergedDisplay()))
+      const assistantAdded = assistantReplyAdded(turnRows) || (!opts.ephemeral && !sessionLacksFinalAssistantAnswer(mergedDisplay()))
       const lastErr = result.error ?? capturedTerminalError ?? ''
       // Python `_agent_result_terminal_failure`: the Agent's failed, partial, or compression-exhausted result ends the turn
       // even after text streamed; only a partial with no error text and a final answer still completes.
@@ -1612,7 +1610,7 @@ export class TurnRunner {
         followUp = leftovers
         // TAL-2057: the provider's safety filter refused the turn; the sidecar took it out of the Agent's context.
         const refusedNotice = result.failure_reason === 'content_policy_blocked' ? result.content_refused_notice ?? '' : null
-        await this.persistError(s, settlement, streamId, classification.label, payload, activeTurnToken, resultMessages, result.provider, refusedNotice)
+        await this.persistError(s, settlement, streamId, classification.label, payload, resultMessages, result.provider, refusedNotice)
         // TAL-512: a btw error carries no session: its journaled frame must not keep a copy of the parent conversation.
         if (!opts.ephemeral) payload.session = (await this.publicTerminalSession(s, streamId))
         payload.session_id = s.session_id
@@ -1643,7 +1641,7 @@ export class TurnRunner {
       const pruned = result.compressed ? result.context_messages ?? null : null
       const answer = assistantAdded ? resultMessages.at(-1) : undefined
       const finalResponse = answer && isConversationalAssistant(answer) && finalAnswerOf(answer).trim() ? messageText(answer.content) : ''
-      const context = withoutToolImages(pruned ? withoutRequest(withFallback(pruned, finalResponse)) : resultMessages)
+      const context = withoutToolImages(pruned ? withoutRequest(withFallback(pruned, finalResponse).rows) : resultMessages)
       let estimate = result.compressed ? result.post_compression_context_tokens_estimate ?? null : null
       // The sidecar estimated its own rows; a tool-limit settlement or stripped screenshots (TAL-544) that changed them move
       // the estimate by the difference.
@@ -1657,7 +1655,7 @@ export class TurnRunner {
       await this.steerRewrites.get(streamId)
       const { events: steerEvents, leftovers } = this.finalizeSteers(streamId, result.pending_steer, 'followup')
       s.messages = withoutToolImages(mergedDisplay())
-      s.context_messages = dedupeContext(context, identities)
+      s.context_messages = dedupeContext(context)
       // The settled turn's own figures: a compaction it waited on (TAL-1005) installed an estimate its prompt now supersedes.
       s.post_compression_context_tokens_estimate = result.compressed ? estimate : null
       if (result.compressed) {
@@ -1883,7 +1881,7 @@ export class TurnRunner {
         try { current = (await deps.store.get(sessionId)) } catch { current = s }
         if (current.active_stream_id === streamId) {
           for (const [event, data] of this.takeSteerEventsBefore(streamId, 'apperror')) (await put(event, data))
-          await this.persistError(current, settlement, streamId, classification.label, payload, activeTurnToken)
+          await this.persistError(current, settlement, streamId, classification.label, payload)
           if (!opts.ephemeral) payload.session = (await this.publicTerminalSession(current, streamId))
         }
       } catch (persistError) {
@@ -1995,7 +1993,7 @@ export class TurnRunner {
    * stays in the model context. Like the Agent's own retention, the prompt stays on screen as a `content_refused` ask
    * with this notice and leaves the context, and no error reply or partial follows it.
    */
-  private async persistError(s: Session, read: StateDbSettlementRead, streamId: string, label: string, payload: Record<string, unknown>, activeTurnToken: string | null, agentRows: Message[] = [], runtimeProvider = '', refusedNotice: string | null = null): Promise<void> {
+  private async persistError(s: Session, read: StateDbSettlementRead, streamId: string, label: string, payload: Record<string, unknown>, agentRows: Message[] = [], runtimeProvider = '', refusedNotice: string | null = null): Promise<void> {
     const startedAt = s.pending_started_at
     // TAL-576: an automatic wakeup with no usable credentials pauses the next ones instead of failing each.
     if (s.pending_user_source === 'process_wakeup' && payload.type === 'credential_pool_empty') {
@@ -2004,7 +2002,7 @@ export class TurnRunner {
       try { home = this.deps.profileHome(s.profile) } catch { home = null }
       if (home !== null) recordWakeupPause(s, home, this.deps.now(), runtimeProvider, this.deps.configPath?.(home))
     }
-    this.materializePendingUserTurn(s, activeTurnToken, streamId)
+    this.materializePendingUserTurn(s, streamId)
     const duration = typeof startedAt === 'number' && startedAt > 0 ? Math.max(0, this.deps.now() - startedAt) : null
     clearPendingTurn(s)
     if (refusedNotice !== null) {
@@ -2082,24 +2080,14 @@ export class TurnRunner {
     return this.deps.service().unsettledTurnContext({ ...stop, streamedText: this.registry.liveText.get(streamId)?.text ?? '', agentRows, stateRows, summaryRequest })
   }
 
-  private materializePendingUserTurn(s: Session, activeTurnToken: string | null, turnId: string): boolean {
+  private materializePendingUserTurn(s: Session, turnId: string): boolean {
     const pendingText = str(s.pending_user_message)
     if (!s.hasPendingPrompt) return false
     const recoveredTs = typeof s.pending_started_at === 'number' && s.pending_started_at > 0 ? s.pending_started_at : this.deps.now()
     const source = s.pending_user_source ?? 'webui'
     const attachments = [...s.pending_attachments]
-    if (activeTurnToken) {
-      for (let i = s.messages.length - 1; i >= 0; i -= 1) {
-        const m = s.messages[i]!
-        if (m.role === 'user' && m._active_turn_token === activeTurnToken) {
-          if (!s.messages.slice(i + 1).some((later) => later.role === 'user' && !later._steer)) return false
-          break
-        }
-      }
-    }
-    const last = s.messages[s.messages.length - 1]
-    // Python `_synthesize_user_message_on_cancel`: a worker that already merged this prompt (same text, not older than the pending start) wins.
-    if (last?.role === 'user' && messageText(last.content).trim() === pendingText.trim() && Math.trunc(Number(last.timestamp)) >= Math.trunc(recoveredTs)) return false
+    // An eager save's checkpoint, or a worker that already merged the prompt, holds this turn's row.
+    if (s.messages.some((m) => m.message_id === promptMessageId(turnId))) return false
     const recovered: Message = { role: 'user', content: pendingText, timestamp: recoveredTs, message_id: promptMessageId(turnId), _recovered: true, _turn_id: turnId }
     if (source !== 'webui') recovered._source = source
     if (attachments.length) recovered.attachments = attachments
@@ -2113,8 +2101,8 @@ export class TurnRunner {
     const partial = buildPartialMessage(live?.text ?? '', live?.reasoning ?? '', this.registry.liveToolCalls.get(streamId) ?? [], this.deps.now())
     if (!partial) return
     partial._turn_id = streamId
-    const key = messageIdentity(partial)
-    if (key !== null && s.messages.some((m) => m._partial && messageIdentity(m) === key)) return
+    // TAL-3597: once per turn; an earlier turn's partial with the same text is another row.
+    if (s.messages.some((m) => m._partial && m._turn_id === streamId)) return
     s.messages.push(partial)
   }
 
@@ -2197,7 +2185,7 @@ export class TurnRunner {
       return true
     }
     const startedAt = current.pending_started_at
-    this.materializePendingUserTurn(current, buildActiveTurnToken(streamId, current.pending_started_at), streamId)
+    this.materializePendingUserTurn(current, streamId)
     const context = settle()
     if (context) current.context_messages = dedupeContext(context)
     clearPendingTurn(current)

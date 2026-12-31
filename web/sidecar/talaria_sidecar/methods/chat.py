@@ -2602,6 +2602,7 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
         return {
             "status": status,
             **({"messages": messages} if compressed else _after_history(messages, sent_rows)),
+            **_current_turn_index(result),
             "context_messages": context_messages,
             "post_compression_context_tokens_estimate": context_estimate,
             "final_response": str(result.get("final_response") or ""),
@@ -2682,6 +2683,15 @@ def _after_history(messages: list, sent: list[str]) -> dict:
     except (TypeError, ValueError):  # An Agent's row JSON cannot hold differs from anything the request carried.
         unchanged = False
     return {"messages": messages[len(sent):], "history_prefix_len": len(sent)} if unchanged else {"messages": messages}
+
+
+def _current_turn_index(result: dict) -> dict:
+    """TAL-3597: where the turn's prompt sits among ``_transcript_rows``. The Agent proves the index by the row's identity
+    against the exact ``messages`` it returns, and leaves it out when no row is the prompt."""
+    index, messages = result.get("current_turn_user_idx"), result.get("messages")
+    if not isinstance(index, int) or not isinstance(messages, list) or not 0 <= index < len(messages):
+        return {}
+    return {"current_turn_index": sum(isinstance(row, dict) for row in messages[:index])}
 
 
 def _checkpoint_required() -> bool:

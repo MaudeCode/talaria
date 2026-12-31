@@ -6791,6 +6791,7 @@ describe('chat streams, cancel, and error settlement', () => {
       await frames(streamId, (f) => f.event === 'token')
       expect((await json(await s.get(`/api/chat/cancel?stream_id=${streamId}`))).cancelled).toBe(true)
       await frames(streamId, (f) => f.event === 'cancel')
+      expect((await messagesOf(sid)).filter((m) => m.role === 'user')).toHaveLength(1)
       expect(await nextHistory(sid)).toEqual([{ role: 'user', content: prompt }, { role: 'assistant', content: 'Half of the answer' }])
     } finally {
       turns.deps.saveMode = original
@@ -6842,16 +6843,6 @@ describe('chat streams, cancel, and error settlement', () => {
     const users = (await messagesOf(sid)).filter((m) => m.role === 'user')
     expect(users).toHaveLength(1)
     expect(users[0]).toMatchObject({ content: 'only prompt' })
-  })
-
-  it('a user turn the worker already merged is not appended twice on cancel', async () => {
-    const sid = await newSession(s)
-    const session = (await s.deps.sessionStore.get(sid))
-    session.messages = [{ role: 'user', content: 'merged already', timestamp: Date.now() / 1000 + 5 }]
-    await s.deps.sessionStore.save(session)
-    cancellable([{ event: 'token', data: { text: 'p' } }])
-    await cancelTurn(sid, 'merged already')
-    expect((await messagesOf(sid)).filter((m) => m.role === 'user' && m.content === 'merged already')).toHaveLength(1)
   })
 
   it('an older substring turn does not suppress the new user turn', async () => {

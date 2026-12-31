@@ -8,7 +8,7 @@ import { isAbsolute } from 'node:path'
 import { buildActiveTurnToken, completedToolIndex } from '../redact.js'
 import { selectAuthoritativeTerminalEvent, type JournalEvent } from './journal.js'
 import { isDict, oneLine, sortKeys, str } from '../util.js'
-import { promptMessageId } from './transcript-row.js'
+import { agentMessageId, promptMessageId } from './transcript-row.js'
 import { stateDbMessageBucket, stateDbMessageKey, stateDbKeyFingerprint, stateDbRowId, stateDbIdentityKeys, stateDbMessageRepresented } from './state-db-identity.js'
 import type { Message } from './session.js'
 import { escapeWorkspacePrefixPath, splitImageNotes, stripWorkspacePrefix, userPromptText } from './prompt-text.js'
@@ -182,28 +182,6 @@ function collapsedPrefix(text: string, limit: number): string {
     if (out.length >= limit) break
   }
   return out.slice(0, limit)
-}
-
-/** TAL-1688: one settlement's row identities, so a row object's identity is built once however many passes compare it. */
-export type IdentityCache = WeakMap<object, string | null>
-
-function cachedIdentity(msg: unknown, identities: IdentityCache): string | null {
-  if (!isDict(msg)) return null
-  let key = identities.get(msg)
-  if (key === undefined) {
-    key = messageIdentity(msg)
-    identities.set(msg, key)
-  }
-  return key
-}
-
-
-export function messagesHavePrefix(messages: unknown[], prefix: unknown[], identities: IdentityCache = new WeakMap()): boolean {
-  if (messages.length < prefix.length) return false
-  // Both sides are model rows, and replay strips `display_metadata`: a vetoed or typed-ask row compares as its stored content.
-  const modelIdentity = (m: unknown): string | null => (withheldPromptText(m) === null && typedAskText(m) === null ? cachedIdentity(m, identities) : messageIdentity({ ...(m as Message), display_metadata: null }))
-  for (let i = 0; i < prefix.length; i += 1) if (modelIdentity(messages[i]) !== modelIdentity(prefix[i])) return false
-  return true
 }
 
 const PRESERVED_TASK_LIST_PREFIX = '[your active task list was preserved across context compression]'
@@ -418,29 +396,14 @@ export function looksLikeCurrentUserTurn(msg: unknown, msgText: string): boolean
   return candidate === target || candidate.startsWith(`${target}\n`) || candidate.endsWith(target)
 }
 
-function stripReplayedPrefix(existing: unknown[], candidates: unknown[], identities: IdentityCache): unknown[] {
-  // Drop candidates that replay the tail of the existing transcript (Python `_strip_replayed_prefix`).
-  let overlap = 0
-  const maxOverlap = Math.min(existing.length, candidates.length)
-  for (let n = maxOverlap; n > 0; n -= 1) {
-    let match = true
-    for (let i = 0; i < n; i += 1) {
-      if (cachedIdentity(existing[existing.length - n + i], identities) !== cachedIdentity(candidates[i], identities)) { match = false; break }
-    }
-    if (match) { overlap = n; break }
-  }
-  return candidates.slice(overlap)
-}
-
 export function findCurrentUserTurn(messages: unknown[], msgText: string): number | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) if (looksLikeCurrentUserTurn(messages[i], msgText)) return i
   return null
 }
 
-/** `attachments`: the turn's files, which let an attachment-only prompt (no text to match) open its own user row (TAL-276). */
-export interface MergeOptions { source?: string; activeTurnToken?: string | null; now?: number; turnId?: string; attachments?: unknown[]; identities?: IdentityCache }
+/** `attachments`: the turn's files, which let an attachment-only prompt (no text) open its own user row (TAL-276). */
+export interface MergeOptions { turnId: string; source?: string; activeTurnToken?: string | null; now?: number; attachments?: unknown[] }
 
-/** Python `_merge_display_messages_after_agent_result` (append-only display merge). */
 /** Python `_assistant_message_has_final_visible_text`: a non-error assistant row carrying visible answer text. */
 function assistantHasFinalVisibleText(msg: Message): boolean {
   // The Agent's failed-turn boundary is no answer (TAL-815).
@@ -448,16 +411,20 @@ function assistantHasFinalVisibleText(msg: Message): boolean {
   return messageText(msg.content).trim().length > 0
 }
 
-/** Python `_assistant_reply_added_after_current_turn`: only the just-finished turn counts, never replayed history. */
-export function assistantReplyAddedAfterCurrentTurn(resultMessages: Message[], previousContext: Message[], msgText: string, identities?: IdentityCache): boolean {
-  let candidates: Message[]
-  if (messagesHavePrefix(resultMessages, previousContext, identities)) candidates = resultMessages.slice(previousContext.length)
-  else {
-    const idx = findCurrentUserTurn(resultMessages, msgText)
-    candidates = idx === null ? resultMessages : resultMessages.slice(idx + 1)
-  }
-  return candidates.some((m) => assistantHasFinalVisibleText(m))
+/**
+ * TAL-3597: where a turn's own rows start in the transcript the Agent returned: at the turn's prompt when the Agent proved
+ * its `index`, else past the `sent` history rows. Row text never decides: an identical prompt or reply is a row of its own.
+ * Without an index, a transcript that no longer starts with that history (compacted, or shorter than it) shows only
+ * assistant and tool rows as the turn's; anything else in it could be an earlier row, so none is taken as new.
+ */
+export function turnRowsStart(rows: Message[], turn: { index?: number | undefined; sent: number; compressed: boolean }): number {
+  if (turn.index !== undefined) return turn.index
+  if (!turn.compressed && rows.length >= turn.sent) return turn.sent
+  return rows.every((m) => m.role === 'assistant' || m.role === 'tool' || isContextCompressionMarker(m)) ? 0 : rows.length
 }
+
+/** Python `_assistant_reply_added_after_current_turn`: only the just-finished turn's rows count, never replayed history. */
+export const assistantReplyAdded = (turnRows: Message[]): boolean => turnRows.some(assistantHasFinalVisibleText)
 
 /** Python `_session_lacks_final_assistant_answer`: the transcript ends on tool activity instead of an answer. */
 export function sessionLacksFinalAssistantAnswer(messages: Message[]): boolean {
@@ -476,20 +443,20 @@ export function sessionLacksFinalAssistantAnswer(messages: Message[]): boolean {
   return true
 }
 
-/** A completed result's final row wins; recover an omitted answer only from this turn's own output. */
-export function withFinalAssistantAnswer(messages: Message[], finalResponse: string, opts: { previousContext: Message[]; msgText: string; prompt: Message; streamedText: string; toolLimitReached: boolean; identities?: IdentityCache }): Message[] {
-  const at = findCurrentUserTurn(messages, opts.msgText)
-  const replayedContext = messagesHavePrefix(messages, opts.previousContext, opts.identities)
-  const ownRows = replayedContext ? messages.slice(opts.previousContext.length)
-    : at !== null ? messages.slice(at + 1)
-    : messages.every((m) => m.role === 'assistant' || m.role === 'tool' || isContextCompressionMarker(m)) ? messages : []
+/**
+ * A completed result's final row wins; recover an omitted answer only from this turn's own output, the rows from
+ * `turnStart` on. Returns the rows with the index its own then start at.
+ */
+export function withFinalAssistantAnswer(messages: Message[], finalResponse: string, opts: { turnStart: number; previousContext: Message[]; prompt: Message; streamedText: string; toolLimitReached: boolean }): { rows: Message[]; turnStart: number } {
+  const { turnStart } = opts
+  const ownRows = messages.slice(turnStart)
   const last = ownRows.findLast((m) => !isContextCompressionMarker(m) && !isDict(m._steer) && !agentRowKind(m))
-  if (last && assistantHasFinalVisibleText(last) && finalAnswerOf(last).trim()) return messages
+  if (last && assistantHasFinalVisibleText(last) && finalAnswerOf(last).trim()) return { rows: messages, turnStart }
   const content = splitDisplayText(finalResponse)[0].trim() ? finalResponse : opts.streamedText
-  if (!splitDisplayText(content)[0].trim()) return messages
+  if (!splitDisplayText(content)[0].trim()) return { rows: messages, turnStart }
+  const answer: Message = { role: 'assistant', content, ...(opts.toolLimitReached ? { _max_iteration_summary_fallback: true } : {}) }
   // An empty or history-only result still needs its prompt in the next model request.
-  const rows = ownRows.length || (!replayedContext && at !== null) ? messages : [...opts.previousContext, opts.prompt]
-  return [...rows, { role: 'assistant', content, ...(opts.toolLimitReached ? { _max_iteration_summary_fallback: true } : {}) }]
+  return ownRows.length ? { rows: [...messages, answer], turnStart } : { rows: [...opts.previousContext, opts.prompt, answer], turnStart: opts.previousContext.length }
 }
 
 /**
@@ -506,86 +473,39 @@ export function withoutMaxIterationSummaryRequest(messages: Message[], request: 
   return messages.filter((_, i) => i !== at)
 }
 
-export function mergeDisplayMessagesAfterAgentResult(previousDisplay: Message[], previousContext: Message[], resultMessages: Message[], msgText: string, opts: MergeOptions = {}): Message[] {
-  const identities = opts.identities ?? new WeakMap()
-  const identity = (m: unknown): string | null => cachedIdentity(m, identities)
+/**
+ * Python `_merge_display_messages_after_agent_result`: the transcript with a settled turn's own rows (`turnRows`, the
+ * Agent's from `turnRowsStart` on) appended. TAL-3597: rows match by `message_id` alone. The prompt is the first of
+ * `turnRows`; it folds into the row an eager save checkpointed for the turn. Any other row is new unless the transcript
+ * already holds its id.
+ */
+export function mergeDisplayMessagesAfterAgentResult(previousDisplay: Message[], turnRows: Message[], msgText: string, opts: MergeOptions): Message[] {
   // TAL-1566: compactions keep their rows where they are; the Agent's own markers among them become compaction rows.
-  const display = previousDisplay.map((m) => (isContextCompressionMarker(m) ? compactionRowFromMarker(m) : m))
-  const seenPartial = new Set<string>()
-  const dedupedRev: Message[] = []
-  for (let i = display.length - 1; i >= 0; i -= 1) {
-    const m = display[i]!
-    if (isDict(m) && m._partial) {
-      const key = identity(m)
-      if (key !== null) {
-        if (seenPartial.has(key)) continue
-        seenPartial.add(key)
-      }
-    }
-    dedupedRev.push(m)
+  const merged = previousDisplay.map((m) => (isContextCompressionMarker(m) ? compactionRowFromMarker(m) : m))
+  const held = new Set(merged.map((m) => str(m.message_id)).filter(Boolean))
+  const rows = turnRows.filter((m) => !isContextCompressionMarker(m))
+  const promptId = promptMessageId(opts.turnId)
+  const checkpoint = merged.find((m) => m.message_id === promptId)
+  const agentPrompt = rows[0]?.role === 'user' && !isDict(rows[0]._steer) && agentSteerText(rows[0]) === null ? rows.shift() : undefined
+  const source = opts.source && opts.source !== 'webui' ? { _source: opts.source } : {}
+  if (checkpoint) {
+    if (agentPrompt?.id !== undefined && checkpoint.id === undefined) checkpoint.id = agentPrompt.id
+    // TAL-1878: the row shown records the veto of the Agent's own.
+    if (agentPrompt && withheldPromptText(agentPrompt) !== null && withheldPromptText(checkpoint) === null) checkpoint.display_metadata = structuredClone(agentPrompt.display_metadata)
+  } else if (agentPrompt) {
+    merged.push({ ...structuredClone(agentPrompt), content: msgText, message_id: promptId, ...source, _turn_id: opts.turnId })
+  } else if (rows.length && (msgText.trim() || opts.attachments?.length)) {
+    merged.push({
+      role: 'user', content: msgText, timestamp: opts.now ?? Date.now() / 1000, message_id: promptId, ...(msgText.trim() ? {} : { attachments: [...opts.attachments!] }),
+      ...(opts.activeTurnToken ? { _active_turn_token: opts.activeTurnToken } : {}), ...source, _turn_id: opts.turnId,
+    })
   }
-  const prev = dedupedRev.reverse()
-  const prevTurns = prev.filter((m) => !isCompactionRow(m))
-  const context = previousContext.filter((m) => !isContextCompressionMarker(m))
-  const result = resultMessages.filter((m) => isDict(m))
-  if (!result.length) return prev
-  let candidates: Message[]
-  let turnRows: Message[]
-  if (messagesHavePrefix(result, context, identities)) {
-    candidates = turnRows = result.slice(context.length)
-    const currentUserIn = candidates.some((m) => looksLikeCurrentUserTurn(m, msgText))
-    const assistantOnly = candidates.length > 0 && candidates.every((m) => isContextCompressionMarker(m) || (isDict(m) && (m.role === 'assistant' || m.role === 'tool')))
-    if (!(assistantOnly && !currentUserIn)) {
-      candidates = stripReplayedPrefix(prevTurns, candidates, identities) as Message[]
-      candidates = stripReplayedPrefix(context, candidates, identities) as Message[]
-    }
-  } else {
-    const idx = findCurrentUserTurn(result, msgText)
-    const assistantOnly = result.every((m) => isContextCompressionMarker(m) || (isDict(m) && (m.role === 'assistant' || m.role === 'tool')))
-    candidates = turnRows = idx !== null ? result.slice(idx) : assistantOnly ? result : []
-  }
-  const merged: Message[] = [...prev]
-  const currentUserKey = messageIdentity({ role: 'user', content: msgText })
-  const currentUserIn = candidates.some((m) => (currentUserKey !== null && identity(m) === currentUserKey) || looksLikeCurrentUserTurn(m, msgText))
-  const alreadyCheckpointed = Boolean(opts.activeTurnToken) && merged.some((m) => isDict(m) && m.role === 'user' && m._active_turn_token === opts.activeTurnToken)
-  const promptless = currentUserKey === null && Boolean(opts.attachments?.length)
-  if ((currentUserKey !== null || promptless) && !currentUserIn && !alreadyCheckpointed && candidates.some((m) => isDict(m) && (m.role === 'assistant' || m.role === 'tool'))) {
-    const user: Message = { role: 'user', content: msgText, timestamp: opts.now ?? Date.now() / 1000, ...(opts.turnId ? { message_id: promptMessageId(opts.turnId) } : {}) }
-    if (promptless) user.attachments = [...opts.attachments!]
-    if (opts.activeTurnToken) user._active_turn_token = opts.activeTurnToken
-    if (opts.turnId) user._turn_id = opts.turnId
-    if (opts.source && opts.source !== 'webui') user._source = opts.source
-    let insertAt = 0
-    while (insertAt < candidates.length && isContextCompressionMarker(candidates[insertAt])) insertAt += 1
-    candidates = [...candidates.slice(0, insertAt), user, ...candidates.slice(insertAt)]
-  }
-  for (const msg of candidates) {
-    if (isContextCompressionMarker(msg)) continue
-    const key = identity(msg)
-    const isCurrentUser = looksLikeCurrentUserTurn(msg, msgText)
-    const last = merged[merged.length - 1]
-    if (((key !== null && key === currentUserKey) || isCurrentUser) && last && ((currentUserKey !== null && identity(last) === currentUserKey) || looksLikeCurrentUserTurn(last, msgText))) {
-      if (isDict(msg) && msg.id !== undefined && isDict(last) && last.id === undefined) last.id = msg.id
-      continue
-    }
-    if (key !== null && isDict(msg) && msg.role === 'assistant' && last && identity(last) === key) continue
-    let display: Message = msg
-    if (((key !== null && key === currentUserKey) || isCurrentUser) && isDict(msg) && msg.role === 'user') {
-      display = { ...msg, content: msgText, ...(opts.turnId ? { message_id: promptMessageId(opts.turnId) } : {}) }
-      if (opts.source && opts.source !== 'webui') display._source = opts.source
-    }
-    const row = structuredClone(display)
-    if (opts.turnId) row._turn_id = opts.turnId
-    // The copy differs from an unchanged row only in `_turn_id`, which no identity reads.
-    if (display === msg) identities.set(row, key)
-    merged.push(row)
-  }
-  // TAL-1878: the Agent's vetoed row is dropped as a replay of this turn's checkpoint, or folds into it; the row shown records the veto either way.
-  const vetoed = turnRows.find((m) => withheldPromptText(m) !== null && looksLikeCurrentUserTurn(m, msgText))
-  const shown = vetoed && merged.findLast((m) => looksLikeCurrentUserTurn(m, msgText))
-  if (shown && withheldPromptText(shown) === null) shown.display_metadata = structuredClone(vetoed.display_metadata)
+  for (const row of rows) if (!held.has(rowId(row))) merged.push({ ...structuredClone(row), _turn_id: opts.turnId })
   return merged
 }
+
+/** The id a row has, or takes from the Agent's own identity; '' for a row not named yet. */
+const rowId = (m: Message): string => str(m.message_id) || (agentMessageId(m) ?? '')
 
 export function toolResultSnippet(raw: unknown, limit = TOOL_RESULT_SNIPPET_MAX): string {
   let text: string
@@ -1291,17 +1211,9 @@ export function withoutToolImages(messages: Message[]): Message[] {
   return out.some((m, i) => m !== messages[i]) ? out : messages
 }
 
-/** A settled model context without an assistant row repeated back to back, and without tool-result images. */
-export function dedupeContext(messages: Message[], identities: IdentityCache = new WeakMap()): Message[] {
-  const out: Message[] = []
-  let lastKey: string | null = null
-  for (const m of withoutToolImages(messages)) {
-    const key = cachedIdentity(m, identities)
-    if (key !== null && key === lastKey && m.role === 'assistant') continue
-    out.push(m)
-    lastKey = key
-  }
-  return out
+/** A settled model context without an assistant row held twice back to back (the same id, TAL-3597), and without tool-result images. */
+export function dedupeContext(messages: Message[]): Message[] {
+  return withoutToolImages(messages).filter((m, i, rows) => m.role !== 'assistant' || !i || !rowId(m) || rowId(m) !== rowId(rows[i - 1]!))
 }
 
 /** Python `_build_partial_message`. */

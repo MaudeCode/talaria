@@ -1,33 +1,46 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BODY_EXCERPT_LIMIT, truncateToolArgs, assistantReplyAddedAfterCurrentTurn, extractToolCallsFromMessages, markerKind, mergeDisplayMessagesAfterAgentResult, mergeSessionMessagesAppendOnly, messageIdentity, messagesHavePrefix, normalizeAssistantDisplay, sanitizeMessagesForApi, sessionLacksFinalAssistantAnswer, splitDisplayText, toolOutcome, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withToolCallOutcomes, withFinalAssistantAnswer, withPendingUserTurn, withoutRunningTurnOutput } from './merge.js'
+import { BODY_EXCERPT_LIMIT, truncateToolArgs, assistantReplyAdded, extractToolCallsFromMessages, markerKind, mergeDisplayMessagesAfterAgentResult, mergeSessionMessagesAppendOnly, messageIdentity, normalizeAssistantDisplay, sanitizeMessagesForApi, sessionLacksFinalAssistantAnswer, splitDisplayText, toolOutcome, turnRowsStart, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withToolCallOutcomes, withFinalAssistantAnswer, withPendingUserTurn, withoutRunningTurnOutput } from './merge.js'
 import cronPrompts from '../test/fixtures/cron-prompts.json' with { type: 'json' }
 import agentSupport from '../../../../sidecar/agent_support.json' with { type: 'json' }
 
 describe('withFinalAssistantAnswer (TAL-1030)', () => {
-  const opts = { previousContext: [], msgText: 'question', prompt: { role: 'user', content: 'question', api_content: 'Expanded prompt' }, streamedText: 'Streamed prose', toolLimitReached: false }
+  const opts = { turnStart: 0, previousContext: [], prompt: { role: 'user', content: 'question', api_content: 'Expanded prompt' }, streamedText: 'Streamed prose', toolLimitReached: false }
   it('retains the admitted prompt and model projection when the result contains no rows', () => {
-    expect(withFinalAssistantAnswer([], 'Final prose', opts)).toEqual([opts.prompt, { role: 'assistant', content: 'Final prose' }])
+    expect(withFinalAssistantAnswer([], 'Final prose', opts).rows).toEqual([opts.prompt, { role: 'assistant', content: 'Final prose' }])
   })
   it('preserves structured authoritative answers and their model-facing fields', () => {
     const rows = [{ role: 'user', content: 'question' }, { role: 'assistant', content: [{ type: 'text', text: 'Rewritten' }], api_content: 'Model text' }]
-    expect(withFinalAssistantAnswer(rows, 'Old text', opts)).toBe(rows)
+    expect(withFinalAssistantAnswer(rows, 'Old text', opts).rows).toBe(rows)
   })
   it('keeps inline reasoning in model context for the existing display projection', () => {
     const rows = [{ role: 'user', content: 'question' }]
-    const result = withFinalAssistantAnswer(rows, '<think>reasoning</think>Final prose', opts)
+    const { rows: result } = withFinalAssistantAnswer(rows, '<think>reasoning</think>Final prose', opts)
     expect(result.at(-1)).toMatchObject({ content: '<think>reasoning</think>Final prose' })
     expect(normalizeAssistantDisplay(result.at(-1))).toMatchObject({ content: 'Final prose', reasoning: 'reasoning' })
     expect(rows).toHaveLength(1)
   })
   it('recovers after a tool-call assistant row, preserving every activity segment', () => {
     const rows = [{ role: 'user', content: 'question' }, { role: 'assistant', content: 'Working', tool_calls: [{ id: 'tool' }] }]
-    const result = withFinalAssistantAnswer(rows, 'Final prose', opts)
+    const { rows: result } = withFinalAssistantAnswer(rows, 'Final prose', opts)
     expect(result.slice(0, -1)).toEqual(rows)
     expect(result.at(-1)).toEqual({ role: 'assistant', content: 'Final prose' })
   })
   it.each(['[SILENT]', 'NO_REPLY'])('keeps %s intact for the existing background silence policy', (marker) => {
-    expect(withFinalAssistantAnswer([{ role: 'user', content: 'question' }], marker, opts).at(-1)).toEqual({ role: 'assistant', content: marker })
+    expect(withFinalAssistantAnswer([{ role: 'user', content: 'question' }], marker, opts).rows.at(-1)).toEqual({ role: 'assistant', content: marker })
   })
+})
+
+describe('turnRowsStart (TAL-3597)', () => {
+  const [old, prompt, answer] = [{ role: 'user', content: 'go' }, { role: 'user', content: 'go' }, { role: 'assistant', content: 'Done.' }]
+  const marker = { role: 'user', content: '[CONTEXT COMPACTION] summary' }
+  it.each<[string, Record<string, unknown>[], Parameters<typeof turnRowsStart>[1], number]>([
+    ['the index the Agent proved, whatever was sent', [marker, prompt, answer], { index: 1, sent: 9, compressed: true }, 1],
+    ['the end of the history that was sent', [old, answer, prompt, answer], { sent: 2, compressed: false }, 2],
+    ['the end of a transcript that adds nothing to the history', [old, answer], { sent: 2, compressed: false }, 2],
+    ['the start of a compacted transcript of the turn\'s output alone', [marker, answer], { sent: 9, compressed: true }, 0],
+    ['no row of a compacted transcript that could hold earlier ones', [marker, old, answer], { sent: 9, compressed: true }, 3],
+    ['the start of a reply without the history', [answer], { sent: 9, compressed: false }, 0],
+  ])('is %s', (_name, rows, turn, start) => { expect(turnRowsStart(rows, turn)).toBe(start) })
 })
 
 describe('settlement tool outcomes (TAL-1718)', () => {
@@ -621,19 +634,19 @@ describe('compaction markers (TAL-305)', () => {
 
   it('never counts the Agent\'s failed-turn boundary as the turn\'s answer (TAL-815)', () => {
     const boundary = { role: 'assistant', content: 'Your request was not processed. Send it again if you still want me to carry it out.', display_kind: 'failed_turn' }
-    expect(assistantReplyAddedAfterCurrentTurn([{ role: 'user', content: 'go' }, boundary], [], 'go')).toBe(false)
+    expect(assistantReplyAdded([{ role: 'user', content: 'go' }, boundary])).toBe(false)
     expect(sessionLacksFinalAssistantAnswer([{ role: 'user', content: 'go' }, boundary])).toBe(true)
-    expect(assistantReplyAddedAfterCurrentTurn([{ role: 'user', content: 'go' }, { role: 'assistant', content: 'Done.' }, boundary], [], 'go')).toBe(true)
+    expect(assistantReplyAdded([{ role: 'user', content: 'go' }, { role: 'assistant', content: 'Done.' }, boundary])).toBe(true)
   })
 
   it("keeps an earlier compaction's row in place and drops the model context's markers of either case (TAL-1566)", () => {
     const previous = [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello' }, { role: 'user', content: '[context compaction] old summary', message_id: 'agent:row-7', _state_db_row_id: 7, timestamp: 3 }]
     const result = [...previous.slice(0, 2), { role: 'user', content: '[CONTEXT COMPACTION] new summary' }, { role: 'user', content: 'Next' }, { role: 'assistant', content: 'Context compaction is a summary step.' }]
-    const merged = mergeDisplayMessagesAfterAgentResult(previous, previous, result, 'Next')
+    const merged = mergeDisplayMessagesAfterAgentResult(previous, result.slice(2), 'Next', { turnId: 'next' })
     expect(merged.map((m) => [m.role, m.content])).toEqual([['user', 'Hi'], ['assistant', 'Hello'], ['marker', '[context compaction] old summary'], ['user', 'Next'], ['assistant', 'Context compaction is a summary step.']])
     expect(merged[2]).toEqual({ role: 'marker', content: '[context compaction] old summary', message_id: 'agent:row-7', timestamp: 3, _marker_kind: 'context_compaction' })
     // The row survives the turn after that one too.
-    const again = mergeDisplayMessagesAfterAgentResult(merged, merged.filter((m) => m.role !== 'marker'), [...merged.filter((m) => m.role !== 'marker'), { role: 'user', content: 'More' }, { role: 'assistant', content: 'Sure.' }], 'More')
+    const again = mergeDisplayMessagesAfterAgentResult(merged, [{ role: 'user', content: 'More' }, { role: 'assistant', content: 'Sure.' }], 'More', { turnId: 'more' })
     expect(again.map((m) => m.content)).toEqual(['Hi', 'Hello', '[context compaction] old summary', 'Next', 'Context compaction is a summary step.', 'More', 'Sure.'])
   })
 })
@@ -745,31 +758,7 @@ describe('mergeSessionMessagesAppendOnly by state.db row id (TAL-493)', () => {
   })
 })
 
-describe('settlement identity cost (TAL-1688)', () => {
-  it('builds each row identity once across the prefix check and merge of a 1600-row transcript', () => {
-    // On a row with text only the identity builder reads `tool_call_id`; non-enumerable so a row's copy never counts as a build.
-    const builds = vi.fn(() => '')
-    const counted = (row: Record<string, unknown>) => Object.defineProperty(row, 'tool_call_id', { get: builds, enumerable: false })
-    const transcript = () => Array.from({ length: 400 }, (_, turn) => [
-      { role: 'user', content: `Question ${String(turn)}` },
-      { role: 'assistant', content: `Writing ${String(turn)}`, tool_calls: [{ id: `call_${String(turn)}`, function: { name: 'write_file', arguments: 'x'.repeat(1000) } }] },
-      { role: 'tool', content: `Wrote ${String(turn)}` },
-      { role: 'assistant', content: `Answer ${String(turn)}` },
-    ]).flat().map(counted)
-    const display = transcript()
-    const context = transcript()
-    const candidates = [{ role: 'user', content: 'Next' }, { role: 'assistant', content: 'Sure.' }].map(counted)
-    const result = [...transcript(), ...candidates]
-    const identities = new WeakMap<object, string | null>()
-
-    expect(messagesHavePrefix(result, context, identities)).toBe(true)
-    const merged = mergeDisplayMessagesAfterAgentResult(display, context, result, 'Next', { identities })
-
-    expect(merged.slice(-2).map((m) => m.content)).toEqual(['Next', 'Sure.'])
-    expect(merged).toHaveLength(1602)
-    expect(builds.mock.calls.length).toBeLessThanOrEqual(result.length + context.length + candidates.length)
-  })
-
+describe('row identity text (TAL-1688)', () => {
   it.each<[string, number]>([
     ['  leading and trailing  ', 500],
     ['tabs\t\nand\u00a0unicode\u2003spaces\ufeffhere', 500],
