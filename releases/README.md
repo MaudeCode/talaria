@@ -153,7 +153,7 @@ Release handoffs are GitHub Actions artifacts of the release run, kept 30 days
 seam is split: `artifacts.py put NAME DIRECTORY...` archives each directory as
 `$RUNNER_TEMP/release-handoffs/<artifact>/<name>.tar`, where the artifact is
 named `handoffs_<run>_<attempt>_<name>[.<name>...]`, and records the SHA-256
-with the run, attempt and workflow source (`GITHUB_SHA`) in the job outputs;
+with the run, attempt and selected release commit in the job outputs;
 the very next step uploads that directory with `actions/upload-artifact` under
 the name `put` reported. A job's last `put` reports every handoff the job
 staged, so the Web image, the IPA and the dSYMs each travel as their own
@@ -161,7 +161,7 @@ artifact and receipt assembly never downloads them. `get` restores only
 forwarded producer outputs whose run and source match the current job and whose
 attempt is not in the future; it finds the one unexpired artifact of that run
 and attempt that holds the name through the REST API, checks that GitHub
-attributes it to the same run and source, downloads it with `gh run download`
+attributes it to the same run and workflow head (`GITHUB_SHA`), downloads it with `gh run download`
 using the job token (`actions: read`) and checks the archive against the
 recorded digest before extracting it with the stdlib `data` filter, so no member
 can escape. A missing, expired, ambiguous or changed handoff fails the job; there
@@ -425,8 +425,12 @@ The helper uses Apple's [build-upload API](https://developer.apple.com/documenta
 API tokens renew during the processing wait; signing keys stay
 in a private temporary file and never reach the asset-upload host.
 
-If a reviewed publishing-tool fix is needed after all three component builds
-and Relay/Web publication succeeded, use the **Recover failed cutover App
+Builds and publishers preserve the workflow revision's release tools and notes
+schema before switching to the selected source. Recovery takes the same
+concurrency lock and workflow freeze as the production cutover.
+
+If App publication failed after every selected build and any selected Relay
+and Web publications succeeded, use the **Recover failed cutover App
 publication** workflow on main. Supply the original production-cutover run and
 attempt, and explicitly confirm publication. It authenticates the original
 GitHub job results, downloads that run's handoff artifacts with the recovery

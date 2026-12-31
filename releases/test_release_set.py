@@ -119,16 +119,21 @@ class ReleaseSetTests(unittest.TestCase):
     def test_release_holds_workflow_changes_until_it_ends(self):
         # RELEASES.md rule 6 (TAL-2516): the release freezes open pull requests that change a workflow file before it
         # publishes anything, thaws them however it ends, and release-freeze.yml sets each pull request's own status.
-        # All three name this release workflow, whose file is not the action's default release.yml, or the freeze never
-        # sees a release running.
+        # New PRs check the active cutover, including an App recovery.
         release = workflow("production-cutover.yml")["jobs"]
         pulls = workflow("release-freeze.yml")
         steps = {"start": release["freeze"], "end": release["thaw"], "pull-request": pulls["jobs"]["status"]}
         for mode, job in steps.items():
             with self.subTest(mode=mode):
-                step = job["steps"][0]
+                step = job["steps"][-1 if mode == "pull-request" else 0]
                 self.assertRegex(step["uses"], r"^MaudeCode/\.github/actions/release-freeze@[0-9a-f]{40}$")
-                self.assertEqual(step["with"], {"mode": mode, "workflow": "production-cutover.yml"})
+                target = "production-cutover.yml"
+                if mode == "pull-request":
+                    selector = job["steps"][0]
+                    for name in (target, "recover-cutover.yml"):
+                        self.assertIn("workflow=" + name, selector["run"])
+                    target = "${{ steps.%s.outputs.workflow }}" % selector["id"]
+                self.assertEqual(step["with"], {"mode": mode, "workflow": target})
                 permissions = {"statuses": "write", "pull-requests": "read", "actions": "read"}
                 self.assertEqual(job["permissions"], permissions | ({"contents": "read"} if mode == "start" else {}))
         self.assertEqual(release["freeze"]["needs"], "preflight")
@@ -137,7 +142,7 @@ class ReleaseSetTests(unittest.TestCase):
         (recheck,) = release["freeze"]["steps"][1:]
         self.assertEqual(recheck["env"]["SOURCE"], "${{ needs.preflight.outputs.sha }}")
         self.assertIn('"$source_tree" != "$main_tree"', recheck["run"])
-        self.assertEqual([len(steps["end"]["steps"]), len(steps["pull-request"]["steps"])], [1, 1])
+        self.assertEqual([len(steps["end"]["steps"]), len(steps["pull-request"]["steps"])], [1, 2])
         # release-set.yml holds every publishing job, so a freeze that failed or timed out publishes nothing.
         self.assertIn("freeze", release["release"]["needs"])
         self.assertNotIn("if", release["release"])

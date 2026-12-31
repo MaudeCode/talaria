@@ -38,6 +38,8 @@ name: Release set
 permissions:
   contents: read
   actions: read
+env:
+  RELEASE_SOURCE: ${{ fromJSON(inputs.request).sourceRevision }}
 concurrency:
   group: talaria-release-set
   cancel-in-progress: false
@@ -116,18 +118,18 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        ref: ${{ needs.prepare.outputs.source }}
         fetch-depth: 0
     - uses: ./.github/actions/release-python
     - uses: ./.github/actions/release-node
+    - run: bash releases/checkout-source.sh
     - name: Restore release-plan
       env:
         GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan'
-    - run: '"$RELEASE_PYTHON" releases/build.py relay --plan "$RUNNER_TEMP/release-plan/plan.json" --output "$RUNNER_TEMP/relay-build"'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py get "$RUNNER_TEMP" release-plan'
+    - run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/build.py relay --plan "$RUNNER_TEMP/release-plan/plan.json" --output "$RUNNER_TEMP/relay-build"'
     - name: Stage relay-build for other jobs
       id: store
-      run: '"$RELEASE_PYTHON" releases/artifacts.py put relay-build "$RUNNER_TEMP/relay-build"'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put relay-build "$RUNNER_TEMP/relay-build"'
     - uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.store.outputs.handoff_name }}
@@ -148,7 +150,6 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        ref: ${{ needs.prepare.outputs.source }}
         fetch-depth: 0
     - uses: ./.github/actions/release-python
     - name: Set up Node for the npm package build
@@ -160,10 +161,11 @@ jobs:
     - uses: ./.github/actions/docker-plugins
       with:
         multi-platform: "true"
+    - run: bash releases/checkout-source.sh
     - name: Restore release-plan
       env:
         GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py get "$RUNNER_TEMP" release-plan'
     - name: Read the Actions cache service identity for Buildx
       # A run step cannot see the runtime token BuildKit's gha cache needs; hand it, masked, to the build step only.
       id: cache-service
@@ -180,7 +182,7 @@ jobs:
         ACTIONS_RUNTIME_TOKEN: ${{ steps.cache-service.outputs.token }}
         ACTIONS_RESULTS_URL: ${{ steps.cache-service.outputs.url }}
         ACTIONS_CACHE_SERVICE_V2: 'true'
-      run: '"$RELEASE_PYTHON" releases/build.py web --plan "$RUNNER_TEMP/release-plan/plan.json" --output "$RUNNER_TEMP/web-build"'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/build.py web --plan "$RUNNER_TEMP/release-plan/plan.json" --output "$RUNNER_TEMP/web-build"'
     - name: Separate the large OCI archive from the receipt and npm handoff
       run: |
         set -euo pipefail
@@ -189,7 +191,7 @@ jobs:
     # Two artifacts: receipt assembly and npm publication download web-build without the OCI archive.
     - name: Stage web-build for other jobs
       id: store-build
-      run: '"$RELEASE_PYTHON" releases/artifacts.py put web-build "$RUNNER_TEMP/web-build"'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put web-build "$RUNNER_TEMP/web-build"'
     - uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.store-build.outputs.handoff_name }}
@@ -198,7 +200,7 @@ jobs:
         if-no-files-found: error
     - name: Stage web-image for other jobs
       id: store
-      run: '"$RELEASE_PYTHON" releases/artifacts.py put web-image "$RUNNER_TEMP/web-image"'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put web-image "$RUNNER_TEMP/web-image"'
     - uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.store.outputs.handoff_name }}
@@ -219,22 +221,22 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        ref: ${{ needs.prepare.outputs.source }}
         fetch-depth: 0
     - uses: ./.github/actions/setup-xcode
     - uses: ./.github/actions/release-python
+    - run: bash releases/checkout-source.sh
     - name: Restore release-plan
       env:
         GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan'
-    - run: '"$RELEASE_PYTHON" releases/build.py app --plan "$RUNNER_TEMP/release-plan/plan.json" --output "$RUNNER_TEMP/app-build"'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py get "$RUNNER_TEMP" release-plan'
+    - run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/build.py app --plan "$RUNNER_TEMP/release-plan/plan.json" --output "$RUNNER_TEMP/app-build"'
     - name: Stage app-build receipt for other jobs
       id: store
       run: |
         set -euo pipefail
         mkdir "$RUNNER_TEMP/app-build-receipt"
         cp "$RUNNER_TEMP"/app-build/*.json "$RUNNER_TEMP/app-build-receipt/"
-        "$RELEASE_PYTHON" releases/artifacts.py put app-build "$RUNNER_TEMP/app-build-receipt"
+        "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put app-build "$RUNNER_TEMP/app-build-receipt"
     - uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.store.outputs.handoff_name }}
@@ -254,8 +256,6 @@ jobs:
     timeout-minutes: 15
     steps:
     - uses: actions/checkout@v7
-      with:
-        ref: ${{ needs.prepare.outputs.source }}
     - uses: ./.github/actions/release-python
     - name: Restore verified release handoffs
       env:
@@ -313,27 +313,25 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        ref: ${{ needs.prepare.outputs.source }}
         fetch-depth: 0
     - uses: ./.github/actions/release-python
     - uses: ./.github/actions/release-node
+    - run: bash releases/checkout-source.sh
     - name: Restore release-plan
       env:
         GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py get "$RUNNER_TEMP" release-plan'
     - name: Deploy the existing Relay and verify readiness/provenance
       env:
         CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
         CONVEX_DISABLE_TELEMETRY: '1'
       run: |
         set -euo pipefail
-        # The reviewed workflow owns publication code; component tags stay immutable.
-        git show "${GITHUB_WORKFLOW_SHA}:releases/publish.py" > "$RUNNER_TEMP/publish.py"
-        PYTHONPATH="$PWD/releases" "$RELEASE_PYTHON" "$RUNNER_TEMP/publish.py" relay \
+        "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/publish.py relay \
           --plan "$RUNNER_TEMP/release-plan/plan.json" --output "$RUNNER_TEMP/relay-publish/receipt.json"
     - name: Stage relay-publish for other jobs
       id: store
-      run: '"$RELEASE_PYTHON" releases/artifacts.py put relay-publish "$RUNNER_TEMP/relay-publish"'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put relay-publish "$RUNNER_TEMP/relay-publish"'
     - uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.store.outputs.handoff_name }}
@@ -368,15 +366,16 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        ref: ${{ needs.prepare.outputs.source }}
         fetch-depth: 0
     - uses: ./.github/actions/release-python
+    - uses: ./.github/actions/skopeo
+    - run: bash releases/checkout-source.sh
     - name: Restore release-plan, web-build and web-image
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        "$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan web-build web-image
+        "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py get "$RUNNER_TEMP" release-plan web-build web-image
         mv "$RUNNER_TEMP/web-image/web.oci.tar" "$RUNNER_TEMP/web-build/"
     - name: Set up Node for npm trusted publishing
       uses: actions/setup-node@v7
@@ -384,33 +383,29 @@ jobs:
         node-version-file: web/.nvmrc
         registry-url: https://registry.npmjs.org
     - name: Require an npm CLI with trusted-publishing support
-      run: npm install --global npm@latest
-    - uses: ./.github/actions/skopeo
+      run: npm install --global --ignore-scripts npm@11.11.0
     - name: Publish the built npm packages and verify the readback
       run: |
         set -euo pipefail
-        # The reviewed workflow owns publication code; component tags stay immutable.
-        git show "${GITHUB_WORKFLOW_SHA}:releases/publish.py" > "$RUNNER_TEMP/publish.py"
-        PYTHONPATH="$PWD/releases" "$RELEASE_PYTHON" "$RUNNER_TEMP/publish.py" web-npm --plan "$RUNNER_TEMP/release-plan/plan.json" \
+        "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/publish.py web-npm --plan "$RUNNER_TEMP/release-plan/plan.json" \
           --build "$RUNNER_TEMP/web-build/receipt.json" --directory "$RUNNER_TEMP/web-build"
     - name: Install and boot the published npm package
       run: |
         set -euo pipefail
         # The Stable server resolves its contracts from the registry, so only the published version can boot. A failure
         # stops web-publish, and the updater never offers a release set that publish-set did not complete.
-        git show "${GITHUB_WORKFLOW_SHA}:releases/smoke_npm.py" > "$RUNNER_TEMP/smoke_npm.py"
-        "$RELEASE_PYTHON" "$RUNNER_TEMP/smoke_npm.py" "$(jq -r .npm "$RUNNER_TEMP/web-build/receipt.json")"
+        "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/smoke_npm.py "$(jq -r .npm "$RUNNER_TEMP/web-build/receipt.json")"
     - name: Confirm the npm readback, publish the OCI bytes and verify their readback
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        PYTHONPATH="$PWD/releases" "$RELEASE_PYTHON" "$RUNNER_TEMP/publish.py" web --plan "$RUNNER_TEMP/release-plan/plan.json" \
+        "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/publish.py web --plan "$RUNNER_TEMP/release-plan/plan.json" \
           --build "$RUNNER_TEMP/web-build/receipt.json" --directory "$RUNNER_TEMP/web-build" \
           --output "$RUNNER_TEMP/web-publish/receipt.json"
     - name: Stage web-publish for other jobs
       id: store
-      run: '"$RELEASE_PYTHON" releases/artifacts.py put web-publish "$RUNNER_TEMP/web-publish"'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put web-publish "$RUNNER_TEMP/web-publish"'
     - uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.store.outputs.handoff_name }}
@@ -440,21 +435,21 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        ref: ${{ needs.prepare.outputs.source }}
         # TestFlight notes cover the App changes since the previous app-v tag.
         fetch-depth: 0
     - uses: ./.github/actions/setup-xcode
     - uses: ./.github/actions/release-python
+    - run: bash releases/checkout-source.sh
     - name: Restore release-plan, app-build and ios-ipa
       env:
         GH_TOKEN: ${{ github.token }}
-      run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan app-build ios-ipa'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py get "$RUNNER_TEMP" release-plan app-build ios-ipa'
     # The trusted main cutover, the receipt and the IPA's digest are checked before anything reaches Apple.
     - name: Authorize the verified build and write its TestFlight notes
       id: verified
       run: |
         set -euo pipefail
-        "$RELEASE_PYTHON" releases/publish.py verify-app --plan "$RUNNER_TEMP/release-plan/plan.json" \
+        "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/publish.py verify-app --plan "$RUNNER_TEMP/release-plan/plan.json" \
           --build "$RUNNER_TEMP/app-build/receipt.json" --directory "$RUNNER_TEMP/ios-ipa" \
           --notes "$RUNNER_TEMP/testflight-notes.txt"
         delimiter="notes-$(openssl rand -hex 16)"
@@ -478,12 +473,12 @@ jobs:
       env:
         BUILD_ID: ${{ steps.upload.outputs.build-id }}
       run: |
-        "$RELEASE_PYTHON" releases/publish.py app --plan "$RUNNER_TEMP/release-plan/plan.json" \
+        "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/publish.py app --plan "$RUNNER_TEMP/release-plan/plan.json" \
           --build "$RUNNER_TEMP/app-build/receipt.json" --directory "$RUNNER_TEMP/ios-ipa" \
           --output "$RUNNER_TEMP/app-publish/receipt.json" --build-id "$BUILD_ID"
     - name: Stage app-publish for other jobs
       id: store
-      run: '"$RELEASE_PYTHON" releases/artifacts.py put app-publish "$RUNNER_TEMP/app-publish"'
+      run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put app-publish "$RUNNER_TEMP/app-publish"'
     - uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.store.outputs.handoff_name }}
@@ -518,7 +513,7 @@ jobs:
     - name: Require all selected publication readbacks
       env:
         RELEASE_NEEDS: ${{ toJSON(needs) }}
-      run: python3 releases/check_results.py publication
+      run: '"$RELEASE_PYTHON" releases/check_results.py publication'
     - name: Restore verified release handoffs
       env:
         GH_TOKEN: ${{ github.token }}
@@ -598,6 +593,7 @@ jobs:
     env:
       RELEASE_NEEDS: ${{ toJSON(needs) }}
   build-gate:
+    timeout-minutes: 10
     needs:
     - prepare
     - relay-build
@@ -618,7 +614,7 @@ jobs:
         set -euo pipefail
         options=()
         if [[ "$DRY_RUN" == true ]]; then options+=(--dry-run); fi
-        python3 releases/check_results.py build "${options[@]}"
+        "$RELEASE_PYTHON" releases/check_results.py build "${options[@]}"
     - name: Forward verified producer references
       id: store
       run: '"$RELEASE_PYTHON" releases/artifacts.py forward'
