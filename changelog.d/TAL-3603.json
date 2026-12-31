@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A message sent to a working agent is never lost: it comes back to the composer when no turn could take it, an instruction given with a denied approval survives a restart, and a message the agent took stays in one place live and after a reload.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}
