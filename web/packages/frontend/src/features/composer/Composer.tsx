@@ -4,7 +4,7 @@ import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import type { CommandDecision, Session, Settings, TtsFailureCondition } from '@maudecode/talaria-web-contracts'
 import type { ExecutionMode, OwnerActionRequest } from '@maudecode/talaria-web-contracts'
-import { adoptTurn, cancelTurn, getStreamContext, reloadUncertainSend, retryPendingTurn, startTurn } from '../../stream/connection'
+import { adoptTurn, cancelTurn, getStreamContext, reloadUncertainSend, retryPendingTurn, returnSend, startTurn } from '../../stream/connection'
 import { forgetOwnSteer, onReturnToComposer, rememberOwnSteer, returnToComposer } from './composerReturn'
 import { dispatch, getTurnIntent, setTurnIntent, useTurnIntent } from '../../stream/store'
 import { useBootstrap } from '../../app/bootstrap'
@@ -36,7 +36,7 @@ import { BotDeliveriesCard, useBotDeliveries } from '../background/BotDeliveries
 import { beginFirstSend, endFirstSend, failFirstSend, getFirstSend, ownsFirstSend, useFirstSend } from '../chat/firstSend'
 import { REST_MS, onComposerRestRequest, requestScroll } from '../chat/sendMotion'
 import { MOTION_EASE, prefersReducedMotion } from '../../lib/motion'
-import { randomHex } from '../../lib/randomHex'
+import { randomHex, randomUuid } from '../../lib/randomHex'
 import { QueueCard } from './QueueCard'
 import { composerStateId, type QueuedTurn } from './queue'
 import { stopSpeaking } from '../voice/tts'
@@ -147,10 +147,11 @@ function usePhone(): boolean {
   return phone
 }
 
-/** What a turn posts besides its text: the session's model and workspace, and the active profile. */
+/** What a turn posts besides its text: its own `request_id`, the session's model and workspace, and the active profile. */
 export function turnRequest(target: Session, profile: string): QueuedTurn['request'] {
-  if (target.owner_attachment) return { profile, submission_id: randomHex() }
-  return { model: target.model ?? undefined, model_provider: target.model_provider ?? undefined, workspace: target.workspace, profile }
+  const request_id = randomUuid()
+  if (target.owner_attachment) return { profile, request_id }
+  return { request_id, model: target.model ?? undefined, model_provider: target.model_provider ?? undefined, workspace: target.workspace, profile }
 }
 
 /**
@@ -712,7 +713,13 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       endFirstSend()
       return res
     } catch (e) {
-      if (scope === getStreamContext()) { showToast(e instanceof Error ? e.message : String(e), 5000, 'error'); failFirstSend() }
+      if (scope === getStreamContext()) {
+        showToast(e instanceof Error ? e.message : String(e), 5000, 'error')
+        // An unconfirmed send still shows in its chat, which owns the text now (TAL-3608).
+        const created = getFirstSend()?.sessionId
+        if (created && getTurnIntent(created).send?.uncertain) endFirstSend()
+        else failFirstSend()
+      }
       throw e
     }
   }
@@ -1044,9 +1051,11 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const ownerInputs = session?.owner_attachment?.queued_input_count ?? 0
   // TAL-1043: an owner input with an unknown outcome blocks sending until it is retried or discarded, so its chip says so.
   const outcomeUnknown = admissions.some((a) => a.status === 'unknown')
-  // A refused send retries; an unconfirmed one reloads the session in place (TAL-3095).
-  const sendAction = (send: NonNullable<typeof intent.send>): Pick<ComposerNotice, 'action'> => {
+  // A refused send retries, and so does one the server says it does not hold, which can also go back into the composer
+  // (TAL-3608); while the server cannot be read, Reload asks it again (TAL-3095).
+  const sendAction = (send: NonNullable<typeof intent.send>): Pick<ComposerNotice, 'action' | 'onDismiss'> => {
     if (!sessionId || send.reconciling) return {}
+    if (send.undelivered) return { action: { label: m.retry(), run: () => { void retryPendingTurn(sessionId)?.catch(showErrorToast) } }, onDismiss: () => { returnSend(sessionId, send) } }
     if (send.uncertain) return { action: { label: m.reload(), run: () => { void reloadUncertainSend(sessionId).catch(showErrorToast) } } }
     return send.error && !send.files ? { action: { label: m.retry(), run: () => { void retryPendingTurn(sessionId)?.catch(() => undefined) } } } : {}
   }

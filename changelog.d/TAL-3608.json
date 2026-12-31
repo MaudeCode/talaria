@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In Talaria Web, a message or steering hint whose response is lost is no longer discarded or sent twice, and a chat you reopen mid-run keeps updating when its first status check fails.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

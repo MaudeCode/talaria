@@ -23,7 +23,7 @@ test('an owner-consumed voice stop clears its optimistic row without a new strea
   await expect(page.locator('[data-role="user"]')).toHaveText(['Started in the CLI'])
   await expect(page.locator('#msg')).toHaveValue('')
   expect(calls).toHaveLength(1)
-  expect(calls[0]).toMatchObject({ message: 'stop', submission_id: expect.any(String) })
+  expect(calls[0]).toMatchObject({ message: 'stop', request_id: expect.any(String) })
 })
 
 /** The built chat renders the server's native-owner projection, never a second local queue. */

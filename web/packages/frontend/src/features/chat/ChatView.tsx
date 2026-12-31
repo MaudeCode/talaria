@@ -16,7 +16,7 @@ import { useExecutionModesQuery, useProjectsQuery, useSettingsQuery, useWorkspac
 import { reasoningResource, speedResource, useReasoningDisplayChoice, useReasoningQuery, useSetChatSpeed, useSetReasoningDisplay, useSetReasoningEffort } from '../composer/reasoning'
 import type { Session } from '@maudecode/talaria-web-contracts'
 import { configureStream, cancelTurn, getStreamContext, startTurn } from '../../stream/connection'
-import { dispatch, useTurnIntent } from '../../stream/store'
+import { dispatch, getTurnIntent, useTurnIntent } from '../../stream/store'
 import { isTerminal, runStart, type LiveTurn } from '../../stream/reducer'
 import { useTranscript, type VisibleMessage } from './useTranscript'
 import { chosenFields, useSessionUpdate, useSessionWrite } from './useSessionUpdate'
@@ -173,8 +173,12 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
 
   // Queue drain: when the live turn settles, send the next queued message. A queue a reload restored onto a session
   // whose run ended meanwhile has no turn to settle; the server reporting no active stream starts it instead.
+  // An unconfirmed queued send left the queue for its own chip, so nothing sends it from both (TAL-3608).
+  const unconfirmedQueueId = intent.send?.uncertain ? intent.send.queueId : undefined
+  useEffect(() => { if (unconfirmedQueueId) setQueued((q) => q.filter((t) => t.id !== unconfirmedQueueId)) }, [unconfirmedQueueId, setQueued])
   useEffect(() => {
-    if (!sessionId || !session || session.owner_attachment?.can_submit === false || intent.send || intent.stop || operation || (live ? !isTerminal(live.status) : session.active_stream_id)) return
+    // Read live: a send restored in this same commit is not in `intent` yet.
+    if (!sessionId || !session || session.owner_attachment?.can_submit === false || intent.send || getTurnIntent(sessionId).send || intent.stop || operation || (live ? !isTerminal(live.status) : session.active_stream_id)) return
     const next = queued[0]
     if (!next || draining.current || failedQueued === next.id) return
     // One drain in flight at a time; the item leaves the queue only once its turn has started, so a
@@ -615,7 +619,7 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
               emptyState={query.isPending && !knownEmpty ? <TranscriptSkeleton /> : null}
               pendingUserText={pendingUserText}
               pendingAttachments={intent.send?.attachments}
-              pendingPreviousStreamId={intent.send?.previousStreamId}
+              pendingRequestId={intent.send?.request.request_id}
               showJumpButtons={settings.data?.session_jump_buttons !== false}
               virtualizeLongTranscripts={settings.data?.virtualize_transcript === true}
               endlessScroll={settings.data?.session_endless_scroll !== false}

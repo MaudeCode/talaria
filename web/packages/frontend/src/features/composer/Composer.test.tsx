@@ -499,7 +499,7 @@ describe('Composer', () => {
     renderComposer(native)
     expect(screen.queryByRole('button', { name: /attach files/i })).not.toBeInTheDocument()
     await userEvent.type(screen.getByRole('textbox'), 'Continue with the same Agent{Enter}')
-    await waitFor(() => expect(api.startChat).toHaveBeenCalledWith(expect.objectContaining({ session_id: native.session_id, message: 'Continue with the same Agent', submission_id: expect.stringMatching(/^[a-f0-9]{32}$/) })))
+    await waitFor(() => expect(api.startChat).toHaveBeenCalledWith(expect.objectContaining({ session_id: native.session_id, message: 'Continue with the same Agent', request_id: expect.stringMatching(/^[a-f0-9-]{36}$/) })))
   })
 
   it('offers an image-staging owner only the kinds its server lists, and keeps a long paste as text (TAL-1344)', () => {
@@ -1511,7 +1511,7 @@ describe('Composer', () => {
     expect(api.startChat).toHaveBeenCalledOnce()
   })
 
-  it('offers Reload on an unconfirmed send and drops the lock from the fresh session (TAL-3095)', async () => {
+  it('offers Reload while an unconfirmed send cannot be checked, then Retry or Dismiss once the server lacks it (TAL-3095, TAL-3608)', async () => {
     vi.mocked(api.startChat).mockClear().mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
     vi.mocked(api.fetchSession).mockReset().mockRejectedValueOnce(new ApiError({ kind: 'timeout', path: '/api/session', message: 'Timed out' })).mockResolvedValue({ session: { ...writable, is_streaming: false } })
     renderComposer({ ...writable, is_streaming: false })
@@ -1520,10 +1520,14 @@ describe('Composer', () => {
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(await screen.findByText('Send not confirmed')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
-    await waitFor(() => expect(getTurnIntent('s1').send).toBeUndefined())
-    expect(screen.queryByText('Send not confirmed')).toBeNull()
-    expect(api.fetchSession).toHaveBeenCalledTimes(2)
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByText('Send not confirmed')).toBeInTheDocument()
+    expect(screen.queryByText(/Pending/)).toBeNull()
+    expect(box).toHaveValue('')
     expect(api.startChat).toHaveBeenCalledOnce()
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(box).toHaveValue('Ship it')
+    expect(getTurnIntent('s1').send).toBeUndefined()
   })
 
   it('names a busy send by the server\'s decision for the draft (TAL-1927)', async () => {

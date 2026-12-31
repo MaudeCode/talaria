@@ -10,7 +10,7 @@ import { keys } from '../../api/queryKeys'
 import { invalidateSessionQueries } from '../../api/sessionQueries'
 import { TRANSCRIPT_WINDOW } from '@maudecode/talaria-web-contracts'
 import { SessionSchema, type Message, type Session } from '@maudecode/talaria-web-contracts'
-import { attachToStream, hasLiveConnection, reconcileSession, discardSession, getStreamContext, teardown, useStreamContext } from '../../stream/connection'
+import { attachToStream, confirmSend, hasLiveConnection, reconcileSession, restoreSend, discardSession, getStreamContext, teardown, useStreamContext } from '../../stream/connection'
 import { discardStagedFiles } from '../composer/useDraft'
 import { getStreamState, useLiveTurn } from '../../stream/store'
 import type { LiveTurn } from '../../stream/reducer'
@@ -149,6 +149,10 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
 
   useEffect(() => { attachedStream.current = null }, [sessionId])
 
+  // TAL-3608: a send this browser never saw confirmed shows again, until the session is seen to hold it.
+  useEffect(() => { if (sessionId) restoreSend(sessionId) }, [sessionId, streamContext])
+  useEffect(() => { if (sessionId && session) confirmSend(sessionId, session) }, [sessionId, session])
+
   useEffect(() => {
     const talk = getTalkSession()
     if (!talk || talk.state.sessionId !== sessionId) return
@@ -263,7 +267,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
       await qc.cancelQueries({ queryKey: keys.sessions.detail(sessionId) })
       if (scope !== getStreamContext()) return
       retirePages()
-      discardSession(sessionId)
+      discardSession(sessionId, true)
       qc.setQueryData(keys.sessions.detail(sessionId), { session: parsed.data })
       void invalidateSessionQueries(qc, sessionId, { detail: false })
       readOutline()
