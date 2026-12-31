@@ -21,7 +21,7 @@ import type { DraftStore } from './drafts.js'
 import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, buildSidebarGroups, effectiveListSourceMode, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
-import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, normalizeAnchorSceneMessageRef, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
+import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, nextTurn, normalizeAnchorSceneMessageRef, opensTurn, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
 import { activeRequestId, activeSubmissionId, clearPendingTurn, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
 import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
@@ -4283,10 +4283,18 @@ export function markSessionTitleGenerated(session: Session): void {
   Reflect.deleteProperty(session.extra, TENTATIVE_TITLE_KEY)
 }
 
-/** The last user turn; an ask the safety filter refused (TAL-2057) is never one, as the Agent never rewinds to it. */
-function findLastUserIndex(history: unknown[]): number | null {
-  for (let i = history.length - 1; i >= 0; i -= 1) if (isDict(history[i]) && (history[i] as Message).role === 'user' && refusedNotice(history[i]) === null) return i
-  return null
+/**
+ * The prompt of the last turn, by the turn boundary the transcript shows: a steer joins its turn (TAL-3602). An ask the
+ * safety filter refused (TAL-2057) opens none, as the Agent never rewinds to it.
+ */
+function findLastUserIndex(history: readonly Message[]): number | null {
+  let last: number | null = null
+  let cursor = TURN_START
+  history.forEach((m, i) => {
+    if (refusedNotice(m) === null && agentSteerText(m) === null && opensTurn(m, cursor.stopped)) last = i
+    cursor = nextTurn(m, i, cursor)
+  })
+  return last
 }
 
 /** Python `_sanitize_error`: absolute paths in an error message never reach the client. */
