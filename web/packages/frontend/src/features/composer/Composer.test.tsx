@@ -1658,6 +1658,29 @@ describe('Composer', () => {
     expect(screen.getByRole('textbox')).toHaveValue('')
   })
 
+  it.each([
+    ['accepts it', () => Promise.resolve({ accepted: true, steer_id: 'ignored' }), true],
+    ['refuses it', () => Promise.resolve({ accepted: false, fallback: 'not_running' as const, stream_id: null }), false],
+    ['fails again', () => Promise.reject(new ApiError({ kind: 'http', status: 500, path: '/api/chat/steer', message: 'Steer failed' })), false],
+  ])('keeps a steer with a lost response shown and asks again under its id until the server %s (TAL-3608)', async (_name, answer, delivered) => {
+    const again = deferred<undefined>()
+    vi.mocked(api.steerChat).mockReset()
+      .mockRejectedValueOnce(new ApiError({ kind: 'network', path: '/api/chat/steer', message: 'Connection lost' }))
+      .mockImplementationOnce(async () => { await again.promise; return answer() })
+    renderComposer(writable, running())
+    await userEvent.type(screen.getByRole('textbox'), 'Check the backup logs too{Enter}')
+    await waitFor(() => expect(api.steerChat).toHaveBeenCalledTimes(2))
+    const [[first], [second]] = vi.mocked(api.steerChat).mock.calls as [[unknown], [unknown]]
+    expect(second).toEqual(first)
+    const shown = [{ text: 'Check the backup logs too', state: 'sending' }]
+    expect(getStreamState().turns.s1!.pendingSteers).toMatchObject(shown)
+    expect(screen.getByRole('textbox')).toHaveValue('')
+    await act(async () => { again.resolve(undefined); await again.promise })
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(delivered ? '' : 'Check the backup logs too'))
+    expect(getStreamState().turns.s1!.pendingSteers).toMatchObject(delivered ? shown : [])
+    expect(api.steerChat).toHaveBeenCalledTimes(2)
+  })
+
   it('follows the turn the server started when a message lands during a background turn (TAL-460)', async () => {
     vi.mocked(api.steerChat).mockResolvedValue({ accepted: true, fallback: null, stream_id: 'mine', steer_id: 'ignored', started_turn: { stream_id: 'mine', session_id: 's1', turn_id: 'mine' } })
     renderComposer({ ...writable, active_stream_id: 'run', active_turn_origin: 'background' }, running())

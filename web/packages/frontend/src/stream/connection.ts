@@ -202,9 +202,12 @@ function resumeFrom(sessionId: string, streamId: string, transcriptSeq: Session[
   return null
 }
 
+/** How long to wait before retry number `attempts` (from 0) of anything a dropped connection interrupted. */
+export const reconnectDelay = (attempts: number): number => Math.min(15_000, 500 * 2 ** Math.min(attempts, 5))
+
 function scheduleReconnect(entry: Live): void {
   if (entry.reconnectTimer) return
-  const delay = Math.min(15_000, 500 * 2 ** Math.min(entry.reconnectAttempts, 5))
+  const delay = reconnectDelay(entry.reconnectAttempts)
   entry.reconnectAttempts += 1
   entry.reconnectTimer = window.setTimeout(() => {
     entry.reconnectTimer = null

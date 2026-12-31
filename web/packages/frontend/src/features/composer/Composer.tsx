@@ -4,7 +4,8 @@ import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import type { CommandDecision, Session, Settings, TtsFailureCondition } from '@maudecode/talaria-web-contracts'
 import type { ExecutionMode, OwnerActionRequest } from '@maudecode/talaria-web-contracts'
-import { adoptTurn, cancelTurn, getStreamContext, reloadUncertainSend, retryPendingTurn, returnSend, startTurn } from '../../stream/connection'
+import { isApiError, isDefiniteRefusal } from '../../schemas/common'
+import { adoptTurn, cancelTurn, getStreamContext, reconnectDelay, reloadUncertainSend, retryPendingTurn, returnSend, startTurn } from '../../stream/connection'
 import { forgetOwnSteer, onReturnToComposer, rememberOwnSteer, returnToComposer } from './composerReturn'
 import { dispatch, getTurnIntent, setTurnIntent, useTurnIntent } from '../../stream/store'
 import { useBootstrap } from '../../app/bootstrap'
@@ -145,6 +146,21 @@ function usePhone(): boolean {
     return () => mq.removeEventListener('change', on)
   }, [])
   return phone
+}
+
+/**
+ * TAL-3608: posts a steer again under the same `steer_id`, which the server delivers once, until it answers: a lost response
+ * says nothing about delivery. A refusal, or a request that fails again with an answer, rejects.
+ */
+async function deliverSteer(body: Parameters<typeof api.steerChat>[0], current: () => boolean) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await api.steerChat(body) } catch (error) {
+      const unanswered = isApiError(error) && (error.kind === 'network' || error.kind === 'timeout')
+      if (attempt > 0 ? !unanswered : isApiError(error) && isDefiniteRefusal(error)) throw error
+      await new Promise((resolve) => { window.setTimeout(resolve, reconnectDelay(attempt)) })
+      if (!current()) throw error
+    }
+  }
 }
 
 /** What a turn posts besides its text: its own `request_id`, the session's model and workspace, and the active profile. */
@@ -602,7 +618,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     rememberOwnSteer(steerId)
     setText('')
     try {
-      const r = await api.steerChat({ session_id: sessionId, text, steer_id: steerId })
+      const r = await deliverSteer({ session_id: sessionId, text, steer_id: steerId }, () => scope === getStreamContext())
       if (scope !== getStreamContext()) return
       // TAL-460: sent during a background turn, the message became the user's own turn; follow it like a send.
       if (r.started_turn) { adoptTurn(sessionId, text, r.started_turn); return }
