@@ -199,6 +199,16 @@ when its selection is unset. The raw `model` and `provider` values remain
 available for matching. Older servers and profile mutation responses can omit
 the labels. See `contracts/fixtures/bootstrap-shell.json` for examples.
 
+A transcript pages by row id. `GET /api/session` takes `before_id`, the oldest
+`message_id` the client holds, and returns the rows before it. Every page names
+its `first_id` and `last_id`, says in `has_older` whether rows precede it, and
+carries the `revision` of the transcript it was read from, equal on every page
+of an unchanged transcript. Pages meet exactly at the cursor, so rows added
+behind it move nothing, and a page starts early enough to hold the call of every
+tool result in it. When the row is gone (undo, edit, clear) the read answers 409
+`stale_cursor`, and the client reloads the tail. `msg_before` and
+`_messages_offset` count positions and serve older clients only.
+
 Chat Find uses `GET /api/session/find`. Authenticated `GET /health` advertises
 `session_find: true` when the response names rendered assistant text blocks.
 Matches carry the row's `message_id` and a half-open UTF-16 range. A user

@@ -9665,7 +9665,20 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "description": "The position the page ends before, for clients that send no `before_id`."
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "TAL-3605: the `message_id` of the oldest row the client holds (`first_id`): the page holds the rows before it. Without it and `msg_before`, the page is the tail. A row the transcript no longer has answers 409 `stale_cursor`."
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -16440,6 +16453,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -16584,6 +16627,39 @@
                     "session"
                   ],
                   "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The page's cursor is stale, or the session belongs to another profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "stale_cursor",
+                        "session_profile_mismatch"
+                      ]
+                    },
+                    "session_id": {
+                      "type": "string"
+                    },
+                    "profile": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -25376,6 +25452,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -32389,6 +32495,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -44050,6 +44186,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -54663,6 +54829,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -65761,6 +65957,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -72718,6 +72944,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -79737,6 +79993,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -86754,6 +87040,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -109093,6 +109409,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -116225,6 +116571,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -124061,6 +124437,36 @@
                           ]
                         },
                         "gateway_routing": {},
+                        "first_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                        },
+                        "last_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                        },
+                        "has_older": {
+                          "type": "boolean",
+                          "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                        },
                         "_messages_offset": {
                           "type": "number"
                         },
@@ -131325,6 +131731,36 @@
                               ]
                             },
                             "gateway_routing": {},
+                            "first_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four."
+                            },
+                            "last_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty."
+                            },
+                            "has_older": {
+                              "type": "boolean",
+                              "description": "TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript's first row."
+                            },
+                            "revision": {
+                              "type": "string",
+                              "description": "TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten."
+                            },
                             "_messages_offset": {
                               "type": "number"
                             },

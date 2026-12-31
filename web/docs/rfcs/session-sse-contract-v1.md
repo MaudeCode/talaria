@@ -185,7 +185,7 @@ without matching replayed text against the transcript.
   turn id, and attachments. Run identity decides, never text, so a repeated
   prompt is its own row. The projection is read-only; settlement
   replaces it with the canonical row.
-- Windowing (`msg_limit` / `msg_before`) applies after the projection and the
+- Windowing (`msg_limit` with `before_id`, or `msg_before` from older clients) applies after the projection and the
   omission, so every window agrees on `message_count` and the cursor.
 - Reconnects within one client keep that client's own same-stream cursor. A
   cursor whose stream id differs from the target stream is never used.

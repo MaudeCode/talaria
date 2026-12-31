@@ -182,8 +182,9 @@ Requirements:
   hidden inside the activity summary or replaced by a progress/status artifact.
 - Terminal SSE events and terminal recovery fetches carry a bounded recent
   transcript window, not the full durable session. Their `message_count`
-  remains the canonical full count, while `_messages_offset` and
-  `_messages_truncated` preserve older-message pagination. Normal completion,
+  remains the canonical full count, while `first_id` and `has_older` (for
+  older clients `_messages_offset` and `_messages_truncated`) preserve
+  older-message pagination. Normal completion,
   application error, cancel, gateway completion, and recovery use the same
   window contract so settlement work stays bounded as a session grows.
 

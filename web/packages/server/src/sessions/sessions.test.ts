@@ -2944,7 +2944,7 @@ describe('session detail stamps compaction markers (TAL-305)', () => {
     const served = (await json(await s.get(`/api/session?session_id=${sid}&${String(fixture.query)}`))).session as Json
     const expected = fixture.session as Json
     const named = <T>(value: T): T => JSON.parse(JSON.stringify(value).replaceAll(sid, 'compaction-row')) as T
-    for (const key of ['_messages_offset', 'messages']) expect(named(served[key])).toEqual(expected[key])
+    for (const key of ['_messages_offset', 'first_id', 'last_id', 'has_older', 'messages']) expect(named(served[key])).toEqual(expected[key])
     expect(served).not.toHaveProperty('compression_reference')
   })
 })

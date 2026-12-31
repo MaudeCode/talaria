@@ -34,7 +34,7 @@ import type { CliLoadOptions } from './cli-sessions.js'
 import { completionIncomplete, fallbackHandoffSummary, HANDOFF_SYSTEM_PROMPT, handoffMarker, handoffPayload, handoffTranscript, messageHandoffPayload, sameHandoff } from './handoff.js'
 import { sessionOutline } from './outline.js'
 import { sessionFindMatches } from './find.js'
-import { ensureMessageIds, promptMessageId, transcriptRowKey, unreadAfter, viewedRow, withNewMessageIds, type ViewedRow } from './transcript-row.js'
+import { ensureMessageIds, promptMessageId, transcriptRevision, transcriptRowKey, unreadAfter, viewedRow, withNewMessageIds, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { agentSteerText, insertSteerRow, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, normalizeUserDisplay, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, settledIdentity, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, withRunningTurnPlaced, isLaterStateDbRow, isOthersStateDbRow, isOwnStateDbRow, isPromptRow, type RunningTurn, type ToolResultView } from './merge.js'
@@ -45,7 +45,7 @@ import { redactNestedMessageContainers } from '../redact.js'
 import { markedStateDbGeneration, stateDbIdentityKeys, stampStateDbGeneration, stateDbMessageRepresented } from './state-db-identity.js'
 import { isOrphanPrunableSource } from './source-kind.js'
 import { settledActivityPhase, withBackgroundLinks, type Receipt } from './background-tasks.js'
-import { messagesForLimitedPayload, messageCountsAsRenderable, messageWindowForDisplay, MAX_MSG_LIMIT, parseMsgLimit, toolCallsForMessageWindow } from './window.js'
+import { messagesForLimitedPayload, messageCountsAsRenderable, MAX_MSG_LIMIT, pageEnd, parseMsgLimit, toolCallsForMessageWindow, transcriptPage, withPageCursor, type PageBefore } from './window.js'
 import { redactString, redactText } from '../redact.js'
 import { workspaceDisplayName, type WorkspaceEntry, type WorkspaceRegistry } from '../workspace/workspaces.js'
 import { buildShareSnapshot, SHARE_MATERIALIZE_MAX_BYTES, shareAllowedRoots, shareAttachmentDir, shareEmbeddable, shareMediaPaths, ShareOwnedElsewhere, type SameConversation, type ShareStore } from './shares.js'
@@ -68,6 +68,9 @@ export class HttpFailure extends Error {
     this.name = 'HttpFailure'
   }
 }
+
+/** TAL-3605: `before_id` names no row of the transcript: an undo, edit or clear removed it, so the client reloads the tail. */
+export const staleCursor = (): HttpFailure => new HttpFailure(409, 'This chat changed. Reload it to see its messages.', { code: 'stale_cursor' })
 
 /**
  * TAL-3094: refuses a chat start whose client disconnected before admission persisted anything, so no ghost turn runs.
@@ -1324,7 +1327,7 @@ export class SessionService {
     return (await this.store.backend.revision(s.session_id))
   }
 
-  private readonly pageTails = new WeakMap<SessionPrefixIndex, { key: string; tail: Message[]; index: SessionPrefixIndex; newestReply?: number | null; enoughContext: boolean; sources: SessionService['stateDbSources']; contextRows: Message[]; contextLength: number; summary: { total: number; last: number; todo: Record<string, unknown> | null } }>()
+  private readonly pageTails = new WeakMap<SessionPrefixIndex, { key: string; tail: Message[]; index: SessionPrefixIndex; newestReply?: number | null; enoughContext: boolean; sources: SessionService['stateDbSources']; contextRows: Message[]; contextLength: number; summary: { total: number; last: number; todo: Record<string, unknown> | null; revision: string } }>()
   private readonly pageContexts = new WeakMap<SessionPrefixIndex, { key: string; local: Message[]; enough: boolean; contextRows: Message[]; contextLength: number; marker: boolean; unidentified: readonly ReadonlyMap<string, number>[] }>()
 
   activitySummary(s: Session, turnId?: string): ReturnType<SessionPrefixIndex['activitySummary']> {
@@ -1346,7 +1349,7 @@ export class SessionService {
     return (await this.backgroundLinked(s, hydrateAnchorActivityScenes(withToolCallOutcomes((await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(withAttachmentObjects(rows), baseIndex, initialTurn), s), reviewRows)), calls, s.active_stream_id, baseIndex), s.anchor_activity_scenes, { activeTurnId: s.active_stream_id, ...(await this.sceneDisplay(s.profile)), runningScene: !journaled, clipToolResults: true, baseIndex, refCounts: refs }))) as Message[]
   }
 
-  private async limitedDetail(s: Session, index: SessionPrefixIndex, limit: number, before: number | null, pending: ReturnType<SessionService['pendingTurn']>, journaled: Awaited<ReturnType<SessionService['journaledActiveTurn']>>, retried = false) {
+  private async limitedDetail(s: Session, index: SessionPrefixIndex, limit: number, before: PageBefore, pending: ReturnType<SessionService['pendingTurn']>, journaled: Awaited<ReturnType<SessionService['journaledActiveTurn']>>, retried = false) {
     let prefixEnd = s.messages.length
     const turn = pending ?? journaled ?? this.runningTurn(s)
     if (turn) prefixEnd = Math.min(prefixEnd, index.turns.get(turn.turnId)?.first ?? prefixEnd)
@@ -1403,7 +1406,7 @@ export class SessionService {
       if (turn) tail = withRunningTurnPlaced(tail, { ...turn, localCount: s.messages.length - prefixEnd })
       if (pending) tail = withPendingUserTurn(tail, { ...pending, localCount: s.messages.length - prefixEnd })
       if (journaled) tail = withoutRunningTurnOutput(tail, { ...journaled, localCount: s.messages.length - prefixEnd })
-      const tailIndex = new SessionPrefixIndex(tail, index.revision, index.generation, { toolCalls: index.toolCalls(prefixEnd, tail.length), baseIndex: prefixEnd, initialTurn: prefixEnd ? index.turnCursor(prefixEnd - 1) : TURN_START, timestampFloor: index.summary(prefixEnd).maxTimestamp, todoFloor: index.summary(prefixEnd).maxTodoTimestamp, parent: { index, end: prefixEnd } })
+      const tailIndex = new SessionPrefixIndex(tail, index.revision, index.generation, { toolCalls: index.toolCalls(prefixEnd, tail.length), baseIndex: prefixEnd, initialTurn: prefixEnd ? index.turnCursor(prefixEnd - 1) : TURN_START, timestampFloor: index.summary(prefixEnd).maxTimestamp, todoFloor: index.summary(prefixEnd).maxTodoTimestamp, revisionFloor: index.summary(prefixEnd).revision, parent: { index, end: prefixEnd } })
       const enoughContext = !streaming && (context.enough || sanitizeMessagesForApi(context.marker ? context.local : mergeSessionMessagesAppendOnly(context.local, stateRows!, { ...truncationOpts(s), stateDbSeenId: effectiveSeenId, stateDbGeneration: index.generation }).filter((m) => !s.active_stream_id || m._turn_id !== s.active_stream_id), { maxMessages: 4 }).length >= 4)
       const owners = new Map<string, Map<string, StateDbSessionSource>>()
       const sources: SessionService['stateDbSources'] = async (ids, profile) => {
@@ -1415,12 +1418,15 @@ export class SessionService {
         return result
       }
       cached = { key, tail, index: tailIndex, enoughContext, sources, contextRows: s.context_messages, contextLength: s.context_messages.length,
-        summary: { total: prefixEnd + tail.length, last: Math.max(index.summary(prefixEnd).maxTimestamp, tailIndex.summary().maxTimestamp), todo: tailIndex.summary().todo ?? index.summary(prefixEnd).todo } }
+        summary: { total: prefixEnd + tail.length, last: Math.max(index.summary(prefixEnd).maxTimestamp, tailIndex.summary().maxTimestamp), todo: tailIndex.summary().todo ?? index.summary(prefixEnd).todo, revision: tailIndex.summary().revision } }
       if (cacheable) this.pageTails.set(index, cached)
     }
     const { tail, index: tailIndex } = cached
     const total = prefixEnd + tail.length
-    const end = before === null ? total : Math.max(0, Math.min(before, total))
+    const held = typeof before === 'string' ? index.messageIds.get(before) : undefined
+    const end = typeof before === 'string' ? tailIndex.messageIds.get(before) ?? (held !== undefined && held < prefixEnd ? held : undefined)
+      : before === null ? total : Math.max(0, Math.min(before, total))
+    if (end === undefined) return { messages: [], offset: 0, stale: true, newestReply: null, ...cached.summary, enoughContext: cached.enoughContext, sources: cached.sources }
     const readRange = (start: number, stop: number) => start >= prefixEnd ? tail.slice(start - prefixEnd, stop - prefixEnd) : [...s.messages.slice(start, Math.min(stop, prefixEnd)), ...(stop > prefixEnd ? tail.slice(0, stop - prefixEnd) : [])]
     const idAt = (at: number) => at < prefixEnd ? index.turnId(at) : tailIndex.turnId(at)
     const cursorBefore = (at: number) => !at ? TURN_START : at - 1 < prefixEnd ? index.turnCursor(at - 1) : tailIndex.turnCursor(at - 1)
@@ -1468,28 +1474,23 @@ export class SessionService {
       const rows = readRange(start, stop)
       const calls = index.toolCalls(start, rows.length)
       derived = (await this.deriveRange(s, rows, start, cursorBefore(start), Boolean(journaled), refs, calls, reviewRows))
-      const [page, relative] = messageWindowForDisplay(derived, limit, end - start)
+      const prompt = pending && before === null ? derived.findIndex((m) => m.role === 'user' && m._active_turn_token === pending.activeTurnToken) : -1
+      const [page, relative] = transcriptPage(derived, limit, before, end - start, prompt < 0 ? undefined : prompt)
       if (relative > 0 || start === 0 || page.filter((m) => messageCountsAsRenderable(m)).length >= limit) {
-        let offset = start + relative
-        let messages = page as Message[]
-        if (pending && before === null) {
-          const at = derived.findIndex((m) => m.role === 'user' && m._active_turn_token === pending.activeTurnToken)
-          if (at >= 0 && start + at < offset) { messages = derived.slice(at, relative + messages.length); offset = start + at }
-        }
-        return { messages, offset, newestReply: cached.newestReply, ...cached.summary, enoughContext: cached.enoughContext, sources: cached.sources }
+        return { messages: page as Message[], offset: start + relative, stale: false, newestReply: cached.newestReply, ...cached.summary, enoughContext: cached.enoughContext, sources: cached.sources }
       }
       start = spanAt(Math.max(0, start - Math.max(limit, stop - start))).first
     }
   }
 
   /** Python `_handle_session_get` on the WebUI sidecar (state.db merge pending). */
-  async detail(sid: string, query: { messages?: string | null | undefined; msg_limit?: string | null | undefined; msg_before?: string | null | undefined; resolve_model?: string | null | undefined }): Promise<Record<string, unknown>> {
+  async detail(sid: string, query: { messages?: string | null | undefined; msg_limit?: string | null | undefined; msg_before?: string | null | undefined; before_id?: string | null | undefined; resolve_model?: string | null | undefined }): Promise<Record<string, unknown>> {
     if (!sid) throw new HttpFailure(400, 'session_id is required')
     sid = await this.resolveSessionId(sid)
     const loadMessages = (query.messages ?? '1') !== '0'
     const msgLimit = parseMsgLimit(query.msg_limit ?? null)
     const msgBeforeRaw = query.msg_before
-    const msgBefore = msgBeforeRaw ? (Number.isInteger(Number(msgBeforeRaw)) ? Number(msgBeforeRaw) : null) : null
+    const msgBefore: PageBefore = query.before_id ? query.before_id : msgBeforeRaw ? (Number.isInteger(Number(msgBeforeRaw)) ? Number(msgBeforeRaw) : null) : null
     for (const owner of await this.store.inspectOwnership(sid, { metadataOnly: !loadMessages })) this.assertDetailVisible(sid, owner)
     let s: Session
     let detail: Record<string, unknown>
@@ -1528,7 +1529,7 @@ export class SessionService {
     return this.detailPayload(s, true, limit, null, await this.loadRevision(s), false)
   }
 
-  private async detailPayload(s: Session, loadMessages: boolean, msgLimit: number | null, msgBefore: number | null, revisionBefore: string | null, idlePlanGauge = true): Promise<Record<string, unknown>> {
+  private async detailPayload(s: Session, loadMessages: boolean, msgLimit: number | null, msgBefore: PageBefore, revisionBefore: string | null, idlePlanGauge = true): Promise<Record<string, unknown>> {
     // TAL-1162: the full transcript read runs on the state.db worker before the lifecycle snapshots are taken, so they
     // describe the session the payload is built from.
     const stateRows = loadMessages && msgLimit === null ? await this.stateDbRows(s) : []
@@ -1553,8 +1554,13 @@ export class SessionService {
     let offset = limited?.offset ?? 0
     let summaryCount: number | null = limited?.total ?? null
     let summaryLast: number | null = limited?.last ?? null
+    let stale = limited?.stale ?? false
     if (loadMessages) {
-      if (!limited) [truncated, offset] = messageWindowForDisplay(all, msgLimit, msgBefore)
+      if (!limited) {
+        const end = pageEnd(all, msgBefore)
+        stale = end === undefined
+        ;[truncated, offset] = transcriptPage(all, msgLimit, msgBefore, end ?? 0)
+      }
       // TAL-368: a tail window starts no later than the running turn's prompt, so a turn whose output stays in the
       // transcript (no journal to replay it) keeps its prompt; older pages end before it, so it is never sent twice.
       // ponytail: the window grows with that turn's persisted rows; clip the turn instead if degraded runs get long.
@@ -1609,7 +1615,8 @@ export class SessionService {
     }
     const isTruncated = loadMessages && msgLimit !== null && offset > 0
     raw._messages_truncated = isTruncated
-    raw._messages_offset = offset
+    if (!stale) raw._messages_offset = offset
+    if (loadMessages) raw.revision = limited?.revision ?? transcriptRevision(transcript)
     raw._msg_limit_max = MAX_MSG_LIMIT
     const revisionAfter = (await this.loadRevision(s))
     raw._load_revision = revisionBefore !== null && revisionBefore === revisionAfter ? hashRevision(revisionBefore) : `unstable-${randomUUID().replace(/-/g, '')}`
@@ -1637,7 +1644,18 @@ export class SessionService {
     raw.decision_review = (await this.deps.runtime.openDecisionReview?.(s.session_id)) ?? null
     if (msgBefore === null && raw.read_only !== true) Object.assign(raw, await this.directIdleFields(s, { planGauge: idlePlanGauge }))
     const publicRow = await this.redactedRow(raw, s.profile)
-    return this.publicProjection(this.owner ? await this.owner.project(publicRow, msgLimit, msgBefore, loadMessages) : publicRow, s.profile)
+    return this.publicProjection(await this.pageReply(publicRow, msgLimit, msgBefore, loadMessages), s.profile)
+  }
+
+  /**
+   * The detail its Agent owner shows, or this server's own, with what a client pages by (TAL-3605). An owner names rows
+   * this server's copy may lack, so a cursor is stale only once neither has its row: that page carries no position.
+   */
+  private async pageReply(row: Record<string, unknown>, msgLimit: number | null, msgBefore: PageBefore, loadMessages: boolean): Promise<Record<string, unknown>> {
+    const shown = this.owner ? await this.owner.project(row, msgLimit, msgBefore, loadMessages) : row
+    if (!loadMessages) return shown
+    if (shown._messages_offset === undefined) throw staleCursor()
+    return withPageCursor(shown)
   }
 
   /**
@@ -1736,23 +1754,26 @@ export class SessionService {
     } catch { return false }
   }
 
-  private async foreignSessionDetail(sid: string, loadMessages: boolean, msgLimit: number | null, msgBefore: number | null): Promise<Record<string, unknown>> {
+  private async foreignSessionDetail(sid: string, loadMessages: boolean, msgLimit: number | null, msgBefore: PageBefore): Promise<Record<string, unknown>> {
     // TAL-1249: the gates and a metadata-only read decide from the transcript's size; only a read with messages loads it.
     const { synth, meta, reads, summary } = (await this.foreignSession(sid, false))
     const row = await reads.row()
     const running = await this.delegatedChildRunning(synth.session_id, row)
     let msgs: Message[] = []
     let page: Message[] = []
-    let offset = 0
+    let offset: number | undefined = 0
+    let revision: string | undefined
     if (loadMessages) {
       const read = await reads.transcript()
       if (!read.ok && read.reason) throw new HttpFailure(503, read.reason)
       // The same turn projection as a WebUI session (turn ids, tool outcomes, then each completed turn's scene), over the
       // whole transcript so every page carries the same values; only the page is then clipped and redacted.
       msgs = this.foreignMessages(read.rows, synth, await this.deps.showReasoning?.(synth.profile) ?? true, { running })
-      const [rows, start] = messageWindowForDisplay(msgs, msgLimit, msgBefore)
+      const end = pageEnd(msgs, msgBefore)
+      const [rows, start] = transcriptPage(msgs, msgLimit, msgBefore, end ?? 0)
       page = withUserImageNotes(withDisplayText(msgLimit === null ? rows as Message[] : messagesForLimitedPayload(rows)), (await this.mediaProjector(synth)).localMedia)
-      offset = start
+      offset = end === undefined ? undefined : start
+      revision = transcriptRevision(read.rows)
     }
     const count = loadMessages ? msgs.length : summary?.count ?? 0
     const lastTs = (loadMessages ? Number(msgs.at(-1)?.timestamp ?? 0) : summary?.last ?? 0) || 0
@@ -1763,7 +1784,7 @@ export class SessionService {
       is_cli_session: synth.is_cli_session, source_tag: synth.source_tag, raw_source: synth.raw_source, session_source: synth.session_source,
       source_label: synth.source_label, read_only: synth.read_only, can_duplicate: false, messages: page, tool_calls: [], transcript_seq: null,
       assistant_name: this.assistantName(synth), ...await this.sessionPlace(synth), confirms_deep_truncate: true,
-      _messages_truncated: loadMessages && msgLimit !== null && offset > 0, _messages_offset: offset, _msg_limit_max: MAX_MSG_LIMIT,
+      _messages_truncated: loadMessages && msgLimit !== null && Number(offset) > 0, ...(offset === undefined ? {} : { _messages_offset: offset }), _msg_limit_max: MAX_MSG_LIMIT, ...(revision ? { revision } : {}),
       refresh_after: running ? RUNNING_CHILD_REFRESH_SECONDS : null,
     }
     if (running) sess.activity_phase = 'running'
@@ -1775,7 +1796,7 @@ export class SessionService {
     const merged = withSessionWireFlags((await this.ownerLocked([meta ? mergeCliSidebarMetadata(sess, meta) : sess]))[0]!, this.deps.runtime.activeStreamIds)
     const publicRow = await this.redactedRow(merged, synth.profile)
     const activeTurnId = running ? str(msgs.at(-1)?._turn_id) || null : null
-    return this.publicProjection(this.owner ? await this.owner.project(publicRow, msgLimit, msgBefore, loadMessages) : publicRow, synth.profile, { activeTurnId })
+    return this.publicProjection(await this.pageReply(publicRow, msgLimit, msgBefore, loadMessages), synth.profile, { activeTurnId })
   }
 
   /**
@@ -2330,7 +2351,12 @@ export class SessionService {
     const found = unreadAfter(rows, offset, viewed)
     if (found !== undefined || offset === 0) return found ?? null
     // ponytail: one extra bounded page; more new rows than both pages hold, or a vanished viewed row, names none.
-    const earlier = await this.detail(sid, { msg_limit: String(MAX_MSG_LIMIT), msg_before: String(offset) })
+    let earlier: Record<string, unknown>
+    try { earlier = await this.detail(sid, { msg_limit: String(MAX_MSG_LIMIT), before_id: str(page.first_id) }) } catch (error) {
+      // The page's first row went between the two reads, and with it what is new after it.
+      if (error instanceof HttpFailure && error.extra.code === 'stale_cursor') return null
+      throw error
+    }
     const before = unreadAfter(Array.isArray(earlier.messages) ? earlier.messages : [], Number(earlier._messages_offset) || 0, viewed)
     return before === undefined ? null : before ?? unreadAfter(rows, offset, null) ?? null
   }

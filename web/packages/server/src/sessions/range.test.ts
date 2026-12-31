@@ -55,7 +55,7 @@ it('derives only the requested turns on first open and older pages of 5,000 rows
   } finally { db.close(); await server.close(); vi.restoreAllMocks() }
 })
 
-import { messageWindowForDisplay, messagesForLimitedPayload, toolCallsForMessageWindow } from './window.js'
+import { messageWindowForDisplay, messagesForLimitedPayload, toolCallsForMessageWindow, transcriptPage, withPageCursor } from './window.js'
 import { anchorMessageKey } from './compress.js'
 import { SessionPrefixIndex } from './prefix-index.js'
 import * as stateDb from './state-db.js'
@@ -110,8 +110,8 @@ async function assertWindows(server: Awaited<ReturnType<typeof bootTestServer>>,
   const service = server.deps.sessions, full = (await service.detail(session.session_id, {})), rows = full.messages as Message[]
   for (const limit of [1, 2, 3, 50]) for (const before of [null, ...Array.from({ length: rows.length + 1 }, (_, i) => i)]) {
     const actual = (await service.detail(session.session_id, { msg_limit: String(limit), ...(before === null ? {} : { msg_before: String(before) }) }))
-    const [messages, offset] = messageWindowForDisplay(rows, limit, before)
-    const expected = { ...full, messages: messagesForLimitedPayload(messages), _messages_offset: offset, _messages_truncated: offset > 0,
+    const [messages, offset] = transcriptPage(rows, limit, before, before ?? rows.length)
+    const expected = { ...withPageCursor({ ...full, messages: messagesForLimitedPayload(messages), _messages_offset: offset }), _messages_truncated: offset > 0,
       tool_calls: before !== null || messages.length < rows.length ? toolCallsForMessageWindow(full.tool_calls, offset, messages.length) : full.tool_calls }
     Reflect.deleteProperty(actual, '_load_revision'); Reflect.deleteProperty(expected, '_load_revision')
     expect(actual, `limit=${limit}, before=${before}`).toEqual(expected)
@@ -235,7 +235,7 @@ it('does not inspect an older prefix to attach a trailing result outside the req
     { role: 'tool', tool_call_id: 'old', content: 'old result' },
   ]
   Object.defineProperty(rows, '0', { get: () => { throw new Error('visited older prefix') } })
-  expect(messageWindowForDisplay(rows, 1, null)).toEqual([[rows[1]], 1])
+  expect(messageWindowForDisplay(rows, 1, rows.length)).toEqual([[rows[1]], 1])
 })
 
 import { buildActiveTurnToken } from '../redact.js'
