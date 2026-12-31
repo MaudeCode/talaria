@@ -1754,8 +1754,8 @@ export class SessionService {
     return session.hasPendingPrompt && session.pending_started_at ? Math.max(0, RUN_START_GUARD_S - (this.deps.now() - session.pending_started_at)) : 0
   }
 
-  /** TAL-3601: this session's run is lost and waits out the start guard. */
-  isRecovering(session: SessionRun): boolean { return Boolean(this.lostRunWait(session)) }
+  /** TAL-3601: this session's run is lost and waits out the start guard. A read-only session is never recovered. */
+  async isRecovering(session: Session): Promise<boolean> { return Boolean(this.lostRunWait(session)) && !(await this.isReadOnly(session)) }
 
   private readonly recoveryNotices = new Set<string>()
   /**
@@ -1809,7 +1809,8 @@ export class SessionService {
       target.context_messages = this.unsettledTurnContext({ previousContext, prompt, msgText: pendingText, streamedText: streamed, historyLength: previousContext.length, stateRows: runRows }) ?? dedupeContext([...structuredClone(previousContext), { role: 'user', content: prompt }])
     }
     if (target.hasPendingPrompt || output.length) {
-      target.messages.push(...output)
+      // Not spread: a long run holds more rows than one call takes as arguments.
+      for (const row of output) target.messages.push(row)
       if (!answered) {
         // TAL-2270: shown as the same `web_interrupted` Talaria activity a shutdown saves.
         const messageId = randomUUID()
@@ -1972,10 +1973,10 @@ export class SessionService {
   }
 
   /** TAL-1167: the agent tool `queue_list`: the target's run state and its detail's `pending_steers`. */
-  agentQueue(target: Session): SidecarServerResultInput<'server.queue_list'> {
+  async agentQueue(target: Session): Promise<SidecarServerResultInput<'server.queue_list'>> {
     const streamId = str(target.active_stream_id)
     const live = Boolean(streamId) && this.deps.runtime.activeStreamIds.has(streamId)
-    return { session_id: target.session_id, is_streaming: live || this.isRecovering(target), pending_steers: this.pendingSteersOf(live ? streamId : null) }
+    return { session_id: target.session_id, is_streaming: live || await this.isRecovering(target), pending_steers: this.pendingSteersOf(live ? streamId : null) }
   }
 
   /**
@@ -1992,7 +1993,7 @@ export class SessionService {
     return {
       session_id: sid,
       outcome,
-      is_streaming: Boolean(streamId) && this.deps.runtime.activeStreamIds.has(streamId) || this.isRecovering(s),
+      is_streaming: Boolean(streamId) && this.deps.runtime.activeStreamIds.has(streamId) || await this.isRecovering(s),
       run_state: (await this.activityPhase(s)) ?? null,
       last_assistant_message: text === null ? null : text.slice(0, SESSION_WAIT_MESSAGE_LIMIT),
       truncated: text !== null && text.length > SESSION_WAIT_MESSAGE_LIMIT,

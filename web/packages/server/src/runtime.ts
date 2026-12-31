@@ -646,7 +646,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       const latest = sessions.activitySummary(session)
       const terminal = latest?.terminalState ?? 'completed'
       return {
-        foreground: ownerPhase ?? (pending.approvalPending(sid).pending ? 'waiting_for_approval' : pending.clarifyPending(sid).pending ? 'waiting_for_input' : run ? run.phase.endsWith('starting') ? 'starting' : 'running' : session.active_stream_id !== excludeStreamId && sessions.isRecovering(session) ? 'running' : null),
+        foreground: ownerPhase ?? (pending.approvalPending(sid).pending ? 'waiting_for_approval' : pending.clarifyPending(sid).pending ? 'waiting_for_input' : run ? run.phase.endsWith('starting') ? 'starting' : 'running' : session.active_stream_id !== excludeStreamId && await sessions.isRecovering(session) ? 'running' : null),
         settled: settledActivityPhase(terminal),
         since: latest?.timestamp ?? 0,
       }

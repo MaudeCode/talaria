@@ -87,6 +87,28 @@ describe('stale-stream cleanup with a run journal', () => {
     expect(await row()).toMatchObject({ is_streaming: false, active_stream_id: null, run_status: null })
   })
 
+  it('a read-only chat whose run died reads as idle everywhere: nothing will recover it (TAL-3601)', async () => {
+    const sid = await deadRun('deadrun3601readonly', work, (session) => { Object.assign(session, { pending_started_at: Date.now() / 1000, read_only: true }) })
+    const { session } = await json(await s.get(`/api/session?session_id=${sid}`)) as { session: Json }
+    expect(session).toMatchObject({ is_streaming: false, run_status: null })
+    expect(session.activity_phase).not.toBe('running')
+    expect(await s.deps.sessions.agentQueue(await s.deps.sessionStore.get(sid))).toMatchObject({ is_streaming: false })
+    expect(await s.deps.sessions.agentWaitResult(sid, 'ended')).toMatchObject({ is_streaming: false })
+  })
+
+  it('a run of more rows than one call takes as arguments is recovered (TAL-3601)', async () => {
+    const sid = await deadRun('deadrun3601rows', [])
+    const rows = 150_000
+    const read = vi.spyOn(s.deps.journal, 'iterRunEvents').mockImplementation((function* () {
+      for (let seq = 1; seq <= rows; seq += 1) {
+        yield { seq, event: 'token', type: 'token', created_at: 1, payload: { text: 'Next.' } }
+        yield { seq, event: 'tool', type: 'tool', created_at: 1, payload: { name: 'terminal', args: {}, id: `call-${seq}` } }
+      }
+    }) as never)
+    onTestFinished(() => { read.mockRestore() })
+    expect((await recovered(sid)).messages).toHaveLength(rows + 2)
+  })
+
   it('prose that never streamed and a steer keep their place among the calls', async () => {
     const call = (id: string): [string, Json][] => [['tool', { name: 'terminal', args: { command: 'ls' }, id }], ['tool_complete', { name: 'terminal', id, preview: 'README.md' }]]
     const sid = await deadRun('deadrun3598interim', [
