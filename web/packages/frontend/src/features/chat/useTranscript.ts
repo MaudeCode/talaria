@@ -49,23 +49,29 @@ const pageRows = (messages: Message[] = [], offset = 0): HeldRow[] => messages.m
 
 /**
  * The subscribed window and the rows loaded above it. `epoch` names the scope those rows and their requests belong to.
- * `hasOlder` is the server's `has_older` of the page that starts at the oldest of `items`.
+ * `hasOlder` is the server's `has_older` of the page that starts at the oldest of `items`. `gap`: `items` do not reach
+ * the window yet (TAL-3606), so the rows between them are read.
  */
-interface OlderPages { sessionId: string | null; streamContext: object; offset: number; tail: Message[] | undefined; epoch: number; items: HeldRow[]; hasOlder: boolean; cut: boolean }
+interface OlderPages { sessionId: string | null; streamContext: object; offset: number; tail: Message[] | undefined; epoch: number; items: HeldRow[]; hasOlder: boolean; cut: boolean; gap: boolean }
 
 /**
- * A read's effect on the loaded pages. A boundary that only advanced keeps them (TAL-1925): the rows it passed, taken
- * from the previous window, join the pages. Any other move retires the pages.
+ * A read's effect on the loaded pages. Rows are the same by `message_id`: a window whose first row is loaded at the
+ * position the server gives it now joins the rows above it, and nothing loaded from there on survives (an edit). A first
+ * row that is new or moved means rows came or went above the window, so the rows a reader loaded wait for a read of what
+ * lies between; a reader who loaded none just takes the window.
  */
 function settlePages(pages: OlderPages, sessionId: string | null, streamContext: object, session: Session | null): OlderPages {
   const offset = session?._messages_offset ?? 0, tail = session?.messages
   const sameSource = pages.sessionId === sessionId && pages.streamContext === streamContext
-  if (sameSource && pages.offset === offset) return pages.tail === tail ? pages : { ...pages, tail, cut: false }
-  const previous = pages.tail ?? []
-  const passed = offset - pages.offset
-  const nextRow = previous[passed]
-  const advanced = sameSource && !pages.cut && passed > 0 && passed <= previous.length && !!tail?.[0] && (!nextRow || nextRow.message_id === tail[0].message_id)
-  return { sessionId, streamContext, offset, tail, cut: false, epoch: advanced ? pages.epoch : pages.epoch + 1, items: advanced ? [...pages.items, ...pageRows(previous.slice(0, passed), pages.offset)] : [], hasOlder: advanced ? pages.hasOlder : session?.has_older ?? false }
+  if (sameSource && pages.tail === tail && pages.offset === offset) return pages
+  const next = { sessionId, streamContext, offset, tail, cut: false }
+  const held = sameSource && !pages.cut ? [...pages.items, ...pageRows(pages.tail, pages.offset)] : []
+  const shown = new Set(tail?.map((row) => row.message_id))
+  const above = held.filter(({ index, message }) => index < offset && !shown.has(message.message_id))
+  const joined = !pages.gap && !!tail?.[0] && held.find(({ index }) => index === offset)?.message.message_id === tail[0].message_id
+  const gap = !joined && !!tail?.[0] && above.length > 0 && pages.items.length > 0
+  const items = joined || gap ? above : []
+  return { ...next, epoch: joined ? pages.epoch : pages.epoch + 1, items, gap, hasOlder: items.length ? pages.hasOlder : session?.has_older ?? false }
 }
 
 /** The page of rows before the row `beforeId`. */
@@ -120,10 +126,10 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     retry: (count, error) => !(error instanceof Error && 'status' in error && (error as { status: number }).status === 404) && count < 1,
   })
   const session: Session | null = query.data?.session ?? null
-  const [pages, setPages] = useState<OlderPages>({ sessionId, streamContext, offset: session?._messages_offset ?? 0, tail: session?.messages, epoch: 0, items: [], hasOlder: session?.has_older ?? false, cut: false })
+  const [pages, setPages] = useState<OlderPages>({ sessionId, streamContext, offset: session?._messages_offset ?? 0, tail: session?.messages, epoch: 0, items: [], hasOlder: session?.has_older ?? false, cut: false, gap: false })
   const settledPages = settlePages(pages, sessionId, streamContext, session)
   if (settledPages !== pages) setPages(settledPages)
-  const { epoch: pageEpoch, items: older, tail, offset: windowOffset } = settledPages
+  const { epoch: pageEpoch, items: older, tail, gap, offset: windowOffset } = settledPages
   const truncated = older.length ? settledPages.hasOlder : session?.has_older === true
   const base = older[0]?.index ?? windowOffset
   /** The cursor of the next older page: the oldest loaded row. */
@@ -132,7 +138,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
   const [pageReader] = useState(nextPageReader)
   const pageScope = ({ sessionId, pageEpoch, streamContext })
   // A replaced history retires its pages, and the window it replaces can't feed the next advance.
-  const retirePages = () => setPages((s) => ({ ...s, epoch: s.epoch + 1, items: [], cut: true }))
+  const retirePages = () => setPages((s) => ({ ...s, epoch: s.epoch + 1, items: [], cut: true, gap: false }))
   const [pageState, setPageState] = useState({ scope: pageScope, loading: false, error: false })
   if (pageState.scope !== pageScope) setPageState({ scope: pageScope, loading: false, error: false })
   const retiredPages = useRef(new WeakSet<object>())
@@ -155,9 +161,27 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
       const { rows } = await readBack(sessionId ?? '', windowId ?? '', (page) => page.some(({ index, message }) => message.message_id === oldestId || index <= base), signal)
       return new Map(rows.map(({ message }) => [message.message_id, message]))
     },
-    enabled: !!sessionId && (!!session?.owner_attachment || session?.show_reasoning !== undefined) && older.length > 0,
+    enabled: !!sessionId && (!!session?.owner_attachment || session?.show_reasoning !== undefined) && older.length > 0 && !gap,
     retry: false, refetchOnWindowFocus: false,
   })
+  // TAL-3606: rows came or went above the window, or it moved past the loaded rows: read what lies between, back to a
+  // loaded row the server still has where it was. Without the read only the window is known to be current.
+  useEffect(() => {
+    if (!sessionId || !gap || !windowId) return
+    const controller = new AbortController()
+    const held = new Map(older.map(({ index, message }) => [message.message_id, index]))
+    const kept = ({ index, message }: HeldRow) => held.get(message.message_id) === index
+    const settle = (rows: HeldRow[], hasOlder: boolean) => setPages((s) => {
+      if (controller.signal.aborted || s.tail !== tail || !s.gap) return s
+      const link = rows.find(kept)
+      return { ...s, gap: false, items: link ? [...s.items.filter(({ index }) => index < link.index), ...rows.filter(({ index }) => index >= link.index)] : rows, hasOlder: link ? s.hasOlder : hasOlder }
+    })
+    void readBack(sessionId, windowId, (page) => page.some((row) => kept(row) || row.index <= base), controller.signal).then(({ rows, hasOlder }) => settle(rows, hasOlder), (error: unknown) => {
+      settle([], true)
+      if (!controller.signal.aborted && isStaleCursor(error)) void qc.invalidateQueries({ queryKey: keys.sessions.detail(sessionId), exact: true })
+    })
+    return () => { controller.abort() }
+  }, [qc, sessionId, gap, windowId, older, tail, base])
   const live = useLiveTurn(sessionId, equalLive)
 
   // Remember the last visible session (validated id) for the next boot.
@@ -258,7 +282,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     if (retiredPages.current.has(pageScope)) return
     if (paging.current.scope !== pageScope) paging.current = { scope: pageScope, loading: false, error: false }
     const request = paging.current
-    if (!sessionId || !session || !oldestId || !truncated || request.loading || (request.error && !retry)) return
+    if (!sessionId || !session || !oldestId || !truncated || gap || request.loading || (request.error && !retry)) return
     if (request.before === oldestId && !request.error) return
     request.before = oldestId
     request.loading = true

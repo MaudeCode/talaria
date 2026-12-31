@@ -165,6 +165,39 @@ it('rereads the window when an older page shows the transcript changed after it 
   await waitFor(() => expect(shown()).toEqual([...numbered(20).slice(12), 'later']))
 })
 
+const inserted = (ids: string[], at: number, ...rows: string[]) => [...ids.slice(0, at), ...rows, ...ids.slice(at)]
+it.each<[string, string[]]>([
+  ['an edit that shortens the transcript', [...numbered(14), 'edited']],
+  ['an edit whose new turn pushes the window right past the old one', [...numbered(14), ...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']]],
+  ['a turn that adds more rows than the window', numbered(30)],
+  ['rows inserted among the loaded pages', inserted(numbered(20), 10, 'x', 'y')],
+  ['rows inserted in the window', inserted(numbered(20), 18, 'x', 'y')],
+  ['a row removed from the loaded pages', numbered(20).filter((id) => id !== '10')],
+])('%s keeps the rows a reader loaded, each once and none that is gone (TAL-3606)', async (_name, ids) => {
+  const server = pagedServer(numbered(20))
+  const { result, shown, reread } = await pagedReader(2)
+  expect(shown()).toEqual(numbered(20).slice(8))
+  server.ids = ids
+  await reread()
+  await waitFor(() => expect(shown()).toEqual(ids.slice(8)))
+  expect(result.current.rows.map((row) => row.index)).toEqual(ids.slice(8).map((_, i) => i + 8))
+  await act(() => result.current.loadOlder())
+  expect(shown()).toEqual(ids.slice(4))
+})
+
+it('shows the window alone when the rows between it and the loaded pages cannot be read, and pages on from it (TAL-3606)', async () => {
+  const server = pagedServer(numbered(20))
+  const { result, shown, reread } = await pagedReader(1)
+  const read = vi.mocked(api.fetchSession).getMockImplementation()!
+  vi.mocked(api.fetchSession).mockImplementation((sid, options, signal) => options?.before_id ? Promise.reject(new Error('Synthetic failure')) : read(sid, options, signal))
+  server.ids = numbered(30)
+  await reread()
+  await waitFor(() => expect(shown()).toEqual(['26', '27', '28', '29']))
+  vi.mocked(api.fetchSession).mockImplementation(read)
+  await act(() => result.current.loadOlder())
+  expect(shown()).toEqual(numbered(30).slice(22))
+})
+
 const childRows = (from: number, count = 4) => Array.from({ length: count }, (_, i) => ({ message_id: String(from + i), role: i % 2 ? 'assistant' : 'user', content: `Row ${from + i}` }))
 const childDetail = (offset: number, messages = childRows(offset), extra: Partial<Session> = {}) => ({ session: sessionFixture({ session_id: 'child', read_only: true, refresh_after: 5, message_count: offset + messages.length, messages, _messages_offset: offset, _messages_truncated: true, ...extra }) })
 
@@ -207,9 +240,6 @@ it('keeps a reader\'s loaded rows while a running child\'s window advances, and 
 })
 
 it.each<[string, (hook: Awaited<ReturnType<typeof childReader>>) => Promise<void> | void, number[]]>([
-  ['a boundary that moved backward', () => reread(childDetail(100)), indexes(100, 4)],
-  ['a jump past the previous window', () => reread(childDetail(110)), indexes(110, 4)],
-  ['a window whose rows no longer line up with the previous one', () => reread(childDetail(104, [{ message_id: '900', role: 'user', content: 'Row 104' }])), [104]],
   ['a session change', ({ rerender }) => { rerender({ sid: 'other' }); rerender({ sid: 'child' }) }, indexes(102, 4)],
   ['a stream context change', () => act(() => teardownAll()), indexes(102, 4)],
 ])('%s retires loaded rows, even after an advance kept them (TAL-1925)', async (_name, move, remaining) => {
