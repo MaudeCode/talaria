@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Messages sent from the CLI or another app now show in a chat at once and stay in place, even while a Web turn runs or when they repeat an earlier message. Long chats owned by another client page back to their older messages.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

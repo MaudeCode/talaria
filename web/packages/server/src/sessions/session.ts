@@ -13,9 +13,9 @@ import { basename } from 'node:path'
 import { resolvePathLikePython } from '../workspace/paths.js'
 import { turnOrigin } from './background-updates.js'
 import { withLegacyCompactionRow } from './compress.js'
-import { promptMessageId } from './transcript-row.js'
-import { attachedFilesNamed, escapeWorkspacePrefixPath, stripWorkspacePrefix, typedPromptText, userPromptText } from './prompt-text.js'
-import { stateDbIdentityKeys } from './state-db-identity.js'
+import { agentMessageId, promptMessageId } from './transcript-row.js'
+import { typedPromptText } from './prompt-text.js'
+import { stateDbIdentityKeys, stateDbUids } from './state-db-identity.js'
 export { stripAttachedFilesMarker, stripWorkspacePrefix, typedPromptText, WORKSPACE_PREFIX_RE } from './prompt-text.js'
 
 export type Message = Record<string, unknown>
@@ -29,60 +29,26 @@ export function projectPromptCache(deadline: number | undefined, now: number): P
 export type ToolCall = Record<string, unknown>
 
 /**
- * TAL-709: rows an earlier release appended from the Agent's in-place compaction copies. A row read from state.db that is
- * no turn's own repeats an earlier row's role, timestamp, and tool call: the same message, with pruned or tagged content.
- * TAL-2619: the copy of a prompt with attachments carries the Agent's own timestamp and the server's attached-files line,
- * and the copy of a consumed steer is empty, so neither pairs by timestamp.
- * TAL-2990: the Agent's own write of a turn's prompt carries its own timestamp too. It is that turn's when the turn names its
- * row as absorbed, or when it carries the workspace tag only the Web's prompt builder wrote and a turn's prompt has its text;
- * a same-text message from another surface carries neither and stays. Only the display transcript drops it: the model
- * context keeps its bytes.
+ * TAL-3604: a saved transcript holds each Agent row once. A row read from state.db that is no turn's own is a copy only of
+ * the same Agent row: an earlier row has its derived identity (TAL-3595) or, in the display transcript, a turn names it as
+ * absorbed (TAL-2990; the model context keeps its bytes). Neither text nor a timestamp makes a row a copy.
  */
-function withoutCompactionCopies(messages: Message[], { display = false } = {}): Message[] {
-  const seen = new Map<string, string>()
-  // A user row that showed attachments, by its typed text: the attached-files lists the prompt builder wrote for it.
-  const attached = new Map<string, Set<string>>()
-  // A tool result is its call; any other row is the same message only with the same text (a compaction re-insert tags the
-  // prompt with the workspace), so an edit that kept its timestamp stays.
-  const sameAs = (m: Message): string => (m.tool_call_id ? '' : stripWorkspacePrefix(typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? null)))
-  const attachmentPaths = (m: Message): string[] => (Array.isArray(m.attachments) ? m.attachments : []).map((a) => (isDict(a) ? str(a.path).trim() : '')).filter(Boolean)
-  const isAttachedCopy = (m: Message): boolean => {
-    const text = typeof m.content === 'string' ? m.content : ''
-    const named = attachedFilesNamed(text)
-    return named !== null && (attached.get(userPromptText(text))?.has(named) ?? false)
-  }
-  // The durable identities the turns absorbed (TAL-1019 keys, scoped to their database generation) and the text of every
-  // turn's typed prompt.
+function withoutAgentRowCopies(messages: Message[], { display = false } = {}): Message[] {
   const absorbed = new Set<string>()
-  const prompts = new Set<string>()
   for (const m of display ? messages : []) {
     if (!isDict(m) || m._turn_id === undefined) continue
     const own = stateDbIdentityKeys(m, true, null, false)
     for (const key of stateDbIdentityKeys(m)) if (!own.includes(key)) absorbed.add(key)
-    if (m.role === 'user' && typeof m.content === 'string') prompts.add(stripWorkspacePrefix(m.content))
   }
-  const isPromptCopy = (m: Message): boolean =>
-    stateDbIdentityKeys(m, true, null, false).some((key) => absorbed.has(key)) ||
-    (typeof m.content === 'string' && stripWorkspacePrefix(m.content) !== m.content && prompts.has(stripWorkspacePrefix(m.content)))
+  const seen = new Set<string>()
   return messages.filter((m) => {
-    if (!m || typeof m !== 'object') return true
-    const agentCopy = m._state_db_row_id !== undefined && m._turn_id === undefined
-    if (agentCopy && m.role === 'user' && !attachmentPaths(m).length) {
-      // An empty user row is never authored text; an attached-files line is written only by the Web's own prompt builder.
-      if ((typeof m.content === 'string' ? m.content.trim() : m.content ?? '') === '' || isAttachedCopy(m) || isPromptCopy(m)) return false
-    }
-    if (m.role === 'user' && attachmentPaths(m).length) {
-      const typed = userPromptText(typeof m.content === 'string' ? m.content : '')
-      attached.set(typed, (attached.get(typed) ?? new Set()).add(attachmentPaths(m).map(escapeWorkspacePrefixPath).join(', ')))
-    }
-    const key = m.timestamp !== null && m.timestamp !== undefined ? JSON.stringify([m.role, m.timestamp, m.tool_call_id ?? null]) : null
-    if (key === null) return true
-    const first = seen.get(key)
-    if (first === undefined) {
-      seen.set(key, sameAs(m))
-      return true
-    }
-    return !agentCopy || first !== sameAs(m)
+    const id = isDict(m) ? agentMessageId(m) : null
+    if (id === null) return true
+    // Row ids start over in a replaced database, and the results of one tool batch can share a uid.
+    const key = JSON.stringify([id, stateDbUids(m, false).length ? null : m._state_db_generation ?? null, m.tool_call_id ?? null])
+    const copy = m._state_db_row_id !== undefined && m._turn_id === undefined && (seen.has(key) || stateDbIdentityKeys(m, true, null, false).some((own) => absorbed.has(own)))
+    seen.add(key)
+    return !copy
   })
 }
 
@@ -532,7 +498,7 @@ export class Session {
     const servedProvider = take('served_model_provider', null)
     this.served_model_provider = this.served_model && servedProvider ? str(servedProvider) : null
     const messages = take('messages', null)
-    this.messages = isList(messages) ? withoutCompactionCopies(messages as Message[], { display: true }) : []
+    this.messages = isList(messages) ? withoutAgentRowCopies(messages as Message[], { display: true }) : []
     const toolCalls = take('tool_calls', null)
     this.tool_calls = isList(toolCalls) ? (toolCalls as ToolCall[]) : []
     const createdAt = take('created_at', null)
@@ -568,7 +534,7 @@ export class Session {
     const pendingSource = take('pending_user_source', null)
     this.pending_user_source = pendingSource ? str(pendingSource) : null
     const context = take('context_messages', null)
-    this.context_messages = isList(context) ? withoutCompactionCopies(context as Message[]) : []
+    this.context_messages = isList(context) ? withoutAgentRowCopies(context as Message[]) : []
     this.compression_anchor_visible_idx = take('compression_anchor_visible_idx', null)
     this.compression_anchor_message_key = take('compression_anchor_message_key', null)
     this.compression_anchor_summary = take('compression_anchor_summary', null)

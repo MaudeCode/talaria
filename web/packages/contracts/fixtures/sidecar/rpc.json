@@ -19,6 +19,7 @@
           "chat.steer",
           "chat.steer_now",
           "chat.steer_withdraw",
+          "chat.turn_rows",
           "checkpoints.diff",
           "checkpoints.list",
           "checkpoints.restore",

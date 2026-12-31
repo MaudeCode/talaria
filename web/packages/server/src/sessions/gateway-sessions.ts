@@ -108,17 +108,8 @@ function retryText(admission: GatewaySnapshot['pending'][number]): string | null
 
 /** Steering belongs to the current turn; it must never replace that turn's transcript anchor. */
 const runningAdmission = (snapshot: GatewaySnapshot) => snapshot.pending.find((p) => p.status === 'started' && !p.steering)
-/**
- * TAL-2817: a snapshot's rows in the resume shape. A chat past one resume reply ships its stored rows, which name no
- * admission, so `admission`'s prompt, the newest stored user row with its text, carries its id again.
- */
-function attachRows(snapshot: GatewaySnapshot, admission?: { admission_id: string; text?: string | undefined } | null): Row[] {
-  if (!snapshot.stored_rows) return snapshot.messages
-  const rows = storedRows(snapshot.messages)
-  const prompt = admission?.text === undefined ? -1 : rows.findLastIndex((row) => row.role === 'user' && row.content === admission.text)
-  if (prompt >= 0) rows[prompt] = { ...rows[prompt], message_id: admission!.admission_id }
-  return rows
-}
+/** TAL-2817: a snapshot's rows in the resume shape. A chat past one resume reply ships its stored rows, which name no admission. */
+const attachRows = (snapshot: GatewaySnapshot): Row[] => snapshot.stored_rows ? storedRows(snapshot.messages) : snapshot.messages
 
 /** A row shown before its owner stored it: the id it was shown under, and what tells its stored row. */
 interface UnstoredRow { id: string; role: string; text: string }
@@ -291,15 +282,11 @@ function projectedWindow(rows: Row[], project: (start: number) => unknown[], lim
   }
 }
 
-/** TAL-2072: stored rows per page while looking for where a chat's attach rows begin, and how deep that looks. */
+/** TAL-2072: stored rows per page while looking for where a chat's attach rows begin. */
 const STORED_PAGE_ROWS = 500
-const STORED_PAGES = 40
 /** TAL-2072: owner chats whose older stored rows, and finished children, this server keeps; the least recent goes first. */
 const STORED_CHATS = 32
-/**
- * TAL-2072: serialized bytes of older stored rows one chat keeps (its newest ones), and all chats together. A page is
- * at most the owner's 2 MiB, so a read holds at most one page beyond a chat's budget.
- */
+/** TAL-2072: serialized bytes of older stored rows one chat keeps (its newest ones), and all chats together. */
 const STORED_CHAT_BYTES = 8 * 1024 * 1024
 const STORED_BYTES = 32 * 1024 * 1024
 /** TAL-2072: finished children kept per chat once the owner's roster drops them. */
@@ -1239,12 +1226,12 @@ export class GatewaySessions {
 
   /**
    * TAL-2072: the chat's stored rows older than its attach rows, which an attach leaves out past its byte budget or
-   * `sessions.max_resume_messages`. Read oldest first from the owner's stored read, never an attach, up to the first
-   * row the attach holds, and kept while the attach starts at the same row of the same owner. Empty when the owner
-   * cannot serve the read or the attach already starts at the first row.
+   * `sessions.max_resume_messages`. Read from the owner's stored read, never an attach, and kept while the attach starts
+   * at the same row of the same owner. Empty when the owner cannot serve the read or the attach already starts at the
+   * first row.
    */
   private async storedBefore(target: Target, snapshot: GatewaySnapshot): Promise<Row[]> {
-    const ids = new Set(snapshot.messages.map((row) => row.row_id).filter((id) => Number.isSafeInteger(id)))
+    const ids = new Set(snapshot.messages.map((row) => Number(row.row_id)).filter((id) => Number.isSafeInteger(id)))
     const first = snapshot.messages.find((row) => Number.isSafeInteger(row.row_id))
     if (!first) return []
     const key = JSON.stringify([snapshot.authority_epoch, first.row_id, first.archived_truncated === true])
@@ -1271,31 +1258,30 @@ export class GatewaySessions {
   }
 
   /**
-   * TAL-2072: the stored rows before the first attach row in `ids`, at most `STORED_CHAT_BYTES` of the newest of them.
-   * Nothing when the read does not reach an attach row within its pages; null when the owner cannot serve it now.
+   * TAL-2072: the stored rows before the first attach row in `ids`, at most `STORED_CHAT_BYTES` of the newest of them;
+   * null when the owner cannot serve the read now. Pages back from the newest row until the attach's first row, however
+   * deep that is, then until the budget is full (TAL-3604). When the read holds no attach row, the rows stored before
+   * the attach's oldest one.
    */
-  private async readStoredBefore(target: Target, ids: ReadonlySet<unknown>): Promise<{ rows: Row[]; bytes: number } | null> {
-    const rows: { row: Row; bytes: number }[] = []
-    let bytes = 0, cursor: string | undefined
-    for (let page = 0; page < STORED_PAGES; page++) {
-      const result = await this.call(target, { action: 'transcript', order: 'oldest', limit: STORED_PAGE_ROWS, ...(cursor ? { cursor } : {}) })
-      if (!result.transcript) return null
-      if (result.transcript.reset) { rows.length = 0; bytes = 0 }
-      const boundary = result.transcript.rows.findIndex((row) => row.row_kind !== 'compaction' && ids.has(row.row_id))
-      for (const row of boundary < 0 ? result.transcript.rows : result.transcript.rows.slice(0, boundary)) {
+  private async readStoredBefore(target: Target, ids: ReadonlySet<number>): Promise<{ rows: Row[]; bytes: number } | null> {
+    const first = Math.min(...ids)
+    let older: Row[] = [], bytes = 0, found = false, full = false, cursor: string | null = null
+    do {
+      const { transcript }: GatewaySessionResult = await this.call(target, { action: 'transcript', order: 'latest', limit: STORED_PAGE_ROWS, ...(cursor ? { cursor } : {}) })
+      if (!transcript) return null
+      const boundary = transcript.rows.findIndex((row) => row.row_kind !== 'compaction' && ids.has(Number(row.row_id)))
+      // The rows read so far follow an attach row, or a compaction replaced them.
+      if (boundary >= 0 || transcript.reset) { older = []; bytes = 0; full = false; found = boundary >= 0 }
+      for (const row of (boundary < 0 ? transcript.rows : transcript.rows.slice(0, boundary)).reverse()) {
+        if (full) break
+        if (!found && !older.length && !(Number(row.row_id) < first)) continue
         const size = JSON.stringify(row).length
-        rows.push({ row, bytes: size })
-        bytes += size
+        full = bytes + size > STORED_CHAT_BYTES
+        if (!full) { older.push(row); bytes += size }
       }
-      // Older rows past the budget leave first, so the rows kept still end where the attach rows begin.
-      while (bytes > STORED_CHAT_BYTES && rows.length) bytes -= rows.shift()!.bytes
-      if (boundary >= 0) return { rows: storedRows(rows.map(({ row }) => row)), bytes }
-      // The end of the read without an attach row: the two do not line up, so nothing is added.
-      if (!result.transcript.rows.length || !result.transcript.next_cursor) break
-      cursor = result.transcript.next_cursor
-    }
-    // Deeper than this read goes, or not lined up: the view keeps the attach rows alone until the attach starts elsewhere.
-    return { rows: [], bytes: 0 }
+      cursor = transcript.rows.length ? transcript.next_cursor : null
+    } while (cursor && !(found && full))
+    return { rows: storedRows(older.reverse()), bytes }
   }
 
   /** Called before the direct-chat admission path, including for an already materialized foreign session. */
@@ -1327,14 +1313,14 @@ export class GatewaySessions {
 
   /**
    * TAL-3595: gives a view's `rows` their `message_id`s, replacing each row, and remembers them past a restart. Returns
-   * whether the rows hold the running `prompt`.
+   * whether the rows hold the running `prompt`. `peek` names them by what views remembered, and remembers nothing.
    */
-  private async nameRows(target: Target, rows: Row[], prompt: { id: string; text: string } | null): Promise<boolean> {
+  private async nameRows(target: Target, rows: Row[], prompt: { id: string; text: string } | null, peek = false): Promise<boolean> {
     let named!: ReturnType<typeof ownerRowIds>
     const name = (raw: unknown) => {
       const value = isDict(raw) ? raw : {}
       named = ownerRowIds(rows, { seen: 0, stored: {}, unstored: [], ...(isDict(value.rows) ? value.rows : {}) }, prompt)
-      return { value: { ...value, rows: named.next }, result: undefined, skip: !raw && !rows.length && !prompt }
+      return { value: { ...value, rows: named.next }, result: undefined, skip: peek || !raw && !rows.length && !prompt }
     }
     name(null)
     // Best effort: a chat still opens when its document cannot be read or saved.
@@ -1884,7 +1870,9 @@ export class GatewaySessions {
           // The display window may omit the admission prompt. Use the owner snapshot even if it contains a newer turn.
           const snapshot = current.snapshot
           const transcript = snapshot?.authority_epoch === authority_epoch && snapshot.replay_epoch === replay_epoch
-            ? { title: str(snapshot.info.title) || base.title, messages: attachRows(snapshot, { admission_id: activeAdmission, text: typeof receipt.text === 'string' ? receipt.text : undefined }) } : null
+            ? { title: str(snapshot.info.title) || base.title, messages: [...attachRows(snapshot)] } : null
+          // The run's views named its prompt's row by its admission id (TAL-3604).
+          if (transcript) await this.nameRows(target, transcript.messages, null, true)
           this.deps.onWebCompletion?.(target.profile, target.sid, run, transcript)
         }
         await put('stream_end', { session_id: target.sid })

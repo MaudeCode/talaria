@@ -1505,16 +1505,14 @@ export function normalizeAssistantDisplay<T>(message: T): T {
 
 /**
  * Python `merge_session_messages_append_only`, bounded to its load-bearing rules: state.db rows never delete a local
- * row; rows that replay the sidecar (same role, timestamp, and content) are skipped; rows at or before the sidecar's
- * newest timestamp are already represented locally; a truncation watermark hides rows the user cut (0 blocks every
- * replay): rows at or before it, and, for a truncation cut, rows after it until the sidecar advances past it (TAL-504).
- * A compression watermark only covers the compressed rows. Rows past the sidecar tail (a conversation continued from the
- * CLI) are appended in state.db order.
- * TAL-998: without row ids, a cut's `truncationCutAt` (when it ran) bounds the deleted suffix: a row stamped after it was
- * committed after the cut and is appended even past the watermark before the sidecar advances.
- * TAL-493: once a boundary or settled turn recorded the highest state.db id it read (`stateDbSeenId`) and the rows carry
- * ids, identity replaces the timestamp rules: rows up to that id are covered, and every newer row not already in the
- * sidecar is appended, even one a writer stamped before the newest local row or the watermark but committed later.
+ * row; rows the transcript holds are skipped; a truncation watermark hides rows the user cut (0 blocks every replay):
+ * rows at or before it, and, for a truncation cut, rows after it until the sidecar advances past it (TAL-504). A
+ * compression watermark only covers the compressed rows. The rest are appended in state.db order.
+ * TAL-998: a cut's `truncationCutAt` (when it ran) bounds the deleted suffix: a row stamped after it was committed after
+ * the cut and is appended even past the watermark before the sidecar advances.
+ * TAL-493: a seen marker (`stateDbSeenId`: the highest state.db id a boundary or settled turn read) covers every row up to
+ * it, and every newer row not already in the sidecar is appended, whatever its timestamp and the watermark.
+ * TAL-3604: a session without one gets it from the rows its transcript holds; no row's timestamp covers it.
  * Direct and absorbed durable identities cover merged Agent prompts even when their text and timestamp changed.
  */
 export function mergeSessionMessagesAppendOnly(sidecar: Message[], state: Message[], opts: { truncationWatermark?: unknown; compressedWatermark?: boolean; truncationCutAt?: number | null; stateDbSeenId?: number | null; stateDbGeneration?: string | null } = {}): Message[] {
@@ -1526,66 +1524,92 @@ export function mergeSessionMessagesAppendOnly(sidecar: Message[], state: Messag
   // row shares its role and timestamp (no other local row can match one).
   const keys = new Map<Message, string>()
   const key = (m: Message): string => { let k = keys.get(m); if (k === undefined) { k = stateDbMessageKey(m); keys.set(m, k) } return k }
-  // A state row's last use: the cache must not keep keys for rows the gates below reject.
-  const lastKey = (m: Message): string => { const k = keys.get(m) ?? stateDbMessageKey(m); keys.delete(m); return k }
   const stateBuckets = new Set(state.map(stateDbMessageBucket))
   const keyable = (m: Message): boolean => stateBuckets.has(stateDbMessageBucket(m))
   const seenId = opts.stateDbSeenId
   const generation = opts.stateDbGeneration ?? null
   const includeUids = state.some((m) => stateDbIdentityKeys(m).some((id) => id.startsWith('uid:')))
   const identities = (m: Message): string[] => stateDbIdentityKeys(m, includeUids, generation)
-  const representedIds = new Set(sidecar.flatMap((m) => identities(m)))
-  const isRepresented = (m: Message): boolean => stateDbMessageRepresented(m, representedIds, includeUids, generation)
-  const rememberIds = (m: Message): void => { for (const id of identities(m)) representedIds.add(id) }
   if (typeof seenId === 'number' && Number.isFinite(seenId) && state.some((m) => stateDbRowId(m) !== null)) {
     const localKeys = new Map<string, number>()
     for (const m of sidecar) if (keyable(m) && !identities(m).length) { const k = key(m); localKeys.set(k, (localKeys.get(k) ?? 0) + 1) }
-    return [...sidecar, ...appendStateDbIdentityRows(state, seenId, representedIds, localKeys, generation, includeUids)]
+    return [...sidecar, ...appendStateDbIdentityRows(state, seenId, new Set(sidecar.flatMap(identities)), localKeys, generation, includeUids)]
   }
-  // Legacy sidecars may have no seen marker or row IDs. A verified copy can still match its archived
-  // source's exact role/timestamp/content key. This only removes represented copies; the timestamp
-  // and truncate/compress gates below continue to decide which remaining rows may be appended.
-  // Only a state.db row's archived source key is ever looked up here, so without one no row is fingerprinted.
-  const represented = new Set<string>()
-  const sourced = state.some((message) => typeof message._state_db_source_key === 'string')
-  const remember = (message: Message): void => {
-    if (!sourced) return
-    represented.add(stateDbKeyFingerprint(key(message)))
-    if (typeof message._state_db_source_key === 'string') represented.add(message._state_db_source_key)
-  }
-  for (const message of sidecar) remember(message)
-  state = state.filter((message) => {
-    if (isRepresented(message)) return false
-    const sourceKey = message._state_db_source_key
-    if (typeof sourceKey === 'string' && represented.has(sourceKey)) return false
-    remember(message)
-    rememberIds(message)
-    return true
-  })
+  // TAL-3604: without a marker, the rows the transcript holds place it: every state.db row up to the newest one it holds
+  // is covered, and every later one is appended whatever its timestamp. A row is held by its own identity, by its archived
+  // source's key (a compaction copy), or by the exact role/timestamp/content key of a local row that names no row of this
+  // database: an older release saved it without an identity, or the database was replaced since.
   const cutAt = opts.truncationCutAt
   const afterCut = (m: Message): boolean => { const t = ts(m); return typeof cutAt === 'number' && Number.isFinite(cutAt) && opts.compressedWatermark !== true && t !== null && t > cutAt }
-  if (!sidecar.length) {
-    if (!hasWatermark) { const seen = new Set<string>(); return state.filter((m) => { const k = lastKey(m); if (seen.has(k)) return false; seen.add(k); return true }) }
-    if (watermark === 0) return state.filter(afterCut)
-    return state.filter((m) => { const t = ts(m); return t !== null && (afterCut(m) || (opts.compressedWatermark === true ? t > watermark : t <= watermark)) })
-  }
-  const seen = new Set(sidecar.filter(keyable).map(key))
-  let maxSidecar: number | null = null
-  for (const m of sidecar) { const t = ts(m); if (t !== null && (maxSidecar === null || t > maxSidecar)) maxSidecar = t }
+  const newest = sidecar.reduce<number | null>((max, m) => { const t = ts(m); return t !== null && (max === null || t > max) ? t : max }, null)
   // Until a new turn lands in the sidecar, every state.db row past the watermark is the deleted suffix.
-  const advanced = !hasWatermark || opts.compressedWatermark === true || (maxSidecar !== null && maxSidecar > watermark)
-  const merged = [...sidecar]
-  for (const m of state) {
-    const k = lastKey(m)
-    if (seen.has(k)) continue
+  const advanced = opts.compressedWatermark === true || (newest !== null && newest > watermark)
+  const admitted = (m: Message): boolean => {
+    if (!hasWatermark || afterCut(m)) return true
     const t = ts(m)
-    // A kept-message compaction summary inherits the reply's old timestamp, but is new history.
-    if (maxSidecar !== null && t !== null && t <= maxSidecar && m._context_compression_marker !== true) continue
-    if (hasWatermark && t !== null && (t <= watermark || !advanced) && !afterCut(m)) continue
-    seen.add(k)
-    merged.push(m)
+    if (sidecar.length) return t === null || (t > watermark && advanced)
+    return watermark !== 0 && t !== null && (opts.compressedWatermark === true ? t > watermark : t <= watermark)
   }
-  return merged
+  // Only a state.db row's archived source key is ever looked up here, so without one no row is fingerprinted.
+  const sourced = state.some((message) => typeof message._state_db_source_key === 'string')
+  const stateGeneration = state.find((m) => typeof m._state_db_generation === 'string')?._state_db_generation ?? null
+  const unidentified = (m: Message): boolean => !identities(m).length || ('_state_db_generation' in m ? m._state_db_generation ?? null : generation) !== stateGeneration
+  // Where the transcript holds each identity, archived source and unidentified key; -1 for a row appended here.
+  const ids = new Map<string, number>(), sources = new Map<string, number>(), localKeys = new Map<string, number[]>()
+  const hold = (m: Message, at: number): void => {
+    for (const id of identities(m)) ids.set(id, at)
+    if (sourced) sources.set(stateDbKeyFingerprint(key(m)), at)
+    if (typeof m._state_db_source_key === 'string') sources.set(m._state_db_source_key, at)
+  }
+  const localBuckets = new Set<string>()
+  sidecar.forEach((m, at) => {
+    hold(m, at)
+    if (!keyable(m) || !unidentified(m)) return
+    localBuckets.add(stateDbMessageBucket(m))
+    const holders = localKeys.get(key(m))
+    if (holders) holders.push(at)
+    else localKeys.set(key(m), [at])
+  })
+  /** The index of the row that holds `m`; undefined when none does. A key holds one state.db row for each local row that has it. */
+  const holder = (m: Message): number | undefined => {
+    if (stateDbMessageRepresented(m, ids, includeUids, generation)) return Math.max(...identities(m).map((id) => ids.get(id) ?? -1))
+    const source = typeof m._state_db_source_key === 'string' ? sources.get(m._state_db_source_key) : undefined
+    return source ?? (localBuckets.has(stateDbMessageBucket(m)) ? localKeys.get(key(m))?.shift() : undefined)
+  }
+  let covered = -1, lastHeld = -1
+  const open = state.map((m, index) => ({ m, at: stateDbRowId(m) ?? index })).filter(({ m, at }) => {
+    const local = holder(m)
+    if (local === undefined) return true
+    covered = Math.max(covered, at)
+    lastHeld = Math.max(lastHeld, local)
+    return false
+  })
+  // An older release stamped its own turn's rows itself: past the last held row, one committed by the newest local row's
+  // time matches its copy by its text. The first and last matches bound the turn, whose other rows it did not copy.
+  let from = Infinity, to = -1
+  if (open.some(({ at }) => at > covered)) {
+    const left = new Map<string, number>()
+    for (const m of sidecar.slice(lastHeld + 1)) if (unidentified(m)) { const text = settledIdentity(m); left.set(text, (left.get(text) ?? 0) + 1) }
+    if (left.size) for (const { m, at } of open) {
+      const t = ts(m)
+      if (at <= covered || (t !== null && newest !== null && t > newest)) continue
+      const text = settledIdentity(m), count = left.get(text) ?? 0
+      if (count) { left.set(text, count - 1); from = Math.min(from, at); to = Math.max(to, at) }
+    }
+  }
+  const appended: Message[] = []
+  for (const { m, at } of open) {
+    // A kept-message compaction summary shares its reply's place, but is new history.
+    if (((at <= covered || (at >= from && at <= to)) && m._context_compression_marker !== true) || !admitted(m) || holder(m) !== undefined) continue
+    hold(m, -1)
+    appended.push(m)
+  }
+  return [...sidecar, ...appended]
+}
+
+/** TAL-493: a row's full-text identity; one with no text (reasoning or media only) by its raw role, content, and reasoning. */
+export function settledIdentity(m: Message): string {
+  return messageIdentity(m, Infinity) ?? JSON.stringify([m.role ?? null, m.content ?? null, reasoningFieldsText(m)])
 }
 
 /** Shared identity-mode append step; an indexed prefix supplies the same witnesses without visiting its rows. */
@@ -1614,28 +1638,65 @@ export function stateDbSeenId(rows: Message[]): number | null {
   return max
 }
 
-interface RunningTurn { localCount: number; turnId: string; startedAt: number; activeTurnToken: string }
+/** A Web turn still running: the state.db row uids its Agent reported (TAL-3604), and the highest row id it started from, when known. */
+export interface RunningTurn { turnId: string; activeTurnToken: string; ownUids: ReadonlySet<string>; startId: number | null }
+/** `RunningTurn` in a merged transcript whose first `localCount` rows are the session's own. */
+type PlacedTurn = RunningTurn & { localCount: number }
 
-/** TAL-316: the index of the running turn's first row in the merged transcript, or -1 when none is there yet. */
-export function runningTurnStart(rows: Message[], turn: RunningTurn): number {
-  const checkpointed = rows.findIndex((m) => m.role === 'user' && m._active_turn_token === turn.activeTurnToken)
-  return checkpointed >= 0 ? checkpointed : rows.findIndex((m, i) => m._turn_id === turn.turnId || (i >= turn.localCount && Number(m.timestamp) >= turn.startedAt))
+/** TAL-3604: a state.db row the turn's Agent wrote. It reports none of the summaries its compaction inserts. */
+export function isOwnStateDbRow(m: Message, turn: Pick<RunningTurn, 'ownUids' | 'startId'>): boolean {
+  return turn.ownUids.has(str(m._state_db_message_uid)) || (turn.ownUids.size > 0 && isLaterStateDbRow(m, turn) && isContextCompressionMarker(m))
+}
+
+/** A state.db row committed after the turn's starting read. */
+export function isLaterStateDbRow(m: Message, turn: Pick<RunningTurn, 'startId'>): boolean {
+  const id = stateDbRowId(m)
+  return turn.startId !== null && id !== null && id > turn.startId
+}
+
+function isRunningTurnRow(m: Message, i: number, turn: PlacedTurn): boolean {
+  return m._turn_id === turn.turnId || m._active_turn_token === turn.activeTurnToken || (i >= turn.localCount && isOwnStateDbRow(m, turn))
+}
+
+/** The prompt that opened a turn, among its rows. */
+export const isPromptRow = (m: Message): boolean => m.role === 'user' && !m._steer && agentSteerText(m) === null && !isContextCompressionMarker(m)
+
+/** TAL-316: the index of the first row in the merged transcript from after the running turn began, or -1 when none is there yet. */
+export function runningTurnStart(rows: Message[], turn: PlacedTurn): number {
+  return rows.findIndex((m, i) => isRunningTurnRow(m, i, turn) || (i >= turn.localCount && isLaterStateDbRow(m, turn)))
+}
+
+/** TAL-3604: a row another writer committed while the turn ran, once its Agent has reported which rows are its own. */
+export function isOthersStateDbRow(m: Message, turn: Pick<RunningTurn, 'turnId' | 'ownUids' | 'startId'>): boolean {
+  return turn.ownUids.size > 0 && m._turn_id !== turn.turnId && isLaterStateDbRow(m, turn) && !isOwnStateDbRow(m, turn)
 }
 
 /**
- * TAL-316: the merged transcript without the running turn's output, which the run journal replays from its start. The turn
- * begins at its checkpointed prompt, else at its first stamped row or the first state.db row appended past the sidecar
- * (`localCount`) at or after its start. The turn's prompt and the server's consumed-steer rows stay; everything else of the
- * turn goes, so the transcript holds nothing the journal delivers after sequence 0.
+ * TAL-3604: the merged transcript with the state.db rows of other writers where the turn's settlement keeps them: those
+ * from before the turn ahead of it, and those committed while it runs between its prompt and its output.
  */
-export function withoutRunningTurnOutput(rows: Message[], turn: RunningTurn): Message[] {
+export function withRunningTurnPlaced(rows: Message[], turn: PlacedTurn): Message[] {
   const first = runningTurnStart(rows, turn)
   if (first < 0) return rows
+  const others = new Set(rows.filter((m, i) => i >= Math.max(first, turn.localCount) && !isRunningTurnRow(m, i, turn)))
+  if (!others.size) return rows
+  const earlier = [...others].filter((m) => turn.startId !== null && stateDbRowId(m) !== null && !isLaterStateDbRow(m, turn))
+  for (const m of earlier) others.delete(m)
+  const rest = rows.slice(first).filter((m) => !others.has(m) && !earlier.includes(m))
+  const output = rest.findIndex(isPromptRow) + 1
+  return [...rows.slice(0, first), ...earlier, ...rest.slice(0, output), ...others, ...rest.slice(output)]
+}
+
+/**
+ * TAL-316: the merged transcript without the running turn's output, which the run journal replays from its start. The turn's
+ * prompt and the server's consumed-steer rows stay; everything else of the turn goes, so the transcript holds nothing the
+ * journal delivers after sequence 0. TAL-3604: only the rows its Agent reported are its output.
+ */
+export function withoutRunningTurnOutput(rows: Message[], turn: PlacedTurn): Message[] {
   let prompt = false
   return rows.filter((m, i) => {
-    if (i < first) return true
-    if (m._steer && m._turn_id === turn.turnId) return true
-    if (prompt || m.role !== 'user' || m._steer || agentSteerText(m) !== null) return false
+    if (!isRunningTurnRow(m, i, turn) || m._steer) return true
+    if (prompt || !isPromptRow(m)) return false
     prompt = true
     return true
   })
@@ -1941,14 +2002,13 @@ export function pendingUserRow(msg: string, attachments: unknown[], startedAt: n
 
 /**
  * TAL-368: the merged transcript with the running turn's prompt, which deferred save keeps out of the sidecar until
- * settlement. A prompt already persisted for the turn (its checkpoint, a row stamped with its id, or a state.db prompt past
- * the sidecar at or after its start) stays the only one, carrying the turn's identity and pending attachments; otherwise
- * `prompt` opens the turn. Turn identity, never text, decides, so a repeated prompt stays a turn of its own. Read-only:
- * settlement writes the canonical row.
+ * settlement. A prompt already persisted for the turn (its checkpoint, a row stamped with its id, or the state.db prompt
+ * its Agent reported) stays the only one, carrying the turn's identity and pending attachments; otherwise `prompt` opens
+ * the turn. Turn identity, never text, decides, so a repeated prompt stays a turn of its own. Read-only: settlement writes
+ * the canonical row.
  */
-export function withPendingUserTurn(rows: Message[], turn: { localCount: number; turnId: string; startedAt: number; activeTurnToken: string; prompt: Message }): Message[] {
-  const inTurn = (m: Message, i: number): boolean => m._turn_id === turn.turnId || (i >= turn.localCount && Number(m.timestamp) >= turn.startedAt)
-  const persisted = rows.findIndex((m, i) => m.role === 'user' && !m._steer && agentSteerText(m) === null && (m._active_turn_token === turn.activeTurnToken || inTurn(m, i)))
+export function withPendingUserTurn(rows: Message[], turn: PlacedTurn & { prompt: Message }): Message[] {
+  const persisted = rows.findIndex((m, i) => isPromptRow(m) && isRunningTurnRow(m, i, turn))
   if (persisted >= 0) {
     const row = rows[persisted]!
     if (row._active_turn_token === turn.activeTurnToken) return rows
@@ -1961,7 +2021,7 @@ export function withPendingUserTurn(rows: Message[], turn: { localCount: number;
     if (!row.attachments && attachments) stamped.attachments = attachments
     return rows.map((m, i) => (i === persisted ? stamped : m))
   }
-  const first = rows.findIndex(inTurn)
+  const first = runningTurnStart(rows, turn)
   const at = first < 0 ? rows.length : first
   return [...rows.slice(0, at), turn.prompt, ...rows.slice(at)]
 }

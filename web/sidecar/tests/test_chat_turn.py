@@ -414,6 +414,43 @@ def test_cancel_interrupts_the_running_turn_and_the_next_turn_starts_clean(monke
     assert agent.cleared >= 2
 
 
+def test_turn_rows_waits_for_the_write_the_agent_is_committing(monkeypatch) -> None:
+    """TAL-3604: the Agent names a row after its commit, so an answer in between would leave the turn's own row out."""
+    _patch(monkeypatch)
+    from talaria_sidecar.methods import Registry
+
+    registry = Registry(runtime=None)  # type: ignore[arg-type]
+    chat.register(registry)
+    committed = threading.Event()
+    answers: list[dict] = []
+
+    class CommittingAgent(FakeAgent):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self._session_persist_lock = threading.RLock()
+
+        def run_conversation(self, **kwargs):
+            self._current_turn_uids = {"prompt"}
+            with self._session_persist_lock:
+                committed.set()
+                reader.join(0.2)
+                assert answers == []
+                self._current_turn_uids.add("reply")
+            reader.join(5)
+            return super().run_conversation(**kwargs)
+
+    def read() -> None:
+        committed.wait(5)
+        answers.append(registry.methods["chat.turn_rows"](Ctx(), {"stream_id": "st-rows"}))
+
+    reader = threading.Thread(target=read)
+    reader.start()
+    monkeypatch.setattr(chat, "_agent_class", lambda: CommittingAgent)
+    assert chat.start(Ctx(), _params("st-rows"))["status"] == "completed"
+    assert answers == [{"message_uids": ["prompt", "reply"]}]
+    assert registry.methods["chat.turn_rows"](Ctx(), {"stream_id": "st-rows"}) == {"message_uids": []}
+
+
 def test_interrupt_returns_the_agents_checkpoint_only_once_this_turn_published_one(monkeypatch) -> None:
     """TAL-364: Stop hands the server the Agent's canonical transcript for the stopped turn, taken before the interrupt."""
     _patch(monkeypatch)

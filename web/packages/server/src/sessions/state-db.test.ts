@@ -107,7 +107,7 @@ describe('absorbed durable identity (TAL-1019)', () => {
       // A genuine concurrent submission can equal the merged model prompt exactly.
       insert('independent', prompt.content, 202)
       insert('cli', 'Unrelated CLI work', 203)
-      const expected = [prompt.content, reply.content, prompt.content, 'Unrelated CLI work']
+      const expected = [prompt.content, prompt.content, 'Unrelated CLI work', reply.content]
       s.deps.sessions.settleStateDb(session, { turnId: 'turn', previousContext: [], agentRows: [prompt, reply], startId: identity === 'legacy-uid' ? null : 0, startGeneration: startRead.generation, read: await s.deps.sessions.settlementRead(session) })
       expect(session.messages.map((m) => m.content)).toEqual(expected)
       expect(session.context_messages.map((m) => m.content)).toEqual(expected)
@@ -123,10 +123,10 @@ describe('absorbed durable identity (TAL-1019)', () => {
         expect(rows.filter((m) => m._background_update)).toHaveLength(background ? 1 : 0)
         if (background) {
           expect(rows[0]?._background_update).toMatchObject({ kind: 'delegation', count: 1, lines: [{ kind: 'agent', status: 'completed', label: 'Synthetic delegated task' }] })
-          expect(rows[1]).toMatchObject({ content: reply.content, _background_reply: true })
-          expect(rows[1]).not.toHaveProperty('_background_silent')
+          expect(rows[3]).toMatchObject({ content: reply.content, _background_reply: true })
+          expect(rows[3]).not.toHaveProperty('_background_silent')
         }
-        expect(rows.slice(2).every((m) => !m._background_update && !m._background_reply)).toBe(true)
+        expect(rows.slice(1, 3).every((m) => !m._background_update && !m._background_reply)).toBe(true)
         expect(rows.every((m) => !('_state_db_message_uid' in m))).toBe(true)
         const tail = (await json(await s.get(`/api/session?session_id=${sid}&msg_limit=2`))).session as Json
         const head = (await json(await s.get(`/api/session?session_id=${sid}&msg_limit=2&msg_before=${String(tail._messages_offset)}`))).session as Json
@@ -833,18 +833,18 @@ describe('state.db projection', () => {
     const created = (await (await post('/api/session/new', {})).json()) as { session: { session_id: string } }
     const webSid = created.session.session_id
     const web = (await s.deps.sessionStore.get(webSid))
-    web.messages = [{ role: 'user', content: 'from web', timestamp: 5000 }, { role: 'assistant', content: 'web reply', timestamp: 5001 }]
+    web.messages = [{ role: 'user', content: 'user says', timestamp: 5000 }, { role: 'assistant', content: 'assistant says', timestamp: 5001 }]
     await s.deps.sessionStore.save(web)
     insertSession(db, { id: webSid, source: 'webui', started_at: 5000, messages: [['user', 5000], ['assistant', 5001], ['user', 5100], ['assistant', 5101]] })
     body = (await (await s.get(`/api/session?session_id=${webSid}`)).json()) as { session: Record<string, unknown> }
-    expect((body.session.messages as { content: string; timestamp: number }[]).map((m) => m.content)).toEqual(['from web', 'web reply', 'user says', 'assistant says'])
+    expect((body.session.messages as { content: string; timestamp: number }[]).map((m) => m.content)).toEqual(['user says', 'assistant says', 'user says', 'assistant says'])
     expect(body.session.message_count).toBe(4)
     // Branching indexes that same merged transcript (Python `_merged_session_messages_for_display`): a keep_count past
     // the sidecar tail keeps the CLI turns instead of silently dropping them.
     const branched = (await (await post('/api/session/branch', { session_id: webSid, keep_count: 3 })).json()) as { session_id: string }
-    expect((await s.deps.sessionStore.get(branched.session_id)).messages.map((m) => m.content)).toEqual(['from web', 'web reply', 'user says'])
+    expect((await s.deps.sessionStore.get(branched.session_id)).messages.map((m) => m.content)).toEqual(['user says', 'assistant says', 'user says'])
     // ...and the branch's model context carries the retained CLI row as well (the branch id has no state.db rows).
-    expect((await s.deps.sessionStore.get(branched.session_id)).context_messages.map((m) => m.content)).toEqual(['from web', 'web reply', 'user says'])
+    expect((await s.deps.sessionStore.get(branched.session_id)).context_messages.map((m) => m.content)).toEqual(['user says', 'assistant says', 'user says'])
   })
 
   it('applies the state.db owner to an existing sidecar: messaging and Claude Code owners lock it, WebUI-born and claimable CLI sidecars stay writable (TAL-358)', async () => {

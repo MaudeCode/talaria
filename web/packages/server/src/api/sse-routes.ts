@@ -108,7 +108,8 @@ export class SseWriter {
 
   event(event: string, data: unknown, eventId?: string | null): void {
     this.refreshPolicy()
-    if (event === 'reasoning' && !this.show) return
+    // TAL-3604: `turn_rows` is the server's record of the turn's state.db rows, never a client's.
+    if (event === 'turn_rows' || (event === 'reasoning' && !this.show)) return
     const body = JSON.stringify(reasoningProjection(withoutSpeechText(data ?? {}), this.show))
     this.write(`${eventId ? `id: ${eventId}\n` : ''}event: ${event}\ndata: ${body}\n\n`)
   }

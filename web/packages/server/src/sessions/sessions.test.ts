@@ -1662,7 +1662,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       })
       const start = await json(await post(fresh, '/api/chat/start', { session_id: sid, message: 'continue' }))
       await fresh.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (frame) => frame.event === 'stream_end')
-      const expected = ['continue', 'Verified the result.', ...(mode === 'existing' ? ['continue'] : []), 'Unrelated CLI work']
+      const expected = ['continue', ...(mode === 'existing' ? ['continue'] : []), 'Unrelated CLI work', 'Verified the result.']
       for (let reopen = 0; reopen < 2; reopen += 1) {
         fresh.deps.sessionStore.sessions.delete(sid)
         const detail = (await json(await fresh.get(`/api/session?session_id=${sid}`))).session as Json
@@ -1671,8 +1671,8 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
         if (mode === 'failed-replaced') {
           expect(shown).toHaveLength(3)
           expect(shown[0]?.content).toBe('continue')
-          expect(shown[1]?._error).toBe(true)
-          expect(shown[2]?.content).toBe('Unrelated CLI work')
+          expect(shown[1]?.content).toBe('Unrelated CLI work')
+          expect(shown[2]?._error).toBe(true)
           expect(context.filter((m) => m.content === 'Unrelated CLI work')).toHaveLength(1)
         } else {
           expect(shown.map((m) => m.content)).toEqual(expected)
@@ -1816,12 +1816,20 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect((await s.deps.sessionStore.get(sid)).state_db_seen_id).toBe(covered)
   })
 
+  it('a turn in a compressed chat without a marker keeps a late row its context never held (TAL-3604)', async () => {
+    const sid = await seeded(FOUR)
+    const session = await s.deps.sessionStore.get(sid)
+    session.context_messages = rows([['user', '[CONTEXT COMPACTION] u1 and a1', 103]])
+    await s.deps.sessionStore.save(session)
+    commit(sid, [['user', 'late CLI', 50], ['assistant', 'late reply', 51]])
+    const shown = await served(sid)
+    expect(shown).toEqual(['u1', 'a1', 'u2', 'a2', 'late CLI', 'late reply'])
+    await turn(sid, 'next')
+    expect(await reopened(sid)).toEqual([...shown, 'next', 'next answered'])
+  })
+
   it('manual compression covers the rows it read; a later row stamped before the boundary still appears', async () => {
-    sidecar.respond('runtime.ensure_current', () => ({ current: true as const, agent_revision: null }))
-    sidecar.respond('chat.compress', (params) => {
-      const history = params.conversation_history
-      return { status: 'compressed', messages: [history[0]!, history.at(-1)!], before_tokens: 400, after_tokens: 120, message: null, agent_session_id: params.session_id, commit_token: null, summary: { noop: false, headline: 'Compressed', token_line: '', note: null } }
-    })
+    compresses()
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/compress', { session_id: sid })).status).toBe(200)
     const covered = maxId(sid)
@@ -1830,6 +1838,29 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(await served(sid)).toEqual(['u1', 'a1', 'u2', 'a2', 'Compressed', 'late CLI'])
     expect((await sent(sid))).toEqual(['u1', 'a2', 'late CLI'])
     expect((await s.deps.sessionStore.get(sid)).state_db_seen_id).toBe(covered)
+  })
+
+  /** The sidecar's answer to a manual compression that keeps the first and last model rows. */
+  function compresses(): void {
+    sidecar.respond('runtime.ensure_current', () => ({ current: true as const, agent_revision: null }))
+    sidecar.respond('chat.compress', (params) => {
+      const history = params.conversation_history
+      return { status: 'compressed', messages: [history[0]!, history.at(-1)!], before_tokens: 400, after_tokens: 120, message: null, agent_session_id: params.session_id, commit_token: null, summary: { noop: false, headline: 'Compressed', token_line: '', note: null } }
+    })
+  }
+
+  it('shows a late row older than the newest local row in a chat without a marker, before and after a compression (TAL-3604)', async () => {
+    const sid = String((await newSession(s)).session_id)
+    // The Agent stamped the rows of the Web turn itself, so its copies match no local timestamp.
+    await writeMessages(s, sid, rows([['user', 'u1', 100], ['assistant', 'a1', 101], ['user', 'web', 300], ['assistant', 'web reply', 301]]))
+    commit(sid, [['user', 'u1', 100], ['assistant', 'a1', 101], ['user', 'web', 299.5], ['assistant', 'web reply', 300.5], ['user', 'late CLI', 200], ['assistant', 'late reply', 201]])
+    expect((await s.deps.sessionStore.get(sid)).state_db_seen_id).toBeNull()
+    const shown = ['u1', 'a1', 'web', 'web reply', 'late CLI', 'late reply']
+    expect(await served(sid)).toEqual(shown)
+    expect(await sent(sid)).toEqual(shown)
+    compresses()
+    expect((await post(s, '/api/session/compress', { session_id: sid })).status).toBe(200)
+    expect((await reopened(sid)).filter((c) => c !== 'Compressed')).toEqual(shown)
   })
 
   /** A Web turn whose Agent writes its own rows to state.db, stamped by the Agent rather than the server. */
@@ -1888,7 +1919,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect((await sent(sid)).filter((c) => c === 'background work after stop')).toEqual([])
   })
 
-  it('falls back to the timestamp rules after an older release saves the session without moving a boundary', async () => {
+  it('falls back to the cut\'s watermark after an older release saves the session without moving a boundary', async () => {
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/truncate', { session_id: sid, keep_count: 4 })).status).toBe(200)
     commit(sid, [['user', 'u3', 104], ['assistant', 'a3', 105]])
@@ -1961,13 +1992,13 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     })
     const { frames } = await runTurn(s, sid, 'status')
     const settled = await served(sid)
-    expect(settled).toEqual([...before, 'status', 'status again answered', 'CLI meanwhile'])
+    expect(settled).toEqual([...before, 'status', 'CLI meanwhile', 'status again answered'])
     expect(((frames.find((f) => f.event === 'done')?.data as Json).session as Json).message_count).toBe(settled.length)
     s.deps.sessionStore.sessions.delete(sid)
     expect(await served(sid)).toEqual(settled)
     // A CLI row committed after the compaction still arrives.
     commit(sid, [['user', 'late CLI', 400]])
-    expect((await served(sid)).slice(-2)).toEqual(['CLI meanwhile', 'late CLI'])
+    expect((await served(sid)).slice(-2)).toEqual(['status again answered', 'late CLI'])
   })
 
   it("an in-place compaction adds no rows when the transcript's rows carry the Agent's message uids (TAL-3042)", async () => {
@@ -2022,7 +2053,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'again answered' }])
     })
     await runTurn(s, sid, 'again')
-    expect(await served(sid)).toEqual([...before, 'again', 'again answered', 'CLI meanwhile'])
+    expect(await served(sid)).toEqual([...before, 'again', 'CLI meanwhile', 'again answered'])
     expect((await sent(sid)).filter((c) => c === 'u1')).toEqual(['u1'])
   })
 
@@ -2046,7 +2077,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     })
     const { frames } = await runTurn(s, sid, 'redo')
     const settled = await served(sid)
-    expect(settled).toEqual([...before, 'redo', 'redone', 'CLI meanwhile'])
+    expect(settled).toEqual([...before, 'redo', 'CLI meanwhile', 'redone'])
     expect(((frames.find((f) => f.event === 'done')?.data as Json).session as Json).message_count).toBe(settled.length)
     s.deps.sessionStore.sessions.delete(sid)
     const reloaded = ((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]
@@ -2071,79 +2102,48 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(await served(sid)).toContain('fixed typo')
   })
 
-  it('drops rows a compaction copy appended to a saved transcript, keeping other state.db rows (TAL-709)', async () => {
-    const sid = String((await newSession(s)).session_id)
-    ;(await writeMessages(s, sid, [
-      { role: 'user', content: 'u1', timestamp: 100, _turn_id: 't1' },
-      { role: 'tool', content: 'full output', timestamp: 101, tool_call_id: 'call_1', _turn_id: 't1' },
-      { role: 'assistant', content: 'a1', timestamp: 102, _turn_id: 't1' },
-      { role: 'user', content: 'from CLI', timestamp: 103, _state_db_row_id: 4 },
-      { role: 'tool', content: '[Duplicate tool output — same content as a more recent call]', timestamp: 101, tool_call_id: 'call_1', _state_db_row_id: 9 },
-      { role: 'user', content: '[Workspace::v1: /w]\nu1', timestamp: 100, _state_db_row_id: 10 },
-      // An edit that kept the CLI row's timestamp is a different message.
-      { role: 'user', content: 'from CLI, edited', timestamp: 103, _state_db_row_id: 11 },
-    ]))
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(['u1', 'full output', 'a1', 'from CLI', 'from CLI, edited'])
-    await s.deps.sessionStore.save((await s.deps.sessionStore.get(sid)))
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(['u1', 'full output', 'a1', 'from CLI', 'from CLI, edited'])
+  it('keeps a state.db row that repeats the text of an earlier Web prompt after a reload (TAL-3604)', async () => {
+    const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
+    await turn(sid, 'continue')
+    commit(sid, [['user', '[Workspace::v1: /w]\ncontinue', 300], ['assistant', 'CLI reply', 301]])
+    const shown = await served(sid)
+    expect(shown.slice(-2)).toEqual([expect.stringMatching(/continue$/), 'CLI reply'])
+    await turn(sid, 'next')
+    expect(await reopened(sid)).toEqual([...shown, 'next', 'next answered'])
   })
 
-  it('drops an appended copy of an earlier attachment prompt and an empty state.db user row from a saved transcript (TAL-2619)', async () => {
+  it('shows each Agent row of a saved transcript once, whatever another row says (TAL-3604)', async () => {
     const sid = String((await newSession(s)).session_id)
-    const attachment = { name: 'shot.jpg', path: '/w/shot.jpg', mime: 'image/jpeg' }
+    const attachments = [{ name: 'shot.jpg', path: '/w/shot.jpg', mime: 'image/jpeg' }]
     const kept: Json[] = [
-      { role: 'user', content: 'look at this', timestamp: 100.4, attachments: [attachment], _turn_id: 't1' },
-      { role: 'user', content: 'and the whole list', timestamp: 101, _turn_id: 't1' },
+      { role: 'user', content: 'u1', timestamp: 100, attachments, _turn_id: 't1', _absorbed_row_ids: [10], _absorbed_message_uids: ['uid-11'] },
+      { role: 'tool', content: 'full output', timestamp: 101, tool_call_id: 'call_1', _state_db_row_id: 2, _turn_id: 't1' },
       { role: 'assistant', content: 'a1', timestamp: 102, _turn_id: 't1' },
-      { role: 'user', content: 'from CLI', timestamp: 103, _state_db_row_id: 4 },
-      { role: 'assistant', content: 'redone', timestamp: 202, _turn_id: 't2' },
+      // Other rows that repeat the prompt: its text and timestamp, its workspace tag, its attached-files line.
+      { role: 'user', content: 'u1', timestamp: 100, _state_db_row_id: 12 },
+      { role: 'user', content: '[Workspace::v1: /w]\nu1', timestamp: 103, _state_db_row_id: 13 },
+      { role: 'user', content: 'u1\n\n[Attached files: /w/shot.jpg]', timestamp: 104, _state_db_row_id: 14 },
+      // A compaction summary shares its row id with the reply it was stored with.
+      { role: 'assistant', content: 'summary', timestamp: 105, _context_compression_marker: true, _state_db_row_id: 15 },
+      { role: 'assistant', content: 'kept reply', timestamp: 105, _state_db_row_id: 15 },
+      // Row ids start over in a replaced database.
+      { role: 'user', content: 'new database', timestamp: 106, _state_db_row_id: 12, _state_db_generation: 'next' },
     ]
-    await writeMessages(s, sid, [
-      ...kept,
-      // The Agent's copies carry their own timestamps, so the [role, timestamp] rule cannot pair them.
-      { role: 'user', content: '[Workspace::v1: /w]\nlook at this\n\n[Attached files: /w/shot.jpg]', timestamp: 100.9, _state_db_row_id: 20 },
-      { role: 'user', content: '', timestamp: 101.2, _state_db_row_id: 21 },
-      // A CLI prompt naming a file no earlier row shows is its own message.
-      { role: 'user', content: 'from CLI\n\n[Attached files: /w/other.jpg]', timestamp: 104, _state_db_row_id: 22 },
-      // So is the same text naming a file whose path only starts with the earlier attachment's.
-      { role: 'user', content: 'look at this\n\n[Attached files: /w/shot.jpg.backup]', timestamp: 105, _state_db_row_id: 23 },
-    ])
-    const expected = [...kept.map((m) => m.content), 'from CLI\n\n[Attached files: /w/other.jpg]', 'look at this\n\n[Attached files: /w/shot.jpg.backup]']
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(expected)
-    await s.deps.sessionStore.save((await s.deps.sessionStore.get(sid)))
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(expected)
-  })
-
-  it("drops the Agent's copies of a turn's prompt it can name from a saved transcript, keeping same-text messages and the model context (TAL-2990)", async () => {
-    const sid = String((await newSession(s)).session_id)
-    const rows: Json[] = [
-      { role: 'user', content: 'u1', timestamp: 100, _turn_id: 't1', _absorbed_row_ids: [10], _absorbed_message_uids: ['uid-11'] },
-      { role: 'assistant', content: 'a1', timestamp: 102, _turn_id: 't1' },
-      // The copies the turn absorbed, named by row id and by message uid, whatever their timestamps.
+    const copies: Json[] = [
+      // The rows the turn absorbed, by row id and by message uid.
       { role: 'user', content: 'u1', timestamp: 150, _state_db_row_id: 10 },
       { role: 'user', content: 'u1', timestamp: 99, _state_db_row_id: 11, _state_db_message_uid: 'uid-11' },
-      // Another surface sent the same text while the turn ran; the turn named other rows.
-      { role: 'user', content: 'u1', timestamp: 101, _state_db_row_id: 12 },
-      // Only the Web's prompt builder wrote the workspace tag.
-      { role: 'user', content: '[Workspace::v1: /w]\nu2', timestamp: 190, _state_db_row_id: 13 },
-      { role: 'user', content: 'u2', timestamp: 200, _turn_id: 't2' },
-      { role: 'assistant', content: 'a2', timestamp: 202, _turn_id: 't2' },
+      // A pruned copy of the turn's own row and one of another writer's.
+      { role: 'tool', content: '[Duplicate tool output]', timestamp: 107, tool_call_id: 'call_1', _state_db_row_id: 2 },
+      { role: 'user', content: '', timestamp: 108, _state_db_row_id: 12 },
     ]
     const session = await s.deps.sessionStore.get(sid)
-    session.messages = rows
-    session.context_messages = rows
+    session.messages = [...kept, ...copies]
+    // The model context keeps the rows a turn absorbed, so its bytes do not change.
+    session.context_messages = [...kept, ...copies]
     await s.deps.sessionStore.save(session)
-    const expected = ['u1', 'a1', 'u1', 'u2', 'a2']
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(expected)
-    expect((await s.deps.sessionStore.get(sid)).context_messages.map((m) => m.content)).toEqual(rows.map((m) => m.content))
-    await s.deps.sessionStore.save((await s.deps.sessionStore.get(sid)))
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(expected)
+    expect(await reopened(sid)).toEqual(kept.map((m) => m.content))
+    expect((await s.deps.sessionStore.get(sid)).context_messages.map((m) => m.content)).toEqual([...kept, ...copies.slice(0, 2)].map((m) => m.content))
   })
 
   it('a settlement whose state.db read fails keeps the marker', async () => {
@@ -2295,7 +2295,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(shown.filter((c) => c === 'after stop' || c === 'CLI during stop')).toEqual(['CLI during stop'])
   })
 
-  it('falls back to the timestamp rules after an older release moves the boundary', async () => {
+  it('drops the marker after an older release moves the boundary', async () => {
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/truncate', { session_id: sid, keep_count: 4 })).status).toBe(200)
     commit(sid, [['user', 'u3', 104], ['assistant', 'a3', 105]])
@@ -2480,7 +2480,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect((await served(sid)).filter((c) => c === `${long} new tail`)).toHaveLength(1)
   })
 
-  it('falls back to the timestamp rules when state.db is recreated and its ids start over', async () => {
+  it('drops the marker when state.db is recreated and its ids start over', async () => {
     const fresh = await bootTestServer()
     try {
       const sid = String(((await json(await post(fresh, '/api/session/new', {}))).session as Json).session_id)
@@ -2507,7 +2507,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     } finally { await fresh.close() }
   })
 
-  it('falls back to the timestamp rules when a recreated state.db reuses the marker row\'s role and timestamp', async () => {
+  it('drops the marker when a recreated state.db reuses its row\'s role and timestamp', async () => {
     const fresh = await bootTestServer()
     try {
       const sid = String(((await json(await post(fresh, '/api/session/new', {}))).session as Json).session_id)
@@ -2524,15 +2524,15 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       fresh.deps.sessions.markStateDbSeen(session, await fresh.deps.sessions.stateDbRead(session))
       await fresh.deps.sessionStore.save(session)
       expect(session.state_db_seen_id).toBe(4)
-      // A rebuilt database whose id 4 is again an assistant row at 103, after three new CLI rows.
-      build(`${path}.new`, [['user', 'r1', 110], ['user', 'r2', 111], ['user', 'r3', 112], ['assistant', 'a2', 103]])
+      // A rebuilt database whose id 4 is again an assistant row at 103, among new CLI rows.
+      build(`${path}.new`, [['user', 'r1', 110], ['user', 'r2', 111], ['user', 'r3', 112], ['assistant', 'r4', 103]])
       renameSync(`${path}.new`, path)
       const shown = (((await json(await fresh.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]).map((m) => m.content)
-      expect(shown).toEqual(['u1', 'a1', 'u2', 'a2', 'r1', 'r2', 'r3'])
+      expect(shown).toEqual(['u1', 'a1', 'u2', 'a2', 'r1', 'r2', 'r3', 'r4'])
     } finally { await fresh.close() }
   })
 
-  it('keeps the timestamp rules for a state.db without message ids', async () => {
+  it('keeps a cut\'s watermark for a state.db without message ids', async () => {
     const legacy = await bootTestServer()
     try {
       const sid = String(((await json(await post(legacy, '/api/session/new', {}))).session as Json).session_id)
@@ -2577,7 +2577,7 @@ describe('a compressed Web session follows its state.db lineage (TAL-529)', () =
   }
 
   /** A Web session whose next turn the Agent compresses: it ends the Web id and continues on `<sid>-tip`. */
-  async function compressedSession(): Promise<string> {
+  async function compressedSession(concurrent: [string, string, number][] = []): Promise<string> {
     const sid = String((await newSession(s)).session_id)
     await writeMessages(s, sid, [{ role: 'user', content: 'u1', timestamp: 100 }, { role: 'assistant', content: 'a1', timestamp: 101 }])
     db((conn) => {
@@ -2590,7 +2590,7 @@ describe('a compressed Web session follows its state.db lineage (TAL-529)', () =
         conn.prepare("UPDATE sessions SET ended_at = 200, end_reason = 'compression' WHERE id = ?").run(sid)
         conn.prepare('INSERT INTO sessions (id, source, started_at, parent_session_id) VALUES (?, ?, ?, ?)').run(`${sid}-tip`, 'webui', 200, sid)
         // The continuation restates the compressed context, then takes the turn's own rows.
-        insert(conn, `${sid}-tip`, [['user', '[summary] u1/a1', 200], ['assistant', 'a1', 200], ['user', str(params.user_message), 201], ['assistant', 'next answered', 202]])
+        insert(conn, `${sid}-tip`, [['user', '[summary] u1/a1', 200], ['assistant', 'a1', 200], ['user', str(params.user_message), 201], ...concurrent, ['assistant', 'next answered', 202]])
       })
       return { ...completedTurn([...context, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'next answered' }]), compressed: true, agent_session_id: `${sid}-tip` }
     })
@@ -2605,6 +2605,12 @@ describe('a compressed Web session follows its state.db lineage (TAL-529)', () =
     expect(settled).not.toContain('[summary] u1/a1')
     db((conn) => { insert(conn, `${sid}-tip`, [['user', 'CLI on tip', 300], ['assistant', 'CLI reply', 301]]) })
     expect(await served(sid)).toEqual([...settled, 'CLI on tip', 'CLI reply'])
+  })
+
+  it('shows a CLI row committed to the compression tip before the turn settles (TAL-3604)', async () => {
+    const sid = await compressedSession([['user', 'CLI on tip meanwhile', 201.5]])
+    expect((await served(sid)).toSorted()).toEqual(['CLI on tip meanwhile', 'a1', 'next', 'next answered', 'u1'])
+    expect((await s.deps.sessionStore.get(sid)).context_messages.filter((m) => m.content === 'CLI on tip meanwhile')).toHaveLength(1)
   })
 
   it('deleting the session removes its compression continuation too, resolved inside one sidecar transaction (TAL-792)', async () => {
@@ -3165,6 +3171,7 @@ describe('session detail transcript cursor (TAL-316)', () => {
     await writeMessages(s, sid, [{ role: 'user', content: 'earlier', timestamp: 1000 }, { role: 'assistant', content: 'earlier reply', timestamp: 1001 }])
     let release: () => void = () => undefined
     sidecar.respond('chat.start', (params, emit) => new Promise((resolve) => {
+      emit({ event: 'turn_rows', data: { message_uids: ['read it', 'Reading.', 'A'] } })
       emit({ event: 'token', data: { text: 'Reading.' } })
       emit({ event: 'tool', data: { event_type: 'tool.started', name: 'read_file', args: {}, tid: 't1' } })
       emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name: 'read_file', tid: 't1', preview: 'A' } })
@@ -3177,11 +3184,11 @@ describe('session detail transcript cursor (TAL-316)', () => {
     await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'token' && (f.data as Json).text === 'Done')
     // The Agent has already written the prompt, the first prose segment and the tool round to state.db.
     const db = openStateDb(join(s.state, 'state.db'))
-    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, reasoning TEXT)')
+    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, reasoning TEXT, message_uid TEXT)')
     db.prepare('INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', 1000)
     const call = JSON.stringify([{ id: 't1', type: 'function', function: { name: 'read_file', arguments: '{}' } }])
     const rows: [string, string, number, string | null, string | null, string | null][] = [['user', 'earlier', 1000, null, null, null], ['assistant', 'earlier reply', 1001, null, null, null], ['user', 'read it', startedAt + 0.5, null, null, null], ['assistant', 'Reading.', startedAt + 1, call, null, 'Plan the read.'], ['tool', 'A', startedAt + 2, null, 't1', null]]
-    for (const [role, content, ts, toolCalls, toolCallId, reasoning] of rows) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_calls, tool_call_id, reasoning) VALUES (?, ?, ?, ?, ?, ?, ?)').run(sid, role, content, ts, toolCalls, toolCallId, reasoning)
+    for (const [role, content, ts, toolCalls, toolCallId, reasoning] of rows) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_calls, tool_call_id, reasoning, message_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(sid, role, content, ts, toolCalls, toolCallId, reasoning, content)
     db.close()
     return { sid, streamId, release }
   }
@@ -3315,6 +3322,111 @@ describe('session detail transcript cursor (TAL-316)', () => {
   })
 })
 
+describe('another writer\'s state.db rows while a Web turn runs (TAL-3604)', () => {
+  let s: TestServer
+  let sidecar: FakeSidecar
+  beforeAll(async () => {
+    sidecar = new FakeSidecar()
+    s = await bootTestServer({ sidecar })
+  })
+  afterAll(() => s.close())
+
+  /** Commits one row and returns its message uid. */
+  function commit(sid: string, role: string, content: string, timestamp: number): string {
+    const db = openStateDb(join(s.state, 'state.db'))
+    try {
+      db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, message_uid TEXT)')
+      db.prepare('INSERT OR IGNORE INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', 1000)
+      const uid = `${sid}:${content}`
+      db.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid) VALUES (?, ?, ?, ?, ?)').run(sid, role, content, timestamp, uid)
+      return uid
+    } finally { db.close() }
+  }
+  const contents = async (sid: string, query = ''): Promise<unknown[]> => (((await json(await s.get(`/api/session?session_id=${sid}&messages=1${query}`))).session as Json).messages as Json[]).map((m) => m.content)
+
+  /** A chat whose next turn has saved its prompt and a first reply, all reported, and is held there. A Stop hands back `stopped`. */
+  async function runningTurn(stopped: Promise<Json[]> = Promise.resolve([])): Promise<{ sid: string; streamId: string; startedAt: number; emit: (event: string, data: Json) => void; finish: () => Promise<void> }> {
+    const sid = String((await newSession(s)).session_id)
+    await writeMessages(s, sid, [{ role: 'user', content: 'earlier', timestamp: 1000 }, { role: 'assistant', content: 'earlier reply', timestamp: 1001 }])
+    commit(sid, 'user', 'earlier', 1000)
+    commit(sid, 'assistant', 'earlier reply', 1001)
+    let release: () => void = () => undefined
+    let send: (event: string, data: Json) => void = () => undefined
+    sidecar.respond('chat.interrupt', () => ({ ok: true }))
+    sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
+      send = (event, data) => { emit({ event, data }) }
+      const now = Date.now() / 1000
+      send('turn_rows', { message_uids: [commit(sid, 'user', 'prompt', now)] })
+      send('turn_rows', { message_uids: [commit(sid, 'assistant', 'Reading.', now)] })
+      send('token', { text: 'Reading.' })
+      const turn = [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Reading.' }, { role: 'assistant', content: 'Done' }]
+      release = () => { commit(sid, 'assistant', 'Done', Date.now() / 1000); resolve(completedTurn([...params.conversation_history, ...turn])) }
+      opts.signal?.addEventListener('abort', () => { void stopped.then((messages) => { resolve({ ...completedTurn(messages), status: 'cancelled' }) }) })
+    }))
+    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'prompt' }))
+    const streamId = String(start.stream_id)
+    await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'token')
+    return { sid, streamId, startedAt: Number(start.pending_started_at), emit: send, finish: async () => {
+      release()
+      await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end')
+    } }
+  }
+
+  it('shows them at once after the prompt and keeps them there when the turn settles, in full and windowed reads', async () => {
+    const { sid, startedAt, finish } = await runningTurn()
+    commit(sid, 'user', 'CLI meanwhile', startedAt + 1)
+    commit(sid, 'assistant', 'CLI reply', startedAt + 2)
+    for (const query of ['', '&msg_limit=50']) expect(await contents(sid, query)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI meanwhile', 'CLI reply'])
+    await finish()
+    for (const query of ['', '&msg_limit=50']) expect(await contents(sid, query)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI meanwhile', 'CLI reply', 'Reading.', 'Done'])
+    // The model reads them in the same order, so a later cut in the chat cuts there too.
+    expect((await s.deps.sessions.readModelContext(await s.deps.sessionStore.get(sid))).map((m) => m.content)).toEqual(await contents(sid))
+  })
+
+  it('keeps them, and none of the turn\'s own rows, when the turn is stopped', async () => {
+    const { sid, streamId, startedAt } = await runningTurn()
+    commit(sid, 'user', 'CLI meanwhile', startedAt + 1)
+    expect((await s.get(`/api/chat/cancel?stream_id=${streamId}`)).status).toBe(200)
+    await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end' || f.event === 'cancel')
+    expect(await contents(sid)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI meanwhile', 'Reading.', ''])
+  })
+
+  it('keeps their order when the Agent hands back a stopped turn after its first settlement', async () => {
+    let handBack: (messages: Json[]) => void = () => undefined
+    const { sid, streamId, startedAt } = await runningTurn(new Promise((resolve) => { handBack = resolve }))
+    commit(sid, 'user', 'CLI first', startedAt + 1)
+    expect((await s.get(`/api/chat/cancel?stream_id=${streamId}`)).status).toBe(200)
+    await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end' || f.event === 'cancel')
+    commit(sid, 'user', 'CLI second', startedAt + 2)
+    handBack([['user', 'earlier'], ['assistant', 'earlier reply'], ['user', 'prompt'], ['assistant', 'Reading.']].map(([role, content]) => ({ role, content })))
+    await s.deps.turns.finished(streamId)
+    expect(await contents(sid)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI first', 'CLI second', 'Reading.', ''])
+    const context = (await s.deps.sessions.readModelContext(await s.deps.sessionStore.get(sid))).map((m) => m.content)
+    expect(context).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI first', 'CLI second', 'Reading.'])
+  })
+
+  it('asks the Agent about a row no frame has reported yet, so the turn\'s own never shows as another writer\'s', async () => {
+    const { sid, startedAt, finish } = await runningTurn()
+    const own = commit(sid, 'assistant', 'Saved ahead of its frame', startedAt + 1)
+    commit(sid, 'user', 'CLI meanwhile', startedAt + 2)
+    sidecar.respond('chat.turn_rows', () => ({ message_uids: [own] }))
+    try {
+      for (const query of ['&msg_limit=50', '']) expect(await contents(sid, query)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI meanwhile'])
+    } finally { sidecar.respond('chat.turn_rows', undefined) }
+    await finish()
+  })
+
+  it('journals which rows are the turn\'s and sends no client the record', async () => {
+    const { sid, streamId, finish } = await runningTurn()
+    await finish()
+    const journaled = (await s.deps.journal.readRunEvents(sid, streamId)).filter((e) => e.event === 'turn_rows').flatMap((e) => (e.payload as { message_uids: string[] }).message_uids)
+    expect(journaled).toEqual([`${sid}:prompt`, `${sid}:Reading.`])
+    const frames = await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end')
+    expect(frames.map((f) => f.event)).toContain('token')
+    expect(frames.map((f) => f.event)).not.toContain('turn_rows')
+  })
+})
+
 describe('session detail keeps the running turn\'s prompt (TAL-368)', () => {
   let s: TestServer
   let sidecar: FakeSidecar
@@ -3334,6 +3446,7 @@ describe('session detail keeps the running turn\'s prompt (TAL-368)', () => {
     let release: () => void = () => undefined
     sidecar.respond('chat.interrupt', () => ({ ok: true }))
     sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
+      emit({ event: 'turn_rows', data: { message_uids: ['prompt', 'step one', 'step two', 'step three'] } })
       emit({ event: 'token', data: { text: 'Agent is still working.' } })
       const turn = [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Agent is still working.' }]
       release = () => { resolve(completedTurn(turn)) }
@@ -3384,9 +3497,9 @@ describe('session detail keeps the running turn\'s prompt (TAL-368)', () => {
   it('keeps the Agent\'s state.db prompt once, stamped as the running turn with its attachments', async () => {
     const { sid, streamId, startedAt, release } = await heldTurn('from state db', history, [{ name: 'plan.md', path: '/tmp/plan.md', mime: 'text/markdown' }])
     const db = openStateDb(join(s.state, 'state.db'))
-    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT)')
+    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, message_uid TEXT)')
     db.prepare('INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', 1000)
-    for (const [role, content, ts] of [['user', 'continue', 1000], ['assistant', 'earlier reply', 1001], ['user', '[Workspace::v1: /tmp/ws]\nfrom state db', startedAt + 0.5]] as const) db.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, role, content, ts)
+    for (const [role, content, ts] of [['user', 'continue', 1000], ['assistant', 'earlier reply', 1001], ['user', '[Workspace::v1: /tmp/ws]\nfrom state db', startedAt + 0.5]] as const) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid) VALUES (?, ?, ?, ?, ?)').run(sid, role, content, ts, ts > startedAt && role === 'user' ? 'prompt' : content)
     db.close()
     try {
       const prompts = users(await detail(sid))
@@ -3407,9 +3520,9 @@ describe('session detail keeps the running turn\'s prompt (TAL-368)', () => {
   it('keeps the prompt in a limited window of a long running turn without a journal', async () => {
     const { sid, streamId, startedAt, release } = await heldTurn('long degraded run', history)
     const db = openStateDb(join(s.state, 'state.db'))
-    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT)')
+    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, message_uid TEXT)')
     db.prepare('INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', 1000)
-    for (const [role, content, ts] of [['user', 'continue', 1000], ['assistant', 'earlier reply', 1001], ['user', 'long degraded run', startedAt + 0.1], ['assistant', 'step one', startedAt + 1], ['assistant', 'step two', startedAt + 2], ['assistant', 'step three', startedAt + 3]] as const) db.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, role, content, ts)
+    for (const [role, content, ts] of [['user', 'continue', 1000], ['assistant', 'earlier reply', 1001], ['user', 'long degraded run', startedAt + 0.1], ['assistant', 'step one', startedAt + 1], ['assistant', 'step two', startedAt + 2], ['assistant', 'step three', startedAt + 3]] as const) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid) VALUES (?, ?, ?, ?, ?)').run(sid, role, content, ts, ts > startedAt && role === 'user' ? 'prompt' : content)
     db.close()
     const findRunSummary = vi.spyOn(s.deps.journal, 'findRunSummary').mockResolvedValue(null)
     try {

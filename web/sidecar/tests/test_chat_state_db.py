@@ -42,11 +42,15 @@ def home(hermes_home, llm):
     return hermes_home
 
 
-def _turn(proc: SidecarProcess, home, session_id: str, text: str, history: list | None = None, **extra) -> dict:
+def _turn(proc: SidecarProcess, home, session_id: str, text: str, history: list | None = None, reported: list | None = None, **extra) -> dict:
+    """The turn's result; ``reported`` collects the row uids its ``turn_rows`` frames name."""
     params = {"profile_home": str(home), "session_id": session_id, "stream_id": f"st-{text}", "user_message": text, "conversation_history": history or [],
               "model": "stub-model", "model_provider": "custom", "workspace": str(home.parent), "enabled_toolsets": [], **extra}
-    result = proc.result("chat.start", params, timeout=120)
-    assert result["status"] == "completed", (result, proc.stderr_lines[-20:])
+    message, frames = proc.call("chat.start", params, timeout=120)
+    result = message.get("result") or message
+    assert result.get("status") == "completed", (result, proc.stderr_lines[-20:])
+    if reported is not None:
+        reported.extend(uid for frame in frames if frame["event"] == "turn_rows" for uid in frame["data"]["message_uids"])
     return result
 
 
@@ -64,7 +68,8 @@ def test_a_web_turn_writes_its_session_and_messages_to_state_db(home) -> None:
     proc = SidecarProcess(home)
     try:
         # The server sends the prompt with its workspace prefix and the user's own text to store.
-        first = _turn(proc, home, "web-1", "ping", user_message="[Workspace::v1: /w]\nping", persist_user_message="ping")
+        reported: list[str] = []
+        first = _turn(proc, home, "web-1", "ping", reported=reported, user_message="[Workspace::v1: /w]\nping", persist_user_message="ping")
         assert first["agent_session_id"] == "web-1"
         assert _session(home, "web-1") == ("webui", None)
         assert _rows(home, "web-1") == [("user", "ping"), ("assistant", "pong")]
@@ -73,6 +78,8 @@ def test_a_web_turn_writes_its_session_and_messages_to_state_db(home) -> None:
             db.row_factory = sqlite3.Row
             stored = [dict(row) for row in db.execute("SELECT * FROM messages WHERE session_id = ?", ("web-1",))]
         assert len(stored) == 2
+        # TAL-3604: each turn names exactly the rows it wrote, which is how the server tells them from another writer's.
+        assert sorted(reported) == sorted(row["message_uid"] for row in stored)
         live_keys = {"_turn_token", "_merged_turn_spans"}
         for row in first["messages"]:
             assert not live_keys.intersection(row)
@@ -80,8 +87,12 @@ def test_a_web_turn_writes_its_session_and_messages_to_state_db(home) -> None:
         for key in live_keys:
             assert key not in persisted
         # The next turn carries the earlier one as history: only its own rows are appended.
-        _turn(proc, home, "web-1", "again", [{"role": "user", "content": "ping"}, {"role": "assistant", "content": "pong"}])
+        again: list[str] = []
+        _turn(proc, home, "web-1", "again", [{"role": "user", "content": "ping"}, {"role": "assistant", "content": "pong"}], reported=again)
         assert _rows(home, "web-1") == [("user", "ping"), ("assistant", "pong"), ("user", "again"), ("assistant", "pong")]
+        with closing(sqlite3.connect(home / "state.db")) as db:
+            uids = [uid for (uid,) in db.execute("SELECT message_uid FROM messages WHERE session_id = ? ORDER BY id", ("web-1",))]
+        assert sorted(again) == sorted(uids[2:])
     finally:
         proc.close()
 

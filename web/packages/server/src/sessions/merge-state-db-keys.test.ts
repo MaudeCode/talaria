@@ -17,7 +17,7 @@ describe('mergeSessionMessagesAppendOnly content keys (TAL-1740)', () => {
   const sameBucket = (id?: number) => ({ role: 'assistant', content: 'CLI edit', timestamp: 1599, ...(id ? { _state_db_row_id: id } : {}) })
   const cliTurn = (id?: number) => ({ role: 'user', content: 'CLI turn', timestamp: 2000, ...(id ? { _state_db_row_id: id } : {}) })
   const identity = { mode: 'identity', state: [replay(11), sameBucket(12), cliTurn(13)], opts: { stateDbSeenId: 10 }, appended: [sameBucket(12), cliTurn(13)] }
-  const legacy = { mode: 'legacy', state: [replay(), sameBucket(), cliTurn()], opts: {}, appended: [cliTurn()] }
+  const legacy = { mode: 'without a marker', state: [replay(), sameBucket(), cliTurn()], opts: {}, appended: [sameBucket(), cliTurn()] }
   beforeEach(() => { keyed.mockClear() })
 
   it.each([identity, legacy])('keys only local rows sharing a state row bucket ($mode)', ({ state, opts, appended }) => {
@@ -27,8 +27,8 @@ describe('mergeSessionMessagesAppendOnly content keys (TAL-1740)', () => {
     expect(localKeyed).toEqual(sharing)
   })
 
-  // An archived source key makes the legacy merge fingerprint every row, the path that also builds the replay keys.
-  const sourced = { mode: 'legacy with a source key', state: [replay(), sameBucket(), { ...cliTurn(), _state_db_source_key: 'unmatched' }], opts: {}, appended: [{ ...cliTurn(), _state_db_source_key: 'unmatched' }] }
+  // An archived source key makes the merge without a marker fingerprint every row, the path that also builds the replay keys.
+  const sourced = { mode: 'without a marker, with a source key', state: [replay(), sameBucket(), { ...cliTurn(), _state_db_source_key: 'unmatched' }], opts: {}, appended: [sameBucket(), { ...cliTurn(), _state_db_source_key: 'unmatched' }] }
   it.each([identity, sourced])('computes no row key twice in one merge ($mode)', ({ state, opts, appended }) => {
     expect(mergeSessionMessagesAppendOnly(local, state, opts)).toEqual([...local, ...appended])
     const rows = keyed.mock.calls.map(([m]) => m)

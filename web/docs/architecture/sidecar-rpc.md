@@ -273,6 +273,13 @@ row, so rebuilt rows do not carry it; nothing in Talaria reads that key. A compr
 turn, or a transcript that does not start with the history, returns whole without the
 field. `context_messages` exists only on compressed turns, so it is always whole.
 
+RPC v128 adds the `turn_rows` frame and `chat.turn_rows` (TAL-3604): the `message_uid`s of the
+state.db rows the Agent wrote for the running turn. The frame sends each id once. The call
+answers under the Agent's persist lock, so it names every row committed before it. The server
+keeps the frames in the run journal and never forwards them. Only the rows they name are the
+turn's output; any other new state.db row is another writer's and shows at once, after the
+turn's prompt.
+
 RPC v127 adds `current_turn_output_index` to the `chat.start` result (TAL-3598). A compaction
 can summarize the turn's own prompt, which leaves no `current_turn_index`; the field then holds
 the index of the turn's first remaining row, counted the same way, from the message ids the
@@ -924,7 +931,7 @@ the cache input APIs retain their original uncached behavior.
 | `process` | `drain`, `recover`, `requeue`, `mark_consumed`, `consumed`, `format_notification` | |
 | `usage` | `account`, `pool`, `pool_providers`, `balance` | |
 | `gateway` | `control`, `restart` | `control`, `restart`: `progress` |
-| `chat` | `start`, `interrupt`, `steer`, `evict_agent`, `session_open`, `finalize_session` | `start`: `token`, `reasoning`, `interim_assistant`, `tool`, `tool_progress`, `tool_complete`, `approval`, `clarify`, `clarify_resolved`, `compressing`, `compression_finished`, `warning`, `status`, `context_status`, `notice`, `notice_clear`, `notices_reset`, `rate_limit_wait`; the settled transcript, usage, and terminal status come back as the result |
+| `chat` | `start`, `turn_rows`, `interrupt`, `steer`, `evict_agent`, `session_open`, `finalize_session` | `start`: `token`, `reasoning`, `interim_assistant`, `tool`, `tool_progress`, `tool_complete`, `approval`, `clarify`, `clarify_resolved`, `compressing`, `compression_finished`, `warning`, `status`, `context_status`, `notice`, `notice_clear`, `notices_reset`, `rate_limit_wait`, `turn_rows`; the settled transcript, usage, and terminal status come back as the result |
 | `approval`, `clarify` | `approval.pending`, `approval.respond`, `approval.set_yolo`, `clarify.respond` | |
 | `worktree` | `create` | |
 | `checkpoints` | `list`, `diff`, `restore` | |
