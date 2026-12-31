@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { JournalEvent } from './journal.js'
-import { BODY_EXCERPT_LIMIT, truncateToolArgs, assistantReplyAdded, extractToolCallsFromMessages, markerKind, mergeDisplayMessagesAfterAgentResult, mergeSessionMessagesAppendOnly, messageIdentity, normalizeAssistantDisplay, sanitizeMessagesForApi, sessionLacksFinalAssistantAnswer, splitDisplayText, toolOutcome, turnRowsStart, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withToolCallOutcomes, withFinalAssistantAnswer, withPendingUserTurn, withoutRunningTurnOutput } from './merge.js'
+import { BODY_EXCERPT_LIMIT, truncateToolArgs, assistantReplyAdded, extractToolCallsFromMessages, markerKind, mergeDisplayMessagesAfterAgentResult, mergeSessionMessagesAppendOnly, messageIdentity, normalizeAssistantDisplay, sanitizeMessagesForApi, sessionLacksFinalAssistantAnswer, splitDisplayText, toolOutcome, turnRowsStart, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withToolCallOutcomes, withFinalAssistantAnswer, withPendingUserTurn, withoutRunningTurnOutput, withRunningTurnPlaced } from './merge.js'
 import cronPrompts from '../test/fixtures/cron-prompts.json' with { type: 'json' }
 import agentSupport from '../../../../sidecar/agent_support.json' with { type: 'json' }
 
@@ -769,11 +769,20 @@ describe('mergeSessionMessagesAppendOnly by state.db row id (TAL-493)', () => {
     ['row ids', (list: ReturnType<typeof row>[]) => list],
     ['no row ids', (list: ReturnType<typeof row>[]) => list.map(({ role, content, timestamp }) => ({ role, content, timestamp }))],
   ] as const)('covers the rows up to the newest one the transcript holds without a marker, with %s', (_name, shape) => {
-    // Row 3 was never shown; the Agent stamped its copies of the Web turn itself.
-    const state = [row(1, 'user', 'u1', 100), row(2, 'assistant', 'a1', 101), row(3, 'assistant', 'unreported work', 102), row(4, 'user', 'web', 299), row(5, 'assistant', 'web reply', 300), row(6, 'user', 'web', 200), row(7, 'assistant', 'late reply', 201)]
+    // The Agent stamped its copies of the Web turn itself, and the chat never showed row 4 of it.
+    const state = [row(1, 'user', 'u1', 100), row(2, 'assistant', 'a1', 101), row(3, 'user', 'web', 298), row(4, 'assistant', 'unreported work', 299), row(5, 'assistant', 'web reply', 300), row(6, 'user', 'web', 200), row(7, 'assistant', 'late reply', 201)]
     expect(contents(mergeSessionMessagesAppendOnly(sidecar, shape(state)))).toEqual(['u1', 'a1', 'web', 'web reply', 'web', 'late reply'])
     // A transcript that holds none of them covers none.
     expect(contents(mergeSessionMessagesAppendOnly([{ role: 'user', content: 'other', timestamp: 400 }], shape(state)))).toHaveLength(8)
+  })
+
+  it('matches a copy an older release saved without its id to the row of its own turn only (TAL-3604)', () => {
+    const held = row(1, 'user', 'earlier', 50), typed = { role: 'user', content: 'continue', timestamp: 100 }, reply = { role: 'assistant', content: 'done', timestamp: 110 }
+    // Another client's rows from after the copy was saved, one with its text.
+    expect(contents(mergeSessionMessagesAppendOnly([held, typed], [held, row(2, 'assistant', 'new work', 101), row(3, 'user', 'continue', 102)]))).toEqual(['earlier', 'continue', 'new work', 'continue'])
+    // The turn's own rows, with a tool round the copy left out, after a row another client committed before them.
+    const state = [held, row(2, 'assistant', 'before the turn', 90), row(3, 'user', 'continue', 99), row(4, 'tool', 'output', 105), row(5, 'assistant', 'done', 109), row(6, 'user', 'late CLI', 108)]
+    expect(contents(mergeSessionMessagesAppendOnly([held, typed, reply], state))).toEqual(['earlier', 'continue', 'done', 'before the turn', 'late CLI'])
   })
 
   it('recognizes the rows of a replaced database without a marker (TAL-3604)', () => {
@@ -887,6 +896,12 @@ describe('the running turn in a session detail (TAL-368)', () => {
   it('takes a compaction summary inserted after the turn began for its output, and an earlier one for history (TAL-3604)', () => {
     const summary = (id: number) => ({ role: 'user', content: 'summary', _context_compression_marker: true, _state_db_row_id: id })
     expect(withoutRunningTurnOutput([summary(2), summary(3)], { ...running, localCount: 0 })).toEqual([summary(2)])
+  })
+
+  it('places rows from before the turn ahead of its checkpointed prompt and later ones after it (TAL-3604)', () => {
+    const at = (id: number, content: string) => ({ role: 'user', content, _state_db_row_id: id, _state_db_message_uid: `u-${String(id)}` })
+    const rows = [at(1, 'earlier'), { role: 'user', content: 'prompt', _active_turn_token: 'run1:100' }, at(2, 'late CLI'), at(4, 'CLI meanwhile')]
+    expect(withRunningTurnPlaced(rows, { ...running, localCount: 2 }).map((m) => m.content)).toEqual(['earlier', 'late CLI', 'prompt', 'CLI meanwhile'])
   })
 
   it('projects an attachment-only prompt ahead of the turn\'s first Agent row', () => {

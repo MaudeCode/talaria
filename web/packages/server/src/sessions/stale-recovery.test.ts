@@ -219,18 +219,22 @@ describe('stale-stream cleanup with a run journal', () => {
     expect(said((await s.deps.sessions.readModelContext((await s.deps.sessionStore.get(sid)))))).toEqual([['user', 'hi'], ['assistant', 'hello'], ['user', 'summarize the repo'], ['user', 'asked in the CLI meanwhile'], ['assistant', 'CLI answer'], ['assistant', 'Checking the tree.'], ['assistant', 'It is a mono']])
   })
 
-  it('the run\'s journal tells its state.db rows from another client\'s between them (TAL-3604)', async () => {
+  it.each([
+    ['', ['u-0', 'u-3'], [['user', 'asked in the CLI meanwhile'], ['assistant', 'CLI answer'], ['assistant', 'Checking the tree.']], ['asked in the CLI meanwhile', 'CLI answer', 'Checking the tree.', MARKER]],
+    [', its last rows committed as the server died', ['u-0'], [['assistant', 'Checking the tree.'], ['tool', 'README.md'], ['assistant', 'delivered after the run']], ['delivered after the run', 'Checking the tree.', MARKER]],
+  ] as [string, string[], [string, string][], string[]][])('the run\'s journal tells its state.db rows from another client\'s%s (TAL-3604)', async (_name, reported, rows, shown) => {
     let startedAt = 0
-    const sid = await deadRun('deadrun3604', [['turn_rows', { message_uids: ['u-0', 'u-3'] }], ...work], (session) => { startedAt = Number(session.pending_started_at) })
-    stateDb(sid, [['user', 'summarize the repo', startedAt + 1], ['user', 'asked in the CLI meanwhile', startedAt + 2], ['assistant', 'CLI answer', startedAt + 3], ['assistant', 'Checking the tree.', startedAt + 4]])
+    const sid = await deadRun(`deadrun3604${String(reported.length)}`, [['turn_rows', { message_uids: reported }], ...work], (session) => { startedAt = Number(session.pending_started_at) })
+    stateDb(sid, [['user', 'summarize the repo', startedAt + 1], ...rows.map(([role, content], i): [string, string, number] => [role, content, startedAt + 2 + i])])
     const db = openStateDb(join(s.state, 'state.db'))
-    db.exec('ALTER TABLE messages ADD COLUMN message_uid TEXT')
+    if (!db.prepare('PRAGMA table_info(messages)').all().some((column) => column.name === 'message_uid')) db.exec('ALTER TABLE messages ADD COLUMN message_uid TEXT')
     db.prepare("UPDATE messages SET message_uid = 'u-' || (id - (SELECT MIN(id) FROM messages WHERE session_id = ?)) WHERE session_id = ?").run(sid, sid)
     db.close()
     await recovered(sid)
     const detail = (await (await s.get(`/api/session?session_id=${sid}`)).json()) as { session: { messages: Json[] } }
-    expect(detail.session.messages.map((m) => m.content)).toEqual(['summarize the repo', 'asked in the CLI meanwhile', 'CLI answer', 'Checking the tree.', MARKER])
-    expect(said(await s.deps.sessions.readModelContext(await s.deps.sessionStore.get(sid)))).toEqual([['user', 'summarize the repo'], ['user', 'asked in the CLI meanwhile'], ['assistant', 'CLI answer'], ['assistant', 'Checking the tree.']])
+    expect(detail.session.messages.map((m) => m.content)).toEqual(['summarize the repo', ...shown])
+    const context = said(await s.deps.sessions.readModelContext(await s.deps.sessionStore.get(sid)))
+    expect(context.filter(([, text]) => text !== 'README.md').map(([, text]) => text)).toEqual(['summarize the repo', ...shown.slice(0, -1)])
   })
 
   it('an attachment-only prompt the Agent never committed keeps its files in the model context', async () => {

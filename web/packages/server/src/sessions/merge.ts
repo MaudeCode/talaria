@@ -1584,19 +1584,23 @@ export function mergeSessionMessagesAppendOnly(sidecar: Message[], state: Messag
     lastHeld = Math.max(lastHeld, local)
     return false
   })
-  // An older release stamped its own turn's rows itself: past the last held row, one matches its copy by its text.
+  // An older release stamped its own turn's rows itself: past the last held row, one committed by the newest local row's
+  // time matches its copy by its text. The first and last matches bound the turn, whose other rows it did not copy.
+  let from = Infinity, to = -1
   if (open.some(({ at }) => at > covered)) {
     const left = new Map<string, number>()
     for (const m of sidecar.slice(lastHeld + 1)) if (unidentified(m)) { const text = settledIdentity(m); left.set(text, (left.get(text) ?? 0) + 1) }
-    if (left.size) for (const { m, at } of open.filter((row) => row.at > covered)) {
+    if (left.size) for (const { m, at } of open) {
+      const t = ts(m)
+      if (at <= covered || (t !== null && newest !== null && t > newest)) continue
       const text = settledIdentity(m), count = left.get(text) ?? 0
-      if (count) { left.set(text, count - 1); covered = Math.max(covered, at) }
+      if (count) { left.set(text, count - 1); from = Math.min(from, at); to = Math.max(to, at) }
     }
   }
   const appended: Message[] = []
   for (const { m, at } of open) {
     // A kept-message compaction summary shares its reply's place, but is new history.
-    if ((at <= covered && m._context_compression_marker !== true) || !admitted(m) || holder(m) !== undefined) continue
+    if (((at <= covered || (at >= from && at <= to)) && m._context_compression_marker !== true) || !admitted(m) || holder(m) !== undefined) continue
     hold(m, -1)
     appended.push(m)
   }
@@ -1655,25 +1659,32 @@ function isRunningTurnRow(m: Message, i: number, turn: PlacedTurn): boolean {
 }
 
 /** The prompt that opened a turn, among its rows. */
-const isPromptRow = (m: Message): boolean => m.role === 'user' && !m._steer && agentSteerText(m) === null && !isContextCompressionMarker(m)
+export const isPromptRow = (m: Message): boolean => m.role === 'user' && !m._steer && agentSteerText(m) === null && !isContextCompressionMarker(m)
 
 /** TAL-316: the index of the first row in the merged transcript from after the running turn began, or -1 when none is there yet. */
 export function runningTurnStart(rows: Message[], turn: PlacedTurn): number {
   return rows.findIndex((m, i) => isRunningTurnRow(m, i, turn) || (i >= turn.localCount && isLaterStateDbRow(m, turn)))
 }
 
+/** TAL-3604: a row another writer committed while the turn ran, once its Agent has reported which rows are its own. */
+export function isOthersStateDbRow(m: Message, turn: Pick<RunningTurn, 'turnId' | 'ownUids' | 'startId'>): boolean {
+  return turn.ownUids.size > 0 && m._turn_id !== turn.turnId && isLaterStateDbRow(m, turn) && !isOwnStateDbRow(m, turn)
+}
+
 /**
- * TAL-3604: the merged transcript with the rows other writers committed while the turn runs between its prompt and its
- * output, where its settlement keeps them.
+ * TAL-3604: the merged transcript with the state.db rows of other writers where the turn's settlement keeps them: those
+ * from before the turn ahead of it, and those committed while it runs between its prompt and its output.
  */
 export function withRunningTurnPlaced(rows: Message[], turn: PlacedTurn): Message[] {
   const first = runningTurnStart(rows, turn)
   if (first < 0) return rows
   const others = new Set(rows.filter((m, i) => i >= Math.max(first, turn.localCount) && !isRunningTurnRow(m, i, turn)))
   if (!others.size) return rows
-  const rest = rows.slice(first).filter((m) => !others.has(m))
+  const earlier = [...others].filter((m) => turn.startId !== null && stateDbRowId(m) !== null && !isLaterStateDbRow(m, turn))
+  for (const m of earlier) others.delete(m)
+  const rest = rows.slice(first).filter((m) => !others.has(m) && !earlier.includes(m))
   const output = rest.findIndex(isPromptRow) + 1
-  return [...rows.slice(0, first), ...rest.slice(0, output), ...others, ...rest.slice(output)]
+  return [...rows.slice(0, first), ...earlier, ...rest.slice(0, output), ...others, ...rest.slice(output)]
 }
 
 /**

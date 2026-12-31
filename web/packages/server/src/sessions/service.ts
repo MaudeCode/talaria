@@ -37,7 +37,7 @@ import { sessionFindMatches } from './find.js'
 import { ensureMessageIds, promptMessageId, transcriptRowKey, unreadAfter, viewedRow, withNewMessageIds, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
-import { agentSteerText, insertSteerRow, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, normalizeUserDisplay, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, settledIdentity, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, withRunningTurnPlaced, isLaterStateDbRow, isOwnStateDbRow, type RunningTurn, type ToolResultView } from './merge.js'
+import { agentSteerText, insertSteerRow, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, normalizeUserDisplay, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, settledIdentity, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, withRunningTurnPlaced, isLaterStateDbRow, isOthersStateDbRow, isOwnStateDbRow, isPromptRow, type RunningTurn, type ToolResultView } from './merge.js'
 import { withBackgroundUpdates } from './background-updates.js'
 import { withResultFocusPaths } from './tool-display.js'
 import { inheritedTalariaActivities, pruneTalariaActivities, recordTalariaActivity, talariaActivity, withTalariaActivities } from './talaria-activities.js'
@@ -980,13 +980,16 @@ export class SessionService {
     }
     // TAL-3604: between the turn's prompt and its output, where the chat showed them while it ran. The model context takes
     // the same order, so a later cut in the chat finds the same rows there.
-    if (missed.length) insertAfterPrompt(s.messages, turn, copyJson(missed))
-    if (s.context_messages.length && (unread.length || missed.length)) {
+    const isOther = (m: Message): boolean => isOthersStateDbRow(m, { turnId: turn.turnId, ownUids, startId })
+    // A turn handed back after its first settlement brings a context without the rows that one kept.
+    const others = [...s.messages.filter(isOther), ...missed]
+    if (missed.length) insertAfterPrompt(s.messages, turn, copyJson(missed), isOther)
+    if (s.context_messages.length && (unread.length || others.length)) {
       const held = new Set(s.context_messages.flatMap(identities))
       const unheld = (rows: Message[]): Message[] => copyJson(rows.filter((m) => !stateDbMessageRepresented(m, held, includeUids, generation)))
-      const [before, during] = [unheld(unread), unheld(missed)]
+      const [before, during] = [unheld(unread), unheld(others)]
       const at = turnPromptIndex(s.context_messages, turn)
-      insertAfterPrompt(s.context_messages, turn, during)
+      insertAfterPrompt(s.context_messages, turn, during, isOther)
       s.context_messages.splice(at < 0 ? s.context_messages.length : at, 0, ...before)
     }
     this.markStateDbSeen(s, read)
@@ -1857,6 +1860,13 @@ export class SessionService {
     const before = read.rows.filter((m) => Number(m.timestamp) < runStart)
     const runRows = read.rows.filter((m) => Number(m.timestamp) >= runStart)
     const startId = stateDbSeenId(before) ?? (read.idCapable ? 0 : null)
+    // The rows committed as the server died have no frame: they follow the last one that has, up to anything the run did not say.
+    const said = output.map((m) => messageText(m.content).trim()).filter(Boolean)
+    for (const m of ownUids.size ? runRows.slice(runRows.findLastIndex((row) => isOwnStateDbRow(row, { ownUids, startId })) + 1) : []) {
+      const text = m.role === 'assistant' ? messageText(m.content).trim() : ''
+      if (isPromptRow(m) || (text && !said.some((prose) => text.startsWith(prose)))) break
+      ownUids.add(str(m._state_db_message_uid))
+    }
     const reportedRows = ownUids.size ? runRows.filter((m) => isOwnStateDbRow(m, { ownUids, startId })) : runRows
     const ownRows = target.hasPendingPrompt ? runStateDbRows(reportedRows, pendingText) : null
     // Without this turn's rows: an eager save already put its prompt in the transcript a fresh context falls back to.
@@ -4442,9 +4452,11 @@ function turnPromptIndex(rows: Message[], turn: { turnId: string; previousContex
 }
 
 /** Insert `added` after the turn's prompt and the rows of other writers already kept there; last when the prompt is gone. */
-function insertAfterPrompt(rows: Message[], turn: { turnId: string; previousContext: Message[] }, added: Message[]): void {
+function insertAfterPrompt(rows: Message[], turn: { turnId: string; previousContext: Message[] }, added: Message[], isOther: (m: Message) => boolean): void {
   const prompt = turnPromptIndex(rows, turn)
-  rows.splice(prompt < 0 ? rows.length : prompt + 1, 0, ...added)
+  let at = prompt < 0 ? rows.length : prompt + 1
+  while (at < rows.length && isOther(rows[at]!)) at += 1
+  rows.splice(at, 0, ...added)
 }
 
 /** A delegated child's view, which never merges state.db rows. */

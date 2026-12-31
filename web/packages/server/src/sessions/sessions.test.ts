@@ -3344,8 +3344,8 @@ describe('another writer\'s state.db rows while a Web turn runs (TAL-3604)', () 
   }
   const contents = async (sid: string, query = ''): Promise<unknown[]> => (((await json(await s.get(`/api/session?session_id=${sid}&messages=1${query}`))).session as Json).messages as Json[]).map((m) => m.content)
 
-  /** A chat whose next turn has saved its prompt and a first reply, all reported, and is held there. */
-  async function runningTurn(): Promise<{ sid: string; streamId: string; startedAt: number; emit: (event: string, data: Json) => void; finish: () => Promise<void> }> {
+  /** A chat whose next turn has saved its prompt and a first reply, all reported, and is held there. A Stop hands back `stopped`. */
+  async function runningTurn(stopped: Promise<Json[]> = Promise.resolve([])): Promise<{ sid: string; streamId: string; startedAt: number; emit: (event: string, data: Json) => void; finish: () => Promise<void> }> {
     const sid = String((await newSession(s)).session_id)
     await writeMessages(s, sid, [{ role: 'user', content: 'earlier', timestamp: 1000 }, { role: 'assistant', content: 'earlier reply', timestamp: 1001 }])
     commit(sid, 'user', 'earlier', 1000)
@@ -3361,7 +3361,7 @@ describe('another writer\'s state.db rows while a Web turn runs (TAL-3604)', () 
       send('token', { text: 'Reading.' })
       const turn = [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Reading.' }, { role: 'assistant', content: 'Done' }]
       release = () => { commit(sid, 'assistant', 'Done', Date.now() / 1000); resolve(completedTurn([...params.conversation_history, ...turn])) }
-      opts.signal?.addEventListener('abort', () => { resolve({ ...completedTurn([]), status: 'cancelled' }) })
+      opts.signal?.addEventListener('abort', () => { void stopped.then((messages) => { resolve({ ...completedTurn(messages), status: 'cancelled' }) }) })
     }))
     const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'prompt' }))
     const streamId = String(start.stream_id)
@@ -3389,6 +3389,20 @@ describe('another writer\'s state.db rows while a Web turn runs (TAL-3604)', () 
     expect((await s.get(`/api/chat/cancel?stream_id=${streamId}`)).status).toBe(200)
     await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end' || f.event === 'cancel')
     expect(await contents(sid)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI meanwhile', 'Reading.', ''])
+  })
+
+  it('keeps their order when the Agent hands back a stopped turn after its first settlement', async () => {
+    let handBack: (messages: Json[]) => void = () => undefined
+    const { sid, streamId, startedAt } = await runningTurn(new Promise((resolve) => { handBack = resolve }))
+    commit(sid, 'user', 'CLI first', startedAt + 1)
+    expect((await s.get(`/api/chat/cancel?stream_id=${streamId}`)).status).toBe(200)
+    await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end' || f.event === 'cancel')
+    commit(sid, 'user', 'CLI second', startedAt + 2)
+    handBack([['user', 'earlier'], ['assistant', 'earlier reply'], ['user', 'prompt'], ['assistant', 'Reading.']].map(([role, content]) => ({ role, content })))
+    await s.deps.turns.finished(streamId)
+    expect(await contents(sid)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI first', 'CLI second', 'Reading.', ''])
+    const context = (await s.deps.sessions.readModelContext(await s.deps.sessionStore.get(sid))).map((m) => m.content)
+    expect(context).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI first', 'CLI second', 'Reading.'])
   })
 
   it('asks the Agent about a row no frame has reported yet, so the turn\'s own never shows as another writer\'s', async () => {
