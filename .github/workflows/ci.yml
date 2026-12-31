@@ -22,6 +22,8 @@
 # event would start a run that cancels the PR's running one through the concurrency group, so a label added after a run
 # started takes effect on the next push. Release metadata always validates; uncertain classification selects every
 # suite. A failure on main reaches the repair handoff (docs/main-ci-repair.md).
+# On a main push, reuse only successful same-repository PR checks on this checkout's exact tree. The gate records
+# coverage on PRs and verifies the original selection against the remaining work and explicit reuse on pushes.
 # The always-reporting CI Gate is the required check, including skipped jobs. A main push publishes Experimental Web
 # (web-experimental.yml) as soon as the Web artifact's jobs pass, without waiting on the App or Relay (TAL-2848). So does
 # a full run on main, whose checks cover Web changes that no single push's did (TAL-3594).
@@ -63,6 +65,9 @@ jobs:
       # A main push reads main's earlier CI runs to find the last one that completed.
       actions: read
     outputs:
+      # Preserve the original selection so a missing reuse receipt cannot excuse a skipped job.
+      required: ${{ steps.filter.outputs.required }}
+      reused: ${{ steps.filter.outputs.reused }}
       app: ${{ steps.filter.outputs.app }}
       app_checks: ${{ steps.filter.outputs.app_checks }}
       app_macos_tooling: ${{ steps.filter.outputs.app_macos_tooling }}
@@ -116,14 +121,15 @@ jobs:
             # failure handoff's repair brief. The App runs the tests that range reaches. The scheduled full run on
             # main runs the rest (TAL-2544).
             base=$(python3 scripts/main-ci-failure.py base) || base=""
+            range=()
             if [[ -n "$base" ]]; then
               echo "::notice title=Tested range::since $base"
-              python3 scripts/changed-components.py --base="$base" --head="$GITHUB_SHA" --app-plan --agent-image-plan --tested-worktree \
-                >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
+              range+=(--base="$base" --head="$GITHUB_SHA")
             else
               echo "::notice title=Tested range::every suite"
-              python3 scripts/changed-components.py --agent-image-plan >> "$GITHUB_OUTPUT"
             fi
+            python3 scripts/changed-components.py "${range[@]}" --app-plan --agent-image-plan --tested-worktree --reuse \
+              >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             # A manual run is the full run. On main it is every suite at full depth; Pipeline dispatches one
             # daily (TAL-2544, TAL-2828). On another branch it is the suites the branch's diff reaches, at full depth:
@@ -297,7 +303,18 @@ jobs:
         with:
           sparse-checkout: scripts
       - name: Check selected suite results
+        id: gate
         working-directory: .
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
+          CI_PASS_FILE: ${{ runner.temp }}/passed.json
         run: python3 scripts/changed-components.py --check-results
+      - name: Record passed pull request checks
+        if: ${{ !cancelled() && steps.gate.outcome == 'success' && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-passed-${{ steps.gate.outputs.tree }}
+          path: ${{ runner.temp }}/passed.json
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
