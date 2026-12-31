@@ -366,10 +366,11 @@ export async function handleChatStream(ctx: RequestContext): Promise<void> {
     try { await replayRunJournal(ctx, sse, streamId, summary, afterSeq) } finally { sse.end() }
     return
   }
+  // Claimed before subscribing, so a refused client never counts as a viewer that received the run's frames.
+  const sse = (await claimOrReject(ctx, true, null))
+  if (!sse) return
   // A `Last-Event-ID` resume (EventSource's own reconnect) outranks `tail`: the client has seen frames up to that id.
   const [sub, snapshot] = channel.subscribeWithSnapshot({ tail: tail && !cursor.requested })
-  const sse = (await claimOrReject(ctx, true, null))
-  if (!sse) { channel.unsubscribe(sub); return }
   sse.start()
   try {
     let replayCutoffSeq: number | null = null

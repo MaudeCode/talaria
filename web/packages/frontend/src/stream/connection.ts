@@ -183,9 +183,13 @@ function open(sessionId: string, streamId: string, replay: Replay | 'tail' | nul
       if (!turn || isTerminal(turn.status)) { closeLive(sessionId); return }
       dispatch({ type: 'connection', sessionId, streamId, status: 'error' })
       if (readyState === SSE_CLOSED) scheduleReconnect(entry)
-      // The browser would reopen a live-tail URL at the tail again and skip what the run buffered meanwhile: reopen it as
-      // its own reconnect would without `tail`, from the last journaled frame this turn received, else with the buffer.
-      else if (replay === 'tail') open(sessionId, streamId, turn.lastEventId ? { afterSeq: turn.lastSeq, afterEventId: turn.lastEventId } : null, entry.owner)
+      // The browser would reopen a live-tail URL at the tail again and skip what this turn missed: resume after the last
+      // journaled frame it received, or start its output over at the tail.
+      else if (replay === 'tail') {
+        const resume = resumeFrom(sessionId, streamId, null)
+        if (!resume) dispatch({ type: 'attach', sessionId, streamId, now: Date.now(), replay: false })
+        open(sessionId, streamId, resume ?? 'tail', entry.owner)
+      }
     },
   })
 }
@@ -194,11 +198,12 @@ function open(sessionId: string, streamId: string, replay: Replay | 'tail' | nul
  * Where to resume `streamId`: this page's own cursor while its live turn holds that stream, else the session detail's
  * `transcript_seq` for that stream (its transcript holds nothing the journal delivers after it), else null — attach an
  * active run at its live tail, since the persisted rows already hold what it buffered (TAL-2644). A cursor for another
- * stream is never used.
+ * stream is never used, and a turn that attached at the tail and received no journaled frame has none: the server still
+ * holds the output that attach skipped (TAL-3607).
  */
 function resumeFrom(sessionId: string, streamId: string, transcriptSeq: Session['transcript_seq']): Replay | null {
   const turn = getStreamState().turns[sessionId]
-  if (turn?.streamId === streamId && !isTerminal(turn.status)) return { afterSeq: turn.lastSeq, afterEventId: turn.lastEventId }
+  if (turn?.streamId === streamId && !isTerminal(turn.status) && (turn.lastEventId || turn.claimsPersistedRows)) return { afterSeq: turn.lastSeq, afterEventId: turn.lastEventId }
   if (transcriptSeq?.stream_id === streamId) return { afterSeq: transcriptSeq.seq, afterEventId: '' }
   return null
 }
@@ -218,8 +223,9 @@ function scheduleReconnect(entry: Live): void {
         const st = await api.fetchStreamStatus(entry.streamId)
         if (live.get(entry.sessionId) !== entry) return
         if (st.active || st.replay_available) {
-          dispatch({ type: 'attach', sessionId: entry.sessionId, streamId: entry.streamId, now: Date.now(), replay: true })
-          open(entry.sessionId, entry.streamId, resumeFrom(entry.sessionId, entry.streamId, null), entry.owner)
+          const replay = resumeFrom(entry.sessionId, entry.streamId, null)
+          dispatch({ type: 'attach', sessionId: entry.sessionId, streamId: entry.streamId, now: Date.now(), replay: replay !== null })
+          open(entry.sessionId, entry.streamId, replay ?? (st.active ? 'tail' : null), entry.owner)
           return
         }
         await settleFromServer(entry.sessionId, entry.streamId, entry.owner)

@@ -268,17 +268,16 @@ it.each(['done', 'cancel', 'apperror'])('chat replay of a run that ended with %s
   expect(frames.map((f) => [f.event, f.id])).toEqual([['token', 'ended:1'], ['tool', 'ended:2'], ['tool_complete', 'ended:4'], [terminal, 'ended:6']])
 })
 
-// `journal`: another tab was attached, so the reconnecting tab replays the journal; `buffer`: no tab was, so the channel
-// buffered the frames for the next subscriber.
+// `buffer`: the channel still holds every frame for the reconnecting tab; `journal`: its bounded buffer kept only the
+// newest one, so the journal supplies the rest.
 it.each(['journal', 'buffer'])('chat %s replay of an active run omits a settled clarify but keeps a pending approval, a later question and unproven prompts', async (source) => {
   const s = server = await bootTestServer()
   const sid = (await s.deps.sessionStore.newSession()).session_id
   const channel = liveRun(s, sid, 'live')
-  const [otherTab] = channel.subscribeWithSnapshot()
-  if (source === 'buffer') channel.unsubscribe(otherTab)
   // A completion without a readable tool name proves nothing about the question before it.
-  await writeRun(s, sid, 'live', [['tool', clarifyTool], ['clarify', question('q1')], ['tool_complete', clarifyDone], ['approval', approval('a1', 2)], ['tool', clarifyTool], ['clarify', question('q2')], ['tool_complete', { preview: 'unnamed' }]], 1, channel)
-  channel.unsubscribe(otherTab)
+  const unnamed = { preview: 'unnamed' }
+  await writeRun(s, sid, 'live', [['tool', clarifyTool], ['clarify', question('q1')], ['tool_complete', clarifyDone], ['approval', approval('a1', 2)], ['tool', clarifyTool], ['clarify', question('q2')], ['tool_complete', unnamed]], 1, source === 'buffer' ? channel : undefined)
+  if (source === 'journal') channel.put(['tool_complete', unnamed, 'live:7'])
   const replay = vi.spyOn(s.deps.journal, 'iterRunEvents')
   const frames = await s.sse('/api/chat/stream?stream_id=live&after_seq=0', (f) => f.id === 'live:7', { timeoutMs: 2000 })
   expect(frames.map((f) => [f.event, f.id])).toEqual([['tool', 'live:1'], ['tool_complete', 'live:3'], ['approval', 'live:4'], ['tool', 'live:5'], ['clarify', 'live:6'], ['tool_complete', 'live:7']])
@@ -286,8 +285,8 @@ it.each(['journal', 'buffer'])('chat %s replay of an active run omits a settled 
   expect(frames.find((f) => f.event === 'clarify')?.data).toMatchObject({ clarify_id: 'q2' })
   // The frames came through the path under test, and the settlement lookahead read only the replay's own window.
   const windows = replay.mock.calls.map((call) => call[2])
-  expect(windows.some((w) => w?.afterSeq === 0 && w.maxSeq === 7)).toBe(source === 'journal')
-  expect(windows).toContainEqual({ afterSeq: 2, maxSeq: 7 })
+  expect(windows.some((w) => w?.afterSeq === 0 && w.maxSeq === 6)).toBe(source === 'journal')
+  expect(windows).toContainEqual({ afterSeq: 2, maxSeq: source === 'journal' ? 6 : 7 })
 })
 
 // TAL-2331, TAL-2394: the shared lookup scenario runs live with lookups hidden. A replay re-decides `hidden` from the setting
@@ -384,6 +383,32 @@ it.each([
   channel.put(['stream_end', {}, null])
   const frames = (await received).filter((f) => f.event !== 'run_status')
   expect(frames.map((f) => [f.event, f.event === 'token' || f.event === 'reasoning' ? (f.data as { text: string }).text : ''])).toEqual(expected)
+})
+
+it('every viewer that attaches to a running stream receives the buffered start of its reply (TAL-3607)', async () => {
+  const s = server = await bootTestServer()
+  const sid = (await s.deps.sessionStore.newSession()).session_id
+  const channel = liveRun(s, sid, 'live')
+  await writeRun(s, sid, 'live', [['token', { text: 'Hel' }], ['approval', approval('a1')], ['token', { text: 'lo' }]], 1, channel)
+  const attach = async (query: string, last: string) => (await s.sse(`/api/chat/stream?stream_id=live${query}`, (f) => f.id === last, { timeoutMs: 2000 })).filter((f) => f.id).map((f) => [f.event, f.id, (f.data as { text?: string }).text])
+  const start = [['approval', 'live:2', undefined], ['token', 'live:3', 'Hello']]
+  expect(await attach('&tail=1', 'live:3')).toEqual(start)
+  // The first viewer is gone or still there: another one is attached while the run goes on.
+  const [viewer] = channel.subscribeWithSnapshot()
+  channel.put(['token', { text: '!' }, 'live:4'])
+  expect(await attach('&tail=1', 'live:4')).toEqual([['approval', 'live:2', undefined], ['token', 'live:4', 'Hello!']])
+  expect(await attach('', 'live:4')).toEqual([['token', 'live:1', 'Hel'], ['approval', 'live:2', undefined], ['token', 'live:3', 'lo'], ['token', 'live:4', '!']])
+  channel.unsubscribe(viewer)
+})
+
+it('an attach refused for the stream limit leaves the frames for its retry (TAL-3607)', async () => {
+  const s = server = await bootTestServer()
+  const sid = (await s.deps.sessionStore.newSession()).session_id
+  const channel = liveRun(s, sid, 'live')
+  vi.spyOn(s.deps.streamSlots, 'claim').mockImplementationOnce(() => { channel.put(['token', { text: 'start' }, null]); return null })
+  expect((await s.get('/api/chat/stream?stream_id=live&tail=1')).status).toBe(503)
+  const frames = await s.sse('/api/chat/stream?stream_id=live', (f) => f.event === 'token', { timeoutMs: 2000 })
+  expect(frames.at(-1)?.data).toEqual({ text: 'start' })
 })
 
 it.each(['after_seq=0', 'after_event_id=live:1', 'replay=1'])('chat attach rejects tail=1 with the cursor %s', async (cursor) => {

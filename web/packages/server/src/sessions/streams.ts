@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { TALK_SESSION_STREAM_EVENTS } from '@maudecode/talaria-web-contracts'
 import type { TurnOrigin } from './background-updates.js'
+import { parseRunJournalEventId } from './journal.js'
 import type { PlanProgress } from './todo.js'
 import { str } from '../util.js'
 
@@ -47,11 +48,20 @@ const SETTLED_EVENTS = new Set(['done', 'cancel', 'apperror', 'error', 'stream_e
 const OFFLINE_BUFFER_MAXLEN = 8192
 const SUBSCRIBER_QUEUE_MAXSIZE = OFFLINE_BUFFER_MAXLEN
 
+/** A frame's journal sequence, or null for a frame without an id. */
+const frameSeq = ([, , eventId]: StreamItem): number | null => parseRunJournalEventId(eventId)[1]
+
 export class StreamChannel {
   private readonly toolProgress = new Map<string, StreamItem>()
   private readonly subscribers = new Set<StreamSubscriber>()
+  /**
+   * The run's newest frames, which every attach starts from. A frame without a journal id stays only until an attached
+   * viewer got it live: a client that reconnects cannot name it, so keeping it would send it twice (TAL-3607).
+   */
   private readonly offline: StreamItem[] = []
   private offlineDropped = 0
+  /** Whether `offline` holds frames without an id that no viewer got live. */
+  private offlineUnnamed = false
   /**
    * TAL-2694: the streamed output the persisted rows may not hold yet, each run of reasoning or token deltas merged into
    * one frame. The Agent saves an assistant row before its tools run, so a tool frame starts a new segment; a reasoning or
@@ -61,17 +71,24 @@ export class StreamChannel {
   lastEventId: string | null = null
 
   /**
-   * `tail` (TAL-2644): start at the live tail. The subscriber skips the output buffered while no subscriber was attached
-   * and removes it from the buffer, so a later attach cannot deliver it either; prompts, status and outcome stay for every attach.
-   * It starts with the output the persisted rows may not hold yet (TAL-2694), taken in this same step, so none is lost or repeated.
+   * `tail` (TAL-2644): start at the live tail. The subscriber skips the buffered output, except what the persisted rows
+   * may not hold yet (TAL-2694), and receives the prompts, status and outcome. Attaching never changes the buffer, so
+   * every viewer starts from the same frames (TAL-3607).
    */
   subscribeWithSnapshot(opts: { tail?: boolean } = {}): [StreamSubscriber, SubscribeSnapshot] {
     const offline = opts.tail ? this.offline.filter(([event]) => !CONTENT_EVENTS.has(event)) : this.offline
-    const inFlight = opts.tail ? this.inFlight.filter(([, data]) => (data as { text: string }).text) : []
-    const sub: StreamSubscriber = { queue: [...inFlight, ...offline, ...this.toolProgress.values()], wake: null, closed: false, gap: null }
+    const queue = [...offline]
+    // Each merged run goes after the frames journaled before its last delta, so ids ascend and a client's cursor skips nothing.
+    let at = 0
+    for (const run of opts.tail ? this.inFlight : []) {
+      if (!(run[1] as { text: string }).text) continue
+      const seq = frameSeq(run)
+      at = Math.max(at, queue.findLastIndex((frame) => (frameSeq(frame) ?? Infinity) <= (seq ?? 0)) + 1)
+      queue.splice(at++, 0, run)
+    }
+    const sub: StreamSubscriber = { queue: [...queue, ...this.toolProgress.values()], wake: null, closed: false, gap: null }
     const first = offline[0]
     const snapshot: SubscribeSnapshot = { offline_buffered_events: offline.length, offline_dropped_events: opts.tail ? 0 : this.offlineDropped, offline_first_event_id: first?.[2] ?? null, last_event_id: this.lastEventId }
-    if (opts.tail) { this.offline.splice(0, this.offline.length, ...offline); this.offlineDropped = 0 }
     this.subscribers.add(sub)
     return [sub, snapshot]
   }
@@ -85,7 +102,7 @@ export class StreamChannel {
     return this.subscribers.size
   }
 
-  private trackInFlight([event, data]: StreamItem): void {
+  private trackInFlight([event, data, eventId]: StreamItem): void {
     const frame = (data ?? {}) as Record<string, unknown>
     if (event === 'tool' || SETTLED_EVENTS.has(event)) { this.inFlight = []; return }
     if ((event !== 'token' && event !== 'reasoning') || frame.already_streamed) return
@@ -94,7 +111,7 @@ export class StreamChannel {
     const text = str(run?.text) + str(frame.text)
     // A reasoning delta's titles, disclosure key and group supersede the earlier ones; a frame without titles keeps them.
     // A new tuple each time: a subscriber's queue may hold the previous one.
-    const merged: StreamItem = [event, event === 'reasoning' ? { ...run, ...frame, text } : { text }, null]
+    const merged: StreamItem = [event, event === 'reasoning' ? { ...run, ...frame, text } : { text }, eventId]
     if (run) this.inFlight[this.inFlight.length - 1] = merged
     else this.inFlight.push(merged)
   }
@@ -108,6 +125,26 @@ export class StreamChannel {
     this.lastEventId = item[2]
     for (const sub of this.subscribers) { sub.queue.length = 0; sub.gap = null }
     this.put(item)
+    // An attached viewer has it, and the next snapshot replaces it, so a later attach waits for that one.
+    if (this.subscribers.size) this.offline.length = 0
+  }
+
+  /** Keep a frame for later attaches. `sent`: an attached viewer got it live. */
+  private retain(item: StreamItem, sent: boolean): void {
+    // A frame a client can recognise when it comes again: by its id, or because a run ends once.
+    const named = ([event, , eventId]: StreamItem): boolean => eventId !== null || SETTLED_EVENTS.has(event)
+    if (sent && this.offlineUnnamed) {
+      this.offline.splice(0, this.offline.length, ...this.offline.filter(named))
+      this.offlineUnnamed = false
+      if (!this.offline.length) this.offlineDropped = 0
+    }
+    if (item[0] === 'tool_progress' || (sent && !named(item))) return
+    if (!named(item)) this.offlineUnnamed = true
+    if (this.offline.length >= OFFLINE_BUFFER_MAXLEN) {
+      this.offline.shift()
+      this.offlineDropped += 1
+    }
+    this.offline.push(item)
   }
 
   put(item: StreamItem): void {
@@ -120,17 +157,7 @@ export class StreamChannel {
     else if (SETTLED_EVENTS.has(item[0])) this.toolProgress.clear()
     this.trackInFlight(item)
     if (item[2]) this.lastEventId = item[2]
-    if (!this.subscribers.size) {
-      if (item[0] === 'tool_progress') return
-      if (this.offline.length >= OFFLINE_BUFFER_MAXLEN) {
-        this.offline.shift()
-        this.offlineDropped += 1
-      }
-      this.offline.push(item)
-      return
-    }
-    this.offline.length = 0
-    this.offlineDropped = 0
+    this.retain(item, this.subscribers.size > 0)
     for (const sub of this.subscribers) {
       if (sub.queue.length >= SUBSCRIBER_QUEUE_MAXSIZE) {
         const lost = sub.queue.shift()!

@@ -102,18 +102,35 @@ it('preserves distinct payloads, intervening events, profile isolation and the q
 })
 
 // TAL-2644: a reload's persisted rows hold the run's output, never its pending prompts or its outcome.
-it('a live-tail attach skips the buffered output and consumes it, keeping the prompts and outcome for every attach', () => {
+it('a live-tail attach skips the buffered output without taking it from a later attach (TAL-3607)', () => {
   const channel = new StreamChannel()
-  for (const [event, data] of [['token', { text: 'before' }], ['tool', { id: 't' }], ['approval', { approval_id: 'a1' }], ['tool_complete', { id: 't' }], ['clarify', { clarify_id: 'q1' }], ['done', {}]] as const) channel.put([event, data, null])
-  const [tail] = channel.subscribeWithSnapshot({ tail: true })
-  expect(tail.queue.map(([event]) => event)).toEqual(['approval', 'clarify', 'done'])
-  channel.unsubscribe(tail)
-  // A second reload, or a reconnect before the next frame, still finds the pending prompts but never the skipped output.
-  for (const tail of [true, false]) {
+  const frames = [['token', { text: 'before' }], ['tool', { id: 't' }], ['approval', { approval_id: 'a1' }], ['tool_complete', { id: 't' }], ['clarify', { clarify_id: 'q1' }], ['done', {}]] as const
+  for (const [event, data] of frames) channel.put([event, data, null])
+  for (const tail of [true, true, false]) {
     const [next] = channel.subscribeWithSnapshot({ tail })
-    expect(next.queue.map(([event]) => event)).toEqual(['approval', 'clarify', 'done'])
+    expect(next.queue.map(([event]) => event)).toEqual(tail ? ['approval', 'clarify', 'done'] : frames.map(([event]) => event))
     channel.unsubscribe(next)
   }
+})
+
+// TAL-3607: a viewer that is already attached takes no journaled frame from the next one. A frame without an id cannot be
+// named by a client that reconnects, so once sent live it is not kept; the outcome is, or a late attach would wait forever.
+it('a second viewer starts with the journaled frames the first one already received', () => {
+  const channel = new StreamChannel()
+  channel.put(['token', { text: 'unnamed' }, null])
+  const [first] = channel.subscribeWithSnapshot()
+  channel.put(['tool', { id: 't' }, 'run:1'])
+  channel.put(['token', { text: 'Hel' }, 'run:2'])
+  channel.put(['approval', { approval_id: 'a1' }, 'run:3'])
+  channel.put(['token', { text: 'lo' }, 'run:4'])
+  channel.put(['bg_task_complete', {}, null])
+  channel.put(['run_status', {}, 'run:5'])
+  expect(channel.subscribeWithSnapshot()[0].queue.map(([, , id]) => id)).toEqual(['run:1', 'run:2', 'run:3', 'run:4', 'run:5'])
+  // The merged prefix carries its last delta's id, in order, so the client's cursor covers everything it received.
+  expect(channel.subscribeWithSnapshot({ tail: true })[0].queue).toEqual([['approval', { approval_id: 'a1' }, 'run:3'], ['token', { text: 'Hello' }, 'run:4'], ['run_status', {}, 'run:5']])
+  channel.put(['stream_end', {}, null])
+  expect(channel.subscribeWithSnapshot()[0].queue.at(-1)?.[0]).toBe('stream_end')
+  expect(first.queue).toHaveLength(8)
 })
 
 // TAL-2694: the unsaved row's output and the live frames come from one synchronous snapshot, so a delta put right after
