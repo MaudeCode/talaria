@@ -146,6 +146,17 @@ def cancels(newer, running):
     return newer[0] == running[0] and newer[1]
 
 
+class DockerSmokeConcurrencyTests(unittest.TestCase):
+    def test_parallel_variants_share_one_image_producer(self):
+        jobs = hosted.load(ROOT / ".github/workflows/web-docker-smoke.yml")["jobs"]
+        smoke = jobs["smoke"]
+        self.assertEqual(smoke.get("needs"), "build-image")
+        self.assertNotIn("matrix", jobs["build-image"].get("strategy", {}))
+        self.assertCountEqual(smoke["strategy"]["matrix"]["variant"],
+                              ["single", "two-container", "three-container", "auto-uid", "explicit-uid"])
+        self.assertFalse(jobs["agent-upgrade"].get("needs"))
+
+
 class ConcurrencyTests(unittest.TestCase):
     def test_retry_of_an_older_head_or_push_cannot_cancel_the_latest_run(self):
         for event, pr in (("pull_request", 42), ("push", None)):

@@ -1,4 +1,4 @@
-"""The image's npm installs survive a stalled registry download, and nothing else reruns."""
+"""Toolchain selection and registry retries for the image's npm installs."""
 
 import os
 from pathlib import Path
@@ -22,6 +22,23 @@ exit 1
 
 
 class NpmCiTests(unittest.TestCase):
+    def test_amd64_install_on_arm64_uses_debian_package_and_gnu_compiler_names(self):
+        # Hosted CI cross-builds in the opposite direction. Run the toolchain layer with
+        # only recording tools on PATH and its compiler settings in a disposable directory.
+        dockerfile = (WEB / "Dockerfile").read_text().replace("\\\n", " ")
+        stage = dockerfile.split(" AS node-build\n", 1)[1].split("\nFROM ", 1)[0]
+        install = next(line[4:] for line in stage.splitlines() if line.startswith("RUN ") and "apt-get" in line)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for tool, command in {"dpkg": "echo arm64", "apt-get": 'echo "$@"', "rm": ":"}.items():
+                (root / tool).write_text("#!/bin/sh\n" + command + "\n")
+                (root / tool).chmod(0o755)
+            script = install.replace("/tmp/cross-env", "./cross-env") + '\n. ./cross-env\necho "$CC $CXX"'
+            output = subprocess.check_output(["/bin/sh", "-c", script], cwd=root, text=True,
+                                             env={"PATH": temporary, "TARGETARCH": "amd64"})
+            self.assertIn("g++-x86-64-linux-gnu", output.split())
+            self.assertIn("x86_64-linux-gnu-gcc x86_64-linux-gnu-g++", output.splitlines())
+
     def install(self, *outcomes):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

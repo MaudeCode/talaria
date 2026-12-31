@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import tempfile
@@ -26,21 +27,22 @@ def render_compose(variant, env):
     ], env=env))
 
 
-def build(image):
-    """Build the Web image, reusing layers from the BuildKit cache CI configures (TALARIA_DOCKER_CACHE)."""
-    cache = os.environ.get("TALARIA_DOCKER_CACHE")
-    if not cache:
-        subprocess.run(["docker", "build", "-t", image, str(ROOT / "web")], check=True)
-        return
-    # A cache backend's credentials reach BuildKit from the environment, never from these arguments.
-    subprocess.run(["docker", "buildx", "build", "--load", "-t", image,
-                    "--cache-from", cache, "--cache-to", cache + ",mode=max,ignore-error=true", str(ROOT / "web")], check=True)
+def load_image(archive):
+    """Use the producer's unique tag, including when only a failed consumer job is rerun."""
+    output = subprocess.check_output([
+        "bash", "-o", "pipefail", "-c", 'zstd -dc -- "$1" | docker load', "load-image", archive,
+    ], text=True)
+    tags = re.findall(r"^Loaded image: (?:docker.io/library/)?(talaria-monorepo-smoke:[\w.-]+)$", output, re.MULTILINE)
+    if len(tags) != 1:
+        raise ValueError(f"Expected one Web smoke image in {archive}, got: {output}")
+    return tags[0]
 
 
 def main():
     variants = ("single", "two-container", "three-container", "auto-uid", "explicit-uid", "agent-upgrade")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variants", nargs="*", choices=variants)
+    parser.add_argument("--image-archive", type=Path, help="Load a trusted CI Web image (.tar.zst) instead of building")
     releases = json.loads((ROOT / "web/sidecar/agent_support.json").read_text())["releases"]
     parser.add_argument("--agent-release", choices=[release["releaseTag"] for release in releases],
                         help="Test a supported older Agent image with the current Web image")
@@ -52,9 +54,10 @@ def main():
         if not selected:
             return
     agent_image = next((release["image"] for release in releases if release["releaseTag"] == args.agent_release), None)
-    image = "talaria-monorepo-smoke:" + uuid.uuid4().hex[:12]
+    image = load_image(args.image_archive) if args.image_archive else "talaria-monorepo-smoke:" + uuid.uuid4().hex[:12]
     try:
-        build(image)
+        if not args.image_archive:
+            subprocess.run(["docker", "build", "-t", image, str(ROOT / "web")], check=True)
         subprocess.run(["docker", "run", "--rm", "--entrypoint", "/bin/sh", image, "-c",
                         "test ! -e /apptoo/.venv && test ! -e /apptoo/.codex-tmp && test ! -e /apptoo/packages/frontend/node_modules && test -f /apptoo/packages/server/dist/bin/talaria-web.js"], check=True)
         # Variants own their project, container names, state and ephemeral ports, so they run concurrently.

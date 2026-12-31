@@ -248,6 +248,9 @@ function the compiler skips; a skipped function still builds, unmemoized. Lint m
 - Agent-backed flows that need a provider (real chat, TTS, STT, quotas): run against isolated state
   (`HERMES_HOME=/tmp/talaria-home TALARIA_WEB_STATE_DIR=/tmp/talaria-state talaria-web --foreground`).
 - Docker: `python3 scripts/check-docker.py single` needs a Docker daemon.
+  Without a variant the command runs all six checks. CI builds one Web image for the five
+  Compose jobs. To reuse its trusted `web-smoke` artifact locally, extract it and run
+  `python3 scripts/check-docker.py --image-archive web-smoke.tar.zst single` with zstd installed.
   The two- and three-container variants also import the staged Agent and send a
   Web API chat through the sidecar to a loopback stub provider. Use
   `python3 scripts/check-docker.py two-container --agent-release v1.0.8`
