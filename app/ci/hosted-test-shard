@@ -34,8 +34,8 @@ the fewest shards within 10% of the fastest. A focused run (repetitions) always 
 
 A lane that selects tests only a native iPhone Duo runs (app_test_plan.native_duo, TAL-1456) also gets the native Duo
 shard: those tests on an iPhone Duo at the newest runtime the SDK runs that supports it, beside the lane's iPhone 17
-shards, where they skip. It takes a slot, leaves out the known Duo failures with their tickets,
-and the gate proves it on its own; a runner image without a compatible Duo skips it with the reason.
+shards, which exclude those tests. It takes a slot and leaves out the known Duo failures with their tickets.
+A runner image without a compatible Duo skips it with the reason.
 """
 
 import functools
@@ -167,6 +167,12 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
     focused_duo = repetitions > 1 and bool(duo_planned)
     if repetitions > 1:
         duo_planned = []
+    # An explicit Duo-only selection needs no iPhone runner. A class shared between
+    # devices stays on iPhone, with the native methods excluded even on the catch-all.
+    excluded = set(duo_planned)
+    if duo_planned:
+        excluded.update(duo_left_out)
+        identifiers = [name for name in identifiers if name not in excluded and name.rsplit("/", 1)[0] not in excluded]
     limit = max(1, MAX_SHARDS - reserved - (1 if duo_planned else 0))
     if repetitions > 1:
         limit = 1  # A focused investigation repeats its selection on one runner.
@@ -177,8 +183,8 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
         shards = assign(grouped, width)
         candidates.append({"width": width, "finish": finish([shard["load"] for shard in shards], limit, table["timeline"]),
                            "slowest_load": round(max(shard["load"] for shard in shards), 1)})
-    fastest = min(candidate["finish"] for candidate in candidates)
-    width = next(candidate["width"] for candidate in candidates if candidate["finish"] <= fastest * WITHIN)
+    fastest = min((candidate["finish"] for candidate in candidates), default=0)
+    width = next((candidate["width"] for candidate in candidates if candidate["finish"] <= fastest * WITHIN), 0)
     shards = assign(grouped, width)
     if full:  # The lightest shard runs every class the others do not, so a class the scanner missed still runs.
         shards.sort(key=lambda shard: (-shard["load"], shard["classes"]))
@@ -187,10 +193,12 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
         catch_all = full and index == len(shards)
         others = sorted(cls for other in shards if other is not shard for cls in other["classes"])
         planned = sorted(identifier for cls in shard["classes"] for identifier in grouped[cls][0])
+        skip = [f"{TARGET}/{cls}" for cls in others] if catch_all else []
+        skip.extend(sorted(excluded))
         entries.append({
             "shard": index, "target": TARGET, "planned": planned, "catch_all": catch_all,
             "only": [TARGET] if catch_all else planned,
-            "skip": [f"{TARGET}/{cls}" for cls in others] if catch_all else [],
+            "skip": skip,
             "notifications": catch_all or needs_notifications(planned),
             "estimate": round(shard["load"], 1), "repetitions": repetitions,
         })
@@ -207,8 +215,7 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
 
 
 def duo_shard(identifiers, left_out, number, table):
-    """The native iPhone Duo shard: its tests also run, and skip, on the lane's iPhone 17 shards, so the lane's gate
-    leaves its receipt out and proves it on its own. Its estimate is the iPhone 17's measured time, where most skip."""
+    """The sole owner of the selected native iPhone Duo tests."""
     return {"shard": number, "target": TARGET, "planned": identifiers, "catch_all": False, "only": identifiers,
             "skip": sorted(left_out), "known_failures": left_out,
             "notifications": needs_notifications(identifiers),
@@ -217,7 +224,7 @@ def duo_shard(identifiers, left_out, number, table):
 
 
 def describe(result):
-    lines = [f"### Hosted test plan: {result['mode']}, {result['width']} shard(s)"]
+    lines = [f"### Hosted test plan: {result['mode']}, {len(result['shards'])} shard(s)"]
     for candidate in result["candidates"]:
         chosen = " (chosen)" if candidate["width"] == result["width"] else ""
         lines.append(f"- {candidate['width']} shard(s): finish ~{candidate['finish']:.0f} s after the build starts, "
@@ -316,18 +323,22 @@ def swift_filter(result):
 
 def check(result, ran, skipped=None):
     """`ran` maps each shard number to the Target/Class/method cases it ran, and `skipped` a skipped native Duo shard's
-    number to its reason. Returns the summary lines. The native Duo shard's tests also ran on the lane's shards, so it is
-    proved on its own."""
+    number to its reason. All devices share one ownership check."""
     result = package_shards(result)
-    expected = {shard["shard"]: shard for shard in result["shards"] if not shard.get("duo")}
-    native = [check_duo(shard, ran.get(shard["shard"]), (skipped or {}).get(shard["shard"]))
-              for shard in result["shards"] if shard.get("duo")]
-    ran = {number: cases for number, cases in ran.items() if number in expected or
-           not any(shard["shard"] == number for shard in result["shards"])}
-    if sorted(ran) != sorted(expected):
-        raise ValueError(f"expected receipts for shards {sorted(expected)}, got {sorted(ran)}")
-    owner, lines, extra_classes = {}, [], set()
+    expected = {shard["shard"]: shard for shard in result["shards"]}
+    skipped = skipped or {}
+    for number in expected.keys() - ran.keys() - skipped.keys():
+        if expected[number].get("duo"):
+            raise ValueError(f"native Duo shard {number} has no receipt and no skip reason")
+    if ran.keys() & skipped.keys() or ran.keys() | skipped.keys() != expected.keys():
+        raise ValueError(f"expected receipts for shards {sorted(expected)}, got {sorted(ran)} and skips {sorted(skipped)}")
+    owner, lines, native, extra_classes = {}, [], [], set()
     for number, shard in sorted(expected.items()):
+        if number in skipped:
+            if not shard.get("duo") or not skipped[number].strip():
+                raise ValueError(f"shard {number} has no valid native Duo skip reason")
+            native.append(f"- Native iPhone Duo shard {number}: skipped, {skipped[number]}")
+            continue
         executed = ran[number]
         target = shard["target"]
         if not executed:
@@ -338,11 +349,14 @@ def check(result, ran, skipped=None):
             if not case.startswith(f"{target}/"):
                 raise ValueError(f"shard {number} ran {case} outside {target}")
             counts[case] = counts.get(case, 0) + 1
+        excluded = set(shard.get("skip", []))
         for case, count in counts.items():
+            if case in excluded or case.rsplit("/", 1)[0] in excluded:
+                raise ValueError(f"shard {number} ran unplanned {case}")
             if count > repetitions:
                 raise ValueError(f"{case} ran {count} times in shard {number}")
             if case in owner:
-                raise ValueError(f"{case} ran in shard {owner[case]} and shard {number}")
+                raise ValueError(f"shard {number} ran unplanned {case}: ran in shard {owner[case]} and shard {number}")
             owner[case] = number
         for identifier in shard["planned"]:
             if not ran_for(identifier, counts):
@@ -352,41 +366,22 @@ def check(result, ran, skipped=None):
         if unexpected and not shard["catch_all"]:
             raise ValueError(f"shard {number} ran unplanned {', '.join(unexpected[:5])}")
         extra_classes |= {case.rsplit("/", 1)[0] for case in unexpected}
-        lines.append(f"- Shard {number}: {len(counts)} test case(s) for {len(planned)} planned identifier(s)")
+        label = "Native iPhone Duo shard" if shard.get("duo") else "Shard"
+        left_out = "".join(f"; left out {known} ({ticket})" for known, ticket in shard.get("known_failures", {}).items())
+        summary = native if shard.get("duo") else lines
+        summary.append(f"- {label} {number}: {len(counts)} test case(s) for {len(planned)} planned identifier(s){left_out}")
     if extra_classes:
         lines.append(f"- The catch-all shard also ran unplanned {', '.join(sorted(extra_classes))}")
-    kind = "selected (partial: not full-suite evidence)" if result.get("partial") else "full suite"
-    lines.append(f"- Every planned identifier ran exactly once across {len(expected)} shard(s): {kind}.")
+    if skipped:
+        lines.append("- Verified all non-skipped shards. Native Duo coverage is unavailable.")
+    else:
+        kind = "selected (partial: not full-suite evidence)" if result.get("partial") else "full suite"
+        lines.append(f"- Every planned identifier ran exactly once across {len(expected)} shard(s): {kind}.")
     return lines + native
 
 
-def check_duo(shard, executed, skipped):
-    """The native Duo shard's summary line: skipped with its reason, or every planned identifier ran within its repetition limit and
-    nothing else, its known failures included."""
-    number = shard["shard"]
-    if skipped is not None:
-        return f"- Native iPhone Duo shard {number}: skipped, {skipped}"
-    if not executed:
-        raise ValueError(f"native Duo shard {number} has no receipt and no skip reason")
-    counts = {case: executed.count(case) for case in executed}
-    repeated = sorted(case for case, count in counts.items() if count > shard.get("repetitions", 1))
-    if repeated:
-        raise ValueError(f"{repeated[0]} ran {counts[repeated[0]]} times in native Duo shard {number}")
-    for identifier in shard["planned"]:
-        if not ran_for(identifier, counts):
-            raise ValueError(f"native Duo shard {number} ran nothing for planned {identifier}")
-    planned = set(shard["planned"])
-    unexpected = sorted(case for case in counts if case not in planned and case.rsplit("/", 1)[0] not in planned
-                        or case in shard["skip"])
-    if unexpected:
-        raise ValueError(f"native Duo shard {number} ran unplanned {', '.join(unexpected[:5])}")
-    left_out = "".join(f"; left out {known} ({ticket})" for known, ticket in shard["known_failures"].items())
-    return f"- Native iPhone Duo shard {number}: {len(counts)} test case(s) for {len(planned)} planned identifier(s){left_out}"
-
-
 def native(shard, results, device):
-    """The native Duo shard's destination proof: the device it ran on and each test case's outcome there, apart from
-    the iPhone 17 shards' skips. `device` is the simulator's `simctl list devices --json` entry with its runtime."""
+    """The native Duo shard's destination proof: the device it ran on and each test case's outcome there. `device` is the simulator's `simctl list devices --json` entry with its runtime."""
     outcomes = {}
     for case, node in test_cases(results):
         outcomes.setdefault(node.get("result", "unknown"), []).append(case)

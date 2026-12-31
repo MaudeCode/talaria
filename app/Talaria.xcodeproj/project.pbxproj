@@ -94,8 +94,6 @@
 		D1997A000000000000000003 /* TerminalHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1997A000000000000000004 /* TerminalHostedTests.swift */; };
 		D857297464F3055587B2ACEF /* TranscriptHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D856297464F3055587B2ACEF /* TranscriptHostedTests.swift */; };
 		D857E7989860057E41C369DF /* HostedViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D856E7989860057E41C369DF /* HostedViewTests.swift */; };
-		157503000000000000000001 /* APIClientFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 157503000000000000000002 /* APIClientFeedbackTests.swift */; };
-		157502000000000000000001 /* FeedbackComposerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 157502000000000000000002 /* FeedbackComposerTests.swift */; };
 		157501000000000000000001 /* FeedbackHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 157501000000000000000002 /* FeedbackHostedTests.swift */; };
 		C1A887000000000000000003 /* VaultPromptSheetHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A887000000000000000004 /* VaultPromptSheetHostedTests.swift */; };
 		C1A132100000000000000003 /* ConnectionOperationHostedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A132100000000000000004 /* ConnectionOperationHostedTests.swift */; };
@@ -606,8 +604,6 @@
 		D1997A000000000000000004 /* TerminalHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalHostedTests.swift; sourceTree = "<group>"; };
 		D856297464F3055587B2ACEF /* TranscriptHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptHostedTests.swift; sourceTree = "<group>"; };
 		D856E7989860057E41C369DF /* HostedViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostedViewTests.swift; sourceTree = "<group>"; };
-		157503000000000000000002 /* APIClientFeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../TalariaKit/Tests/TalariaKitTests/APIClientFeedbackTests.swift; sourceTree = "<group>"; };
-		157502000000000000000002 /* FeedbackComposerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../TalariaKit/Tests/TalariaKitTests/FeedbackComposerTests.swift; sourceTree = "<group>"; };
 		157501000000000000000002 /* FeedbackHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackHostedTests.swift; sourceTree = "<group>"; };
 		C1A887000000000000000004 /* VaultPromptSheetHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultPromptSheetHostedTests.swift; sourceTree = "<group>"; };
 		C1A132100000000000000004 /* ConnectionOperationHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionOperationHostedTests.swift; sourceTree = "<group>"; };
@@ -1121,8 +1117,6 @@
 				D1997A000000000000000004 /* TerminalHostedTests.swift */,
 				D856297464F3055587B2ACEF /* TranscriptHostedTests.swift */,
 				D856E7989860057E41C369DF /* HostedViewTests.swift */,
-				157503000000000000000002 /* APIClientFeedbackTests.swift */,
-				157502000000000000000002 /* FeedbackComposerTests.swift */,
 				157501000000000000000002 /* FeedbackHostedTests.swift */,
 				C1A887000000000000000004 /* VaultPromptSheetHostedTests.swift */,
 				C1A132100000000000000004 /* ConnectionOperationHostedTests.swift */,
@@ -2280,8 +2274,6 @@
 				D1997A000000000000000003 /* TerminalHostedTests.swift in Sources */,
 				D857297464F3055587B2ACEF /* TranscriptHostedTests.swift in Sources */,
 				D857E7989860057E41C369DF /* HostedViewTests.swift in Sources */,
-				157503000000000000000001 /* APIClientFeedbackTests.swift in Sources */,
-				157502000000000000000001 /* FeedbackComposerTests.swift in Sources */,
 				157501000000000000000001 /* FeedbackHostedTests.swift in Sources */,
 				C1A887000000000000000003 /* VaultPromptSheetHostedTests.swift in Sources */,
 				C1A132100000000000000003 /* ConnectionOperationHostedTests.swift in Sources */,
