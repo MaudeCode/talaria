@@ -84,6 +84,9 @@ was deleted, or cleared or cut back while it ran, and a failed turn that lost
 its chat save nothing and still end their stream: `cancel` (or the shutdown's
 `interrupted`) after a Stop, otherwise an `interrupted` `apperror`.
 
+Any other change whose save fails is kept the same way: its chat stays resident
+until a later save writes it.
+
 The frontend's stream reducer (`packages/frontend/src/stream/reducer.ts`) is a
 projection of SSE frames that converges on the server's settled fields.
 

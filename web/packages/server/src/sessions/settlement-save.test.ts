@@ -145,9 +145,7 @@ describe('saving a settled turn', () => {
     const before = await read()
     expect(before).toContain(ROWS[outcome][0]![0])
     expect((await persisted(sid)).active_stream_id).toBe(streamId)
-    // As many stored rows as resident ones: without the unsaved settlement this record could go.
-    const counted = vi.spyOn(store.backend, 'readDocument').mockResolvedValue({ doc: {}, messages: [], revision: null, messageCount: 99 } as never)
-    try { expect(await store.isEvictable(store.sessions.get(sid))).toBe(false) } finally { counted.mockRestore() }
+    expect(await store.isEvictable(store.sessions.get(sid))).toBe(false)
     await s.deps.journal.pruneSettled({ now: Date.now() / 1000 + 365 * 86400, retentionSeconds: 0, maxRuns: 1, protectedRuns: sessionRunReferences(store.backend) })
     expect((await s.deps.journal.readRunEvents(sid, streamId)).length).toBeGreaterThan(0)
     recover()
@@ -155,5 +153,22 @@ describe('saving a settled turn', () => {
     const saved = await persisted(sid)
     expect([saved.active_stream_id, shown(saved.messages)]).toEqual([null, settled(outcome)])
     expect(await store.isEvictable(store.sessions.get(sid))).toBe(true)
+  })
+
+  it('an in-place edit whose save failed stays resident under eviction pressure until the next save writes it (TAL-3601)', async () => {
+    const store = s.deps.sessionStore
+    const session = await store.newSession()
+    session.messages = [{ role: 'user', content: 'first wording' }]
+    await store.save(session)
+    session.messages[0]!.content = 'edited wording'
+    const write = vi.spyOn(store.backend, 'write').mockRejectedValueOnce(new Error('synthetic full disk'))
+    onTestFinished(() => { write.mockRestore() })
+    await expect(store.save(session)).rejects.toThrow('synthetic full disk')
+    await store.newSession()
+    await store.evictOverCap(1)
+    await post(s, '/api/session/rename', { session_id: session.session_id, title: 'Renamed' })
+    const saved = await persisted(session.session_id)
+    expect([saved.title, shown(saved.messages)]).toEqual(['Renamed', [['edited wording', null]]])
+    expect(await store.isEvictable(session)).toBe(true)
   })
 })
