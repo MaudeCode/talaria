@@ -2,13 +2,13 @@
   "counts": {
     "clock-elapsed": {
       "app/scripts/test-ios-simulator-pool": 1,
-      "app/scripts/test-prepare-ui-simulator": 5
+      "app/scripts/test-prepare-ui-simulator": 4
     },
     "clock-sleep": {
       "app/scripts/test-history-drag": 1,
       "app/scripts/test-ios-simulator-doctor": 1,
       "app/scripts/test-ios-simulator-pool": 5,
-      "app/scripts/test-prepare-ui-simulator": 20,
+      "app/scripts/test-prepare-ui-simulator": 17,
       "app/scripts/test-run-ios": 2
     },
     "fake-tolerance-decode": {

@@ -6,6 +6,7 @@ Run: python3 scripts/test-phone-test-server.py
 """
 import argparse
 import contextlib
+import functools
 import http.cookiejar
 import importlib.machinery
 import importlib.util
@@ -32,6 +33,8 @@ _loader = importlib.machinery.SourceFileLoader("phone_test_server", str(SCRIPT))
 _spec = importlib.util.spec_from_loader("phone_test_server", _loader)
 pts = importlib.util.module_from_spec(_spec)
 _loader.exec_module(pts)
+# Share the compiled checkout, but keep tests that need no server free of Node setup.
+build_once = functools.cache(pts.build)
 
 DNS_NAME = "phone.tailnet.test"
 
@@ -212,9 +215,7 @@ def disposable_checkout(test):
 
 
 class ServerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        pts.build()
+    setUpClass = staticmethod(build_once)
 
     def test_start_serves_a_password_login_and_stop_removes_the_server(self):
         script = disposable_checkout(self)
@@ -342,9 +343,7 @@ EXAMPLE = SCRIPT.parent / "phone-test-scenarios" / "example.json"
 
 
 class ScenarioTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        pts.build()
+    setUpClass = staticmethod(build_once)
 
     def seeded(self):
         """Starts a server seeded with the example (start verifies it and exits non-zero on a mismatch) and returns it
