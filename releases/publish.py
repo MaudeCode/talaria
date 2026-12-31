@@ -20,8 +20,7 @@ from cli import REPOSITORY, ROOT, load, published_set, receipt, require_latest_p
 from plan import ROOT_TAG, git
 from release_set import BRIDGE_IMAGE, npm_integrity, validate
 
-# This publisher's own tree. Recovery runs a reviewed copy against an older source checkout (ROOT), so the notes
-# helper comes from beside this file, and recover-cutover.yml archives it.
+# Reviewed helpers live beside the publisher even when ROOT is an older component checkout.
 TOOLS = Path(__file__).resolve().parents[1]
 
 
@@ -107,7 +106,7 @@ def relay(plan, output):
         raise ValueError("Relay requires a production deployment-scoped key matching the planned deployment")
     with timed("Relay dependencies"):
         subprocess.run(["pnpm", "install", "--frozen-lockfile"], cwd=ROOT / "relay", check=True)
-    subprocess.run(["python3", "scripts/stamp-release.py", "relay", "--version", component["version"],
+    subprocess.run([sys.executable, str(TOOLS / "scripts/stamp-release.py"), "relay", "--version", component["version"],
                     "--source-revision", component["sourceRevision"], "--deployment-id", deployment], cwd=ROOT, check=True)
     # An explicit Convex env file is authoritative for both target and auth.
     with tempfile.NamedTemporaryFile(mode="w", prefix="talaria-relay-", suffix=".env",
@@ -454,7 +453,7 @@ def tag_components(plan, artifacts):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("relay", "web-npm", "web", "build-app-receipt", "verify-app", "app", "finalize", "tag-components"))
+    parser.add_argument("operation", choices=("authorize", "relay", "web-npm", "web", "build-app-receipt", "verify-app", "app", "finalize", "tag-components"))
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--build", type=Path)
     parser.add_argument("--directory", type=Path)
@@ -470,6 +469,8 @@ def main():
     component_name = {"relay": "relay", "web-npm": "web", "web": "web"}.get(args.operation, "app")
     if args.operation not in ("finalize", "tag-components") and not plan["changed"][component_name]:
         raise ValueError("unchanged components must not be republished")
+    if args.operation == "authorize":
+        return
     if args.operation == "relay":
         relay(plan, args.output)
     elif args.operation == "web-npm":

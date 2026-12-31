@@ -61,33 +61,37 @@ jobs:
     env:
       PROJECT_PATH: Talaria.xcodeproj
       SCHEME: Talaria
+      RELEASE_SOURCE: ${{ inputs.ref }}
       RELEASE_ARTIFACTS: ${{ inputs.artifacts }}
     outputs:
       artifacts: ${{ steps.store.outputs.artifacts }}
 
     steps:
-      - name: Check out release tag
+      - name: Check out reviewed release tools
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           fetch-depth: 0
 
       - uses: ./.github/actions/setup-xcode
 
       - uses: ./.github/actions/release-python
 
+      - name: Preserve reviewed tooling and select the build commit
+        working-directory: .
+        run: bash releases/checkout-source.sh
+
       - name: Restore verified release plan
         if: inputs.channel == 'production'
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-        run: '"$RELEASE_PYTHON" releases/artifacts.py get "$RUNNER_TEMP" release-plan'
+        run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py get "$RUNNER_TEMP" release-plan'
 
       - name: Verify production build authority
         if: inputs.channel == 'production'
         working-directory: .
         run: |
-          "$RELEASE_PYTHON" -c 'import sys; sys.path.insert(0,"releases"); from cli import load; from publish import authorize; import os; authorize(load(os.environ["RUNNER_TEMP"]+"/release-plan/plan.json"))'
+          "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/publish.py authorize --plan "$RUNNER_TEMP/release-plan/plan.json"
 
       - name: Check required secrets
         env:
@@ -145,7 +149,7 @@ jobs:
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-        run: '"$RELEASE_PYTHON" releases/nightly.py require-no-cutover'
+        run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/nightly.py require-no-cutover'
 
       # A re-run for the same version and commit gets the number it already uploaded. Nightly and production stamp
       # different identities into one commit's app, so Nightly's uploads are a variant of their own.
@@ -164,10 +168,9 @@ jobs:
       - name: Stamp the selected release identity
         working-directory: .
         env:
-          RELEASE_SOURCE: ${{ inputs.ref }}
           BUILD_NUMBER: ${{ steps.number.outputs.build-number }}
         run: |
-          "$RELEASE_PYTHON" scripts/stamp-release.py app --version "$MARKETING_VERSION" --build-number "$BUILD_NUMBER" --source-revision "$RELEASE_SOURCE"
+          "$RELEASE_PYTHON" "$RELEASE_TOOLS"/scripts/stamp-release.py app --version "$MARKETING_VERSION" --build-number "$BUILD_NUMBER" --source-revision "$RELEASE_SOURCE"
 
       - name: Resolve Swift packages
         run: |
@@ -236,12 +239,11 @@ jobs:
         id: nightly
         working-directory: .
         env:
-          RELEASE_SOURCE: ${{ inputs.ref }}
           IPA: ${{ steps.export.outputs.ipa }}
           BUILD_NUMBER: ${{ steps.number.outputs.build-number }}
         run: |
           set -euo pipefail
-          "$RELEASE_PYTHON" releases/nightly.py verify --ipa "$IPA" --version "$MARKETING_VERSION" \
+          "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/nightly.py verify --ipa "$IPA" --version "$MARKETING_VERSION" \
             --build-number "$BUILD_NUMBER" --source "$RELEASE_SOURCE" --notes "$RUNNER_TEMP/testflight-notes.txt"
           delimiter="notes-$(openssl rand -hex 16)"
           { echo "notes<<${delimiter}"; cat "$RUNNER_TEMP/testflight-notes.txt"; echo "${delimiter}"; } >> "$GITHUB_OUTPUT"
@@ -269,7 +271,7 @@ jobs:
           IPA: ${{ steps.export.outputs.ipa }}
           BUILD_NUMBER: ${{ steps.number.outputs.build-number }}
         run: |
-          "$RELEASE_PYTHON" releases/publish.py build-app-receipt --plan "$RUNNER_TEMP/release-plan/plan.json" \
+          "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/publish.py build-app-receipt --plan "$RUNNER_TEMP/release-plan/plan.json" \
             --directory "$(dirname "$IPA")" --build-number "$BUILD_NUMBER" --output "$RUNNER_TEMP/app-build/receipt.json"
 
       # Three artifacts, so publication downloads the IPA without the dSYMs and receipt assembly neither.
@@ -277,7 +279,7 @@ jobs:
         if: inputs.channel == 'production'
         id: store-receipt
         working-directory: .
-        run: '"$RELEASE_PYTHON" releases/artifacts.py put app-build "$RUNNER_TEMP/app-build"'
+        run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put app-build "$RUNNER_TEMP/app-build"'
 
       - if: inputs.channel == 'production'
         uses: actions/upload-artifact@v7
@@ -293,7 +295,7 @@ jobs:
         working-directory: .
         env:
           IPA: ${{ steps.export.outputs.ipa }}
-        run: '"$RELEASE_PYTHON" releases/artifacts.py put ios-ipa "$(dirname "$IPA")"'
+        run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put ios-ipa "$(dirname "$IPA")"'
 
       - if: inputs.channel
         uses: actions/upload-artifact@v7
@@ -307,7 +309,7 @@ jobs:
         if: inputs.channel
         id: store
         working-directory: .
-        run: '"$RELEASE_PYTHON" releases/artifacts.py put ios-dsyms "$ARCHIVE_PATH/dSYMs"'
+        run: '"$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put ios-dsyms "$ARCHIVE_PATH/dSYMs"'
 
       - if: inputs.channel
         uses: actions/upload-artifact@v7

@@ -11,7 +11,7 @@ from pathlib import Path
 from plan import ROOT_TAG, VERSION, assemble, git, resolve, validate_request
 from release_set import COMPONENTS, VALIDATOR, require_version_advance
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("RELEASE_CHECKOUT", Path(__file__).resolve().parents[1]))
 REPOSITORY = "MaudeCode/talaria"
 
 

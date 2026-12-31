@@ -23,6 +23,7 @@ DOCKERFILES = ("web/Dockerfile",)
 IMAGE_SCRIPTS = (*DOCKERFILES, "web/docker_init.bash")
 DIGEST = re.compile(r"\S+@sha256:[0-9a-f]{64}")
 PIPED_INSTALL = re.compile(r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sudo\s+)?(?:env(?:\s+\w+=\S*)*\s+)?(?:ba|da|z)?sh\b")
+FLOATING_NPM = re.compile(r"(?:^|[\s;&|/(])(?:npm\s+(?:install|i)|npx)\s+[^\n;&|#]*@latest\b")
 VARIABLE = re.compile(r"\$\{?(\w+)\}?")
 
 
@@ -64,6 +65,8 @@ def unpinned(root, where, steps, seen):
     """Third-party uses in these steps, and in the local composite actions they call, that are not SHA-pinned."""
     found = []
     for step in steps or []:
+        if FLOATING_NPM.search(str(step.get("run", "")).replace("\\\n", " ")):
+            found.append(f"{where}: pin npm install and npx packages instead of @latest")
         uses = step.get("uses")
         if not uses:
             continue

@@ -16,5 +16,19 @@ jobs:
     timeout-minutes: 5
     permissions: { statuses: write, pull-requests: read, actions: read }
     steps:
+      # The shared action checks one workflow. The two cutovers share a concurrency group.
+      - id: cutover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          active=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/recover-cutover.yml/runs?branch=main&event=workflow_dispatch&status=in_progress&per_page=1" --jq .total_count)
+          if (( active )); then
+            echo "workflow=recover-cutover.yml" >> "$GITHUB_OUTPUT"
+          else
+            echo "workflow=production-cutover.yml" >> "$GITHUB_OUTPUT"
+          fi
       - uses: MaudeCode/.github/actions/release-freeze@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
-        with: { mode: pull-request, workflow: production-cutover.yml }
+        with:
+          mode: pull-request
+          workflow: ${{ steps.cutover.outputs.workflow }}

@@ -6,6 +6,7 @@ import io
 from itertools import product
 import json
 import re
+import shutil
 import os
 from pathlib import Path
 import plistlib
@@ -407,21 +408,46 @@ class PublicationTests(unittest.TestCase):
 
     def test_publishers_run_the_workflow_revisions_publish_script(self):
         jobs = workflow("release-set.yml")["jobs"]
-        relay_step = next(step for step in jobs["relay-publish"]["steps"]
-                          if step.get("name") == "Deploy the existing Relay and verify readiness/provenance")
-        self.assertIn("${GITHUB_WORKFLOW_SHA}:releases/publish.py", relay_step["run"])
-        self.assertIn('PYTHONPATH="$PWD/releases"', relay_step["run"])
-        web = "\n".join(step.get("run", "") for step in jobs["web-publish"]["steps"])
-        self.assertIn("${GITHUB_WORKFLOW_SHA}:releases/publish.py", web)
-        self.assertEqual(sorted(re.findall(r'(\S*publish\.py"?) (web\S*)', web)),
-                         [('"$RUNNER_TEMP/publish.py"', "web"), ('"$RUNNER_TEMP/publish.py"', "web-npm")])
+        publishers = {name: jobs[name] for name in ("relay-publish", "web-publish", "app-publish")}
+        publishers["ios-build"] = workflow("ios-release-build.yml")["jobs"]["build"]
+        publishers["recovery"] = workflow("recover-cutover.yml")["jobs"]["app"]
+        for name, job in publishers.items():
+            with self.subTest(job=name):
+                checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+                self.assertEqual(checkout["with"], {"fetch-depth": 0})
+                commands = [step.get("run", "") for step in job["steps"]]
+                self.assertIn("bash releases/checkout-source.sh", commands)
+                calls = "\n".join(commands[commands.index("bash releases/checkout-source.sh") + 1:])
+                for script in ("publish", "artifacts"):
+                    paths = re.findall(r'(\S*' + script + r'\.py"?) ', calls)
+                    self.assertTrue(paths, script)
+                    self.assertEqual(set(paths), {'"$RELEASE_TOOLS"/releases/' + script + '.py'})
+                self.assertNotIn("PYTHONPATH", calls)
+                if name == "ios-build":
+                    self.assertIn('"$RELEASE_TOOLS"/releases/publish.py authorize ', calls)
+                    self.assertIn('"$RELEASE_TOOLS"/scripts/stamp-release.py app ', calls)
+
+    def test_web_trusted_publishing_pins_npm_without_install_scripts(self):
+        steps = workflow("release-set.yml")["jobs"]["web-publish"]["steps"]
+        install, = [step["run"] for step in steps if "npm install" in step.get("run", "")]
+        self.assertIn("--ignore-scripts", install.split())
+        pin, = re.findall(r"npm@(\d+\.\d+\.\d+)(?=\s|$)", install)
+        self.assertGreaterEqual(tuple(map(int, pin.split("."))), (11, 5, 1))
+
+    def test_release_gates_use_the_managed_python_and_bound_the_build_wait(self):
+        jobs = workflow("release-set.yml")["jobs"]
+        for job, stage in (("build-gate", "build"), ("publish-set", "publication")):
+            with self.subTest(job=job):
+                calls = "\n".join(step.get("run", "") for step in jobs[job]["steps"])
+                self.assertIn('"$RELEASE_PYTHON" releases/check_results.py ' + stage, calls)
+        self.assertEqual(jobs["build-gate"].get("timeout-minutes"), 10)
 
     def test_web_reads_npm_back_before_tagging_the_image_from_the_restored_build(self):
         # npm's readback precedes the GHCR tag; both read the digest-checked web-build handoff.
         jobs = workflow("release-set.yml")["jobs"]
         web = [step.get("run", "") for step in jobs["web-publish"]["steps"]]
-        npm = next(index for index, run in enumerate(web) if "publish.py\" web-npm" in run)
-        image = next(index for index, run in enumerate(web) if "publish.py\" web " in run)
+        npm = next(index for index, run in enumerate(web) if "publish.py web-npm" in run)
+        image = next(index for index, run in enumerate(web) if "publish.py web " in run)
         restore = next(index for index, run in enumerate(web) if "artifacts.py get" in run)
         self.assertLess(restore, npm)
         self.assertLess(npm, image)
@@ -449,8 +475,20 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(release["permissions"]["id-token"], "write")
 
     def test_recovery_publishes_the_app_then_the_set_from_main_only(self):
-        document, recovery = workflow("release-set.yml"), workflow("recover-cutover.yml")
-        self.assertEqual(recovery["concurrency"]["group"], document["concurrency"]["group"])
+        recovery = workflow("recover-cutover.yml")
+        self.assertEqual(recovery["concurrency"], workflow("production-cutover.yml")["concurrency"])
+        jobs = recovery["jobs"]
+        self.assertEqual(jobs["app"]["needs"], "freeze")
+        self.assertEqual(jobs["thaw"]["if"], "always()")
+        self.assertEqual(set(jobs["thaw"]["needs"]), set(jobs) - {"thaw"})
+        for name, mode in (("freeze", "start"), ("thaw", "end")):
+            step = jobs[name]["steps"][0]
+            self.assertRegex(step["uses"], r"^MaudeCode/\.github/actions/release-freeze@[0-9a-f]{40}$")
+            self.assertEqual(step["with"], {"mode": mode, "workflow": "recover-cutover.yml"})
+            self.assertEqual(jobs[name]["permissions"]["statuses"], "write")
+
+    def test_recovery_app_verifies_before_upload(self):
+        recovery = workflow("recover-cutover.yml")
         self.assertEqual(recovery["permissions"], {"contents": "read", "actions": "read"})
         jobs = recovery["jobs"]
         self.assertIn("inputs.confirm_publication", jobs["app"]["if"])
@@ -490,31 +528,37 @@ class PublicationTests(unittest.TestCase):
 
     def test_recovery_runs_the_reviewed_testflight_helpers_from_its_snapshot(self):
         """A recovery checks out an older source, so publish.py must find its upload helpers in the reviewed snapshot."""
-        root = Path(__file__).resolve().parents[1]
-        recovery = workflow("recover-cutover.yml")
-        script = next(step["run"] for step in recovery["jobs"]["app"]["steps"] if "reviewed-publisher" in step.get("run", "")
-                      and "git archive" in step["run"])
-        archived = re.search(r'git archive "\$GITHUB_WORKFLOW_SHA" (.*?) \|', script, re.S)[1].replace("\\\n", " ").split()
-        source = (root / "releases/publish.py").read_text()
-        self.assertFalse('ROOT / "app/ci' in source, "publish.py must reach app/ci helpers through TOOLS")
-        helpers = re.findall(r'TOOLS / "([^"]+)"', source)
-        self.assertTrue(helpers)
         with TemporaryDirectory() as temporary:
-            snapshot = Path(temporary)
-            archive = subprocess.run(["git", "-C", str(root), "archive", "HEAD", *archived], check=True, capture_output=True).stdout
-            subprocess.run(["tar", "-x", "-C", str(snapshot)], input=archive, check=True)
-            for helper in helpers:
-                self.assertTrue((snapshot / helper).is_file(), f"{helper} is missing from the reviewed snapshot")
-            # The snapshot's notes generator validates the checkout's fragments, announcements included.
-            checkout = snapshot / "checkout"
+            root = Path(temporary)
+            checkout = root / "checkout"
             (checkout / "changelog.d").mkdir(parents=True)
             (checkout / "changelog.d/TAL-1.json").write_text(json.dumps({"entries": [{
                 "category": "Added", "summary": "Pinned chats", "highlight": False,
                 "announcement": {"title": "Pinned chats", "description": "Keep favorites on top.", "icon": "chat"}}]}))
             git = ["git", "-C", str(checkout), "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid",
-                   "-c", "commit.gpgsign=false"]
+                   "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false"]
             for command in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "fixture"]):
                 subprocess.run([*git, *command], check=True)
+            source = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+            # Only the workflow revision contains the release tooling. Switching to source removes it.
+            shutil.copytree(ROOT / "releases", checkout / "releases", ignore=shutil.ignore_patterns("__pycache__"))
+            for path in ("app/ci/release_notes.py", "contracts/whats-new.schema.json", "scripts/stamp-release.py"):
+                (checkout / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / path, checkout / path)
+            subprocess.run([*git, "add", "."], check=True)
+            subprocess.run([*git, "commit", "-qm", "reviewed tools"], check=True)
+            env = {"PATH": os.environ["PATH"], "GITHUB_ENV": str(root / "env"), "RUNNER_TEMP": str(root),
+                   "GITHUB_WORKFLOW_SHA": subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip(),
+                   "GITHUB_REPOSITORY": "MaudeCode/talaria", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1",
+                   "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "workflow_dispatch", "RELEASE_SOURCE": source,
+                   "GITHUB_WORKFLOW_REF": "MaudeCode/talaria/.github/workflows/production-cutover.yml@refs/heads/main"}
+            subprocess.run(["bash", "releases/checkout-source.sh"], cwd=checkout, env=env, check=True)
+            env.update(line.split("=", 1) for line in (root / "env").read_text().splitlines())
+            snapshot = Path(env["RELEASE_TOOLS"])
+            plan = root / "plan.json"
+            plan.write_text(json.dumps({"releaseSet": source, "dryRun": False, "changed": {"app": True}}))
+            subprocess.run([sys.executable, str(snapshot / "releases/publish.py"), "authorize", "--plan", str(plan)],
+                           cwd=checkout, env=env, check=True)
             notes = snapshot / "notes.txt"
             subprocess.run([sys.executable, str(snapshot / "app/ci/release_notes.py"), "testflight", "--previous", "HEAD",
                             "--target", "HEAD", "--version", "1.0.0", "--output", str(notes)], cwd=checkout, check=True)

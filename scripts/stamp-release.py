@@ -10,7 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+TOOLS = Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ.get("RELEASE_CHECKOUT", TOOLS))
 _SHA = r"[a-f0-9]{40}"
 _VERSION = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
 
@@ -53,7 +54,7 @@ def validate_release_info(metadata):
 def announcement(parser, component, version, source):
     """The build's What's New payload (TAL-1616): the newest announced rows reachable from the source, or None. Generation
     reads committed fragments, so it is the same for every build of this source and version and needs no release tag."""
-    sys.path.insert(0, str(ROOT / "app/ci"))
+    sys.path.insert(0, str(TOOLS / "app/ci"))
     sys.dont_write_bytecode = True  # The stamped checkout stays clean apart from its artifacts.
     import release_notes
     os.chdir(ROOT)

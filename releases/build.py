@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -210,7 +211,7 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     labels = ["--label", "org.opencontainers.image.revision=" + component["sourceRevision"],
               "--label", "org.opencontainers.image.version=" + component["version"]]
-    stamp = ["python3", str(ROOT / "scripts/stamp-release.py"), name, "--version", component["version"],
+    stamp = [sys.executable, str(Path(__file__).resolve().parents[1] / "scripts/stamp-release.py"), name, "--version", component["version"],
              "--source-revision", component["sourceRevision"]]
     values = {"tag": component["tag"]}
     if name == "relay":

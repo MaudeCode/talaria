@@ -93,6 +93,17 @@ class ArtifactTests(unittest.TestCase):
         self.get(bundle["web-image"], self.root / "image")
         self.assertEqual(self.downloads[-1], ("123", "handoffs_123_1_web-build.web-image"))
 
+    def test_selected_source_and_workflow_head_are_independently_verified(self):
+        os.environ["RELEASE_SOURCE"] = "c" * 40
+        reference = self.put(("release-plan", self.source))["release-plan"]
+        self.assertEqual(reference["source"], "c" * 40)
+        self.get(reference, self.root / "restored")
+        with self.assertRaises(ValueError):
+            self.get({**reference, "source": os.environ["GITHUB_SHA"]}, self.root / "wrong-source")
+        os.environ["GITHUB_SHA"] = "c" * 40
+        with self.assertRaisesRegex(ValueError, "workflow source"):
+            self.get(reference, self.root / "wrong-run-head")
+
     def test_digest_mismatch_is_rejected(self):
         reference = self.put(("release-plan", self.source))["release-plan"]
         self.tamper("release-plan", b"changed after the successful producer job")

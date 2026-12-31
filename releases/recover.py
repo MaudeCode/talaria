@@ -9,6 +9,7 @@ import re
 import subprocess
 
 import artifacts
+from check_results import selected_components
 from cli import REPOSITORY, ROOT, load
 from plan import git
 from publish import require_current_predecessor
@@ -28,12 +29,6 @@ def authenticate(run, attempt, metadata, jobs, log):
             or any(metadata.get(key, {}).get("full_name") != REPOSITORY for key in ("repository", "head_repository"))
             or not re.fullmatch(r"[a-f0-9]{40}", metadata.get("head_sha", ""))):
         raise ValueError("recovery requires a failed main-branch production cutover")
-    for name, conclusion in (("prepare", "success"), ("build-gate", "success"), ("relay-publish", "success"),
-                             ("web-publish", "success"), ("Publish iOS app", "failure"), ("publish-set", "failure")):
-        matching = [job for job in jobs if job["name"] == "release / " + name]
-        if (len(matching) != 1 or matching[0].get("conclusion") != conclusion
-                or matching[0].get("run_attempt") != int(attempt) or matching[0].get("run_id") != int(run)):
-            raise ValueError("original cutover jobs do not authorize App-only recovery")
     # This is the runner's env dump from the failed publication gate, fetched
     # from GitHub's job-log endpoint, never caller-supplied artifact references.
     marker = "RELEASE_NEEDS: "
@@ -41,37 +36,52 @@ def authenticate(run, attempt, metadata, jobs, log):
     if not records or any(value != records[0] for value in records):
         raise ValueError("missing or conflicting original publication inputs")
     needs = records[0]
-    if set(needs) != {"prepare", "build-gate", "relay-publish", "web-publish", "app-publish"}:
+    outputs = needs.get("prepare", {}).get("outputs", {})
+    source = outputs.get("source", "")
+    selected = selected_components(outputs)
+    if "app" not in selected or not re.fullmatch(r"[a-f0-9]{40}", source):
+        raise ValueError("recovery requires the original App build and selected source")
+    results = {"prepare": "success", "build-gate": "success", "app-publish": "failure"}
+    required = {"release-plan", "app-build", "ios-ipa", "ios-dsyms"}
+    for component in ("relay", "web"):
+        results[component + "-publish"] = "success" if component in selected else "skipped"
+        if component in selected:
+            required.update((component + "-build", component + "-publish"))
+    if set(needs) != set(results):
         raise ValueError("unexpected original publication dependencies")
+    for name, conclusion in {**results, "publish-set": "failure"}.items():
+        if name == "app-publish":
+            name = "Publish iOS app"
+        matching = [job for job in jobs if job["name"] == "release / " + name]
+        if (len(matching) != 1 or matching[0].get("conclusion") != conclusion
+                or matching[0].get("run_attempt") != int(attempt) or matching[0].get("run_id") != int(run)):
+            raise ValueError("original cutover jobs do not authorize App-only recovery")
     references = {}
     for name, job in needs.items():
-        if job.get("result") != ("failure" if name == "app-publish" else "success"):
-            raise ValueError("original prerequisite did not pass")
+        if job.get("result") != results[name]:
+            raise ValueError("original prerequisite did not match the plan")
         for key, reference in json.loads(job.get("outputs", {}).get("artifacts") or "{}").items():
             if key in references and references[key] != reference:
                 raise ValueError("conflicting original artifact producers")
             if (reference.get("name") != key or reference.get("run") != run
-                    or reference.get("source") != metadata["head_sha"]
+                    or reference.get("source") != source
                     or not re.fullmatch(r"[1-9][0-9]*", reference.get("attempt", ""))
                     or int(reference["attempt"]) > int(attempt)
                     or not re.fullmatch(r"[a-f0-9]{64}", reference.get("sha256", ""))):
                 raise ValueError("original artifact identity differs from its run")
             references[key] = reference
     # Recovery republishes only the App; the Web OCI image is authenticated above but never restored.
-    references.pop("web-image", None)
-    required = {"release-plan", "relay-build",
-                "web-build", "app-build", "ios-ipa", "ios-dsyms", "relay-publish", "web-publish"}
-    outputs = needs["prepare"]["outputs"]
-    if (set(references) != required or any(outputs.get(name + "_changed") != "true" for name in ("app", "web", "relay"))
-            or not re.fullmatch(r"[a-f0-9]{40}", outputs.get("source", ""))):
-        raise ValueError("recovery requires the complete original three-component build")
-    return outputs["source"], references
+    if "web" in selected:
+        references.pop("web-image", None)
+    if set(references) != required:
+        raise ValueError("original handoffs differ from the selected components")
+    return source, references
 
 
-def restore(references, destination):
+def restore(references, destination, workflow_sha):
     # The authenticated original run's archives are checked against every producer digest before any is extracted.
     try:
-        paths = artifacts.stored(*references.values())
+        paths = artifacts.stored(*references.values(), workflow_sha=workflow_sha)
     except ValueError as error:
         raise ValueError("retained handoff differs from its original producer") from error
     for name, path in zip(references, paths):
@@ -102,9 +112,10 @@ def main():
     source, references = authenticate(args.run, args.attempt, metadata, jobs["jobs"], log)
     for revision in (metadata["head_sha"], source):
         git(ROOT, "merge-base", "--is-ancestor", revision, os.environ["GITHUB_SHA"])
-    restore(references, args.destination)
+    restore(references, args.destination, metadata["head_sha"])
     plan = load(args.destination / "release-plan/plan.json")
-    if plan.get("dryRun") is not False or plan.get("releaseSet") != source:
+    changed = {name: name + "-build" in references for name in ("app", "web", "relay")}
+    if plan.get("dryRun") is not False or plan.get("releaseSet") != source or plan.get("changed") != changed:
         raise ValueError("retained plan differs from the approved source")
     previous = args.destination / "release-plan/previous.json"
     require_current_predecessor(plan, load(previous) if previous.exists() else None)

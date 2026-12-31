@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       original_run:
-        description: Failed production-cutover run whose Relay and Web publications succeeded.
+        description: Failed production-cutover run whose selected Relay and Web publications succeeded.
         required: true
         type: string
       original_attempt:
@@ -22,11 +22,21 @@ permissions:
   actions: read
 
 concurrency:
-  group: talaria-release-set
+  group: talaria-release
   cancel-in-progress: false
 
 jobs:
+  freeze:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_publication
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { statuses: write, pull-requests: read, actions: read }
+    steps:
+      - uses: MaudeCode/.github/actions/release-freeze@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with: { mode: start, workflow: recover-cutover.yml }
+
   app:
+    needs: freeze
     if: github.ref == 'refs/heads/main' && inputs.confirm_publication
     # macOS: ios-publish verifies the IPA's signature and profiles before it uploads.
     runs-on: xcode-27
@@ -56,20 +66,15 @@ jobs:
           "$RELEASE_PYTHON" releases/recover.py "$ORIGINAL_RUN" "$ORIGINAL_ATTEMPT" "$RUNNER_TEMP/recovered"
       - name: Preserve reviewed publishing tools and check out selected component source
         env:
-          SOURCE: ${{ steps.restore.outputs.source }}
-        run: |
-          set -euo pipefail
-          mkdir "$RUNNER_TEMP/reviewed-publisher"
-          git archive "$GITHUB_WORKFLOW_SHA" releases/publish.py app/ci/release_notes.py contracts/whats-new.schema.json |
-            tar -x -C "$RUNNER_TEMP/reviewed-publisher"
-          git checkout --detach "$SOURCE"
+          RELEASE_SOURCE: ${{ steps.restore.outputs.source }}
+        run: bash releases/checkout-source.sh
       # recover.py authenticates the successful original build/publication jobs
       # and their exact handoffs. A partially published set is not a dry run.
       - name: Authorize the original verified build and write its TestFlight notes
         id: verified
         run: |
           set -euo pipefail
-          PYTHONPATH="$PWD/releases" "$RELEASE_PYTHON" "$RUNNER_TEMP/reviewed-publisher/releases/publish.py" verify-app \
+          "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/publish.py verify-app \
             --plan "$RUNNER_TEMP/recovered/release-plan/plan.json" \
             --build "$RUNNER_TEMP/recovered/app-build/receipt.json" --directory "$RUNNER_TEMP/recovered/ios-ipa" \
             --notes "$RUNNER_TEMP/testflight-notes.txt"
@@ -94,7 +99,7 @@ jobs:
         env:
           BUILD_ID: ${{ steps.upload.outputs.build-id }}
         run: |
-          PYTHONPATH="$PWD/releases" "$RELEASE_PYTHON" "$RUNNER_TEMP/reviewed-publisher/releases/publish.py" app \
+          "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/publish.py app \
             --plan "$RUNNER_TEMP/recovered/release-plan/plan.json" \
             --build "$RUNNER_TEMP/recovered/app-build/receipt.json" --directory "$RUNNER_TEMP/recovered/ios-ipa" \
             --output "$RUNNER_TEMP/recovered/app-publish/receipt.json" --build-id "$BUILD_ID"
@@ -105,9 +110,10 @@ jobs:
           paths=()
           # The IPA and dSYMs were consumed above; finalization reads only these receipt handoffs.
           for name in release-plan relay-build web-build app-build relay-publish web-publish app-publish; do
+            [[ -d "$RUNNER_TEMP/recovered/$name" ]] || continue
             paths+=("$name" "$RUNNER_TEMP/recovered/$name")
           done
-          "$RELEASE_PYTHON" releases/artifacts.py put "${paths[@]}"
+          "$RELEASE_PYTHON" "$RELEASE_TOOLS"/releases/artifacts.py put "${paths[@]}"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.store.outputs.handoff_name }}
@@ -123,6 +129,7 @@ jobs:
       actions: read
     timeout-minutes: 20
     env:
+      RELEASE_SOURCE: ${{ needs.app.outputs.source }}
       RELEASE_NEEDS: ${{ toJSON(needs) }}
     steps:
       # The workflow revision's tooling holds this job's contents: write token, never the recovered source's; its full
@@ -173,6 +180,7 @@ jobs:
       actions: read
     timeout-minutes: 20
     env:
+      RELEASE_SOURCE: ${{ needs.app.outputs.source }}
       RELEASE_NEEDS: ${{ toJSON(needs) }}
     steps:
       # The workflow revision's tooling holds this job's contents: write token, never the recovered source's; its full
@@ -198,3 +206,14 @@ jobs:
         with:
           tag: ${{ steps.components.outputs.release_tag }}
           sha: ${{ needs.app.outputs.source }}
+
+  thaw:
+    needs: [freeze, app, publish-set, tag]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { statuses: write, pull-requests: read, actions: read }
+    steps:
+      - if: needs.freeze.result != 'skipped'
+        uses: MaudeCode/.github/actions/release-freeze@1e17ee3001c803227e0a82bd9e9a7ae8d278382f
+        with: { mode: end, workflow: recover-cutover.yml }

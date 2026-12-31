@@ -130,6 +130,24 @@ jobs:
             "./.github/actions/wrap: example/inner@v2 is not pinned to a full commit SHA",
         ])
 
+    def test_floating_npm_installs_and_npx_are_rejected(self):
+        found = self.check({"release.yml": r"""
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm install --global npm@latest
+      - run: |
+          npm install --ignore-scripts \
+            '@scope/cli@latest'
+      - run: setup && npx --yes cli@latest --version
+      - run: npm install -g npm@11.11.0 --ignore-scripts
+      - run: npx cli@1.0.0
+      - run: npm view npm@latest version
+"""}, scope=None)
+        self.assertEqual(len(found), 3, found)
+        self.assertTrue(all("release.yml: job publish" in line and "@latest" in line for line in found))
+
     def test_missing_scoped_workflow_fails(self):
         self.assertEqual(self.check({}), ["ci.yml: workflow not found"])
 

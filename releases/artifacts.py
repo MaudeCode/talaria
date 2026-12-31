@@ -2,7 +2,7 @@
 """Digest-checked release handoffs carried between jobs as GitHub Actions artifacts.
 
 ``put`` archives each directory as ``<name>.tar`` in ``$RUNNER_TEMP/release-handoffs/<artifact>/``, records
-its SHA-256 with the run, attempt and workflow source in the job outputs, and names the artifact
+its SHA-256 with the run, attempt and selected release source in the job outputs, and names the artifact
 ``handoffs_<run>_<attempt>_<name>[.<name>...]`` in the ``handoff_name``/``handoff_path`` step outputs; the
 workflow's next step uploads that directory with ``actions/upload-artifact`` (a run step cannot reach the
 artifact service). A job's later ``put`` outputs every reference the job staged, so large payloads can travel
@@ -27,7 +27,7 @@ from cli import REPOSITORY, run_url
 
 def context():
     run_url()
-    source = os.environ.get("GITHUB_SHA", "")
+    source = os.environ.get("RELEASE_SOURCE", os.environ.get("GITHUB_SHA", ""))
     if not re.fullmatch(r"[a-f0-9]{40}", source):
         raise ValueError("workflow source identity is required")
     return {"run": os.environ["GITHUB_RUN_ID"], "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "source": source}
@@ -70,7 +70,7 @@ def download(run, artifact, directory):
         raise ValueError(f"downloading artifact {artifact} failed with status {error.returncode}") from error
 
 
-def locate(reference):
+def locate(reference, workflow_sha):
     """The one unexpired artifact of the reference's run and attempt that holds its name."""
     start = prefix(reference)
     matches = [item for item in listing(reference["run"])
@@ -80,7 +80,7 @@ def locate(reference):
         raise ValueError(f"handoff {reference['name']} of run {reference['run']} attempt {reference['attempt']} is missing or ambiguous")
     item = matches[0]
     run = item.get("workflow_run") or {}
-    if item.get("expired") is not False or str(run.get("id")) != reference["run"] or run.get("head_sha") != reference.get("source"):
+    if item.get("expired") is not False or str(run.get("id")) != reference["run"] or run.get("head_sha") != workflow_sha:
         raise ValueError("handoff artifact is expired or belongs to a different run or workflow source")
     return item["name"]
 
@@ -137,13 +137,13 @@ def put(pairs):
     return result, artifact, directory
 
 
-def stored(*references):
+def stored(*references, workflow_sha):
     """Download each distinct artifact once and verify every reference against the digest its producer recorded."""
     fetched, paths = set(), []
     for reference in references:
         if not re.fullmatch(r"[a-f0-9]{64}", str(reference.get("sha256", ""))):
             raise ValueError("invalid artifact digest")
-        artifact = locate(reference)
+        artifact = locate(reference, workflow_sha)
         directory = downloaded() / artifact
         if artifact not in fetched:
             shutil.rmtree(directory, ignore_errors=True)  # every restore fetches again; nothing on a runner is trusted
@@ -180,7 +180,7 @@ def get(references, destination):
             raise ValueError("artifact belongs to a different run or workflow source")
         if not re.fullmatch(r"[1-9][0-9]*", str(reference.get("attempt", ""))) or int(reference["attempt"]) > int(current["attempt"]):
             raise ValueError("artifact belongs to a future or invalid attempt")
-    for name, path in zip(references, stored(*references.values())):
+    for name, path in zip(references, stored(*references.values(), workflow_sha=os.environ["GITHUB_SHA"])):
         extract(path, Path(destination) / name)
 
 
