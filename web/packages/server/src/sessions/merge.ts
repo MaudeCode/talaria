@@ -1280,14 +1280,15 @@ export function buildPartialMessage(contentText: string, reasoningText: string, 
  * TAL-536: a dead run's journaled output as partial rows, in order: each row is a stretch of reasoning and prose with the
  * tool calls that followed it, the shape a Stop's snapshot keeps. A run that ended in `done` gets its answer as a settled
  * row: its last prose row, else the one the `done` frame's session carries (an answer that never streamed, like the
- * tool-limit summary). `answered` says the run finished with one. TAL-3599: a run whose worker still holds its call records
- * passes them as `live`, in the order the calls started: they carry each result, also one that landed after a Stop closed
- * the journal, and a call the journal never got ends the last row.
+ * tool-limit summary). `answered` says the run finished with one. TAL-3599: a run whose worker still holds what it received
+ * passes it as `live`, calls in the order they started: those records carry each result, also one that landed after a Stop
+ * closed the journal. Text and calls the journal never got end the rows, like an open `[` its audio tag filter still held.
  */
-export function journalOutputRows(events: JournalEvent[], turnId: string, live: Record<string, unknown>[] = []): { rows: Message[]; answered: boolean } {
+export function journalOutputRows(events: JournalEvent[], turnId: string, live: { text: string; calls: Record<string, unknown>[] } = { text: '', calls: [] }): { rows: Message[]; answered: boolean } {
   const rows: Message[] = []
   const calls: Record<string, unknown>[] = []
   let text = ''
+  let received = 0
   let reasoning = ''
   let tools: Record<string, unknown>[] = []
   let at = 0
@@ -1308,22 +1309,31 @@ export function journalOutputRows(events: JournalEvent[], turnId: string, live: 
     // A steer sits right after the call it followed, so that call ends its row. What streams after interim prose is not part
     // of it (TAL-3616).
     if ((interim && streamed) || (tools.length && (said || streamed || e.event === 'steer_consumed'))) flush()
-    if (e.event === 'token') text += str(p.text)
-    else if (said) { text = [text.trim(), said].filter(Boolean).join('\n\n'); interim = true }
+    if (e.event === 'token') {
+      // As received, audio tags included: a stored row keeps them, and the display drops them.
+      const token = str(p.speech_text ?? p.text)
+      text += token
+      received += token.length
+    } else if (said) { text = [text.trim(), said].filter(Boolean).join('\n\n'); interim = true }
     else if (e.event === 'reasoning') reasoning += str(p.text)
     else if (e.event === 'tool') {
-      const own = live[calls.length]
+      const own = live.calls[calls.length]
       const call = { ...(own ?? { name: p.name, args: p.args ?? {}, done: false }), tid: str(own?.tid) || str(p.id) }
       calls.push(call)
       tools.push(call)
     } else if (e.event === 'tool_complete') {
       // The record is shared with the row that holds it, so a completion after its row closed still lands.
       const call = calls[completedToolIndex(calls, str(p.id), p.name)]
-      if (call && !live.length) Object.assign(call, { done: true, snippet: p.preview, is_error: p.is_error === true, duration: p.duration ?? null, ...(isDict(p.result_view) ? { result_view: p.result_view } : {}), ...(isDict(p.edit_diff) ? { edit_diff: p.edit_diff } : {}) })
+      if (call && !live.calls.length) Object.assign(call, { done: true, snippet: p.preview, is_error: p.is_error === true, duration: p.duration ?? null, ...(isDict(p.result_view) ? { result_view: p.result_view } : {}), ...(isDict(p.edit_diff) ? { edit_diff: p.edit_diff } : {}) })
     } else continue
     at = e.created_at || at
   }
-  if (at) tools.push(...live.slice(calls.length))
+  if (at) {
+    const rest = live.text.slice(received)
+    if (rest && (tools.length || interim)) flush()
+    text += rest
+    tools.push(...live.calls.slice(calls.length))
+  }
   flush()
   const done = selectAuthoritativeTerminalEvent(events)
   if (done?.event !== 'done') return { rows, answered: false }

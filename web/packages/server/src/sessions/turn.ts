@@ -1570,7 +1570,7 @@ export class TurnRunner {
       // holds the work a compacting Agent summarized (TAL-3598) and the order a failed turn streamed in (TAL-3599).
       const settlement = await deps.service().settlementRead(s)
       const recoverAnswer = result.status === 'completed' && !result.failed && !result.partial && !result.compression_exhausted && !result.error && !capturedTerminalError
-      const run = !opts.ephemeral && result.status !== 'cancelled' && (result.compressed || !recoverAnswer || !result.final_response.trim()) ? await this.runEvents(sessionId, streamId) : []
+      const run = !opts.ephemeral && result.status !== 'cancelled' && !this.registry.cancelled.has(streamId) && (result.compressed || !recoverAnswer || !result.final_response.trim()) ? await this.runEvents(sessionId, streamId) : []
       // TAL-3616: the Agent's rows name a reused id's latest call by it, so here the two trade ids.
       const compactedRun = result.compressed ? run.map((e) => (reusedIds.size && isDict(e.payload) && e.payload.id ? { ...e, payload: { ...e.payload, id: settledCallId(e.payload.id) } } : e)) : []
       await this.countTurnFiles(streamId)
@@ -1880,7 +1880,7 @@ export class TurnRunner {
       }
       // TAL-1162: the error's settlement read runs on the worker before the gates below decide.
       const settlement = await deps.service().settlementRead(s)
-      const run = opts.ephemeral ? [] : await this.runEvents(sessionId, streamId)
+      const run = opts.ephemeral || this.registry.cancelled.has(streamId) ? [] : await this.runEvents(sessionId, streamId)
       await this.countTurnFiles(streamId)
       if (this.registry.cancelled.has(streamId)) {
         await this.finalizeCancelled(s, streamId, opts.ephemeral)
@@ -2118,7 +2118,7 @@ export class TurnRunner {
   private async runEvents(sessionId: string, streamId: string): Promise<JournalEvent[]> {
     try {
       const events = await this.deps.journal.readRunEvents(sessionId, streamId)
-      return this.registry.degradedJournals.has(streamId) ? [] : events
+      return this.registry.degradedJournals.has(streamId) || events.some((e, i) => e.seq !== i + 1) ? [] : events
     } catch (error) {
       this.deps.log(`[webui] WARNING: run journal read failed for ${streamId}: ${(error as Error).message}`)
       return []
@@ -2132,11 +2132,11 @@ export class TurnRunner {
   private appendPartialRows(s: Session, run: JournalEvent[], streamId: string): void {
     // TAL-3597: once per turn; an earlier turn's partial with the same text is another row.
     if (s.messages.some((m) => m._partial && m._turn_id === streamId)) return
+    const { text, reasoning } = this.registry.liveText.get(streamId) ?? { text: '', reasoning: '' }
     const calls = this.registry.liveToolCalls.get(streamId) ?? []
-    const { rows } = journalOutputRows(run, streamId, calls)
+    const { rows } = journalOutputRows(run, streamId, { text, calls })
     if (rows.length) { s.messages.push(...rows); return }
-    const live = this.registry.liveText.get(streamId)
-    const partial = buildPartialMessage(live?.text ?? '', live?.reasoning ?? '', calls, this.deps.now())
+    const partial = buildPartialMessage(text, reasoning, calls, this.deps.now())
     if (partial) s.messages.push({ ...partial, _turn_id: streamId })
   }
 

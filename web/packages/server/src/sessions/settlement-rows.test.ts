@@ -110,7 +110,7 @@ describe('settling a turn by row id', () => {
       emit({ event: 'token', data: { text: partial } })
     }))
     const { stream_id: streamId } = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-    await s.sse(`/api/chat/stream?stream_id=${str(streamId)}&replay=1`, (f) => f.event === 'token' && (f.data as Row).text === partial)
+    await s.sse(`/api/chat/stream?stream_id=${str(streamId)}&replay=1`, (f) => f.event === 'token' && partial.startsWith(str((f.data as Row).text)))
     expect((await json(await s.get(`/api/chat/cancel?stream_id=${str(streamId)}`))).cancelled).toBe(true)
     await s.deps.turns.finished(str(streamId))
   }
@@ -137,15 +137,17 @@ describe('settling a turn by row id', () => {
     ['stopped', 'cancelled'], ['failed by the Agent', 'error'], ['failed by a lost sidecar', 'error'],
   ])('saves the text, the call with its result and the later text of a turn %s in the order they streamed', async (end, outcome) => {
     const sid = await chat()
+    // The open bracket could still become an audio tag, so the live stream holds it back.
+    const last = 'The cause is [the log'
     const before = (emit: Emit) => {
       emit({ event: 'token', data: { text: 'Checking the log.' } })
       work(emit, 'c1')
     }
-    if (end === 'stopped') await stopTurn(sid, 'explain', 'The cause is', before)
+    if (end === 'stopped') await stopTurn(sid, 'explain', last, before)
     else {
       sidecar.respond('chat.start', (params, emit) => {
         before(emit)
-        emit({ event: 'token', data: { text: 'The cause is' } })
+        emit({ event: 'token', data: { text: last } })
         if (end === 'failed by a lost sidecar') throw new SidecarError('boom', { condition: 'sidecar_error' })
         return chatResult([...params.conversation_history, { role: 'user', content: params.user_message }], { status: 'error', failed: true, error: 'boom' })
       })
@@ -157,7 +159,16 @@ describe('settling a turn by row id', () => {
       [[['c1', 'pending']], true, undefined], [[], true, undefined], [[], undefined, outcome],
     ])
     const { all } = await displayed(sid)
-    expect(all.slice(1, 3)).toEqual(['assistant:Checking the log. [c1=pending]', 'assistant:The cause is'])
+    expect(all.slice(1, 3)).toEqual(['assistant:Checking the log. [c1=pending]', `assistant:${last}`])
+  })
+
+  it('keeps all of a stopped turn\'s text when its journal holds a damaged row (TAL-3599)', async () => {
+    const { journal } = s.deps
+    const read = journal.readRunEvents.bind(journal)
+    vi.spyOn(journal, 'readRunEvents').mockImplementation(async (...args) => (await read(...args)).filter((e) => (e.payload as Row).text !== 'Middle. '))
+    const sid = await chat()
+    await stopTurn(sid, 'explain', 'Last.', (emit) => { for (const text of ['First. ', 'Middle. ']) emit({ event: 'token', data: { text } }) })
+    expect((await displayed(sid)).all[1]).toBe('assistant:First. Middle. Last.')
   })
 
   it('attaches a turn\'s files to the prompt that sent them, not to an earlier prompt or a steer with the same text (TAL-3599)', async () => {
