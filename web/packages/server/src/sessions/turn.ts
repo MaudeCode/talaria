@@ -1815,7 +1815,7 @@ export class TurnRunner {
         deps.pending.clearApprovals(sessionId)
         deps.pending.clearClarifies(sessionId)
       }
-      deps.events.publish('session_done', { profile: s.profile, sessionId: s.session_id })
+      deps.events.publish('session_done', { profile: s.profile, sessionId: s.session_id, streamId })
       // Python `_persistent_state_changes`: toast memory/skill files the agent wrote during the turn.
       try {
         if (persistentChanges?.memory_saved) (await put('state_saved', { session_id: sessionId, kind: 'memory', action: 'saved' }))
@@ -2056,7 +2056,7 @@ export class TurnRunner {
     void this.deps.syncUsage?.(settled, str(settled.model) || null)
     this.deps.pending.clearApprovals(settled.session_id)
     this.deps.pending.clearClarifies(settled.session_id)
-    this.deps.events.publish('session_error', { profile: settled.profile, sessionId: settled.session_id })
+    this.deps.events.publish('session_error', { profile: settled.profile, sessionId: settled.session_id, streamId })
     return settled
   }
 
@@ -2258,7 +2258,7 @@ export class TurnRunner {
     void this.deps.syncUsage?.(settled, str(settled.model) || null)
     this.deps.pending.clearApprovals(settled.session_id)
     this.deps.pending.clearClarifies(settled.session_id)
-    this.deps.events.publish('session_cancel', { profile: settled.profile, sessionId: settled.session_id })
+    this.deps.events.publish('session_cancel', { profile: settled.profile, sessionId: settled.session_id, streamId })
     return true
   }
 

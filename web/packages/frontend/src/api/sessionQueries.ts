@@ -1,4 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { TRANSCRIPT_WINDOW } from '@maudecode/talaria-web-contracts'
+import * as api from './endpoints'
 
 /** The sidebar's rows: every list and search read. */
 export const isSessionListKey = ([root, kind]: readonly unknown[]): boolean => root === 'sessions' && (kind === 'list' || kind === 'search')
@@ -13,3 +15,6 @@ export function invalidateSessionQueries(qc: QueryClient, sessionId?: string | n
     return (list && isSessionListKey(queryKey)) || (root === 'sessions' && !!sessionId && id === sessionId && (detail || kind !== 'detail'))
   } })
 }
+
+/** The newest window of a chat, which its `detail` query holds. Every read that writes there is this one: a whole transcript would render at once and drop the loaded pages (TAL-3606). */
+export const fetchTranscriptWindow = (sessionId: string, signal?: AbortSignal) => api.fetchSession(sessionId, { messages: true, msg_limit: TRANSCRIPT_WINDOW }, signal)

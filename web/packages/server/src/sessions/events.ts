@@ -9,6 +9,8 @@ export interface SessionsChangedEvent {
   reason: string
   profile?: string
   session_id?: string
+  /** The run whose settlement is the whole change (`SessionsChangedSchema`). */
+  stream_id?: string
   web_audio?: WebAudioCompletion[]
 }
 
@@ -39,24 +41,25 @@ export class SessionEventBus {
     return payload
   }
 
-  /** Merge a pending event with an incoming one without dropping profile-relevant work. */
+  /**
+   * Merge a pending event with an incoming one without dropping profile-relevant work. `stream_id` survives only between
+   * two events of the same run in the same session.
+   */
   static coalesce(pending: SessionsChangedEvent | null, incoming: SessionsChangedEvent): SessionsChangedEvent {
     if (!pending) return incoming
     if (pending.web_audio?.length) incoming = { ...incoming, web_audio: [...pending.web_audio, ...(incoming.web_audio ?? [])].slice(-WEB_AUDIO_LIMIT) }
-    if ((pending.profile ?? null) === (incoming.profile ?? null)) {
-      if ((pending.session_id ?? null) === (incoming.session_id ?? null)) return incoming
-      const merged = { ...incoming }
-      Reflect.deleteProperty(merged, 'session_id')
-      return merged
-    }
+    const sameProfile = (pending.profile ?? null) === (incoming.profile ?? null)
+    const sameSession = sameProfile && (pending.session_id ?? null) === (incoming.session_id ?? null)
     const merged = { ...incoming }
-    Reflect.deleteProperty(merged, 'profile')
-    Reflect.deleteProperty(merged, 'session_id')
+    if (!sameProfile) Reflect.deleteProperty(merged, 'profile')
+    if (!sameSession) Reflect.deleteProperty(merged, 'session_id')
+    if (!sameSession || pending.stream_id !== incoming.stream_id) Reflect.deleteProperty(merged, 'stream_id')
     return merged
   }
 
-  publish(reason = 'session_changed', opts: { profile?: string | null; sessionId?: string | null; webAudio?: WebAudioCompletion } = {}): void {
+  publish(reason = 'session_changed', opts: { profile?: string | null; sessionId?: string | null; streamId?: string | undefined; webAudio?: WebAudioCompletion } = {}): void {
     const payload = this.payload(reason, opts.profile ?? null, opts.sessionId ?? null)
+    if (opts.streamId) payload.stream_id = opts.streamId
     if (opts.webAudio) {
       payload.web_audio = [opts.webAudio]
       this.completions.push(payload)

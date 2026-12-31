@@ -9,14 +9,14 @@ import type { z } from 'zod'
 import * as api from '../api/endpoints'
 import { openChatStream, SSE_CLOSED, type SseHandle } from '../api/sse'
 import { keys } from '../api/queryKeys'
-import { invalidateSessionQueries } from '../api/sessionQueries'
+import { fetchTranscriptWindow, invalidateSessionQueries } from '../api/sessionQueries'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import type { ChatStartRequest, ChatStartResponse, Session, Attachment } from '@maudecode/talaria-web-contracts'
 import { forgetOwnSteer, resetComposerReturns, returnStoppedSteer, returnToComposer } from '../features/composer/composerReturn'
 import { resetStagedFiles } from '../features/composer/useDraft'
 import { RELAY_CLOSE_EVENTS } from '@maudecode/talaria-web-contracts'
 import { clearTurnIntents, dispatch, getStreamState, getTurnIntent, setTurnIntent, type TurnIntent } from './store'
-import { isTerminal } from './reducer'
+import { isReplayedFrame, isTerminal } from './reducer'
 import { showErrorToast } from '../features/toast/errorToast'
 import { m } from '../paraglide/messages.js'
 import type { PendingFile } from '../features/composer/Attachments'
@@ -168,8 +168,9 @@ function open(sessionId: string, streamId: string, replay: Replay | 'tail' | nul
     },
     onEvent: (event, lastEventId) => {
       if (live.get(sessionId) !== entry) return
+      const before = getStreamState().turns[sessionId]
       dispatch({ type: 'event', sessionId, streamId, event, lastEventId, now: Date.now() })
-      applySideEffects(sessionId, event)
+      if (!before || !isReplayedFrame(before, event, lastEventId)) applySideEffects(sessionId, event)
       if (RELAY_CLOSE_EVENTS.has(event.event)) {
         const turn = getStreamState().turns[sessionId]
         closeLive(sessionId)
@@ -236,7 +237,7 @@ async function settleFromServer(sessionId: string, streamId: string, owner: obje
   if (owners.get(sessionId) !== owner) return
   closeLive(sessionId)
   try {
-    const { session } = await api.fetchSession(sessionId, { messages: true })
+    const { session } = await fetchTranscriptWindow(sessionId)
     if (owners.get(sessionId) !== owner) return
     if (session.active_stream_id && session.active_stream_id === streamId) {
       // Server still reports the run as active; try again shortly.
@@ -287,7 +288,11 @@ window.addEventListener('storage', (ev) => {
   if (send?.uncertain && !starts.has(sessionId) && ev.key === keptSendKey(sessionId, send.request.request_id)) setSend(sessionId, undefined)
 })
 
-/** TAL-3608: the session holds the message this `request_id` started, as a row or as the running turn it was admitted into. */
+/**
+ * TAL-3608: the session holds the message this `request_id` started, as a row or as the running turn it was admitted into.
+ * A row older than the newest window reads as not held; the resend that offers is safe, since the server answers a
+ * repeated `request_id` with the turn it already ran.
+ */
 const holdsSend = (session: Session, requestId: string): boolean =>
   (!!session.active_stream_id && session.active_submission_id === requestId) || !!session.messages?.some((row) => row.request_id === requestId)
 
@@ -320,7 +325,7 @@ async function reconcileSend(sessionId: string, shown: () => boolean = () => tru
   setSend(sessionId, checking)
   const ours = () => scope === context && getTurnIntent(sessionId).send === checking
   let session: Session
-  try { session = (await api.fetchSession(sessionId, { messages: true }, AbortSignal.timeout(RECONCILE_TIMEOUT_MS))).session } catch (error) {
+  try { session = (await fetchTranscriptWindow(sessionId, AbortSignal.timeout(RECONCILE_TIMEOUT_MS))).session } catch (error) {
     if (ours()) setSend(sessionId, { ...checking, reconciling: false })
     throw error
   }
@@ -372,11 +377,11 @@ export function startTurn(input: StartTurnInput): Promise<ChatStartResponse> {
       if (res.stream_id && shown()) {
         const turn = getStreamState().turns[input.sessionId]
         // A session relay may already have delivered this turn's terminal snapshot before the POST returned.
-        if (!(turn?.streamId === res.stream_id && isTerminal(turn.status))) adoptTurn(input.sessionId, input.message, res, input.request.attachments)
+        if (!(turn?.streamId === res.stream_id && isTerminal(turn.status))) adoptTurn(input.sessionId, input.message, res, input.request.request_id, input.request.attachments)
       }
       // Suppressed/no-stream admissions have no live row to take over the pending slot.
       if (!res.stream_id) {
-        const result = res.session ? { session: res.session } : await api.fetchSession(input.sessionId, { messages: true }).catch(() => null)
+        const result = res.session ? { session: res.session } : await fetchTranscriptWindow(input.sessionId).catch(() => null)
         if (current()) {
           // FirstSend must retire while TurnIntent still owns the row; otherwise its fallback revives it after settlement.
           if (first?.sessionId === input.sessionId && getFirstSend() === first) endFirstSend()
@@ -442,14 +447,14 @@ export function retryPendingTurn(sessionId: string): Promise<ChatStartResponse> 
 }
 
 /** Follow a turn the server admitted for this message: from `chat.start`, or a steer it started as a turn (TAL-460). */
-export function adoptTurn(sessionId: string, message: string, res: ChatStartResponse, attachments: Attachment[] = []): void {
+export function adoptTurn(sessionId: string, message: string, res: ChatStartResponse, requestId?: string, attachments: Attachment[] = []): void {
   // A silent control message is admitted without a turn (`status: suppressed`).
   if (!res.stream_id) { invalidateSession(sessionId); return }
   teardown(sessionId)
   retained.delete(sessionId)
   const owner = {}
   owners.set(sessionId, owner)
-  dispatch({ type: 'start', sessionId, streamId: res.stream_id, turnId: res.turn_id ?? null, userMessageId: res.user_message_id === undefined || res.user_message_id === null ? null : String(res.user_message_id), userText: message, userAttachments: attachments, now: Date.now(), serverStartedAt: res.pending_started_at })
+  dispatch({ type: 'start', sessionId, streamId: res.stream_id, turnId: res.turn_id ?? null, userMessageId: res.user_message_id === undefined || res.user_message_id === null ? null : String(res.user_message_id), requestId, userText: message, userAttachments: attachments, now: Date.now(), serverStartedAt: res.pending_started_at })
   open(sessionId, res.stream_id, null, owner)
   invalidateSession(sessionId, 'started')
 }

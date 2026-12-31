@@ -1,13 +1,13 @@
 /**
  * Session transcript state: the settled session (TanStack Query, windowed
- * loading with msg_limit/msg_before), plus reattachment to a run the server
+ * loading with msg_limit/before_id), plus reattachment to a run the server
  * reports as active. Teardown on session change releases the transport only.
  */
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
-import { invalidateSessionQueries } from '../../api/sessionQueries'
+import { fetchTranscriptWindow, invalidateSessionQueries } from '../../api/sessionQueries'
 import { TRANSCRIPT_WINDOW } from '@maudecode/talaria-web-contracts'
 import { SessionSchema, type Message, type Session } from '@maudecode/talaria-web-contracts'
 import { isApiError } from '../../schemas/common'
@@ -38,33 +38,62 @@ export interface VisibleMessage {
  * `base` is the absolute index of `messages[0]` in the session (non-zero when only a window is loaded), so
  * `row.index` is always the row's position in the whole session, which an optimistic cut hides from.
  */
-export function projectMessages(messages: Message[], base = 0): VisibleMessage[] {
-  const rows: VisibleMessage[] = []
-  messages.forEach((message, i) => {
-    const index = base + i
-    if ((message._display ?? 'row') !== 'row') return
-    rows.push({ index, message, key: message.message_id })
-  })
-  return rows
-}
+export const projectMessages = (messages: Message[], base = 0): VisibleMessage[] => projectRows(pageRows(messages, base))
+const projectRows = (rows: HeldRow[]): VisibleMessage[] =>
+  rows.flatMap(({ index, message }) => (message._display ?? 'row') === 'row' ? [{ index, message, key: message.message_id }] : [])
 
-
-/** The subscribed window and the rows loaded above it. `epoch` names the scope those rows and their requests belong to. */
-interface OlderPages { sessionId: string | null; streamContext: object; offset: number; tail: Message[] | undefined; epoch: number; items: Message[]; cut: boolean }
+/** A loaded row at the position its page gave it. */
+interface HeldRow { index: number; message: Message }
+/** The rows of one reply at their positions in the transcript. */
+const pageRows = (messages: Message[] = [], offset = 0): HeldRow[] => messages.map((message, i) => ({ index: offset + i, message }))
 
 /**
- * A read's effect on the loaded pages. A boundary that only advanced keeps them (TAL-1925): the rows it passed,
- * taken from the previous window, join the pages, so `base` holds. Any other move retires the pages.
+ * The subscribed window and the rows loaded above it. `epoch` names the scope those rows and their requests belong to.
+ * `hasOlder` is the server's `has_older` of the page that starts at the oldest of `items`. `gap`: `items` do not reach
+ * the window yet (TAL-3606), so the rows between them are read.
  */
-function settlePages(pages: OlderPages, sessionId: string | null, streamContext: object, offset: number, tail: Message[] | undefined): OlderPages {
+interface OlderPages { sessionId: string | null; streamContext: object; offset: number; tail: Message[] | undefined; epoch: number; items: HeldRow[]; hasOlder: boolean; cut: boolean; gap: boolean }
+
+/**
+ * A read's effect on the loaded pages. Rows are the same by `message_id`: a window whose first row is loaded at the
+ * position the server gives it now joins the rows above it, and nothing loaded from there on survives (an edit). A first
+ * row that is new or moved means rows came or went above the window, so the rows a reader loaded wait for a read of what
+ * lies between; a reader who loaded none just takes the window.
+ */
+function settlePages(pages: OlderPages, sessionId: string | null, streamContext: object, session: Session | null): OlderPages {
+  const offset = session?._messages_offset ?? 0, tail = session?.messages
   const sameSource = pages.sessionId === sessionId && pages.streamContext === streamContext
-  if (sameSource && pages.offset === offset) return pages.tail === tail ? pages : { ...pages, tail, cut: false }
-  const previous = pages.tail ?? []
-  const passed = offset - pages.offset
-  const nextRow = previous[passed]
-  const advanced = sameSource && !pages.cut && passed > 0 && passed <= previous.length && !!tail?.[0] && (!nextRow || nextRow.message_id === tail[0].message_id)
-  return { sessionId, streamContext, offset, tail, cut: false, epoch: advanced ? pages.epoch : pages.epoch + 1, items: advanced ? [...pages.items, ...previous.slice(0, passed)] : [] }
+  if (sameSource && pages.tail === tail && pages.offset === offset) return pages
+  const next = { sessionId, streamContext, offset, tail, cut: false }
+  const held = sameSource && !pages.cut ? [...pages.items, ...pageRows(pages.tail, pages.offset)] : []
+  const shown = new Set(tail?.map((row) => row.message_id))
+  const above = held.filter(({ index, message }) => index < offset && !shown.has(message.message_id))
+  const joined = !pages.gap && !!tail?.[0] && held.find(({ index }) => index === offset)?.message.message_id === tail[0].message_id
+  const gap = !joined && !!tail?.[0] && above.length > 0 && pages.items.length > 0
+  const items = joined || gap ? above : []
+  return { ...next, epoch: joined ? pages.epoch : pages.epoch + 1, items, gap, hasOlder: items.length ? pages.hasOlder : session?.has_older ?? false }
 }
+
+/** The page of rows before the row `beforeId`. */
+async function fetchOlderPage(sessionId: string, beforeId: string, signal?: AbortSignal): Promise<{ rows: HeldRow[]; hasOlder: boolean; revision: string | undefined }> {
+  const { session } = await api.fetchSession(sessionId, { messages: true, msg_limit: TRANSCRIPT_WINDOW, before_id: beforeId, resolve_model: false }, signal)
+  return { rows: pageRows(session.messages, session._messages_offset), hasOlder: session.has_older ?? false, revision: session.revision }
+}
+
+/** Reads back from the row `beforeId`, page by page, until a page `reaches` far enough or starts the transcript. */
+async function readBack(sessionId: string, beforeId: string, reaches: (page: HeldRow[]) => boolean, signal: AbortSignal): Promise<{ rows: HeldRow[]; hasOlder: boolean }> {
+  let rows: HeldRow[] = []
+  for (let cursor = beforeId; ;) {
+    const page = await fetchOlderPage(sessionId, cursor, signal)
+    rows = [...page.rows, ...rows]
+    const first = page.rows[0]
+    if (!first || !page.hasOlder || reaches(page.rows)) return { rows, hasOlder: page.hasOlder }
+    cursor = first.message.message_id
+  }
+}
+
+/** The row a page was asked for by is gone (an undo, edit or clear), so the tail is read again. */
+const isStaleCursor = (error: unknown): boolean => isApiError(error) && error.code === 'stale_cursor'
 
 /** Numbers each mounted reader: the query cache outlives a reader, and its page epochs restart with it. */
 let lastPageReader = 0
@@ -81,7 +110,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
       const sid = sessionId ?? ''
       const expectedStreamId = getStreamState().turns[sid]?.streamId
       try {
-        const result = await api.fetchSession(sid, { messages: true, msg_limit: TRANSCRIPT_WINDOW }, signal)
+        const result = await fetchTranscriptWindow(sid, signal)
         if (!signal.aborted) reconcileSession(sid, result.session, expectedStreamId)
         return result
       } catch (error) {
@@ -97,20 +126,23 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     retry: (count, error) => !(error instanceof Error && 'status' in error && (error as { status: number }).status === 404) && count < 1,
   })
   const session: Session | null = query.data?.session ?? null
-  const windowOffset = session?._messages_offset ?? 0
-  const [pages, setPages] = useState<OlderPages>({ sessionId, streamContext, offset: windowOffset, tail: session?.messages, epoch: 0, items: [], cut: false })
-  const settledPages = settlePages(pages, sessionId, streamContext, windowOffset, session?.messages)
+  const [pages, setPages] = useState<OlderPages>({ sessionId, streamContext, offset: session?._messages_offset ?? 0, tail: session?.messages, epoch: 0, items: [], hasOlder: session?.has_older ?? false, cut: false, gap: false })
+  const settledPages = settlePages(pages, sessionId, streamContext, session)
   if (settledPages !== pages) setPages(settledPages)
-  const { epoch: pageEpoch, items: older } = settledPages
-  const base = Math.max(0, windowOffset - older.length)
+  const { epoch: pageEpoch, items: older, tail, gap, offset: windowOffset } = settledPages
+  const truncated = older.length ? settledPages.hasOlder : session?.has_older === true
+  const base = older[0]?.index ?? windowOffset
+  /** The cursor of the next older page: the oldest loaded row. */
+  const oldestId = (older[0]?.message ?? tail?.[0])?.message_id
+  const windowId = tail?.[0]?.message_id
   const [pageReader] = useState(nextPageReader)
   const pageScope = ({ sessionId, pageEpoch, streamContext })
   // A replaced history retires its pages, and the window it replaces can't feed the next advance.
-  const retirePages = () => setPages((s) => ({ ...s, epoch: s.epoch + 1, items: [], cut: true }))
+  const retirePages = () => setPages((s) => ({ ...s, epoch: s.epoch + 1, items: [], cut: true, gap: false }))
   const [pageState, setPageState] = useState({ scope: pageScope, loading: false, error: false })
   if (pageState.scope !== pageScope) setPageState({ scope: pageScope, loading: false, error: false })
   const retiredPages = useRef(new WeakSet<object>())
-  const paging = useRef<{ scope: typeof pageScope; loading: boolean; error: boolean; before?: number }>({ scope: pageScope, loading: false, error: false })
+  const paging = useRef<{ scope: typeof pageScope; loading: boolean; error: boolean; before?: string }>({ scope: pageScope, loading: false, error: false })
   useEffect(() => {
     const retired = retiredPages.current
     retired.delete(pageScope)
@@ -126,22 +158,30 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
   const olderHistory = useQuery({
     queryKey: [...keys.sessions.detail(sessionId ?? ''), 'owner-history', pageReader, pageEpoch, base, session?.show_reasoning],
     queryFn: async ({ signal }) => {
-      let before = windowOffset
-      const chunks: Message[][] = []
-      while (before > base) {
-        const page = await api.fetchSession(sessionId ?? '', { messages: true, msg_limit: TRANSCRIPT_WINDOW, msg_before: before, resolve_model: false }, signal)
-        const offset = page.session._messages_offset
-        if (offset === undefined || offset >= before || !page.session.messages?.length) throw new Error('Owner history window changed')
-        chunks.unshift(page.session.messages.slice(Math.max(0, base - offset), before - offset))
-        before = offset
-      }
-      const refreshed = chunks.flat()
-      if (refreshed.length !== older.length) throw new Error('Owner history window changed')
-      return refreshed
+      const { rows } = await readBack(sessionId ?? '', windowId ?? '', (page) => page.some(({ index, message }) => message.message_id === oldestId || index <= base), signal)
+      return new Map(rows.map(({ message }) => [message.message_id, message]))
     },
-    enabled: !!sessionId && (!!session?.owner_attachment || session?.show_reasoning !== undefined) && older.length > 0,
+    enabled: !!sessionId && (!!session?.owner_attachment || session?.show_reasoning !== undefined) && older.length > 0 && !gap,
     retry: false, refetchOnWindowFocus: false,
   })
+  // TAL-3606: rows came or went above the window, or it moved past the loaded rows: read what lies between, back to a
+  // loaded row the server still has where it was. Without the read only the window is known to be current.
+  useEffect(() => {
+    if (!sessionId || !gap || !windowId) return
+    const controller = new AbortController()
+    const held = new Map(older.map(({ index, message }) => [message.message_id, index]))
+    const kept = ({ index, message }: HeldRow) => held.get(message.message_id) === index
+    const settle = (rows: HeldRow[], hasOlder: boolean) => setPages((s) => {
+      if (controller.signal.aborted || s.tail !== tail || !s.gap) return s
+      const link = rows.find(kept)
+      return { ...s, gap: false, items: link ? [...s.items.filter(({ index }) => index < link.index), ...rows.filter(({ index }) => index >= link.index)] : rows, hasOlder: link ? s.hasOlder : hasOlder }
+    })
+    void readBack(sessionId, windowId, (page) => page.some((row) => kept(row) || row.index <= base), controller.signal).then(({ rows, hasOlder }) => settle(rows, hasOlder), (error: unknown) => {
+      settle([], true)
+      if (!controller.signal.aborted && isStaleCursor(error)) void qc.invalidateQueries({ queryKey: keys.sessions.detail(sessionId), exact: true })
+    })
+    return () => { controller.abort() }
+  }, [qc, sessionId, gap, windowId, older, tail, base])
   const live = useLiveTurn(sessionId, equalLive)
 
   // Remember the last visible session (validated id) for the next boot.
@@ -233,38 +273,45 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     return () => { teardown(sessionId) }
   }, [sessionId])
 
-  const messages = (() => {
-    const current = session?.messages ?? []
-    const refreshed = olderHistory.data ?? []
-    return older.length ? [...refreshed, ...older.slice(refreshed.length), ...current] : current
-  })()
-
-  const rows = projectMessages(messages, base)
-  const truncated = !!session?._messages_truncated && (session._messages_offset ?? 0) > older.length
+  const refreshed = olderHistory.data
+  const rows = [
+    ...projectRows(refreshed ? older.map(({ index, message }) => ({ index, message: refreshed.get(message.message_id) ?? message })) : older),
+    ...projectMessages(tail ?? [], windowOffset),
+  ]
   const loadOlder = async (retry = false, beforePrepend?: () => void) => {
     if (retiredPages.current.has(pageScope)) return
     if (paging.current.scope !== pageScope) paging.current = { scope: pageScope, loading: false, error: false }
     const request = paging.current
-    if (!sessionId || !session || !truncated || request.loading || (request.error && !retry)) return
-    const before = (session._messages_offset ?? 0) - older.length
-    if (before <= 0) return
-    if (request.before === before && !request.error) return
-    request.before = before
+    if (!sessionId || !session || !oldestId || !truncated || gap || request.loading || (request.error && !retry)) return
+    if (request.before === oldestId && !request.error) return
+    request.before = oldestId
     request.loading = true
     request.error = false
     setPageState({ scope: pageScope, loading: true, error: false })
     const scope = getStreamContext()
-    const current = () => !retiredPages.current.has(pageScope) && paging.current === request && scope === getStreamContext() && (qc.getQueryData<{ session: Session }>(keys.sessions.detail(sessionId))?.session._messages_offset ?? 0) >= windowOffset
+    const current = () => !retiredPages.current.has(pageScope) && paging.current === request && scope === getStreamContext()
     try {
-      const res = await api.fetchSession(sessionId, { messages: true, msg_limit: TRANSCRIPT_WINDOW, msg_before: before, resolve_model: false })
-      const chunk = res.session.messages ?? []
-      if (current() && !chunk.length) request.error = true
+      const page = await fetchOlderPage(sessionId, oldestId)
+      if (current() && !page.rows.length) request.error = true
       else if (current()) {
         beforePrepend?.()
-        setPages((s) => s.epoch === pageEpoch ? { ...s, items: [...chunk, ...s.items] } : s)
+        setPages((s) => {
+          if (s.epoch !== pageEpoch) return s
+          const held = new Set([...s.items.map(({ message }) => message.message_id), ...(s.tail ?? []).map((row) => row.message_id)])
+          return { ...s, items: [...page.rows.filter(({ message }) => !held.has(message.message_id)), ...s.items], hasOlder: page.hasOlder }
+        })
+        // The transcript changed after the window was read, so the window is read again and settles against this page.
+        if (page.revision !== session.revision) void qc.invalidateQueries({ queryKey: keys.sessions.detail(sessionId), exact: true })
       }
-    } catch {
-      if (current()) request.error = true
+    } catch (error) {
+      if (current() && isStaleCursor(error)) {
+        // The loaded rows no longer meet the transcript: the window is read again and pages start over from it. A window
+        // that still starts at the refused row would only be refused again, so that waits for a retry.
+        const key = keys.sessions.detail(sessionId)
+        await qc.invalidateQueries({ queryKey: key, exact: true })
+        if (qc.getQueryData<{ session: Session }>(key)?.session.messages?.[0]?.message_id === oldestId) request.error = true
+        else if (current()) retirePages()
+      } else if (current()) request.error = true
     }
     request.loading = false
     if (current()) setPageState({ scope: pageScope, loading: false, error: request.error })

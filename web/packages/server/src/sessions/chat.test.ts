@@ -148,6 +148,7 @@ describe('chat turns through the sidecar', () => {
     }))
     const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'index files' }))
     const streamId = String(start.stream_id)
+    const published = vi.spyOn(s.deps.events, 'publish')
     try {
       await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'token')
       const detail = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json)
@@ -173,7 +174,9 @@ describe('chat turns through the sidecar', () => {
       await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end' || f.event === 'cancel' || f.event === 'apperror')
       expect(JSON.stringify((await json(await s.get(`/api/session?session_id=${sid}`))).session)).not.toContain('indexing files')
       expect(JSON.stringify(await s.deps.sessionStore.get(sid))).not.toContain('indexing files')
-    } finally { finish(completed([])) }
+      // TAL-3606: the settlement names its run, so the tab that followed it does not read the chat again.
+      expect(published).toHaveBeenCalledWith({ complete: 'session_done', cancel: 'session_cancel', error: 'session_error' }[ending], expect.objectContaining({ sessionId: sid, streamId }))
+    } finally { published.mockRestore(); finish(completed([])) }
   })
 
   it('refuses new chat admission during a Web update without recording a pending turn', async () => {

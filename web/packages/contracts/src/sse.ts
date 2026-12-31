@@ -141,8 +141,12 @@ export const WebAudioCompletionSchema = z.object({
   push_delivers: z.boolean().optional(),
 })
 export type WebAudioCompletion = z.infer<typeof WebAudioCompletionSchema>
-/** `GET /api/sessions/events` global invalidation and live Web playback. */
-export const SessionsChangedSchema = z.looseObject({ type: z.literal('sessions_changed').optional(), version: z.number().optional(), reason: z.string().optional(), profile: z.string().nullable().optional(), session_id: z.string().nullable().optional(), web_audio: z.array(WebAudioCompletionSchema).max(32).optional() })
+/**
+ * `GET /api/sessions/events` global invalidation and live Web playback. `stream_id` (TAL-3606) names the run whose
+ * settlement is the whole change: a client that applied that run's terminal frame already holds the session. Absent for
+ * every other change, and when another change was merged into the event.
+ */
+export const SessionsChangedSchema = z.looseObject({ type: z.literal('sessions_changed').optional(), version: z.number().optional(), reason: z.string().optional(), profile: z.string().nullable().optional(), session_id: z.string().nullable().optional(), stream_id: z.string().optional(), web_audio: z.array(WebAudioCompletionSchema).max(32).optional() })
 export const SessionListEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('initial'), data: Loose }),
   z.object({ event: z.literal('sessions_changed'), data: SessionsChangedSchema }),

@@ -606,7 +606,7 @@ export async function handleSessionEvents(ctx: RequestContext): Promise<void> {
       }
       const named = await personMaySee(ctx, event)
       const payload: Record<string, unknown> = { ...event, stream: 'sessions' }
-      if (!named) Reflect.deleteProperty(payload, 'session_id')
+      if (!named) { Reflect.deleteProperty(payload, 'session_id'); Reflect.deleteProperty(payload, 'stream_id') }
       sse.event(event.type, { ...payload, web_audio: named ? await profileAudio(ctx, event, pushDelivers) : undefined }, String(event.version))
       lastWrite = Date.now()
     }

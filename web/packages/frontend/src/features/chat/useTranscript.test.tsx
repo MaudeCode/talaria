@@ -9,10 +9,11 @@ import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import { parseChatEvent } from '@maudecode/talaria-web-contracts'
 import { keys } from '../../api/queryKeys'
 import { TRANSCRIPT_WINDOW } from '@maudecode/talaria-web-contracts'
+import { ApiError } from '../../schemas/common'
 
 const streams: { event: (event: ChatEvent, id: string) => void; replay: unknown; close: ReturnType<typeof vi.fn> }[] = []
 vi.mock(import('../../api/endpoints'), () => ({
-  fetchSettings: vi.fn(() => Promise.resolve({ sound_enabled: false })), fetchSession: vi.fn(), fetchStreamStatus: vi.fn() }))
+  fetchSettings: vi.fn(() => Promise.resolve({ sound_enabled: false })), fetchSession: vi.fn(), fetchStreamStatus: vi.fn(), startChat: vi.fn() }))
 vi.mock('../../api/sse', () => ({
   SSE_CLOSED: 2,
   SSE_OPEN: 1,
@@ -28,10 +29,10 @@ const api = await import('../../api/endpoints')
 const { projectMessages, useTranscript } = await import('./useTranscript')
 const { liveText } = await import('../../stream/reducer')
 const { resetStreamStoreForTests } = await import('../../stream/store')
-const { resetConnectionsForTests, configureStream, attachToStream, teardown, teardownAll } = await import('../../stream/connection')
+const { resetConnectionsForTests, configureStream, attachToStream, startTurn, teardown, teardownAll } = await import('../../stream/connection')
 const { useSessionListStream } = await import('../sessions/useSessionListStream')
 
-it.each(['before', 'after'] as const)('keeps the terminal window without a detail fetch when the sidebar arrives %s done', async (order) => {
+it.each(['before', 'after'] as const)('keeps the terminal window without a detail fetch when its own sidebar event arrives %s done, and reads any other change at once (TAL-3606)', async (order) => {
   const feeds = await import('../../api/sse')
   const qc = testQueryClient()
   const session = sessionFixture({ session_id: 'terminal', messages: [] })
@@ -51,7 +52,8 @@ it.each(['before', 'after'] as const)('keeps the terminal window without a detai
   let reading!: Promise<void>
   act(() => { reading = qc.refetchQueries({ queryKey: keys.sessions.detail('terminal') }) })
   vi.mocked(api.fetchSession).mockClear()
-  const sidebar = () => vi.mocked(feeds.openSessionListStream).mock.calls[0]![0].onEvent({ event: 'sessions_changed', data: { reason: 'session_done', session_id: 'terminal' } })
+  const changed = (data: { reason: string; stream_id?: string }) => vi.mocked(feeds.openSessionListStream).mock.calls[0]![0].onEvent({ event: 'sessions_changed', data: { session_id: 'terminal', ...data } })
+  const sidebar = () => changed({ reason: 'session_done', stream_id: 'terminal-run' })
   await act(async () => {
     streams[0]!.event(parseChatEvent('token', JSON.stringify({ text: 'Final answer' }))!, 'terminal-run:1')
     if (order === 'before') sidebar()
@@ -66,12 +68,8 @@ it.each(['before', 'after'] as const)('keeps the terminal window without a detai
   expect(result.current.session?.title).toBe('Settled title')
   expect(qc.getQueryState(keys.sessions.list({}))?.isInvalidated).toBe(true)
   expect(qc.getQueryState(keys.sessions.detail('other'))?.isInvalidated).toBe(false)
-  // Past the 5 s settle window: the whole clock moves, so no real timer runs behind it.
-  vi.useFakeTimers({ now: Date.now() + 5_001 })
-  try {
-    await act(() => Promise.resolve(vi.mocked(feeds.openSessionListStream).mock.calls[0]![0].onEvent({ event: 'sessions_changed', data: { reason: 'session_done', session_id: 'terminal' } })))
-    expect(api.fetchSession).toHaveBeenCalledTimes(1)
-  } finally { vi.useRealTimers() }
+  await act(() => Promise.resolve(changed({ reason: 'session_rename' })))
+  expect(api.fetchSession).toHaveBeenCalledTimes(1)
   await act(async () => { await attachToStream('terminal', 'next-run'); teardown('terminal') })
   vi.mocked(api.fetchSession).mockClear()
   await act(() => Promise.resolve(sidebar()))
@@ -98,28 +96,119 @@ function historyHook(loadOnMount = false) {
   return { ...hook, qc }
 }
 
-it('a terminal snapshot retires loaded and in-flight pages before admitting contiguous history', async () => {
-  const page = (offset: number) => Array.from({ length: 120 }, (_, i) => ({ message_id: String(offset + i), role: 'user', content: `Message ${offset + i}` }))
-  const stale = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
-  vi.mocked(api.fetchSession).mockResolvedValueOnce({ session: sessionFixture({ session_id: 'history', messages: page(120) }) }).mockReturnValueOnce(stale.promise)
-  vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, replay_available: true, stream_id: 'history-run', blocking_stream_id: null })
-  const { result, qc } = historyHook()
+/** A server that pages `ids` by row id, `size` positions at a time; a page leaves out the rows it hides. A read without a limit gets every row. */
+function pagedServer(ids: string[], { size = 4, hidden = [] as string[] } = {}) {
+  const server = { ids }
+  vi.mocked(api.fetchSession).mockImplementation((sid, options) => {
+    const end = options?.before_id === undefined ? server.ids.length : server.ids.indexOf(options.before_id)
+    if (end < 0) return Promise.reject(staleCursor())
+    const start = options?.msg_limit === undefined ? 0 : Math.max(0, end - size)
+    const messages = server.ids.slice(start, end).filter((id) => !hidden.includes(id)).map((id) => ({ message_id: id, role: 'user', content: `Row ${id}` }))
+    return Promise.resolve({ session: sessionFixture({ session_id: sid, messages, _messages_offset: start, revision: server.ids.join() }) })
+  })
+  return server
+}
+const staleCursor = () => new ApiError({ kind: 'http', status: 409, code: 'stale_cursor', path: '/api/session', message: 'This chat changed.' })
+const cursors = () => vi.mocked(api.fetchSession).mock.calls.flatMap(([, options]) => options?.before_id ?? [])
+const numbered = (count: number) => Array.from({ length: count }, (_, i) => String(i))
+/** A reader of a paged transcript who has loaded `pages` older pages. */
+async function pagedReader(pages: number) {
+  const qc = testQueryClient({ staleTime: Infinity })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useTranscript('paged'), { wrapper })
+  await waitFor(() => expect(result.current.session).not.toBeNull())
+  for (let page = 0; page < pages; page++) await act(() => result.current.loadOlder())
+  return { qc, result, shown: () => result.current.rows.map((row) => row.key), reread: () => act(() => qc.invalidateQueries({ queryKey: keys.sessions.detail('paged') })) }
+}
+
+it('asks for the rows before the oldest one loaded, so pages that leave rows out show every row once (TAL-3606)', async () => {
+  pagedServer(numbered(20), { hidden: ['15', '11', '10'] })
+  const { result, shown } = await pagedReader(3)
+  expect(shown()).toEqual(numbered(20).slice(4).filter((id) => !['15', '11', '10'].includes(id)))
+  expect(cursors()).toEqual(['16', '12', '8'])
+  expect(result.current.truncated).toBe(true)
+  await act(() => result.current.loadOlder())
+  expect(shown().slice(0, 4)).toEqual(['0', '1', '2', '3'])
+  expect(result.current.truncated).toBe(false)
+})
+
+it('reloads the window without an error when the oldest loaded row is gone, and pages on from it (TAL-3606)', async () => {
+  const server = pagedServer(numbered(20))
+  const { result, shown } = await pagedReader(1)
+  server.ids = numbered(10)
+  await act(() => result.current.loadOlder())
+  expect(shown()).toEqual(['6', '7', '8', '9'])
+  expect(result.current).toMatchObject({ olderError: false, loadingOlder: false })
+  await act(() => result.current.loadOlder())
+  expect(shown()).toEqual(numbered(10).slice(2))
+})
+
+it('asks once and offers a retry when the server refuses the row its own window starts with (TAL-3606)', async () => {
+  pagedServer(numbered(20))
+  const { result } = await pagedReader(0)
+  const read = vi.mocked(api.fetchSession).getMockImplementation()!
+  vi.mocked(api.fetchSession).mockImplementation((sid, options, signal) => options?.before_id ? Promise.reject(staleCursor()) : read(sid, options, signal))
+  await act(() => result.current.loadOlder())
+  await act(() => result.current.loadOlder())
+  expect(result.current).toMatchObject({ olderError: true, loadingOlder: false })
+  expect(cursors()).toEqual(['16'])
+})
+
+it('rereads the window when an older page shows the transcript changed after it was read (TAL-3606)', async () => {
+  const server = pagedServer(numbered(20))
+  const { result, shown } = await pagedReader(0)
+  server.ids = [...numbered(20), 'later']
+  await act(() => result.current.loadOlder())
+  await waitFor(() => expect(shown()).toEqual([...numbered(20).slice(12), 'later']))
+})
+
+it.each<[string, () => Promise<unknown>]>([
+  ['a stream that ends without its settled session', async () => { await attachToStream('paged', 'run'); streams.at(-1)!.event(parseChatEvent('stream_end', '{}')!, 'run:1') }],
+  ['a send with an unknown outcome', () => { vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'network', path: '/api/chat/start', message: 'Connection lost' })); return startTurn({ sessionId: 'paged', message: 'Sent', request: {} }).catch(() => undefined) }],
+  ['a send that starts no turn', () => { vi.mocked(api.startChat).mockResolvedValue({ status: 'suppressed' }); return startTurn({ sessionId: 'paged', message: 'Sent', request: {} }) }],
+])('%s leaves one window in the cache and the loaded page as it is (TAL-3606)', async (_name, happens) => {
+  const server = pagedServer(numbered(20))
+  vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, replay_available: true, stream_id: 'run', blocking_stream_id: null })
+  const { qc, shown } = await pagedReader(1)
   configureStream({ queryClient: qc })
-  await act(async () => { await attachToStream('history', 'history-run'); await result.current.loadOlder() })
-  expect(result.current.rows[0]?.index).toBe(120)
-  let loading!: Promise<void>
-  act(() => { loading = result.current.loadOlder() })
-  const settled = sessionFixture({ session_id: 'history', messages: page(242), _messages_offset: 242, _messages_truncated: true })
-  act(() => { streams[0]!.event(parseChatEvent('done', JSON.stringify({ session: settled }))!, 'history-run:1') })
-  await waitFor(() => expect(result.current.rows[0]?.index).toBe(242))
-  expect(result.current.rows).toHaveLength(120)
-  expect(result.current.loadingOlder).toBe(false)
-  await act(async () => { stale.resolve({ session: sessionFixture({ session_id: 'history', messages: page(0) }) }); await loading })
-  expect(result.current.rows[0]?.message.content).toBe('Message 242')
-  vi.mocked(api.fetchSession).mockResolvedValueOnce({ session: sessionFixture({ session_id: 'history', messages: page(122) }) })
-  await act(async () => { await result.current.loadOlder() })
-  expect(api.fetchSession).toHaveBeenLastCalledWith('history', { messages: true, msg_limit: 120, msg_before: 242, resolve_model: false })
-  expect(result.current.rows.map((row) => row.index)).toEqual(Array.from({ length: 240 }, (_, i) => i + 122))
+  server.ids = numbered(21)
+  await act(happens)
+  await waitFor(() => expect(shown()).toEqual(numbered(21).slice(12)))
+  expect(qc.getQueryData<{ session: Session }>(keys.sessions.detail('paged'))?.session.messages?.map((row) => row.message_id)).toEqual(['17', '18', '19', '20'])
+  expect(cursors()).toEqual(['16'])
+})
+
+const inserted = (ids: string[], at: number, ...rows: string[]) => [...ids.slice(0, at), ...rows, ...ids.slice(at)]
+it.each<[string, string[]]>([
+  ['an edit that shortens the transcript', [...numbered(14), 'edited']],
+  ['an edit whose new turn pushes the window right past the old one', [...numbered(14), ...['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']]],
+  ['a turn that adds more rows than the window', numbered(30)],
+  ['rows inserted among the loaded pages', inserted(numbered(20), 10, 'x', 'y')],
+  ['rows inserted in the window', inserted(numbered(20), 18, 'x', 'y')],
+  ['a row removed from the loaded pages', numbered(20).filter((id) => id !== '10')],
+])('%s keeps the rows a reader loaded, each once and none that is gone (TAL-3606)', async (_name, ids) => {
+  const server = pagedServer(numbered(20))
+  const { result, shown, reread } = await pagedReader(2)
+  expect(shown()).toEqual(numbered(20).slice(8))
+  server.ids = ids
+  await reread()
+  await waitFor(() => expect(shown()).toEqual(ids.slice(8)))
+  expect(result.current.rows.map((row) => row.index)).toEqual(ids.slice(8).map((_, i) => i + 8))
+  await act(() => result.current.loadOlder())
+  expect(shown()).toEqual(ids.slice(4))
+})
+
+it('shows the window alone when the rows between it and the loaded pages cannot be read, and pages on from it (TAL-3606)', async () => {
+  const server = pagedServer(numbered(20))
+  const { result, shown, reread } = await pagedReader(1)
+  const read = vi.mocked(api.fetchSession).getMockImplementation()!
+  vi.mocked(api.fetchSession).mockImplementation((sid, options, signal) => options?.before_id ? Promise.reject(new Error('Synthetic failure')) : read(sid, options, signal))
+  server.ids = numbered(30)
+  await reread()
+  await waitFor(() => expect(shown()).toEqual(['26', '27', '28', '29']))
+  vi.mocked(api.fetchSession).mockImplementation(read)
+  await act(() => result.current.loadOlder())
+  expect(shown()).toEqual(numbered(30).slice(22))
 })
 
 const childRows = (from: number, count = 4) => Array.from({ length: count }, (_, i) => ({ message_id: String(from + i), role: i % 2 ? 'assistant' : 'user', content: `Row ${from + i}` }))
@@ -159,14 +248,11 @@ it('keeps a reader\'s loaded rows while a running child\'s window advances, and 
   expect(loaded(result.current.rows)).toEqual(indexes(96, 13))
   vi.mocked(api.fetchSession).mockResolvedValueOnce(childDetail(92))
   await act(async () => { await result.current.loadOlder() })
-  expect(api.fetchSession).toHaveBeenLastCalledWith('child', { messages: true, msg_limit: 120, msg_before: 96, resolve_model: false })
+  expect(cursors()).toEqual(['100', '96'])
   expect(loaded(result.current.rows)).toEqual(indexes(92, 17))
 })
 
 it.each<[string, (hook: Awaited<ReturnType<typeof childReader>>) => Promise<void> | void, number[]]>([
-  ['a boundary that moved backward', () => reread(childDetail(100)), indexes(100, 4)],
-  ['a jump past the previous window', () => reread(childDetail(110)), indexes(110, 4)],
-  ['a window whose rows no longer line up with the previous one', () => reread(childDetail(104, [{ message_id: '900', role: 'user', content: 'Row 104' }])), [104]],
   ['a session change', ({ rerender }) => { rerender({ sid: 'other' }); rerender({ sid: 'child' }) }, indexes(102, 4)],
   ['a stream context change', () => act(() => teardownAll()), indexes(102, 4)],
 ])('%s retires loaded rows, even after an advance kept them (TAL-1925)', async (_name, move, remaining) => {
@@ -502,7 +588,7 @@ it('refreshes reactions on already loaded owner history when another viewer chan
   const owner = { state: 'attached' as const, reason: null, can_submit: true, can_interrupt: false, can_attach: false, restarting: false, revision: 2, execution_generation: 1, admissions: [], queued_input_count: 0 }
   const tail = sessionFixture({ session_id: 'older-reactions', owner_attachment: owner, messages: [{ message_id: '241', role: 'user', content: 'latest' }], message_count: 241, _messages_offset: 240, _messages_truncated: true })
   let selected: '👍' | '🎉' = '👍'
-  vi.mocked(api.fetchSession).mockImplementation((_sid, options) => Promise.resolve({ session: options?.msg_before
+  vi.mocked(api.fetchSession).mockImplementation((_sid, options) => Promise.resolve({ session: options?.before_id
     ? sessionFixture({ ...tail, _messages_offset: 239, messages: [{ message_id: '240', role: 'assistant', content: 'older answer', reaction_view: { row_id: 42, state: { selected, items: [{ emoji: selected, count: 1, mine: true }] }, actions: [] } }] }) : tail }))
   const qc = testQueryClient()
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
@@ -520,8 +606,8 @@ it('keeps all loaded owner history when reaction readback crosses the server win
   const tail = sessionFixture({ session_id: 'bounded-reactions', owner_attachment: owner, messages: [{ message_id: '840', role: 'user', content: 'latest' }], message_count: 841, _messages_offset: 840, _messages_truncated: true })
   let selected: '👍' | '🎉' = '👍'
   vi.mocked(api.fetchSession).mockImplementation((_sid, options) => {
-    if (!options?.msg_before) return Promise.resolve({ session: tail })
-    const end = options.msg_before
+    if (!options?.before_id) return Promise.resolve({ session: tail })
+    const end = Number(options.before_id)
     const offset = Math.max(0, end - Math.min(options.msg_limit ?? 120, 500))
     const messages = Array.from({ length: end - offset }, (_, i) => ({ message_id: String(offset + i), role: 'user', content: `Older ${offset + i}`, reaction_view: { row_id: offset + i + 1, state: { selected, items: [{ emoji: selected, count: 1, mine: true }] }, actions: [] } }))
     return Promise.resolve({ session: sessionFixture({ ...tail, messages, _messages_offset: offset }) })
@@ -543,7 +629,7 @@ it('keeps all loaded owner history when reaction readback crosses the server win
 it('refreshes already-loaded direct history when reasoning is shown again (TAL-996)', async () => {
   let show = false
   const tail = () => sessionFixture({ session_id: 'reasoning-history', show_reasoning: show, messages: [{ message_id: '241', role: 'user', content: 'latest' }], message_count: 241, _messages_offset: 240, _messages_truncated: true })
-  vi.mocked(api.fetchSession).mockImplementation((_sid, opts) => Promise.resolve({ session: opts?.msg_before !== undefined
+  vi.mocked(api.fetchSession).mockImplementation((_sid, opts) => Promise.resolve({ session: opts?.before_id !== undefined
     ? sessionFixture({ ...tail(), _messages_offset: 239, messages: [{ message_id: '240', role: 'assistant', content: 'older answer', reasoning: show ? 'Restored older reasoning' : '' }] }) : tail() }))
   const qc = testQueryClient({ staleTime: Infinity })
   qc.setQueryData(keys.sessions.detail('reasoning-history'), { session: tail() })

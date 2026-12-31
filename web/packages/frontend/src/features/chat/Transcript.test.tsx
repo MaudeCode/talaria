@@ -4,6 +4,7 @@ import { Transcript, type TranscriptProps } from './Transcript'
 import { preloadMarkdownRenderer } from './render/Markdown'
 import { projectMessages } from './useTranscript'
 import { dispatch, getStreamState, resetStreamStoreForTests } from '../../stream/store'
+import type { Message } from '@maudecode/talaria-web-contracts'
 import { sessionFixture } from '../../test/fixtures'
 import { requestScroll } from './sendMotion'
 import * as turnActivity from './turnActivity'
@@ -61,6 +62,18 @@ it('keeps the server-recovered final answer when done replaces the live row (TAL
   expect(view.container.querySelector('[data-live]')).toBeNull()
   view.rerender(<Transcript {...input} rows={projectMessages(session.messages!)} live={null} />)
   expect(await screen.findByText('Unique final answer')).toBeVisible()
+})
+
+it('keeps every row mounted when a row lands above it, because its key is its message_id alone (TAL-3606)', () => {
+  const messages = [{ message_id: 'a', role: 'user' as const, content: 'First' }, { message_id: 'b', role: 'assistant' as const, content: 'Second' }]
+  const input = { ...props(), truncated: false }
+  const view = render(<Transcript {...input} rows={projectMessages(messages, 5)} />)
+  const keyed = () => [...view.container.querySelectorAll<HTMLElement>('[data-message-key]')]
+  const before = keyed()
+  view.rerender(<Transcript {...input} rows={projectMessages([{ message_id: 'x', role: 'user', content: 'Inserted' }, ...messages], 5)} />)
+  expect(keyed().map((row) => row.dataset.messageKey)).toEqual(['x', 'a', 'b'])
+  expect(keyed().slice(1)).toEqual(before)
+  expect(before.every((row) => row.isConnected)).toBe(true)
 })
 
 it('owns virtualizer scroll listeners only while the virtualized window is active', () => {
@@ -502,6 +515,22 @@ it('a terminal snapshot that beats admission replaces the pending row by server 
   dispatch({ type: 'start', sessionId: 's1', streamId: 'files', turnId: 'files-turn', userMessageId: '4', userText: '', userAttachments: [{ filename: 'accepted.txt', path: '/synthetic/accepted.txt' }], now: 3 })
   view.rerender(<Transcript {...props} live={getStreamState().turns.s1!} pendingUserText={undefined} />)
   expect(document.querySelector('[data-live-user]')).toHaveTextContent('accepted.txt')
+})
+
+it.each([
+  { id: 'request id', row: { request_id: 'sent' } },
+  { id: 'message id', row: {}, userMessageId: '2' },
+])('shows a running turn\'s saved prompt once, found by its $id, whatever row follows it (TAL-3606)', ({ row, userMessageId = null }) => {
+  dispatch({ type: 'start', sessionId: 'history', streamId: 'run', turnId: null, userMessageId, requestId: 'sent', userText: 'Ship it', now: 0 })
+  const input = { ...props(), truncated: false, live: getStreamState().turns.history! }
+  const prompt: Message = { role: 'user', message_id: '2', content: 'Ship it', ...row }
+  const marker: Message = { role: 'user', message_id: '3', content: 'Earlier context was summarized', _marker_kind: 'context_compaction' }
+  const view = render(<Transcript {...input} rows={[{ index: 0, key: '2', message: prompt }, { index: 1, key: '3', message: marker }]} />)
+  expect(screen.getAllByText('Ship it', { exact: true })).toHaveLength(1)
+  expect(view.container.querySelector('[data-live-user]')).toBeNull()
+  // An identical earlier message that is not this turn's prompt leaves the live one in place.
+  view.rerender(<Transcript {...input} rows={[{ index: 0, key: '1', message: { role: 'user', message_id: '1', content: 'Ship it', _turn_id: 'old', request_id: 'earlier' } }]} />)
+  expect(view.container.querySelectorAll('[data-live-user]')).toHaveLength(1)
 })
 
 it('preserves the visible row offset when terminal excerpts shrink an earlier reply (TAL-1114)', () => {

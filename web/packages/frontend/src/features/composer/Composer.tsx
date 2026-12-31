@@ -619,7 +619,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       const r = await deliverSteer({ session_id: sessionId, text, steer_id: steerId }, () => scope === getStreamContext())
       if (scope !== getStreamContext()) return
       // TAL-460: sent during a background turn, the message became the user's own turn; follow it like a send.
-      if (r.started_turn) { adoptTurn(sessionId, text, r.started_turn); return }
+      if (r.started_turn) { adoptTurn(sessionId, text, r.started_turn, steerId); return }
       if (r.accepted) return
       showToast(r.fallback === 'gateway_steer_queued' ? m.steer_leftover_queued() : m.busy_steer_fallback(), 2500)
     } catch (e) {
