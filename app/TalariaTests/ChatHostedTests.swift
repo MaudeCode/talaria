@@ -1991,6 +1991,60 @@ final class ChatHostedTests: XCTestCase {
         }
     }
 
+    /// SwiftUI re-anchors a following transcript in a step after a row's growth, and a loaded runner can lose that step
+    /// (TAL-3619). The test drops it: a chat nobody scrolled must still come back to its latest message.
+    func testAFollowingChatReturnsToItsLatestMessageWhenTheAnchorMissesARowsGrowth() async throws {
+        let fixture = try FixtureApp(for: self)
+        let session = SessionSummary(sessionId: "session-abc", title: "Missed anchor")
+        let earlier = String(repeating: "A line of the earlier reply.\n\n", count: 40)
+        let latest = String(repeating: "A line of the latest reply.\n\n", count: 40)
+        let grown = LockedTestValue(false)
+        let viewModel = try makeScriptedChatViewModel(
+            streamClient: ScriptedSSEStreamingClient(), server: UITestFixtureEnvironment.serverURL
+        ) { request in
+            var reply: [String: Any] = ["role": "assistant", "content": earlier, "message_id": "a"]
+            if !grown.value {
+                reply.merge(["_display_truncated": true, "_display_excerpt": "A line of the earlier reply."]) { $1 }
+            }
+            let messages: [[String: Any]] = [["role": "user", "content": "First", "message_id": "qa"], reply,
+                                             ["role": "user", "content": "Second", "message_id": "qb"],
+                                             ["role": "assistant", "content": latest, "message_id": "b"]]
+            let body: [String: Any] = request.url?.path == "/api/session"
+                ? ["session": ["session_id": "session-abc", "messages": messages]] : [:]
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                    try JSONSerialization.data(withJSONObject: body))
+        }
+        await viewModel.loadMessages()
+        let window = try hostWindow(NavigationStack {
+            fixture.chat(session, viewModel: viewModel, asNavigationDestination: false, loadsInitialMessages: false)
+        })
+        let scroll = try transcriptScrollView(in: window)
+        func gap() -> CGFloat {
+            scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y - scroll.bounds.height
+        }
+        let opened = await awaitQuiet { CGPoint(x: scroll.contentSize.height, y: scroll.contentOffset.y) }
+        XCTAssertNotNil(opened, "The chat never settled")
+        XCTAssertLessThan(abs(gap()), 5, "The chat did not open at its latest message")
+
+        let height = scroll.contentSize.height
+        var missed: CGFloat = 0
+        let drop = scroll.observe(\.contentOffset, options: [.old, .new]) { scroll, change in
+            MainActor.assumeIsolated {
+                guard missed == 0, scroll.contentSize.height > height + 100,
+                      let old = change.oldValue, let new = change.newValue, new.y > old.y + 100 else { return }
+                missed = new.y - old.y
+                scroll.contentOffset = old
+            }
+        }
+        defer { drop.invalidate() }
+        grown.value = true
+        await viewModel.loadMessages()
+        let injected = await awaitCondition { missed > 0 }
+        XCTAssertTrue(injected, "The earlier reply never grew above the reader")
+        let returned = await awaitCondition { abs(gap()) < 5 }
+        XCTAssertTrue(returned, "The chat stayed \(gap()) pt from its latest message after missing \(missed) pt")
+    }
+
     func testWorkToolbarBadgesOpenTheExistingSheetsOnPhone() async throws {
         try await assertWorkToolbarBadgesOpenTheExistingSheets(size: HostedSize.phone)
     }

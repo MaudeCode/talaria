@@ -645,6 +645,7 @@ struct ChatTranscriptView: View {
                         scrollPositionController: scrollPositionController,
                         contentRevision: historyLayoutRevision,
                         nativeScrollRevision: nativeScrollRevision,
+                        isFollowingLatest: isFollowingLatestContent,
                         onFollowEvent: { event in
                             if case .userScrollBegin = event {
                                 findLanding = nil
