@@ -1,0 +1,1 @@
+{"skip": "CI reuses the Web Docker smoke image and limits cache writes to main pushes. No user-visible changes."}

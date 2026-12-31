@@ -8,51 +8,103 @@ permissions:
   contents: read
 
 jobs:
-  # The smoke builds only the runner's own platform. A release builds amd64 and arm64, so the arm64 Node stage
-  # installs target packages on an amd64 build machine: compile that stage here so a release never meets it first
-  # (TAL-2345).
+  build-image:
+    name: Build the Web smoke image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SMOKE_IMAGE: talaria-monorepo-smoke:${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/docker-plugins
+      # Only the build step needs the cache credentials. As in release-set, keep them out of GITHUB_ENV.
+      - &cache-service
+        name: Read the Actions cache service identity for Buildx
+        id: cache-service
+        uses: actions/github-script@v9
+        with:
+          script: |
+            core.setSecret(process.env.ACTIONS_RUNTIME_TOKEN);
+            core.setOutput('token', process.env.ACTIONS_RUNTIME_TOKEN);
+            core.setOutput('url', process.env.ACTIONS_RESULTS_URL);
+      - &build
+        name: Build with the Actions layer cache
+        env:
+          ACTIONS_RUNTIME_TOKEN: ${{ steps.cache-service.outputs.token }}
+          ACTIONS_RESULTS_URL: ${{ steps.cache-service.outputs.url }}
+          ACTIONS_CACHE_SERVICE_V2: 'true'
+          WRITE_CACHE: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        run: |
+          set -euo pipefail
+          if [[ "${CROSS_BUILD:-}" == true ]]; then
+            [[ "$(uname -m)" == x86_64 ]] || { echo "the cross-build needs an amd64 runner" >&2; exit 1; }
+            cache=type=gha,scope=web-smoke-cross
+            args=(--platform linux/arm64 --target node-build)
+          else
+            cache=type=gha,scope=web-smoke
+            args=(--load -t "$SMOKE_IMAGE")
+          fi
+          if [[ "$WRITE_CACHE" == true ]]; then
+            args+=(--cache-to "$cache,mode=min,ignore-error=true")
+          fi
+          docker buildx create --driver docker-container --use --bootstrap >/dev/null
+          docker buildx build --cache-from "$cache" "${args[@]}" web
+      - name: Compress the image for the Compose jobs
+        run: |
+          set -euo pipefail
+          docker save "$SMOKE_IMAGE" | zstd -3 -T0 > "$RUNNER_TEMP/web-smoke.tar.zst"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-smoke
+          path: ${{ runner.temp }}/web-smoke.tar.zst
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+
+  # A release also builds arm64 on amd64. Exercise the foreign Node packages and node-pty toolchain (TAL-2345).
   cross-build:
     name: Build the Node stage for arm64 on amd64
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      CROSS_BUILD: 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/docker-plugins
-      - name: Cross-build the Node stage
-        run: |
-          set -euo pipefail
-          [[ "$(uname -m)" == x86_64 ]] || { echo "the cross-build needs an amd64 runner" >&2; exit 1; }
-          docker buildx create --driver docker-container --use --bootstrap >/dev/null
-          docker buildx build --platform linux/arm64 --target node-build web
+      - *cache-service
+      - *build
 
   smoke:
     name: Smoke Compose variant ${{ matrix.variant }} and container identity
+    needs: build-image
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        variant: [single, two-container, three-container, auto-uid, explicit-uid, agent-upgrade]
+        variant: [single, two-container, three-container, auto-uid, explicit-uid]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - uses: ./.github/actions/docker-plugins
-      # BuildKit's GitHub Actions cache reads the runtime token and cache URL, which only action steps receive.
-      - name: Expose the Actions cache service to Buildx
-        uses: actions/github-script@v9
+      - uses: actions/download-artifact@v8
         with:
-          script: |
-            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
-              if (process.env[name]) core.exportVariable(name, process.env[name])
-            }
+          name: web-smoke
+          path: ${{ runner.temp }}
       - name: Check the isolated container variant
         env:
           VARIANT: ${{ matrix.variant }}
-        run: |
-          set -euo pipefail
-          # Every variant builds the same image, so they share one layer cache scope; the cache needs a container builder.
-          docker buildx create --driver docker-container --use --bootstrap >/dev/null
-          export TALARIA_DOCKER_CACHE="type=gha,scope=web-smoke"
-          python3 scripts/check-docker.py "${VARIANT}"
+        run: python3 scripts/check-docker.py --image-archive "$RUNNER_TEMP/web-smoke.tar.zst" "$VARIANT"
+
+  agent-upgrade:
+    name: Smoke Agent upgrades
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python3 scripts/check-docker.py agent-upgrade

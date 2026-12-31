@@ -2,42 +2,57 @@
 # bump procedure (TAL-2215).
 ARG NODE_IMAGE=node:24-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
 
-# The frontend bundle is platform-independent, so it is built once natively and only static/dist enters the
-# image; it is not committed (TAL-379). The frontend imports the contracts package, which it builds first.
-FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS frontend-build
+# Keep the workspace layout for npm, without making any install depend on application sources.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS manifests
 WORKDIR /apptoo
-COPY . /apptoo
-RUN sh scripts/lib/npm-ci.sh --no-audit --no-fund --include=dev --workspace packages/contracts --workspace packages/frontend \
-    && npm run build --workspace packages/contracts \
-    && npm run build:fast --workspace packages/frontend \
-    && rm -rf /root/.npm
+COPY package.json package-lock.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/frontend/package.json packages/frontend/
+COPY packages/server/package.json packages/server/
+COPY scripts/lib/npm-ci.sh scripts/lib/
 
-# Build the contracts and server packages natively on the build machine: compiling them (and node-pty) under
-# emulation for a foreign target is what made multi-platform releases slow (TAL-321). The compile uses the build
-# machine's own packages, since TypeScript 7's tsc is a native binary (TAL-2345); the runtime tree is then installed
-# for the target. node-pty has no Linux prebuilds, so a foreign target cross-compiles it.
+# The frontend bundle is platform-independent. Only static/dist enters the image (TAL-379).
+FROM manifests AS frontend-build
+RUN sh scripts/lib/npm-ci.sh --no-audit --no-fund --include=dev --workspace packages/contracts --workspace packages/frontend \
+    && rm -rf /root/.npm
+COPY . /apptoo
+RUN npm run build --workspace packages/contracts \
+    && npm run build:fast --workspace packages/frontend
+
+# TypeScript 7's tsc is native. Compile once with build-platform packages, independently of the runtime tree.
+FROM manifests AS server-build
+RUN sh scripts/lib/npm-ci.sh --no-audit --no-fund --include=dev --ignore-scripts --workspace packages/contracts --workspace packages/server \
+    && rm -rf /root/.npm
+COPY . /apptoo
+RUN npm run build --workspace packages/contracts \
+    && npm run build --workspace packages/server
+
+# node-pty has no Linux prebuilds. Cross-compile it on the build machine for a foreign target (TAL-321).
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS node-build
 ARG TARGETARCH
 WORKDIR /apptoo
-COPY . /apptoo
 RUN set -eu \
-    && native=$(dpkg --print-architecture) \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends make g++ python3 \
-    && sh scripts/lib/npm-ci.sh --no-audit --no-fund --include=dev --ignore-scripts --workspace packages/contracts --workspace packages/server \
-    && npm run build --workspace packages/contracts \
-    && npm run build --workspace packages/server \
-    && if [ "$TARGETARCH" != "$native" ]; then \
+    && toolchain= \
+    && if [ "$TARGETARCH" != "$(dpkg --print-architecture)" ]; then \
          case "$TARGETARCH" in \
-           amd64) triple=x86_64-linux-gnu toolchain=g++-x86-64-linux-gnu npm_arch=x64 ;; \
-           arm64) triple=aarch64-linux-gnu toolchain=g++-aarch64-linux-gnu npm_arch=arm64 ;; \
+           amd64) triple=x86_64-linux-gnu npm_arch=x64 ;; \
+           arm64) triple=aarch64-linux-gnu npm_arch=arm64 ;; \
            *) echo "no cross toolchain for $TARGETARCH" >&2; exit 1 ;; \
          esac; \
-         apt-get install -y --no-install-recommends "$toolchain"; \
-         export CC="$triple-gcc" CXX="$triple-g++" npm_config_arch="$npm_arch" npm_config_cpu="$npm_arch"; \
+         toolchain="g++-$triple"; \
+         echo "export CC=$triple-gcc CXX=$triple-g++ npm_config_arch=$npm_arch npm_config_cpu=$npm_arch" > /tmp/cross-env; \
        fi \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends make g++ python3 $toolchain \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=manifests /apptoo /apptoo
+RUN set -eu \
+    && if [ -f /tmp/cross-env ]; then . /tmp/cross-env; fi \
     && sh scripts/lib/npm-ci.sh --no-audit --no-fund --omit=dev --workspace packages/contracts --workspace packages/server \
     && rm -rf /root/.npm
+COPY . /apptoo
+COPY --from=server-build /apptoo/packages/contracts/dist packages/contracts/dist
+COPY --from=server-build /apptoo/packages/server/dist packages/server/dist
 
 FROM ${NODE_IMAGE}
 
