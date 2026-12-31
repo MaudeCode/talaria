@@ -475,8 +475,8 @@ const newBatch = (): Batch => {
  * A row is acknowledged once the commit that holds it succeeded (TAL-3607). An appended row commits at once, together
  * with the rows held before it. A `terminal-only` writer holds a staged row for the next commit, at most 250 ms; SQLite
  * syncs a commit to disk only when it holds the terminal row or the writer is `eager`, like the JSON adapter's terminal
- * fsync. Commits run one at a time, in order; the rows of a failed one stay held, and are tried again after another
- * 250 ms at the latest.
+ * fsync. Commits run one at a time, in order; the rows of a failed one keep their sequences and stay held, and are tried
+ * again after another 250 ms at the latest.
  */
 export class SqlJournalWriter implements JournalWriter {
   private batch = newBatch()
@@ -486,10 +486,9 @@ export class SqlJournalWriter implements JournalWriter {
   constructor(private readonly journal: SqlJournal, readonly sessionId: string, readonly runId: string, private readonly durability: 'eager' | 'terminal-only', private seq: number, private readonly now: () => number = () => Date.now() / 1000) {}
   async append(row: JournalInput, opts: { terminal: boolean }): Promise<JournalEvent> { return await this.write(row.event, row.payload, { ...(row.redacted === undefined ? {} : { redacted: row.redacted }), ...(row.created_at === undefined ? {} : { createdAt: row.created_at }) }, opts.terminal) }
   async appendSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): Promise<JournalEvent> { return await this.write(eventName, payload, meta) }
-  /** A staged row's id is already out (TAL-3140): a failed commit keeps the row held for the next one, never reusing its seq. */
   stageSseEvent(eventName: string, payload: unknown, meta: JournalEventMeta = {}): StagedJournalEvent { return this.stage(eventName, payload, meta, undefined, false) }
   private async write(eventName: string, payload: unknown, meta: JournalEventMeta, terminal?: boolean): Promise<JournalEvent> { return await this.stage(eventName, payload, meta, terminal, true).written }
-  private stage(eventName: string, payload: unknown, meta: JournalEventMeta, terminal: boolean | undefined, reuseOnFailure: boolean): StagedJournalEvent {
+  private stage(eventName: string, payload: unknown, meta: JournalEventMeta, terminal: boolean | undefined, atOnce: boolean): StagedJournalEvent {
     if (this.closed) throw new Error('run journal writer is closed')
     const name = eventName.trim()
     if (!name) throw new Error('event_name is required')
@@ -497,13 +496,9 @@ export class SqlJournalWriter implements JournalWriter {
     const batch = this.batch
     batch.rows.push(event)
     this.seq += 1
-    if (reuseOnFailure || this.durability === 'eager' || event.terminal) this.flush().catch(() => undefined)
+    if (atOnce || this.durability === 'eager' || event.terminal) this.flush().catch(() => undefined)
     else this.flushSoon()
-    return { event, written: batch.written.then(() => event, (error: unknown) => {
-      // The failed row was never written: drop it and reuse its seq, unless a later row already follows it.
-      if (reuseOnFailure && this.batch.rows.at(-1) === event && this.seq === event.seq) { this.batch.rows.pop(); this.seq -= 1 }
-      throw error
-    }) }
+    return { event, written: batch.written.then(() => event) }
   }
   private flushSoon(): void {
     this.timer ??= setTimeout(() => { this.timer = null; this.flush().catch(() => undefined) }, TERMINAL_ONLY_FLUSH_MS).unref()
@@ -516,7 +511,7 @@ export class SqlJournalWriter implements JournalWriter {
       if (!rows.length) return
       this.batch = newBatch()
       try { await this.journal.commit(this.sessionId, this.runId, rows, this.durability === 'eager' || rows.some((row) => row.terminal)) } catch (error) {
-        this.batch.rows.unshift(...rows)
+        this.batch.rows = [...rows, ...this.batch.rows]
         if (!this.closed) this.flushSoon()
         settle(error instanceof Error ? error : new Error(String(error)))
         throw error

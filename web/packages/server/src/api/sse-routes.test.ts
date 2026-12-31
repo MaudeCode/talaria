@@ -7,6 +7,7 @@ import { bootTestServer, type SseFrame, type TestServer, post } from '../test/ha
 import { browserKeys, stubPushService } from '../test/notifications.js'
 import { JsonJournal } from '../sessions/storage/json-journal.js'
 import { FakeSidecar } from '../sidecar/fake.js'
+import { journalEvent } from '../sessions/journal.js'
 import type { StreamChannel, StreamSubscriber } from '../sessions/streams.js'
 
 useJsonStorage()
@@ -391,14 +392,33 @@ it('every viewer that attaches to a running stream receives the buffered start o
   const channel = liveRun(s, sid, 'live')
   await writeRun(s, sid, 'live', [['token', { text: 'Hel' }], ['approval', approval('a1')], ['token', { text: 'lo' }]], 1, channel)
   const attach = async (query: string, last: string) => (await s.sse(`/api/chat/stream?stream_id=live${query}`, (f) => f.id === last, { timeoutMs: 2000 })).filter((f) => f.id).map((f) => [f.event, f.id, (f.data as { text?: string }).text])
-  const start = [['approval', 'live:2', undefined], ['token', 'live:3', 'Hello']]
+  const start = [['token', 'live:1', 'Hel'], ['approval', 'live:2', undefined], ['token', 'live:3', 'lo']]
   expect(await attach('&tail=1', 'live:3')).toEqual(start)
   // The first viewer is gone or still there: another one is attached while the run goes on.
   const [viewer] = channel.subscribeWithSnapshot()
   channel.put(['token', { text: '!' }, 'live:4'])
-  expect(await attach('&tail=1', 'live:4')).toEqual([['approval', 'live:2', undefined], ['token', 'live:4', 'Hello!']])
+  expect(await attach('&tail=1', 'live:4')).toEqual([['token', 'live:1', 'Hel'], ['approval', 'live:2', undefined], ['token', 'live:4', 'lo!']])
   expect(await attach('', 'live:4')).toEqual([['token', 'live:1', 'Hel'], ['approval', 'live:2', undefined], ['token', 'live:3', 'lo'], ['token', 'live:4', '!']])
   channel.unsubscribe(viewer)
+})
+
+it.each([
+  { journal: 'stored later', stored: true, expected: [['token', 'live:2'], ['token', 'live:3']] },
+  { journal: 'never stored', stored: false, expected: [['apperror', null]] },
+])('a running stream resumed before a frame that went live unnamed and was $journal leaves no silent gap (TAL-3607)', async ({ stored, expected }) => {
+  const s = server = await bootTestServer()
+  const sid = (await s.deps.sessionStore.newSession()).session_id
+  const channel = liveRun(s, sid, 'live')
+  const [viewer] = channel.subscribeWithSnapshot()
+  const row = (seq: number) => journalEvent(sid, 'live', seq, 'token', { text: String(seq) }, { createdAt: seq })
+  await s.deps.sessionStore.deps.storage.journals.importRun(sid, 'live', { rows: stored ? [row(1), row(2), row(3)] : [row(1), row(3)], summary: null })
+  for (const id of ['live:1', null, 'live:3']) channel.put(['token', { text: id }, id])
+  channel.unsubscribe(viewer)
+  const resume = async (after: number, last: string | null) => (await s.sse(`/api/chat/stream?stream_id=live&after_seq=${String(after)}`, (f) => f.id === last && f.event !== 'run_status', { timeoutMs: 2000 })).filter((f) => f.event !== 'run_status').map((f) => [f.event, f.id])
+  expect(await resume(1, stored ? 'live:3' : null)).toEqual(expected)
+  // A viewer whose cursor is past that frame resumes as usual.
+  channel.put(['token', { text: '4' }, 'live:4'])
+  expect(await resume(3, 'live:4')).toEqual([['token', 'live:4']])
 })
 
 it('an attach refused for the stream limit leaves the frames for its retry (TAL-3607)', async () => {

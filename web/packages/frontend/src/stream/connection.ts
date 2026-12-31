@@ -184,11 +184,11 @@ function open(sessionId: string, streamId: string, replay: Replay | 'tail' | nul
       dispatch({ type: 'connection', sessionId, streamId, status: 'error' })
       if (readyState === SSE_CLOSED) scheduleReconnect(entry)
       // The browser would reopen a live-tail URL at the tail again and skip what this turn missed: resume after the last
-      // journaled frame it received, or start its output over at the tail.
+      // journaled frame it received, or attach anew.
       else if (replay === 'tail') {
         const resume = resumeFrom(sessionId, streamId, null)
-        if (!resume) dispatch({ type: 'attach', sessionId, streamId, now: Date.now(), replay: false })
-        open(sessionId, streamId, resume ?? 'tail', entry.owner)
+        if (resume) open(sessionId, streamId, resume, entry.owner)
+        else { entry.handle.close(); scheduleReconnect(entry) }
       }
     },
   })
@@ -198,8 +198,8 @@ function open(sessionId: string, streamId: string, replay: Replay | 'tail' | nul
  * Where to resume `streamId`: this page's own cursor while its live turn holds that stream, else the session detail's
  * `transcript_seq` for that stream (its transcript holds nothing the journal delivers after it), else null — attach an
  * active run at its live tail, since the persisted rows already hold what it buffered (TAL-2644). A cursor for another
- * stream is never used, and a turn that attached at the tail and received no journaled frame has none: the server still
- * holds the output that attach skipped (TAL-3607).
+ * stream is never used, and a turn that attached at the tail and received no journaled frame has none: a fresh detail
+ * says whether its transcript or the journal holds the output now (TAL-3607).
  */
 function resumeFrom(sessionId: string, streamId: string, transcriptSeq: Session['transcript_seq']): Replay | null {
   const turn = getStreamState().turns[sessionId]
@@ -224,9 +224,11 @@ function scheduleReconnect(entry: Live): void {
         if (live.get(entry.sessionId) !== entry) return
         if (st.active || st.replay_available) {
           const replay = resumeFrom(entry.sessionId, entry.streamId, null)
-          dispatch({ type: 'attach', sessionId: entry.sessionId, streamId: entry.streamId, now: Date.now(), replay: replay !== null })
-          open(entry.sessionId, entry.streamId, replay ?? (st.active ? 'tail' : null), entry.owner)
-          return
+          if (replay || !st.active) {
+            dispatch({ type: 'attach', sessionId: entry.sessionId, streamId: entry.streamId, now: Date.now(), replay: replay !== null })
+            open(entry.sessionId, entry.streamId, replay, entry.owner)
+            return
+          }
         }
         await settleFromServer(entry.sessionId, entry.streamId, entry.owner)
       } catch (error) {
@@ -238,7 +240,7 @@ function scheduleReconnect(entry: Live): void {
   }, delay)
 }
 
-/** `stream_end` without `done`, or a stream that is gone: converge on the persisted session. */
+/** `stream_end` without `done`, a stream that is gone, or a running one this turn has no cursor for: converge on the persisted session. */
 async function settleFromServer(sessionId: string, streamId: string, owner: object): Promise<void> {
   if (owners.get(sessionId) !== owner) return
   closeLive(sessionId)
@@ -251,6 +253,8 @@ async function settleFromServer(sessionId: string, streamId: string, owner: obje
       if (owners.get(sessionId) !== owner) return
       if (st?.active) {
         const replay = resumeFrom(sessionId, streamId, session.transcript_seq)
+        // Its cursor continues this transcript, not an older one.
+        queryClient?.setQueryData(keys.sessions.detail(sessionId), { session })
         dispatch({ type: 'attach', sessionId, streamId, now: Date.now(), replay: replay !== null, serverStartedAt: session.pending_started_at, serverCompressionStartedAt: session.compression_started_at, serverRunStatus: session.run_status })
         open(sessionId, streamId, replay ?? 'tail', owner)
         return

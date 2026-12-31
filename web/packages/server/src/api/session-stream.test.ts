@@ -1,4 +1,6 @@
 /** TAL-3607: a viewer's session stream reports every change of the transcript, by the `revision` a page of it carries. */
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { TestServer } from '../test/harness.js'
@@ -80,6 +82,30 @@ describe('session stream revisions', () => {
     const known = await revision(sid)
     await post('/api/session/undo', sid)
     const stream = await follow(sid, `&known_count=4&known_revision=${known}`)
+    await vi.waitFor(async () => { expect(stream.updates).toEqual([{ session_id: sid, revision: await revision(sid), source: 'transcript' }]) })
+  })
+
+  it('a transcript the server could not read is read again, though nothing changed since', async () => {
+    const sid = await chat('unreadable', 1)
+    addAgentRow(sid, 'typed in the CLI')
+    const known = await revision(sid)
+    addAgentRow(sid, 'typed while the read fails')
+    const failing = vi.spyOn(s.deps.sessions, 'stateDbRead').mockResolvedValue({ rows: [], idCapable: false, ok: false, reason: 'busy', generation: null })
+    const stream = await follow(sid, `&known_revision=${known}`)
+    expect(stream.updates).toEqual([])
+    failing.mockRestore()
+    await vi.waitFor(async () => { expect(stream.updates).toEqual([{ session_id: sid, revision: await revision(sid), source: 'transcript' }]) })
+  })
+
+  it('a Claude Code chat reports the rows its own transcript file gains', async () => {
+    const file = join(s.state, 'claude-projects', '-repo', 'one.jsonl')
+    const say = (content: string) => { appendFileSync(file, `${JSON.stringify({ type: 'user', timestamp: '2026-10-01T10:00:00Z', message: { role: 'user', content } })}\n`) }
+    mkdirSync(dirname(file), { recursive: true })
+    say('first')
+    const listed = (await (await s.get('/api/sessions?show_claude_code_sessions=1')).json()) as { sessions: { session_id: string; source_kind?: string }[] }
+    const sid = listed.sessions.find((row) => row.source_kind === 'claude_code')!.session_id
+    const stream = await follow(sid, `&known_revision=${await revision(sid)}`)
+    say('second')
     await vi.waitFor(async () => { expect(stream.updates).toEqual([{ session_id: sid, revision: await revision(sid), source: 'transcript' }]) })
   })
 

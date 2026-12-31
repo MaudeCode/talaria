@@ -62,6 +62,8 @@ export class StreamChannel {
   private offlineDropped = 0
   /** Whether `offline` holds frames without an id that no viewer got live. */
   private offlineUnnamed = false
+  /** A journaled frame followed the newest `inFlight` run: the next delta starts another, so no run's id covers a frame sent after it. */
+  private inFlightEnded = false
   /**
    * TAL-2694: the streamed output the persisted rows may not hold yet, each run of reasoning or token deltas merged into
    * one frame. The Agent saves an assistant row before its tools run, so a tool frame starts a new segment; a reasoning or
@@ -87,7 +89,14 @@ export class StreamChannel {
       queue.splice(at++, 0, run)
     }
     const sub: StreamSubscriber = { queue: [...queue, ...this.toolProgress.values()], wake: null, closed: false, gap: null }
-    const first = offline[0]
+    // A resume takes the frames before this one from the journal. A frame that went live without an id leaves a hole here.
+    let first: StreamItem | null = null
+    for (const frame of offline.toReversed()) {
+      const seq = frameSeq(frame)
+      if (seq === null) continue
+      if (first && seq !== frameSeq(first)! - 1) break
+      first = frame
+    }
     const snapshot: SubscribeSnapshot = { offline_buffered_events: offline.length, offline_dropped_events: opts.tail ? 0 : this.offlineDropped, offline_first_event_id: first?.[2] ?? null, last_event_id: this.lastEventId }
     this.subscribers.add(sub)
     return [sub, snapshot]
@@ -105,8 +114,9 @@ export class StreamChannel {
   private trackInFlight([event, data, eventId]: StreamItem): void {
     const frame = (data ?? {}) as Record<string, unknown>
     if (event === 'tool' || SETTLED_EVENTS.has(event)) { this.inFlight = []; return }
-    if ((event !== 'token' && event !== 'reasoning') || frame.already_streamed) return
-    const last = this.inFlight.at(-1)
+    if ((event !== 'token' && event !== 'reasoning') || frame.already_streamed) { this.inFlightEnded ||= eventId !== null; return }
+    const last = this.inFlightEnded ? undefined : this.inFlight.at(-1)
+    this.inFlightEnded = false
     const run = last?.[0] === event ? last[1] as Record<string, unknown> : null
     const text = str(run?.text) + str(frame.text)
     // A reasoning delta's titles, disclosure key and group supersede the earlier ones; a frame without titles keeps them.

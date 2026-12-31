@@ -291,7 +291,8 @@ sequence, starting at 1. Payloads are unchanged. The cursor is opaque to clients
 - Recovery frames carry no `id:` line, so they do not move a client's cursor.
 
 The stream also reports a changed transcript (TAL-3607). A client sends the
-`revision` of the page it shows as `known_revision`. At connect and on every idle
+`revision` of the page it shows as `known_revision`, or `none` before it shows
+one, which reports the current revision once. At connect and on every idle
 tick the server compares it with the `revision` a page would carry now, and any
 difference sends `session-updated` with the new `revision` and
 `source: "transcript"`. A clear, an undo or an edit counts as much as a message

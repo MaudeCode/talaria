@@ -2,7 +2,7 @@
   "entries": [
     {
       "category": "Fixed",
-      "summary": "A second tab or device now shows a running reply from its start, and an open chat updates after a clear, an undo or a message added outside Web. A reply that lost part of its record reloads instead of skipping text.",
+      "summary": "A second tab or device now shows a running reply from its start, and an open chat updates after a clear, an undo or a message added outside Web. A reconnect that cannot restore part of a reply now shows the saved chat instead of skipping text silently.",
       "highlight": false,
       "announce": false,
       "components": [

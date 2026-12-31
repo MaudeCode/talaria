@@ -32,12 +32,16 @@ export function openChatStream(streamId: string, replay: { afterSeq: number; aft
     params.set('after_event_id', replay.afterEventId)
   }
   const source = new EventSource(resolveApiUrl(`api/chat/stream?${params.toString()}`).href, { withCredentials: true })
+  let last = ''
   const listener = (name: string) => (ev: Event) => {
     const me = ev as Partial<MessageEvent<string>>
     // A dropped connection fires a plain `error` event, which is not the run's `error` frame: `onerror` reconnects it.
     if (typeof me.data !== 'string') return
+    // The browser repeats the previous id on a frame that came without one, and no two frames share an id (TAL-3607).
+    const id = me.lastEventId === last ? '' : me.lastEventId ?? ''
+    last = me.lastEventId ?? ''
     const parsed = parseChatEvent(name, me.data)
-    if (parsed) cb.onEvent(parsed, me.lastEventId ?? '')
+    if (parsed) cb.onEvent(parsed, id)
     else cb.onUnknown?.(name, me.data)
   }
   for (const name of CHAT_EVENT_NAMES) source.addEventListener(name, listener(name))
@@ -76,9 +80,9 @@ export function openSessionListStream(cb: SessionFeedCallbacks<SessionListEvent>
   return openSessionFeed(`api/sessions/events?${params.toString()}`, ['initial', 'sessions_changed', 'gateway_status', 'hello'], (value) => SessionListEventSchema.safeParse(value), cb)
 }
 
+/** `knownRevision`: the transcript this tab shows. Without one the server reports the current revision, so a first read it overtook is noticed. */
 export function openSessionStream(sessionId: string, cb: SessionFeedCallbacks<SessionStreamEvent>, knownRevision?: string, talk = false): SseHandle {
-  const params = new URLSearchParams({ session_id: sessionId })
-  if (knownRevision) params.set('known_revision', knownRevision)
+  const params = new URLSearchParams({ session_id: sessionId, known_revision: knownRevision ?? 'none' })
   if (talk) params.set('talk', '1')
   return openSessionFeed(`api/session/stream?${params.toString()}`, SESSION_STREAM_EVENT_NAMES, (value) => SessionStreamEventSchema.safeParse(value), cb)
 }

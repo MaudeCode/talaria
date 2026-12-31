@@ -126,11 +126,13 @@ it('a second viewer starts with the journaled frames the first one already recei
   channel.put(['bg_task_complete', {}, null])
   channel.put(['run_status', {}, 'run:5'])
   expect(channel.subscribeWithSnapshot()[0].queue.map(([, , id]) => id)).toEqual(['run:1', 'run:2', 'run:3', 'run:4', 'run:5'])
-  // The merged prefix carries its last delta's id, in order, so the client's cursor covers everything it received.
-  expect(channel.subscribeWithSnapshot({ tail: true })[0].queue).toEqual([['approval', { approval_id: 'a1' }, 'run:3'], ['token', { text: 'Hello' }, 'run:4'], ['run_status', {}, 'run:5']])
+  // A merged run carries its last delta's id and ends at a journaled frame, so a cursor covers only what was sent before it.
+  channel.put(['token', { text: ' wor' }, 'run:6'])
+  channel.put(['token', { text: 'ld' }, 'run:7'])
+  expect(channel.subscribeWithSnapshot({ tail: true })[0].queue).toEqual([['token', { text: 'Hel' }, 'run:2'], ['approval', { approval_id: 'a1' }, 'run:3'], ['token', { text: 'lo' }, 'run:4'], ['run_status', {}, 'run:5'], ['token', { text: ' world' }, 'run:7']])
   channel.put(['stream_end', {}, null])
   expect(channel.subscribeWithSnapshot()[0].queue.at(-1)?.[0]).toBe('stream_end')
-  expect(first.queue).toHaveLength(8)
+  expect(first.queue).toHaveLength(10)
 })
 
 // TAL-2694: the unsaved row's output and the live frames come from one synchronous snapshot, so a delta put right after

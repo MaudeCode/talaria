@@ -551,5 +551,14 @@ export function runSqlJournalConformance(name: string, make: () => { journals: S
       expect((await journals.readRunEvents('session', 'run')).map((row) => row.seq)).toEqual([1, 2])
       await writer.close()
     })
+
+    it('an appended frame whose commit failed keeps its sequence and is stored by the next commit', async () => {
+      const writer = await journals.open('session', 'run', { durability: 'terminal-only' })
+      vi.spyOn(journals, 'commit').mockRejectedValueOnce(new Error('injected commit failure'))
+      await expect(writer.appendSseEvent('tool', { id: 'a' })).rejects.toThrow('injected commit failure')
+      expect((await writer.appendSseEvent('tool', { id: 'b' })).seq).toBe(2)
+      expect((await journals.readRunEvents('session', 'run')).map((row) => [row.seq, (row.payload as { id: string }).id])).toEqual([[1, 'a'], [2, 'b']])
+      await writer.close()
+    })
   })
 }

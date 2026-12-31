@@ -410,8 +410,8 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
       if (existing?.streamId === action.streamId && existing && !isTerminal(existing.status)) {
         // The retained cursor replays missed status frames; a cached session must not replace consumed frames.
         const runStatus = (action.replay && existing.lastSeq > 0) || action.serverRunStatus === undefined ? existing.runStatus : action.serverRunStatus
-        // Without a cursor the stream sends its output again, so the output shown so far goes; the prompts and steers stay.
-        const output = action.replay ? null : { segments: [], tools: {}, groups: {}, toolOrder: [], reasoningText: '', reasoningTitles: [] }
+        // Without a cursor of its own the turn gets its output again, so the output shown so far goes; the prompts and steers stay.
+        const output = action.replay && (existing.lastEventId || existing.claimsPersistedRows) ? null : { claimsPersistedRows: action.replay, segments: [], tools: {}, groups: {}, toolOrder: [], reasoningText: '', reasoningTitles: [] }
         return { turns: { ...state.turns, [action.sessionId]: { ...existing, ...output, status: 'reconnecting', replayed: action.replay, startedAt: runStart(action.serverStartedAt, existing.startedAt, action.now), compressionStartedAt: span(existing.compressionStartedAt), runStatus } } }
       }
       return { turns: { ...state.turns, [action.sessionId]: { ...newTurn(action.sessionId, action.streamId, action.now, action.serverStartedAt), status: 'connecting', replayed: action.replay, claimsPersistedRows: action.replay, compressionStartedAt: span(null), runStatus: action.serverRunStatus ?? null } } }

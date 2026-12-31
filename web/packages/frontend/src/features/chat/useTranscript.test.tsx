@@ -524,6 +524,24 @@ it('rereads the transcript for a reported revision it does not show, and not for
   expect(api.fetchSession).toHaveBeenCalledTimes(1)
 })
 
+it.each([['the reported revision', 'r2', 1], ['an older one', 'r1', 2]] as const)('lets a first read under way answer: with %s it is shown after %s and %d read(s) (TAL-3607)', async (_name, first, reads) => {
+  const feeds = await import('../../api/sse')
+  const reading = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
+  const detail = (revision: string) => ({ session: sessionFixture({ session_id: 'first-read', revision, messages: [] }) })
+  vi.mocked(api.fetchSession).mockReturnValueOnce(reading.promise).mockResolvedValue(detail('r2'))
+  const qc = testQueryClient()
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useTranscript('first-read'), { wrapper })
+  await waitFor(() => { expect(api.fetchSession).toHaveBeenCalledTimes(1) })
+  await act(async () => {
+    vi.mocked(feeds.openSessionStream).mock.calls[0]![1].onEvent({ event: 'session-updated', data: { session_id: 'first-read', revision: 'r2' } })
+    reading.resolve(detail(first))
+    await Promise.resolve()
+  })
+  await waitFor(() => { expect(result.current.session?.revision).toBe('r2') })
+  expect(api.fetchSession).toHaveBeenCalledTimes(reads)
+})
+
 it('does not refetch stale transcript detail on window focus with its feed open', async () => {
   const qc = testQueryClient({ refetchOnWindowFocus: true })
   const key = keys.sessions.detail('focus')

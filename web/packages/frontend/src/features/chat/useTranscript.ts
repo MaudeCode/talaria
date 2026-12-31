@@ -253,17 +253,25 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
       if (event === 'proposal' && typeof data.proposal_id === 'string') void qc.invalidateQueries({ queryKey: keys.proposal(data.proposal_id) })
       // This tab's own write, or the turn it followed, already brought these rows.
       if (event === 'session-updated' && data.revision && data.revision === cached()?.revision) return
+      const filter = { queryKey: keys.sessions.detail(sessionId) }
+      const reread = () => void qc.cancelQueries(filter).then(() => {
+        if (!retired && scope === getStreamContext()) return qc.invalidateQueries(filter)
+      })
+      // The first read is still under way: it may answer with this revision, or with an older one.
+      const reading = cached() ? undefined : qc.getQueryCache().find({ ...filter, exact: true })?.promise
+      if (event === 'session-updated' && data.revision && reading) {
+        const compare = () => { if (!retired && data.revision !== cached()?.revision) reread() }
+        void reading.then(compare, compare)
+        return
+      }
       const completion = JSON.stringify(data)
       const twin = event === 'process_complete' && completion === backgroundCompletion
       // The server emits the same completion under the current and legacy names, in that order.
       backgroundCompletion = event === 'bg_task_complete' ? completion : null
       if (!twin) {
-        const filter = { queryKey: keys.sessions.detail(sessionId) }
         // Query invalidation alone reuses an in-flight first read when no data is cached.
         // Retire that pre-event snapshot before reading current owner metadata, including reactions.
-        void qc.cancelQueries(filter).then(() => {
-          if (!retired && scope === getStreamContext()) return qc.invalidateQueries(filter)
-        })
+        reread()
       }
     } }, cached()?.revision, talkPresent)
     return () => { retired = true; stream.close() }

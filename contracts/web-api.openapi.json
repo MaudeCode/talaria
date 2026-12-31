@@ -202673,7 +202673,7 @@
             "name": "known_revision",
             "in": "query",
             "required": false,
-            "description": "The `revision` of the transcript the client shows (TAL-3607). `session-updated` follows with the new `revision` whenever the chat's differs, at connect and while the stream is open: a message added outside Web, a clear, an undo or an edit. Without it the stream reports only changes made after it opened. A running turn's own stream reports its rows.",
+            "description": "The `revision` of the transcript the client shows (TAL-3607). `session-updated` follows with the new `revision` whenever the chat's differs, at connect and while the stream is open: a message added outside Web, a clear, an undo or an edit. A client that shows no transcript yet sends `none` and receives the current one. Without the parameter the stream reports only changes made after it opened. A running turn's own stream reports its rows.",
             "schema": {
               "type": "string"
             }

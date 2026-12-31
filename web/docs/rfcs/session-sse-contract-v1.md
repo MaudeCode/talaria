@@ -318,16 +318,18 @@ filesystem failure), the active chat still receives the live event, but that
 frame has no `event_id` and is not claimed as replayable. The server logs the
 degraded journal once per run; reconnect recovery uses the session snapshot or
 settled transcript for the uncommitted gap. SQLite and Postgres acknowledge a
-row once its commit succeeded; the rows of a failed commit stay held and are
-tried again. Every frame but a token waits for that acknowledgement. A token goes
-live at once with the id its row takes (TAL-3140), so a crash can leave a client
-with a cursor past the last stored row.
+row once its commit succeeded; the rows of a failed commit keep their sequences,
+stay held and are tried again, so a later replay finds them. Every frame but a
+token waits for that acknowledgement. A token goes live at once with the id its
+row takes (TAL-3140), so a crash can leave a client with a cursor past the last
+stored row.
 
 A chat replay never skips a missing range in silence (TAL-3607). When rows after
 the cursor were never stored or are gone, or the cursor is past the last stored
 row, it ends with an `apperror` of `type: "interrupted"` and
-`recovery_control: true`. That frame has no `id`, so no client drops it as already
-seen, and the client restores the saved transcript.
+`recovery_control: true`, and the client restores the saved transcript. That frame
+has no `id`. A browser's `EventSource` repeats the previous id on such a frame, so a
+client takes an id equal to the previous frame's as none, never as a duplicate.
 
 Settled journals older than `TALARIA_WEB_RUN_JOURNAL_RETENTION_DAYS` (14), or
 past a session's soft live budget (40 journals, 256 MiB), are archived as
