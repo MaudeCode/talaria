@@ -7,10 +7,12 @@ mode never touched; the provider's requests and the witness files are the positi
 Usage: gateway_execution_peer.py SCENARIO, one of SCENARIOS, each on its own disposable owner (TAL-2493).
 """
 import asyncio
+from contextlib import closing
 from http.server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import threading
 import time
@@ -30,8 +32,8 @@ from conftest import SidecarProcess, owner_plugins
 PHASES = Phases(STARTED)
 
 
-def daemon(home, env):
-    return PHASES.daemon(owner_daemon, agent, home, env, barrier=False)
+def daemon(home, env, *, warm_sidecar=None):
+    return PHASES.daemon(owner_daemon, agent, home, env, barrier=False, warm_sidecar=warm_sidecar)
 
 
 WITNESS_HOOK = '''
@@ -189,8 +191,6 @@ def released(home: Path):
 
 
 def receipt_policy(home: Path, sid: str) -> dict:
-    import sqlite3
-    from contextlib import closing
     with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
         (raw,) = db.execute("SELECT value FROM state_meta WHERE key = ?", ("gateway.local_policy.v1:" + sid,)).fetchone()
     policy = json.loads(raw)["policy"]
@@ -265,19 +265,26 @@ def probe_restart(home: Path, workspace: Path, witness: Path, peer, env, mode: s
     owner, audit = Owner(home, workspace, peer), Witness(witness / "audit.jsonl")
     call = owner.call
     try:
-        with daemon(home, env):
+        with daemon(home, env, warm_sidecar=owner.sidecar):
             text, expected = ("SAFE_AFTER_RESTART", set()) if safe else ("CONFIG_AFTER_RESTART", set(SENTINELS) - {"CONFIG_SENTINEL"})
             assert receipt_policy(home, sid) == {"safe_mode": safe, "ignore_user_config": True}
             submitted = call("submit", sid, request_id="restart-" + mode, text=text)
             assert submitted["receipt"], submitted
             end = time.monotonic() + 60
-            while True:
-                current = call("snapshot", sid)
-                pending = current["snapshot"]["pending"]
-                if not current["snapshot"]["running"] and all(p["status"] in {"unknown", "terminal"} for p in pending):
-                    break
-                assert time.monotonic() < end, current
-                time.sleep(POLL_SECONDS)
+            # Each Web snapshot opens a new owner connection. Read the durable
+            # admission while the worker runs, then verify settlement over Web.
+            with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
+                while True:
+                    row = db.execute("SELECT status FROM session_admissions WHERE target_session_id=? AND request_id=?",
+                                     (sid, "restart-" + mode)).fetchone()
+                    if row and row[0] in {"unknown", "terminal"}:
+                        current = call("snapshot", sid)
+                        assert current["state"] == "attached", current
+                        pending = current["snapshot"]["pending"]
+                        if not current["snapshot"]["running"] and all(p["status"] in {"unknown", "terminal"} for p in pending):
+                            break
+                    assert time.monotonic() < end, row
+                    time.sleep(POLL_SECONDS)
             if request_for(peer, text):
                 assert sentinels_in(request_for(peer, text)) == expected, request_for(peer, text)
             else:

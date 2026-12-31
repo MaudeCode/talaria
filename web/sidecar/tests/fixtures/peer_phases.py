@@ -36,9 +36,18 @@ class Phases:
         self.probes = {}
 
     @contextmanager
-    def daemon(self, factory, *args, **kwargs):
+    def daemon(self, factory, agent, home, env, *, warm_sidecar=None, **kwargs):
         """``local_recovery_probe.daemon`` with its boot and stop charged to startup and teardown."""
-        with self.daemons(factory(*args, **kwargs)) as [owner]:
+        if warm_sidecar is not None:
+            # The first gateway RPC imports the Agent lazily. Probe an empty
+            # home so the read can't race this owner's publication or attach.
+            empty = home.parent / "unserved"
+            empty.mkdir()
+            probe = warm_sidecar.request("gateway.create", {"profile_home": str(empty), "probe": True})
+        with self.daemons(factory(agent, home, env, **kwargs)) as [owner]:
+            if warm_sidecar is not None:
+                reply = warm_sidecar.next_message()
+                assert reply and reply["id"] == probe and reply["result"]["state"] == "stopped", reply
             yield owner
 
     def siblings(self, factory, agent, home, env, alpha):

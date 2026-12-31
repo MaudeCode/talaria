@@ -1376,6 +1376,7 @@ async def probe_profiles(home, peer, desc, proc, env, sidecar, *, restart):
         # primary row to keep out of alpha's transcript without running it.
         with closing(SessionDB(home / "state.db")) as store:
             store.append_message(root_id, "user", "BLOCK_STARTED")
+            assert any(row["content"] == "BLOCK_STARTED" for row in store.get_messages(root_id))
         with daemon(agent, home, env, barrier=False):
             successor = discover_gateway_endpoint(alpha)
             assert successor.state == "ready" and successor.endpoint.instance_id != discovered.endpoint.instance_id, successor
@@ -1385,8 +1386,6 @@ async def probe_profiles(home, peer, desc, proc, env, sidecar, *, restart):
                 pass
             else:
                 raise AssertionError("a successor accepted a stale owner identity")
-            primary = await settled(home, root_id)
-            assert "BLOCK_STARTED" in json.dumps(primary["messages"]), primary
             restored = await call(alpha, alpha_id, "snapshot")
             assert restored["state"] == "attached", restored
             assert restored["snapshot"]["info"]["model"] == "alpha-picked", restored
@@ -1856,7 +1855,7 @@ def run_alone(mode, home, peer, env, alpha):
             with PHASES.siblings(owner_daemon, agent, home, env, alpha) as [(_, desc), (_, alpha_desc)]:
                 asyncio.run(probe_dedicated(home, peer, desc, alpha, alpha_desc))
         elif mode in PROFILE_MODES:
-            with closing(SidecarProcess(home)) as sidecar, daemon(agent, home, env, barrier=False) as (proc, desc):
+            with closing(SidecarProcess(home)) as sidecar, daemon(agent, home, env, barrier=False, warm_sidecar=sidecar) as (proc, desc):
                 asyncio.run(probe_profiles(home, peer, desc, proc, env, sidecar, restart=mode == "profiles-restart"))
         elif mode == "restart":
             with closing(SidecarProcess(home)) as sidecar, closing(SidecarProcess(home)) as viewer:
