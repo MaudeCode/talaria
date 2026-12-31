@@ -9,7 +9,7 @@ import type { z } from 'zod'
 import * as api from '../api/endpoints'
 import { openChatStream, SSE_CLOSED, type SseHandle } from '../api/sse'
 import { keys } from '../api/queryKeys'
-import { invalidateSessionQueries } from '../api/sessionQueries'
+import { fetchTranscriptWindow, invalidateSessionQueries } from '../api/sessionQueries'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import type { ChatStartRequest, ChatStartResponse, Session, Attachment } from '@maudecode/talaria-web-contracts'
 import { forgetOwnSteer, resetComposerReturns, returnStoppedSteer, returnToComposer } from '../features/composer/composerReturn'
@@ -236,7 +236,7 @@ async function settleFromServer(sessionId: string, streamId: string, owner: obje
   if (owners.get(sessionId) !== owner) return
   closeLive(sessionId)
   try {
-    const { session } = await api.fetchSession(sessionId, { messages: true })
+    const { session } = await fetchTranscriptWindow(sessionId)
     if (owners.get(sessionId) !== owner) return
     if (session.active_stream_id && session.active_stream_id === streamId) {
       // Server still reports the run as active; try again shortly.
@@ -287,7 +287,11 @@ window.addEventListener('storage', (ev) => {
   if (send?.uncertain && !starts.has(sessionId) && ev.key === keptSendKey(sessionId, send.request.request_id)) setSend(sessionId, undefined)
 })
 
-/** TAL-3608: the session holds the message this `request_id` started, as a row or as the running turn it was admitted into. */
+/**
+ * TAL-3608: the session holds the message this `request_id` started, as a row or as the running turn it was admitted into.
+ * A row older than the newest window reads as not held; the resend that offers is safe, since the server answers a
+ * repeated `request_id` with the turn it already ran.
+ */
 const holdsSend = (session: Session, requestId: string): boolean =>
   (!!session.active_stream_id && session.active_submission_id === requestId) || !!session.messages?.some((row) => row.request_id === requestId)
 
@@ -320,7 +324,7 @@ async function reconcileSend(sessionId: string, shown: () => boolean = () => tru
   setSend(sessionId, checking)
   const ours = () => scope === context && getTurnIntent(sessionId).send === checking
   let session: Session
-  try { session = (await api.fetchSession(sessionId, { messages: true }, AbortSignal.timeout(RECONCILE_TIMEOUT_MS))).session } catch (error) {
+  try { session = (await fetchTranscriptWindow(sessionId, AbortSignal.timeout(RECONCILE_TIMEOUT_MS))).session } catch (error) {
     if (ours()) setSend(sessionId, { ...checking, reconciling: false })
     throw error
   }
@@ -376,7 +380,7 @@ export function startTurn(input: StartTurnInput): Promise<ChatStartResponse> {
       }
       // Suppressed/no-stream admissions have no live row to take over the pending slot.
       if (!res.stream_id) {
-        const result = res.session ? { session: res.session } : await api.fetchSession(input.sessionId, { messages: true }).catch(() => null)
+        const result = res.session ? { session: res.session } : await fetchTranscriptWindow(input.sessionId).catch(() => null)
         if (current()) {
           // FirstSend must retire while TurnIntent still owns the row; otherwise its fallback revives it after settlement.
           if (first?.sessionId === input.sessionId && getFirstSend() === first) endFirstSend()

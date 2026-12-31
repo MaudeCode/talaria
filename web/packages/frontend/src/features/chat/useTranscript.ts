@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
-import { invalidateSessionQueries } from '../../api/sessionQueries'
+import { fetchTranscriptWindow, invalidateSessionQueries } from '../../api/sessionQueries'
 import { TRANSCRIPT_WINDOW } from '@maudecode/talaria-web-contracts'
 import { SessionSchema, type Message, type Session } from '@maudecode/talaria-web-contracts'
 import { isApiError } from '../../schemas/common'
@@ -110,7 +110,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
       const sid = sessionId ?? ''
       const expectedStreamId = getStreamState().turns[sid]?.streamId
       try {
-        const result = await api.fetchSession(sid, { messages: true, msg_limit: TRANSCRIPT_WINDOW }, signal)
+        const result = await fetchTranscriptWindow(sid, signal)
         if (!signal.aborted) reconcileSession(sid, result.session, expectedStreamId)
         return result
       } catch (error) {

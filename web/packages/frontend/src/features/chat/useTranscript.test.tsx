@@ -13,7 +13,7 @@ import { ApiError } from '../../schemas/common'
 
 const streams: { event: (event: ChatEvent, id: string) => void; replay: unknown; close: ReturnType<typeof vi.fn> }[] = []
 vi.mock(import('../../api/endpoints'), () => ({
-  fetchSettings: vi.fn(() => Promise.resolve({ sound_enabled: false })), fetchSession: vi.fn(), fetchStreamStatus: vi.fn() }))
+  fetchSettings: vi.fn(() => Promise.resolve({ sound_enabled: false })), fetchSession: vi.fn(), fetchStreamStatus: vi.fn(), startChat: vi.fn() }))
 vi.mock('../../api/sse', () => ({
   SSE_CLOSED: 2,
   SSE_OPEN: 1,
@@ -29,7 +29,7 @@ const api = await import('../../api/endpoints')
 const { projectMessages, useTranscript } = await import('./useTranscript')
 const { liveText } = await import('../../stream/reducer')
 const { resetStreamStoreForTests } = await import('../../stream/store')
-const { resetConnectionsForTests, configureStream, attachToStream, teardown, teardownAll } = await import('../../stream/connection')
+const { resetConnectionsForTests, configureStream, attachToStream, startTurn, teardown, teardownAll } = await import('../../stream/connection')
 const { useSessionListStream } = await import('../sessions/useSessionListStream')
 
 it.each(['before', 'after'] as const)('keeps the terminal window without a detail fetch when the sidebar arrives %s done', async (order) => {
@@ -99,13 +99,13 @@ function historyHook(loadOnMount = false) {
   return { ...hook, qc }
 }
 
-/** A server that pages `ids` by row id, `size` positions at a time; a page leaves out the rows it hides. */
+/** A server that pages `ids` by row id, `size` positions at a time; a page leaves out the rows it hides. A read without a limit gets every row. */
 function pagedServer(ids: string[], { size = 4, hidden = [] as string[] } = {}) {
   const server = { ids }
   vi.mocked(api.fetchSession).mockImplementation((sid, options) => {
     const end = options?.before_id === undefined ? server.ids.length : server.ids.indexOf(options.before_id)
     if (end < 0) return Promise.reject(staleCursor())
-    const start = Math.max(0, end - size)
+    const start = options?.msg_limit === undefined ? 0 : Math.max(0, end - size)
     const messages = server.ids.slice(start, end).filter((id) => !hidden.includes(id)).map((id) => ({ message_id: id, role: 'user', content: `Row ${id}` }))
     return Promise.resolve({ session: sessionFixture({ session_id: sid, messages, _messages_offset: start, revision: server.ids.join() }) })
   })
@@ -121,7 +121,7 @@ async function pagedReader(pages: number) {
   const { result } = renderHook(() => useTranscript('paged'), { wrapper })
   await waitFor(() => expect(result.current.session).not.toBeNull())
   for (let page = 0; page < pages; page++) await act(() => result.current.loadOlder())
-  return { result, shown: () => result.current.rows.map((row) => row.key), reread: () => act(() => qc.invalidateQueries({ queryKey: keys.sessions.detail('paged') })) }
+  return { qc, result, shown: () => result.current.rows.map((row) => row.key), reread: () => act(() => qc.invalidateQueries({ queryKey: keys.sessions.detail('paged') })) }
 }
 
 it('asks for the rows before the oldest one loaded, so pages that leave rows out show every row once (TAL-3606)', async () => {
@@ -163,6 +163,22 @@ it('rereads the window when an older page shows the transcript changed after it 
   server.ids = [...numbered(20), 'later']
   await act(() => result.current.loadOlder())
   await waitFor(() => expect(shown()).toEqual([...numbered(20).slice(12), 'later']))
+})
+
+it.each<[string, () => Promise<unknown>]>([
+  ['a stream that ends without its settled session', async () => { await attachToStream('paged', 'run'); streams.at(-1)!.event(parseChatEvent('stream_end', '{}')!, 'run:1') }],
+  ['a send with an unknown outcome', () => { vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'network', path: '/api/chat/start', message: 'Connection lost' })); return startTurn({ sessionId: 'paged', message: 'Sent', request: {} }).catch(() => undefined) }],
+  ['a send that starts no turn', () => { vi.mocked(api.startChat).mockResolvedValue({ status: 'suppressed' }); return startTurn({ sessionId: 'paged', message: 'Sent', request: {} }) }],
+])('%s leaves one window in the cache and the loaded page as it is (TAL-3606)', async (_name, happens) => {
+  const server = pagedServer(numbered(20))
+  vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, replay_available: true, stream_id: 'run', blocking_stream_id: null })
+  const { qc, shown } = await pagedReader(1)
+  configureStream({ queryClient: qc })
+  server.ids = numbered(21)
+  await act(happens)
+  await waitFor(() => expect(shown()).toEqual(numbered(21).slice(12)))
+  expect(qc.getQueryData<{ session: Session }>(keys.sessions.detail('paged'))?.session.messages?.map((row) => row.message_id)).toEqual(['17', '18', '19', '20'])
+  expect(cursors()).toEqual(['16'])
 })
 
 const inserted = (ids: string[], at: number, ...rows: string[]) => [...ids.slice(0, at), ...rows, ...ids.slice(at)]
