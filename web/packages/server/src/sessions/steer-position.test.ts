@@ -12,10 +12,12 @@ describe('the place of a consumed steer', () => {
   let s: TestServer
   let emit: (event: string, data: Json) => void
   let finish: Finish
+  /** Whether the Agent takes a second correction with the first, as one row. */
+  let joins = false
   beforeAll(async () => {
     s = await bootTestServer({ sidecar })
     sidecar.respond('chat.steer', () => ({ accepted: true, fallback: null }))
-    sidecar.respond('chat.steer_now', () => ({ redirected: true, withdrawn: true, delivery: 'redirect' }))
+    sidecar.respond('chat.steer_now', ({ pending }) => ({ redirected: true, withdrawn: true, delivery: 'redirect', ...(joins && pending[0] === 'use b' ? { joined: true } : {}) }))
     sidecar.respond('chat.interrupt', () => ({ ok: true }))
     sidecar.respond('chat.start', (params, send, opts) => new Promise((resolve) => {
       emit = (event, data) => { send({ event, data }) }
@@ -56,8 +58,10 @@ describe('the place of a consumed steer', () => {
     ['the Agent recorded both as one correction', () => { finish([{ role: 'assistant', content: 'Part one.' }, correction('use a\n\nuse b'), { role: 'assistant', content: 'Part two.' }]) }, 'stream_end'],
     ['the Agent recorded no correction', () => { finish([{ role: 'assistant', content: 'Part one.' }, { role: 'assistant', content: 'Part two.' }]) }, 'stream_end'],
     ['the run failed', () => { finish([], { status: 'error', error: 'provider failed' }) }, 'apperror'],
-  ] as const)('keeps a steer taken before any call after the prose it followed when %s', async (_, end, last) => {
+  ] as const)('keeps a steer taken before any call after the prose it followed when %s', async (outcome, end, last) => {
+    joins = outcome === 'the Agent recorded both as one correction'
     const { sid, stream } = await steered()
+    joins = false
     end()
     const live = await frames(stream, last)
     const order = live.flatMap((f) => (f.event === 'token' ? [str((f.data as Json).text)] : f.event === 'steer_consumed' ? [str((f.data as Json).text)] : []))
@@ -65,6 +69,13 @@ describe('the place of a consumed steer', () => {
     expect(live.filter((f) => f.event === 'steer_consumed').map((f) => (f.data as Json).after_message_id)).toEqual([`output:${stream}:0`, 'steer:a'])
     await s.deps.turns.finished(stream)
     expect(shown(await saved(sid))).toEqual(PLACED)
+  })
+
+  it('gives the row a compaction kept to the later of two corrections (TAL-3610)', async () => {
+    const { sid, stream } = await steered()
+    finish([{ role: 'assistant', content: 'Part one.' }, { role: 'assistant', content: 'After a.' }, correction('use b'), { role: 'assistant', content: 'Part two.' }])
+    await s.deps.turns.finished(stream)
+    expect(shown(await saved(sid))).toEqual(['job', 'Part one.', 'use a', 'After a.', 'use b', 'Part two.'])
   })
 
   it('keeps it there when the turn is stopped', async () => {

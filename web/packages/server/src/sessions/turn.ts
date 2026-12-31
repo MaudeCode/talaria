@@ -22,7 +22,7 @@ import type { SessionStore } from './store.js'
 import type { TalkCheckins } from './talk-checkins.js'
 import type { SessionGateReads, SessionService, TitleProvenance } from './service.js'
 import type { StateDbRead, StateDbSettlementRead } from './state-db.js'
-import { HttpFailure, markSessionTitleGenerated, refuseClosedClient, TENTATIVE_TITLE_KEY, UNSAVED_REPLY } from './service.js'
+import { HttpFailure, markSessionTitleGenerated, ownRunRows, refuseClosedClient, TENTATIVE_TITLE_KEY, UNSAVED_REPLY } from './service.js'
 import type { SessionEventBus } from './events.js'
 import { CONTENT_EVENTS, StreamRegistry, SessionChannels, type StreamChannel, type StreamItem } from './streams.js'
 import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationSnapshotSchema, ProviderPhaseSchema, type ProviderPhase, type RateLimitWait, type RunStatus, type ApprovalAnswerer, type ApprovalInstructionOutcome, type ClarifyAnswers, type VaultPrompt, type PendingSteer, type SessionGoal, type SessionNotice, type SidecarResult, type SteerResponse, type SteerWithdrawn, type SteerWithdrawRequest, type SteerSendNowResponse, type AutoTitleTiming } from '@maudecode/talaria-web-contracts'
@@ -48,7 +48,7 @@ import { turnReplyRow, turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { turnFileChanges, type TurnFilesRecord } from './file-changes.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, isAgentRedirectRow, insertSteerRow, isLaterStateDbRow, isOwnStateDbRow, journalOutput, type JournalOutputReader, type RunningTurn, TOOL_PLACE, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, promptedTurn, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
+import { agentSteerText, isAgentRedirectRow, insertSteerRow, isLaterStateDbRow, journalOutput, type JournalOutputReader, type RunningTurn, TOOL_PLACE, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, promptedTurn, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
@@ -192,7 +192,7 @@ interface FollowUpMessage { text: string; steers: { steer_id: string | null; tex
  * finished, else the last row shown. `after_tool_call_id` names that call alone.
  * `redirected`: delivered by Send now as the Agent's own correction row, which becomes this steer's row.
  */
-interface ConsumedSteer { steer_id: string; text: string; submitted_at: number; consumed_at: number; after_message_id: string; after_tool_call_id: string | null; redirected?: boolean }
+interface ConsumedSteer { steer_id: string; text: string; submitted_at: number; consumed_at: number; after_message_id: string; after_tool_call_id: string | null; redirected?: boolean; joined?: boolean }
 export type SteerWithdrawReason = SteerWithdrawRequest['reason']
 
 export interface StartTurnOptions {
@@ -263,14 +263,14 @@ export interface StartTurnResponse {
 
 /**
  * The Agent's own row of each steer it recorded, at the exact place it delivered it: that row becomes the steer, not a copy.
- * The Agent names no steer, so the rows and the steers of a kind pair in delivery order. It may join steers taken at one
- * point, whose one row the first takes, and a compaction drops the oldest rows, so the newest pair first.
+ * The Agent names no steer, so the rows and the steers of a kind pair in delivery order. The first of the steers it
+ * `joined` takes their one row, and a compaction drops the oldest rows, so the newest pair first.
  */
 function recordedSteers(turnRows: Message[], steers: ConsumedSteer[]): Map<ConsumedSteer, Message> {
   const pairs = new Map<ConsumedSteer, Message>()
   for (const [recorded, kind] of [[isAgentRedirectRow, steers.filter((c) => c.redirected)], [(m: Message) => agentSteerText(m) !== null, steers.filter((c) => !c.redirected)]] as const) {
     const rows = turnRows.filter(recorded)
-    const own = rows.length >= kind.length ? kind : kind.filter((c) => !kind.some((other) => c.after_message_id === `steer:${other.steer_id}`))
+    const own = kind.filter((c) => !c.joined)
     const lost = Math.max(0, own.length - rows.length)
     own.slice(lost).forEach((steer, i) => { pairs.set(steer, rows[i]!) })
   }
@@ -2170,7 +2170,7 @@ export class TurnRunner {
     if (!stop) return null
     const after = stop.stateDbStartGeneration !== null && read.generation !== null && stop.stateDbStartGeneration !== read.generation ? -1 : stop.stateDbStartId
     const own = { ...this.turnRows(streamId), startId: after }
-    const ownRows = read.rows.filter((m) => isLaterStateDbRow(m, own) && isOwnStateDbRow(m, own))
+    const ownRows = ownRunRows(read.rows.filter((m) => isLaterStateDbRow(m, own)), own, messageText(stop.prompt))
     return this.deps.service().unsettledTurnContext({ ...stop, turnId: streamId, streamedText: this.registry.liveText.get(streamId)?.text ?? '', reported: agent && promptedTurn(agent.rows, stop.historyLength, agent.index), ownRows, summaryRequest })
   }
 
@@ -2892,7 +2892,8 @@ export class TurnRunner {
     return null
   }
 
-  private consumedSteerPayload(record: SteerRecord, opts: { redirected?: boolean } = {}): Record<string, unknown> {
+  /** `joined`: the Agent took it with the steer before it, as one row. */
+  private consumedSteerPayload(record: SteerRecord, opts: { redirected?: boolean; joined?: boolean | undefined } = {}): Record<string, unknown> {
     const consumedAt = this.deps.now()
     const afterToolCallId = this.lastCompletedTool.get(record.stream_id) ?? null
     const consumed = this.consumedSteers.get(record.stream_id) ?? []
@@ -2900,7 +2901,7 @@ export class TurnRunner {
     // Steers taken at one point follow each other.
     for (const c of consumed) if (c.after_message_id === after) after = `steer:${c.steer_id}`
     if (!consumed.some((c) => c.steer_id === record.steer_id)) {
-      consumed.push({ steer_id: record.steer_id, text: record.display_text || record.text, submitted_at: record.created_at, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId, ...(opts.redirected ? { redirected: true } : {}) })
+      consumed.push({ steer_id: record.steer_id, text: record.display_text || record.text, submitted_at: record.created_at, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId, ...(opts.redirected ? { redirected: true } : {}), ...(opts.joined ? { joined: true } : {}) })
       this.consumedSteers.set(record.stream_id, consumed)
     }
     return { steer_id: record.steer_id, session_id: record.session_id, stream_id: record.stream_id, display_text: record.display_text, created_at: record.created_at, ...(record.talariaActivity ? { talaria_activity: record.talariaActivity } : { agent_text: record.text }), text: record.display_text || record.text, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId }
@@ -2993,11 +2994,11 @@ export class TurnRunner {
     if (opts.keepLeftovers) {
       if (start === null || start <= 0) return []
       const consumed = records.splice(0, start)
-      return consumed.map((r) => this.consumedSteerPayload(r))
+      return consumed.map((r, i) => this.consumedSteerPayload(r, { joined: i > 0 }))
     }
     this.steers.delete(streamId)
     if (start === null) return []
-    return records.slice(0, start).map((r) => this.consumedSteerPayload(r))
+    return records.slice(0, start).map((r, i) => this.consumedSteerPayload(r, { joined: i > 0 }))
   }
 
   /**
@@ -3014,7 +3015,7 @@ export class TurnRunner {
     const left = records.slice(start)
     const matched = left.map((r) => r.text).join('\n')
     const unmatched = matched ? leftoverText.slice(0, leftoverText.length - matched.length).replace(/\n+$/, '') : leftoverText
-    const events: SteerFrame[] = records.slice(0, start).map((r) => ['steer_consumed', this.consumedSteerPayload(r)])
+    const events: SteerFrame[] = records.slice(0, start).map((r, i) => ['steer_consumed', this.consumedSteerPayload(r, { joined: i > 0 })])
     if (mode === 'followup') {
       for (const r of left) r.untaken = true
       if (left.length) this.steers.set(streamId, left)
@@ -3333,7 +3334,7 @@ export class TurnRunner {
         records.push(record)
         await this.emitToSession(sessionId, 'steer_pending', this.pendingSteerView(record))
       } else {
-        await this.emitToSession(sessionId, 'steer_consumed', this.consumedSteerPayload(record, { redirected: true }))
+        await this.emitToSession(sessionId, 'steer_consumed', this.consumedSteerPayload(record, { redirected: true, joined: reply.joined }))
         await this.saveConsumedSteers(sessionId, streamId)
       }
       return { result: { redirected: true, outcome: 'delivered' }, changed: true }

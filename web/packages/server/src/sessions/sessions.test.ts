@@ -2375,10 +2375,10 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   }
   const FIRST_SENT: Json[] = [{ role: 'user', content: 'u1' }, { role: 'assistant', content: 'a1' }, { role: 'user', content: 'first' }, { role: 'assistant', content: 'first answered' }]
 
-  it('a turn the sidecar dies under leaves its committed tool work in the next turn\'s history, closed by an assistant row (TAL-921)', async () => {
+  it.each(['after', 'before'])('a turn the sidecar dies under %s it named its rows leaves its committed tool work in the next turn\'s history, closed by an assistant row (TAL-921)', async (when) => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
-    sidecar.respond('chat.start', (_params, emit) => { commitAgentRows(sid, emit, toolRound('inspect')); throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
+    sidecar.respond('chat.start', (_params, emit) => { commitAgentRows(sid, when === 'after' ? emit : () => undefined, toolRound('inspect')); throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
     await runTurn(s, sid, 'inspect')
     // The transcript still shows the recovered prompt and the error, never the covered rows.
     const shown = await served(sid)

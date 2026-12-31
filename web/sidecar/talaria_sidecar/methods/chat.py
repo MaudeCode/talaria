@@ -769,7 +769,8 @@ def withdraw_steer(agent, pending: list[str], index: int) -> bool:
 def steer_now(agent, pending: list[str], index: int) -> dict:
     """TAL-424: deliver a pending steer now with the Agent's ``redirect``. During a model request that request restarts
     with it (``delivery: redirect``); during tools it goes back on the slot and the tools yield (``delivery: steer``).
-    With no live request the steer stays pending: back in its place, or last when the slot changed meanwhile."""
+    With no live request the steer stays pending: back in its place, or last when the slot changed meanwhile.
+    ``joined`` says the Agent still held an earlier correction, so one transcript row carries both (TAL-3610)."""
     text = pending[index]
     with _steer_slot_lock(agent):
         before = _steer_slot(agent)
@@ -777,6 +778,7 @@ def steer_now(agent, pending: list[str], index: int) -> dict:
         if rest is None:
             return {"redirected": False, "withdrawn": False}
         agent._pending_steer = rest or None
+    joined = bool(getattr(agent, "_pending_redirect", None))
     try:
         redirected = bool(agent.redirect(text))
     except Exception as exc:  # noqa: BLE001
@@ -791,8 +793,9 @@ def steer_now(agent, pending: list[str], index: int) -> dict:
         return {"redirected": False, "withdrawn": True, "requeued": "last"}
     with _steer_slot_lock(agent):
         slot = _steer_slot(agent)
-    delivery = "steer" if slot == text or slot.endswith("\n" + text) else "redirect"
-    return {"redirected": True, "withdrawn": True, "delivery": delivery}
+    if slot == text or slot.endswith("\n" + text):
+        return {"redirected": True, "withdrawn": True, "delivery": "steer"}
+    return {"redirected": True, "withdrawn": True, "delivery": "redirect", **({"joined": True} if joined else {})}
 
 
 def _steer_queue_params(params: dict) -> tuple[list[str], int]:

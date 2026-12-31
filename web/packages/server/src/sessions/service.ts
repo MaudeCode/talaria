@@ -1924,7 +1924,7 @@ export class SessionService {
       if (isPromptRow(m) || (text && !said.some((prose) => text.startsWith(prose)))) break
       ownUids.add(str(m._state_db_message_uid))
     }
-    const ownRows = ownUids.size ? runRows.filter((m) => isOwnStateDbRow(m, { ownUids, startId })) : target.hasPendingPrompt ? unreportedRunRows(runRows, pendingText) : []
+    const ownRows = target.hasPendingPrompt || ownUids.size ? ownRunRows(runRows, { ownUids, startId }, pendingText) : []
     // Without this turn's rows: an eager save already put its prompt in the transcript a fresh context falls back to.
     const previousContext = this.modelContext(target, before).filter((m) => m._turn_id !== turnId)
     if (target.hasPendingPrompt) {
@@ -4513,8 +4513,12 @@ function isSubagentView(s: Session): boolean {
   return str(s.source_tag || s.raw_source || s.session_source).trim().toLowerCase() === 'subagent'
 }
 
-/** TAL-536: a dead run's state.db rows when its journal names none: from its prompt to the next one (`isUnreportedPrompt`). */
-function unreportedRunRows(rows: Message[], sent: string): Message[] {
+/**
+ * TAL-536: a run's own rows among `rows`: those its Agent reported. When it or its sidecar died before the first report,
+ * the ones from its prompt (`isUnreportedPrompt`) to the next.
+ */
+export function ownRunRows(rows: Message[], run: Pick<RunningTurn, 'ownUids' | 'startId'>, sent: string): Message[] {
+  if (run.ownUids.size) return rows.filter((m) => isOwnStateDbRow(m, run))
   const at = rows.findIndex((m) => isUnreportedPrompt(m, sent))
   if (at < 0) return []
   const end = rows.findIndex((m, i) => i > at && isPromptRow(m) && !(Array.isArray(m.content) && m.content.some((part) => isDict(part) && part.type === 'tool_result')))
@@ -4627,8 +4631,11 @@ export function truncateContextForDisplayKeep(context: Message[] | null | undefi
   return joined
 }
 
-/** Every id a row is known by; a transcript row also answers for the Agent rows it absorbed. */
-const rowIds = (row: unknown, absorbed: boolean): string[] => isDict(row) ? [str(row.message_id), agentMessageId(row) ?? '', ...stateDbUids(row, absorbed).map((uid) => `agent:${uid}`)].filter(Boolean) : []
+/**
+ * Every id a row is known by; a transcript row also answers for the Agent rows it absorbed. A bare row number names a row
+ * only without a `message_id`: a recreated state.db hands the numbers out again.
+ */
+const rowIds = (row: unknown, absorbed: boolean): string[] => isDict(row) ? [str(row.message_id) || (agentMessageId(row) ?? ''), ...stateDbUids(row, absorbed).map((uid) => `agent:${uid}`)].filter(Boolean) : []
 
 /**
  * The model context of the transcript prefix `full[:keep]`, cut by row id (TAL-3610): at the first removed row, or after

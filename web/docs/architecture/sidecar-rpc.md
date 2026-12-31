@@ -694,6 +694,10 @@ through their existing notices. `redirected` remains for older clients, and
 new clients retain their previous boolean fallback for older servers. Remove
 the boolean and its fallbacks once those supported versions all use `outcome`.
 
+`joined: true` marks a correction the Agent took together with the one before
+it, as one transcript row, so the server pairs every other correction with a row
+of its own.
+
 ## Ownership
 
 Failed Agent updates are continued by `UpdateService` in the running server.

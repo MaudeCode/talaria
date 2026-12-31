@@ -28,6 +28,12 @@ describe('truncateContextForDisplayKeep', () => {
     expect(truncateContextForDisplayKeep(structuredClone(twins), twins, 2)).toEqual(twins.slice(0, 2))
   })
 
+  it('tells rows apart when a recreated state.db hands their numbers out again', () => {
+    const numbered = (generation: string, id: number, copy = ''): Message => ({ role: id % 2 ? 'user' : 'assistant', content: `${generation}${String(id)}`, message_id: `agent:row-${String(id)}${copy}`, _state_db_row_id: id, _state_db_generation: generation })
+    const rows = [...[1, 2, 3, 4].map((id) => numbered('old', id)), ...[1, 2].map((id) => numbered('new', id, ':2'))]
+    expect(contents(truncateContextForDisplayKeep(structuredClone(rows), rows, 4))).toEqual(['old1', 'old2', 'old3', 'old4'])
+  })
+
   it('finds the Agent rows a transcript row stands for', () => {
     const partial: Message = { role: 'assistant', content: 'shown', message_id: 'x', _absorbed_message_uids: ['a1', 'call'] }
     expect(contents(truncateContextForDisplayKeep([u1, a1, call, u2], [u1, partial, { role: 'user', content: 'u2' }], 2))).toEqual(['u1', 'a1', 'call'])

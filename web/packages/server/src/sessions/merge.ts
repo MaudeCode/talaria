@@ -327,6 +327,8 @@ export function withMirrorSources<T>(messages: T[], session: object): T[] {
  */
 export function withMarkerKinds<T>(messages: T[], session: object): T[] {
   const erroredTurns = new Set(messages.flatMap((m) => (isDict(m) && m._error ? [str(m._turn_id)] : [])))
+  // The compaction rows of Web v1.27.0 and older name no Agent marker (`insertCompactionRow`): theirs is the one that holds the summary.
+  const unnamed = messages.flatMap((m) => (isDict(m) && isCompactionRow(m) && !m._absorbed_message_uids ? [oneLine(messageText(m.content))] : [])).filter(Boolean)
   const messaging = sourceKind(session as Record<string, unknown>) === 'messaging'
   return messages.map((m) => {
     if (!isDict(m)) return m
@@ -342,7 +344,10 @@ export function withMarkerKinds<T>(messages: T[], session: object): T[] {
       if (!agentKind) return m
       return agentKind === 'failed_turn' && !erroredTurns.has(str(m._turn_id)) ? { ...m, _notice_kind: agentKind } : { ...m, display_kind: 'hidden' }
     }
-    if (kind === 'context_compaction') return { ...m, _marker_kind: kind }
+    if (kind === 'context_compaction') {
+      const text = unnamed.length ? oneLine(messageText(m.content)) : ''
+      return unnamed.some((summary) => text.includes(summary)) ? { ...m, display_kind: 'hidden' } : { ...m, _marker_kind: kind }
+    }
     const body = messageText(m.content).trim().slice(PRESERVED_TASK_LIST_PREFIX.length).trim()
     return { ...m, _marker_kind: kind, _marker_body: body }
   })
