@@ -65,11 +65,12 @@ describe('final answer settlement (TAL-1030)', () => {
       emit({ event: 'token', data: { text: answer } })
       const user = { role: 'user', content: params.user_message }
       const tools = [{ role: 'assistant', content: 'Earlier progress', tool_calls: [{ id: 't', type: 'function', function: { name: 'terminal', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 't', content: 'ok' }]
-      const rows = shape === 'empty' ? [] : [...params.conversation_history, user,
+      const compressed = shape.startsWith('compressed')
+      const rows = shape === 'empty' ? [] : [...(compressed ? [{ role: 'user', content: '[Context compaction: summary]' }] : params.conversation_history), user,
         ...(['tool-tail', 'segments'].includes(shape) ? tools : []),
         ...(['authoritative', 'rewritten', 'segments', 'compressed-rewrite'].includes(shape) ? [{ role: 'assistant', content: expected }] : [])]
       return { ...completed(params), messages: rows, final_response: shape === 'stream-only' ? '' : answer,
-        ...(shape.startsWith('compressed') ? { compressed: true, context_messages: [{ role: 'user', content: '[Context compaction: summary]' }, user] } : {}) }
+        ...(compressed ? { compressed, current_turn_index: 1, context_messages: rows } : {}) }
     })
     const server = await bootTestServer({ sidecar })
     try {

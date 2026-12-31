@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { bootTestServer, openStateDb } from '../test/harness.js'
 import { hydrateAnchorActivityScenes } from './anchor.js'
-import { messageIdentity, messageText, messagesHavePrefix, mergeDisplayMessagesAfterAgentResult, sanitizeMessagesForApi } from './merge.js'
+import { messageIdentity, messageText, mergeDisplayMessagesAfterAgentResult, sanitizeMessagesForApi } from './merge.js'
 import { stateDbSessionMessages } from './state-db.js'
 import type { Message } from './session.js'
 
@@ -28,7 +28,7 @@ describe('recalled memory display (TAL-888)', () => {
       expect(messageText(project(row!).content)).toBe(typed)
       expect(messageIdentity(row)).toBe(messageIdentity({ role: 'user', content: typed }))
       expect((project(row!).content as unknown[])[1]).toEqual(image)
-      const settled = mergeDisplayMessagesAfterAgentResult([], [], [row!, { role: 'assistant', content: 'A test image.' }], typed)
+      const settled = mergeDisplayMessagesAfterAgentResult([], [row!, { role: 'assistant', content: 'A test image.' }], typed, { turnId: 'turn' })
       expect(settled.filter((m) => m.role === 'user')).toHaveLength(1)
       expect(messageText(settled[0]!.content)).toBe(typed)
 
@@ -141,13 +141,12 @@ describe('typed ask display', () => {
     } finally { await s.close() }
   })
 
-  it('lets a withheld prompt win, keeps rows without a stamp as before, and compares model rows by their content', () => {
+  it('lets a withheld prompt win, and keeps rows without a stamp as before', () => {
     const row = { role: 'user', content: parts, display_metadata: { typed_ask: typed } }
     expect(project(row).content).toEqual([{ type: 'text', text: typed }, image])
     expect(project({ role: 'user', content: [image, { type: 'text', text: note }], display_metadata: { typed_ask: '' } }).content).toEqual([image])
     expect(project({ ...row, display_metadata: { typed_ask: typed, withheld_prompt: 'the vetoed ask' } }).content).toBe('the vetoed ask')
     const unstamped = { role: 'user', content: parts }
     expect(project(unstamped)).toEqual(unstamped)
-    expect(messagesHavePrefix([row], [{ ...row, display_metadata: null }])).toBe(true)
   })
 })

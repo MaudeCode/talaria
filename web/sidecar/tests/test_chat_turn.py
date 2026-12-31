@@ -165,7 +165,7 @@ def _reply_to_history(monkeypatch, transcript) -> tuple[list, list, dict]:
     class TranscriptAgent(FakeAgent):
         def run_conversation(self, **kwargs):
             returned.extend(transcript(self, kwargs["conversation_history"]))
-            return {"final_response": "ok", "messages": returned}
+            return {"final_response": "ok", "messages": returned, "current_turn_user_idx": returned.index(FRESH_ROWS[0])} if returned else {"final_response": "ok", "messages": returned}
 
     monkeypatch.setattr(chat, "_agent_class", lambda: TranscriptAgent)
     monkeypatch.setattr(chat, "_post_compression_context", lambda agent, messages, system: (None, None))
@@ -177,6 +177,7 @@ def test_an_uncompressed_turn_returns_only_the_rows_after_the_history(monkeypatc
     history, _, reply = _reply_to_history(monkeypatch, lambda agent, rows: [*rows, *FRESH_ROWS])
     assert reply["messages"] == FRESH_ROWS
     assert reply["history_prefix_len"] == len(history)
+    assert reply["current_turn_index"] == len(history)  # Counted in the whole transcript, not the rows returned.
 
 
 def _compressed(agent, rows):
@@ -202,6 +203,7 @@ def test_a_transcript_that_is_not_the_history_plus_new_rows_returns_whole(monkey
     _, returned, reply = _reply_to_history(monkeypatch, transcript)
     assert reply["messages"] == returned
     assert "history_prefix_len" not in reply
+    assert reply.get("current_turn_index") == (returned.index(FRESH_ROWS[0]) if returned else None)
 
 
 # The pinned Agent's own turn over server-shaped history rows, with only the provider call stubbed.
@@ -246,7 +248,7 @@ def test_the_real_agent_keeps_the_sent_history_as_its_transcript_prefix(tmp_path
         {"role": "assistant", "content": "", "timestamp": 1730000001, "reasoning": "think", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]},
         {"role": "tool", "tool_call_id": "c1", "content": "file body", "timestamp": 1730000002, "data_use": ["no_training"]},
         {"role": "assistant", "content": [{"type": "text", "text": "done"}], "timestamp": 1730000003},
-        {"role": "user", "content": "again", "timestamp": 1730000004, "api_content": "again with workspace"},
+        {"role": "user", "content": "next", "timestamp": 1730000004, "api_content": "next with workspace"},
         {"role": "assistant", "content": "ok", "timestamp": 1730000005},
     ]
     run = subprocess.run([AGENT_PYTHON, "-c", REAL_AGENT_PROBE, str(AGENT_DIR), json.dumps(history)], env=isolated_env(home), capture_output=True, text=True, timeout=90)
@@ -254,6 +256,7 @@ def test_the_real_agent_keeps_the_sent_history_as_its_transcript_prefix(tmp_path
     reply = json.loads(run.stdout.strip().splitlines()[-1])
     assert reply["status"] == "completed", reply["error"]
     assert reply["history_prefix_len"] == len(history)
+    assert reply["current_turn_index"] == len(history)  # The new prompt, not the identical one the history holds.
     assert [(row["role"], row["content"]) for row in reply["messages"]] == [("user", "next"), ("assistant", "fresh answer")]
 
 
