@@ -24,7 +24,7 @@ import { endFirstSend, getFirstSend } from '../features/chat/firstSend'
 import { isApiError, isDefiniteRefusal } from '../schemas/common'
 import { KeptSendSchema } from '../schemas/persisted'
 import { randomUuid } from '../lib/randomHex'
-import { readPersistedJson, removePersisted, writePersistedJson } from '../lib/persisted'
+import { readPersistedJson, removePersisted, removePersistedByPrefix, writePersistedJson } from '../lib/persisted'
 
 interface Replay { afterSeq: number; afterEventId: string }
 
@@ -273,6 +273,8 @@ const keptSend = (sessionId: string) => readPersistedJson(KEPT_SEND + sessionId,
 function dropKeptSend(sessionId: string, requestId: string): void {
   if (keptSend(sessionId)?.request.request_id === requestId) removePersisted(KEPT_SEND + sessionId)
 }
+/** An explicit sign-out: whoever signs in next in this browser must not see another person's unsent messages. */
+export const dropKeptSends = (): void => { removePersistedByPrefix(KEPT_SEND) }
 const setSend = (sessionId: string, send: SendIntent | undefined): void => { setTurnIntent(sessionId, { ...getTurnIntent(sessionId), send }) }
 
 // Another tab settled the send this one restored from the shared copy.
@@ -296,10 +298,10 @@ export function confirmSend(sessionId: string, session: Session): boolean {
 }
 
 /**
- * Whether the server may have admitted a start whose request failed with `error`: any failure but its refusal, a response
+ * Whether the server may have admitted a start or steer whose request failed with `error`: any failure but its refusal, a response
  * cut off while it was read included. A signed-out answer keeps the message for after sign-in.
  */
-const outcomeUnknown = (error: unknown): boolean => !isApiError(error) || !isDefiniteRefusal(error) || error.kind === 'unauthorized'
+export const outcomeUnknown = (error: unknown): boolean => !isApiError(error) || !isDefiniteRefusal(error) || error.kind === 'unauthorized'
   || Boolean(error.body && typeof error.body === 'object' && 'outcome_unknown' in error.body && error.body.outcome_unknown === true)
 
 /**

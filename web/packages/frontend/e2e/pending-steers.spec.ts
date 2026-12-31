@@ -62,11 +62,11 @@ async function runningSession(page: Page, sid: string, liveStream: StartLiveStre
   return { send, live }
 }
 
-/** TAL-743: a steer empties the composer when it is sent, like any send; a refused or failed one comes back after newer text. */
+/** TAL-743: a steer empties the composer when it is sent, like any send; a refused one comes back after newer text. */
 for (const [name, typed, answer] of [
   ['accepted', 'Check the backup logs too', { accepted: true, fallback: null, stream_id: 'x', steer_id: 'x' }],
   ['refused', 'Check the backup logs too', { accepted: false, fallback: 'not_running', stream_id: null }],
-  ['failed', 'Check the backup logs too', null],
+  ['refused with an error', 'Check the backup logs too', null],
 ] as const) {
   test(`a steer clears the composer while its request is in flight: ${name}`, async ({ page, errors, liveStream }) => {
     await runningSession(page, 'steer-clears', liveStream)
@@ -75,7 +75,7 @@ for (const [name, typed, answer] of [
     await page.route('**/api/chat/steer', async (route) => {
       await gate
       if (answer) await route.fulfill({ json: answer })
-      else await route.fulfill({ status: 500, json: { error: 'Steer failed' } })
+      else await route.fulfill({ status: 409, json: { error: 'Steer refused' } })
     })
     await page.goto('/session/steer-clears')
     const msg = page.locator('#msg')
@@ -89,10 +89,10 @@ for (const [name, typed, answer] of [
     release()
     if (name === 'refused') await expect(page.getByText('Steer unavailable — draft restored')).toBeVisible()
     await expect(msg).toHaveValue(answer?.accepted ? 'Then summarize' : 'Then summarize\n\nCheck the backup logs too')
-    // A refused or failed steer leaves the turn: no steer bubble stays behind.
+    // A refused steer leaves the turn: no steer bubble stays behind.
     if (!answer?.accepted) await expect(page.locator('.steer-message')).toHaveCount(0)
-    // The synthetic 500 is the point of the failed case.
-    errors.splice(0, errors.length, ...errors.filter((e) => !/api\/chat\/steer|status of 500/.test(e)))
+    // The synthetic 409 is the point of the last case.
+    errors.splice(0, errors.length, ...errors.filter((e) => !/api\/chat\/steer|status of 409/.test(e)))
   })
 }
 

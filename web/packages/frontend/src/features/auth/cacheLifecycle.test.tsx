@@ -60,6 +60,7 @@ afterEach(() => {
   for (const [type, listener] of listeners) window.removeEventListener(type, listener)
   removePersistedByPrefix('hermes-boot')
   removePersistedByPrefix('hermes-webui-session')
+  removePersistedByPrefix('hermes-send:')
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -80,6 +81,12 @@ describe('identity-owned boot snapshots', () => {
     const next = client()
     expect(next.getQueryData(projectKey)).toBeUndefined()
     expect(next.getQueryData(['sessions', 'detail', 'previous-session'])).toBeUndefined()
+  })
+
+  it('drops an unconfirmed message on logout, so the next person signing in does not see it (TAL-3608)', async () => {
+    writePersisted('hermes-send:shared-chat', '{"text":"Not sent yet"}')
+    await logout()
+    expect(readPersisted('hermes-send:shared-chat')).toBeNull()
   })
 
   it('cancels pending persistence and fences late old-query successes', async () => {

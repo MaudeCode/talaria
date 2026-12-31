@@ -1,4 +1,4 @@
-import { teardownAll } from '../../stream/connection'
+import { dropKeptSends, teardownAll } from '../../stream/connection'
 import * as api from '../../api/endpoints'
 import { appUrl } from '../../lib/appRoot'
 import { resetIdentityCache } from '../../api/queryClient'
@@ -11,6 +11,7 @@ export function useLogout() {
       destination = (await api.logout()).trusted_logout_url ?? destination
     } finally {
       teardownAll()
+      dropKeptSends()
       resetIdentityCache()
       window.location.assign(destination)
     }
