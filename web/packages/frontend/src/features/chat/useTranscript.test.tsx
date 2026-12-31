@@ -327,6 +327,20 @@ it('a reload of a run without a transcript cursor shows its persisted rows once,
   expect(result.current.live?.claimsPersistedRows).toBe(false)
 })
 
+it('attaches to the running turn on a retry when the first status request fails, and shows its new frames (TAL-3608)', async () => {
+  const session = sessionFixture({ session_id: 'a', active_stream_id: 'run-a', transcript_seq: null, messages: [{ message_id: '1', role: 'user', content: 'Question' }] })
+  vi.mocked(api.fetchSession).mockResolvedValue({ session })
+  vi.mocked(api.fetchStreamStatus).mockReset().mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValue({ active: true, replay_available: false, stream_id: 'run-a', blocking_stream_id: null })
+  const qc = testQueryClient()
+  qc.setQueryData(keys.sessions.detail('a'), { session })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useTranscript('a'), { wrapper })
+  await waitFor(() => expect(streams).toHaveLength(1))
+  act(() => streams[0]!.event(parseChatEvent('token', JSON.stringify({ text: 'Live.' }))!, 'run-a:1'))
+  await waitFor(() => expect(result.current.live && liveText(result.current.live)).toBe('Live.'))
+  expect(api.fetchStreamStatus).toHaveBeenCalledTimes(2)
+})
+
 it('an accepted history cut fences an older page that was already loading', async () => {
   const prior = sessionFixture({ session_id: 'cut', messages: [{ role: 'user', message_id: '5', content: 'Current' }], _messages_offset: 4, _messages_truncated: true })
   const page = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()

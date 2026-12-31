@@ -5,13 +5,14 @@
  */
 import { useSyncExternalStore } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
+import type { z } from 'zod'
 import * as api from '../api/endpoints'
 import { openChatStream, SSE_CLOSED, type SseHandle } from '../api/sse'
 import { keys } from '../api/queryKeys'
 import { invalidateSessionQueries } from '../api/sessionQueries'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import type { ChatStartRequest, ChatStartResponse, Session, Attachment } from '@maudecode/talaria-web-contracts'
-import { forgetOwnSteer, resetComposerReturns, returnStoppedSteer } from '../features/composer/composerReturn'
+import { forgetOwnSteer, resetComposerReturns, returnStoppedSteer, returnToComposer } from '../features/composer/composerReturn'
 import { resetStagedFiles } from '../features/composer/useDraft'
 import { RELAY_CLOSE_EVENTS } from '@maudecode/talaria-web-contracts'
 import { clearTurnIntents, dispatch, getStreamState, getTurnIntent, setTurnIntent, type TurnIntent } from './store'
@@ -20,8 +21,10 @@ import { showErrorToast } from '../features/toast/errorToast'
 import { m } from '../paraglide/messages.js'
 import type { PendingFile } from '../features/composer/Attachments'
 import { endFirstSend, getFirstSend } from '../features/chat/firstSend'
-import { isApiError } from '../schemas/common'
-import { randomHex } from '../lib/randomHex'
+import { isApiError, isDefiniteRefusal } from '../schemas/common'
+import { KeptSendSchema } from '../schemas/persisted'
+import { randomUuid } from '../lib/randomHex'
+import { persistedKeys, readPersistedJson, removePersisted, removePersistedByPrefix, writePersistedJson } from '../lib/persisted'
 
 interface Replay { afterSeq: number; afterEventId: string }
 
@@ -199,9 +202,12 @@ function resumeFrom(sessionId: string, streamId: string, transcriptSeq: Session[
   return null
 }
 
+/** How long to wait before retry number `attempts` (from 0) of anything a dropped connection interrupted. */
+export const reconnectDelay = (attempts: number): number => Math.min(15_000, 500 * 2 ** Math.min(attempts, 5))
+
 function scheduleReconnect(entry: Live): void {
   if (entry.reconnectTimer) return
-  const delay = Math.min(15_000, 500 * 2 ** Math.min(entry.reconnectAttempts, 5))
+  const delay = reconnectDelay(entry.reconnectAttempts)
   entry.reconnectAttempts += 1
   entry.reconnectTimer = window.setTimeout(() => {
     entry.reconnectTimer = null
@@ -259,87 +265,144 @@ type SendIntent = NonNullable<TurnIntent['send']>
 /** TAL-3095: checking an unknown send outcome waits this long, not a second full request timeout. */
 const RECONCILE_TIMEOUT_MS = 15_000
 
-export interface StartTurnInput { sessionId: string; message: string; request: Omit<ChatStartRequest, 'session_id' | 'message'> & { attachments?: Attachment[] }; files?: PendingFile[]; recover?: boolean; queueId?: string }
+export interface StartTurnInput { sessionId: string; message: string; request: Omit<ChatStartRequest, 'session_id' | 'message'> & { attachments?: Attachment[] | undefined; request_id?: string | undefined }; files?: PendingFile[]; recover?: boolean; queueId?: string }
+
+const KEPT_SEND = 'hermes-send:'
+/** One stored copy per message, so tabs on the same session never overwrite or settle each other's. */
+const keptSendKey = (sessionId: string, requestId: string): string => `${KEPT_SEND}${sessionId}:${requestId}`
+/** The server confirmed or refused this send, so its stored copy goes. */
+const dropKeptSend = (sessionId: string, requestId: string): void => { removePersisted(keptSendKey(sessionId, requestId)) }
+let person: string | null = null
+/** The signed-in person a stored send belongs to, as the bootstrap names them. */
+export function setSendPerson(id: string | null): void { person = id }
+/** An explicit sign-out: whoever signs in next in this browser must not see another person's unsent messages. */
+export const dropKeptSends = (): void => { removePersistedByPrefix(KEPT_SEND) }
+const setSend = (sessionId: string, send: SendIntent | undefined): void => { setTurnIntent(sessionId, { ...getTurnIntent(sessionId), send }) }
+
+// Another tab settled the send this one restored from the shared copy.
+window.addEventListener('storage', (ev) => {
+  if (!ev.key?.startsWith(KEPT_SEND) || ev.newValue !== null) return
+  const sessionId = ev.key.slice(KEPT_SEND.length, ev.key.lastIndexOf(':'))
+  const send = getTurnIntent(sessionId).send
+  if (send?.uncertain && !starts.has(sessionId) && ev.key === keptSendKey(sessionId, send.request.request_id)) setSend(sessionId, undefined)
+})
+
+/** TAL-3608: the session holds the message this `request_id` started, as a row or as the running turn it was admitted into. */
+const holdsSend = (session: Session, requestId: string): boolean =>
+  (!!session.active_stream_id && session.active_submission_id === requestId) || !!session.messages?.some((row) => row.request_id === requestId)
+
+/** An unconfirmed send that `session` shows as delivered is done: its row or turn takes over. */
+export function confirmSend(sessionId: string, session: Session): boolean {
+  const send = getTurnIntent(sessionId).send
+  if (!send?.uncertain || !holdsSend(session, send.request.request_id)) return false
+  dropKeptSend(sessionId, send.request.request_id)
+  setSend(sessionId, undefined)
+  return true
+}
+
+/**
+ * Whether the server may have admitted a start or steer whose request failed with `error`: any failure but its refusal, a response
+ * cut off while it was read included. A signed-out answer keeps the message for after sign-in.
+ */
+export const outcomeUnknown = (error: unknown): boolean => !isApiError(error) || !isDefiniteRefusal(error) || error.kind === 'unauthorized'
+  || Boolean(error.body && typeof error.body === 'object' && 'outcome_unknown' in error.body && error.body.outcome_unknown === true)
+
+/**
+ * Asks the server what became of a send whose outcome is unknown. Resolves with the session when it holds the message, else
+ * null with the send kept for a resend; a failed read keeps it unconfirmed and rejects.
+ */
+async function reconcileSend(sessionId: string, shown: () => boolean = () => true): Promise<Session | null> {
+  const send = getTurnIntent(sessionId).send
+  if (!send) return null
+  const scope = context
+  // TAL-3095: the composer leaves "Sending" while the server is asked.
+  const checking: SendIntent = { ...send, uncertain: true, reconciling: true, undelivered: false }
+  setSend(sessionId, checking)
+  const ours = () => scope === context && getTurnIntent(sessionId).send === checking
+  let session: Session
+  try { session = (await api.fetchSession(sessionId, { messages: true }, AbortSignal.timeout(RECONCILE_TIMEOUT_MS))).session } catch (error) {
+    if (ours()) setSend(sessionId, { ...checking, reconciling: false })
+    throw error
+  }
+  const delivered = holdsSend(session, send.request.request_id)
+  if (delivered) dropKeptSend(sessionId, send.request.request_id)
+  if (ours()) {
+    setSend(sessionId, delivered ? undefined : { ...checking, reconciling: false, undelivered: true })
+    queryClient?.setQueryData(keys.sessions.detail(sessionId), { session })
+    // The shown transcript retries a failed attach itself.
+    if (session.active_stream_id && shown()) await attachToStream(sessionId, session.active_stream_id, session).catch(() => undefined)
+  }
+  return delivered ? session : null
+}
 
 /** One admission per session; all callers share the same pending row and request. */
 export function startTurn(input: StartTurnInput): Promise<ChatStartResponse> {
   const pending = starts.get(input.sessionId)
   if (pending) return pending.promise
-  if (getTurnIntent(input.sessionId).send?.uncertain) return Promise.reject(new Error(m.composer_send_uncertain()))
+  // TAL-3596: the server runs one `request_id` once, so a resend after a lost response reuses it.
+  const request = { ...input.request, request_id: input.request.request_id ?? randomUuid() }
+  const unconfirmed = getTurnIntent(input.sessionId).send
+  if (unconfirmed?.uncertain && unconfirmed.request.request_id !== request.request_id) return Promise.reject(new Error(m.composer_send_uncertain()))
   const owner = owners.get(input.sessionId) ?? {}
   const scope = context
   const client = queryClient
   const first = getFirstSend()
   owners.set(input.sessionId, owner)
-  // TAL-3095: every start carries an identity, so a lost response can still be matched to the turn it admitted. A retry
-  // of a refused start reuses it through `send.request`.
-  const request = input.request.submission_id ? input.request : { ...input.request, submission_id: randomHex() }
-  const send = { queueId: input.queueId, previousStreamId: getStreamState().turns[input.sessionId]?.streamId, text: input.message, attachments: request.attachments ?? [], request, ...(input.files ? { files: input.files } : {}), recover: input.recover ?? !!input.files }
-  setTurnIntent(input.sessionId, { ...getTurnIntent(input.sessionId), send })
-  // The intent this send owns; it is replaced, not mutated, when the send moves on to reconciling.
-  let tracked: SendIntent = send
-  const current = () => scope === context && getTurnIntent(input.sessionId).send === tracked
-  let admitted = false
+  const send: SendIntent = { queueId: input.queueId, text: input.message, attachments: request.attachments ?? [], request, ...(input.files ? { files: input.files } : {}), recover: input.recover ?? !!input.files }
+  setSend(input.sessionId, send)
+  // Kept until the server confirms or refuses it, so a reload meanwhile loses nothing.
+  writePersistedJson(keptSendKey(input.sessionId, request.request_id), { person, text: input.message, request, queueId: input.queueId, recover: input.recover } satisfies z.input<typeof KeptSendSchema>)
+  const current = () => scope === context && getTurnIntent(input.sessionId).send === send
+  const shown = () => owners.get(input.sessionId) === owner
+  let refused = false
   const promise = (async () => {
     try {
       const res = await api.startChat({ session_id: input.sessionId, message: input.message, ...request })
-      if (res.ok === false) throw new Error(res.reason ?? m.composer_send_refused())
-      admitted = true
+      refused = res.ok === false
+      if (refused) throw new Error(res.reason ?? m.composer_send_refused())
+      dropKeptSend(input.sessionId, request.request_id)
       if (!current()) return res
       if (res.owner_attachment && res.session && res.stream_id) {
         client?.setQueryData(keys.sessions.detail(input.sessionId), { session: res.session })
         invalidateSession(input.sessionId, 'started')
-        await attachToStream(input.sessionId, res.stream_id, res.session)
+        // Admitted whether or not this attach works; the shown transcript retries it.
+        await attachToStream(input.sessionId, res.stream_id, res.session).catch(() => undefined)
         return res
       }
-      if (res.stream_id && owners.get(input.sessionId) === owner) {
+      if (res.stream_id && shown()) {
         const turn = getStreamState().turns[input.sessionId]
         // A session relay may already have delivered this turn's terminal snapshot before the POST returned.
         if (!(turn?.streamId === res.stream_id && isTerminal(turn.status))) adoptTurn(input.sessionId, input.message, res, input.request.attachments)
       }
       // Suppressed/no-stream admissions have no live row to take over the pending slot.
       if (!res.stream_id) {
-        const result = res.session ? { session: res.session } : await api.fetchSession(input.sessionId, { messages: true })
+        const result = res.session ? { session: res.session } : await api.fetchSession(input.sessionId, { messages: true }).catch(() => null)
         if (current()) {
           // FirstSend must retire while TurnIntent still owns the row; otherwise its fallback revives it after settlement.
           if (first?.sessionId === input.sessionId && getFirstSend() === first) endFirstSend()
-          client?.setQueryData(keys.sessions.detail(input.sessionId), result)
-          invalidateSession(input.sessionId, 'settled')
+          if (result) client?.setQueryData(keys.sessions.detail(input.sessionId), result)
+          invalidateSession(input.sessionId, result ? 'settled' : 'all')
         }
       }
       return res
     } catch (error) {
-      if (current()) {
-        let uncertain = admitted || isApiError(error) && (error.kind !== 'http' || Boolean(error.body && typeof error.body === 'object' && 'outcome_unknown' in error.body && error.body.outcome_unknown === true))
-        if (uncertain) {
-          // TAL-3095: the composer leaves "Sending" while the server is asked what became of the send.
-          tracked = { ...tracked, reconciling: true }
-          setTurnIntent(input.sessionId, { ...getTurnIntent(input.sessionId), send: tracked })
-          try {
-            const result = await api.fetchSession(input.sessionId, { messages: true }, AbortSignal.timeout(RECONCILE_TIMEOUT_MS))
-            if (!current()) throw error
-            client?.setQueryData(keys.sessions.detail(input.sessionId), result)
-            // An uncertain POST is never replayed. Reattach to authoritative execution if it exists.
-            const streamId = result.session.active_stream_id
-            if (streamId && owners.get(input.sessionId) === owner) await attachToStream(input.sessionId, streamId, result.session)
-            // Only the server's record of this start's identity proves this submission was admitted; the live turn now owns it.
-            if (streamId && result.session.active_submission_id === request.submission_id && current()) {
-              return { ok: true, session_id: input.sessionId, stream_id: streamId, pending_started_at: result.session.pending_started_at ?? null, session: result.session }
-            }
-            // Otherwise keep the intent blocked: an idle snapshot cannot prove a timed-out POST will not admit later.
-          } catch { /* Keep the submitted payload until the outcome can be reconciled. */ }
-          uncertain = true
+      const uncertain = !refused && outcomeUnknown(error)
+      if (!uncertain) dropKeptSend(input.sessionId, request.request_id)
+      if (!current()) throw error
+      const message = error instanceof Error ? error.message : String(error)
+      if (uncertain) {
+        setSend(input.sessionId, { ...send, error: message })
+        const session = await reconcileSend(input.sessionId, shown).catch(() => null)
+        if (session) {
+          const running = session.active_submission_id === request.request_id ? session.active_stream_id : null
+          return { ok: true, session_id: input.sessionId, ...(running ? { stream_id: running } : {}), pending_started_at: session.pending_started_at ?? null, session }
         }
-        if (!current()) throw error
-        const intent = getTurnIntent(input.sessionId)
-        if (intent.send && (input.files || input.recover || uncertain)) setTurnIntent(input.sessionId, { ...intent, send: { ...intent.send, reconciling: false, error: error instanceof Error ? error.message : String(error), uncertain } })
-      }
+      } else if (input.files || input.recover) setSend(input.sessionId, { ...send, error: message })
       throw error
     } finally {
       if (scope === context && starts.get(input.sessionId)?.owner === send) {
         starts.delete(input.sessionId)
-        const intent = getTurnIntent(input.sessionId)
-        if (!intent.send?.error) setTurnIntent(input.sessionId, { ...intent, send: undefined })
+        if (!getTurnIntent(input.sessionId).send?.error) setSend(input.sessionId, undefined)
         if (owners.get(input.sessionId) === owner && !live.has(input.sessionId) && !attaching.has(input.sessionId)) owners.delete(input.sessionId)
       }
     }
@@ -348,34 +411,34 @@ export function startTurn(input: StartTurnInput): Promise<ChatStartResponse> {
   return promise
 }
 
-/**
- * Reload on an unconfirmed send (TAL-3095): the fresh session replaces it. Its running stream, if any, is attached and
- * the lock lifts; a failed read keeps the lock and rejects.
- */
+/** Reload on an unconfirmed send (TAL-3095): asks the server again. The message stays until the server is seen to hold it (TAL-3608). */
 export async function reloadUncertainSend(sessionId: string): Promise<void> {
-  const locked = getTurnIntent(sessionId).send
-  if (!locked?.uncertain || locked.reconciling) return
-  const scope = context
-  const checking = { ...locked, reconciling: true }
-  setTurnIntent(sessionId, { ...getTurnIntent(sessionId), send: checking })
-  const ours = () => scope === context && getTurnIntent(sessionId).send === checking
-  try {
-    const result = await api.fetchSession(sessionId, { messages: true }, AbortSignal.timeout(RECONCILE_TIMEOUT_MS))
-    if (!ours()) return
-    queryClient?.setQueryData(keys.sessions.detail(sessionId), result)
-    setTurnIntent(sessionId, { ...getTurnIntent(sessionId), send: undefined })
-    if (result.session.active_stream_id) await attachToStream(sessionId, result.session.active_stream_id, result.session)
-  } catch (error) {
-    if (ours()) setTurnIntent(sessionId, { ...getTurnIntent(sessionId), send: locked })
-    throw error
-  }
+  const send = getTurnIntent(sessionId).send
+  if (send?.uncertain && !send.reconciling) await reconcileSend(sessionId)
 }
 
-/** Retry only a refused admission, using its authoritative prompt/files without cutting history again. */
+/** A send this browser kept across a reload shows again and is checked against the server (TAL-3608). Of several, one per opening. */
+export function restoreSend(sessionId: string): void {
+  if (getTurnIntent(sessionId).send) return
+  const kept = persistedKeys(keptSendKey(sessionId, '')).map((key) => readPersistedJson(key, KeptSendSchema)).find((copy) => copy?.person === person)
+  if (!kept) return
+  setSend(sessionId, { text: kept.text, attachments: kept.request.attachments ?? [], request: kept.request, queueId: kept.queueId, ...(kept.recover ? { recover: true } : {}), error: m.composer_send_unconfirmed(), uncertain: true })
+  void reloadUncertainSend(sessionId).catch(() => undefined)
+}
+
+/**
+ * Sends a refused or undelivered message again as the same request, using its authoritative prompt/files without cutting
+ * history again. A refusal the caller of the first send no longer waits for returns the text to the composer.
+ */
 export function retryPendingTurn(sessionId: string): Promise<ChatStartResponse> | undefined {
   const send = getTurnIntent(sessionId).send
-  if (!send?.error || send.uncertain) return
-  return startTurn({ sessionId, message: send.text, request: send.request, recover: true })
+  if (!send?.error || (send.uncertain && !send.undelivered)) return
+  const recover = !send.files && send.recover
+  const scope = context
+  return startTurn({ sessionId, message: send.text, request: send.request, ...(send.files ? { files: send.files } : {}), ...(recover ? { recover } : {}) }).catch((error: unknown) => {
+    if (scope === context && !getTurnIntent(sessionId).send) returnToComposer(sessionId, send.text, 'return', send.attachments)
+    throw error
+  })
 }
 
 /** Follow a turn the server admitted for this message: from `chat.start`, or a steer it started as a turn (TAL-460). */
@@ -491,9 +554,9 @@ export function teardown(sessionId: string): void {
   }
 }
 
-/** Destructive lifecycle exit: deleted session, new context, or authoritative run replacement. */
+/** Destructive lifecycle exit: a deleted session, which takes its intents with it, or an authoritative run replacement. */
 export function discardSession(sessionId: string, preserveIntent = false): void {
-  if (!preserveIntent) { starts.delete(sessionId); stops.delete(sessionId); setTurnIntent(sessionId, {}) }
+  if (!preserveIntent) { starts.delete(sessionId); stops.delete(sessionId); setTurnIntent(sessionId, {}); removePersistedByPrefix(keptSendKey(sessionId, '')) }
   suspend(sessionId)
   retained.delete(sessionId)
   dispatch({ type: 'teardown', sessionId })
@@ -508,7 +571,7 @@ export function teardownAll(): void {
   endFirstSend()
   resetComposerReturns()
   resetStagedFiles()
-  for (const sid of new Set([...owners.keys(), ...live.keys(), ...Object.keys(getStreamState().turns)])) discardSession(sid)
+  for (const sid of new Set([...owners.keys(), ...live.keys(), ...Object.keys(getStreamState().turns)])) discardSession(sid, true)
 }
 
 /** Apply a fresh detail only to the run that existed when its request began. */
@@ -526,4 +589,5 @@ export function resetConnectionsForTests(): void {
   teardownAll()
   queryClient = null
   delete hooks.onCompressed
+  person = null
 }

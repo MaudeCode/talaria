@@ -7,9 +7,12 @@ import type { Attachment } from '@maudecode/talaria-web-contracts'
 import type { PendingFile } from '../features/composer/Attachments'
 
 /** Device-local intent only; admission, transcript order and worker release still come from the server. */
-/** `reconciling` (TAL-3095): an unknown send outcome is being checked against the server; `uncertain` is the non-replay lock. */
+/**
+ * `uncertain`: the send's outcome is unknown, so the composer stays locked on it. `reconciling` (TAL-3095): the server is
+ * being asked. `undelivered` (TAL-3608): it answered without the message, so the same `request_id` may be sent again.
+ */
 export interface TurnIntent {
-  send?: { text: string; attachments: Attachment[]; request: StartTurnInput['request']; previousStreamId: string | undefined; queueId: string | undefined; files?: PendingFile[]; recover?: boolean; error?: string; uncertain?: boolean; reconciling?: boolean } | undefined
+  send?: { text: string; attachments: Attachment[]; request: StartTurnInput['request'] & { request_id: string }; queueId: string | undefined; files?: PendingFile[]; recover?: boolean; error?: string; uncertain?: boolean; reconciling?: boolean; undelivered?: boolean } | undefined
   stop?: { streamId: string; failed: boolean } | undefined
 }
 const emptyIntent: TurnIntent = {}

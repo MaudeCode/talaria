@@ -99,12 +99,12 @@ test('the first send leaves the hero and shows the message before the session or
   expect(frames.slice(shown).every((f) => f.rows === 1 && !f.hero)).toBe(true)
 })
 
-test('a chat start that fails after the session exists returns the text to its composer', async ({ page, errors }) => {
+test('a chat start refused after the session exists returns the text to its composer', async ({ page, errors }) => {
   await page.route('**/api/session/new', (route) => route.fulfill({ json: { session: { session_id: 'start-fails', title: '', messages: [] } } }))
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'start-fails', title: '', messages: [] } } }))
   await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
   let starts = 0
-  await page.route('**/api/chat/start', (route) => { starts += 1; return route.fulfill({ status: 500, json: { error: 'synthetic start failure' } }) })
+  await page.route('**/api/chat/start', (route) => { starts += 1; return route.fulfill({ status: 409, json: { error: 'synthetic start refusal' } }) })
   await page.goto('/')
   await page.locator('#msg').fill('Keep this draft')
   await page.locator('#btnSend').click()
@@ -112,10 +112,10 @@ test('a chat start that fails after the session exists returns the text to its c
   await expect(page).toHaveURL(/\/session\/start-fails$/)
   await expect(page.locator('#msg')).toHaveValue('Keep this draft')
   await expect(page.locator('#messages').getByText('Keep this draft')).toHaveCount(0)
-  // A start is not idempotent: a failed one is never sent again on its own.
+  // A refused start is never sent again on its own.
   expect(starts).toBe(1)
-  // The synthetic 500 is the point of this test.
-  errors.splice(0, errors.length, ...errors.filter((e) => !/api\/chat\/start|status of 500/.test(e)))
+  // The synthetic 409 is the point of this test.
+  errors.splice(0, errors.length, ...errors.filter((e) => !/api\/chat\/start|status of 409/.test(e)))
 })
 
 test('a failed session create returns the text to the composer', async ({ page, errors }) => {

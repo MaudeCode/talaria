@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { SKIN_KEYS } from 'virtual:hermes-skin-meta'
-import { UploadResponseSchema } from '@maudecode/talaria-web-contracts'
+import { AttachmentSchema, ChatStartRequestSchema, UploadResponseSchema } from '@maudecode/talaria-web-contracts'
 
 export const ThemeSchema = z.enum(['light', 'dark', 'system'])
 export type Theme = z.infer<typeof ThemeSchema>
@@ -37,9 +37,22 @@ export const QueuedTurnSchema = z.object({
   id: z.string().min(1).max(64),
   text: z.string(),
   attachments: z.array(UploadResponseSchema),
-  request: z.object({ model: z.string().optional(), model_provider: z.string().nullable().optional(), workspace: z.string().optional(), profile: z.string(), submission_id: z.string().min(1).max(128).optional() }),
+  request: z.object({ model: z.string().optional(), model_provider: z.string().nullable().optional(), workspace: z.string().optional(), profile: z.string(), request_id: z.uuid().optional() }),
   /** Sent by Interrupt: it runs next, after earlier interrupts and ahead of ordinary queued messages (TAL-3264). */
   interrupt: z.literal(true).optional(),
 })
 // No size caps: the composer queues without one, and a cap here would drop a whole queue the user built on reload.
 export const QueuedTurnsSchema = z.array(QueuedTurnSchema)
+
+/**
+ * A started send the server has neither confirmed nor refused (`hermes-send:<sid>:<request_id>`, TAL-3608), so a reload keeps it. Its
+ * `request_id` is what the server knows the message by; every resend reuses it. `person` is who wrote it (`auth.person.id`,
+ * null while the server tells no people apart), so nobody else signing in on this browser sees it.
+ */
+export const KeptSendSchema = z.object({
+  person: z.string().nullable(),
+  text: z.string(),
+  request: ChatStartRequestSchema.omit({ session_id: true, message: true }).extend({ request_id: z.uuid(), attachments: z.array(AttachmentSchema).optional() }),
+  queueId: z.string().optional(),
+  recover: z.boolean().optional(),
+})

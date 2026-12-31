@@ -247,8 +247,11 @@ before the session or turn exists; the index and session routes mount separate
 views, so that state (`firstSend.ts`) and the dock animation (`sendMotion.ts`)
 survive the remount, and a failed send returns the text to the box. Existing-chat sends use the
 same pending user-row renderer while admission is unresolved. Only the submitted draft and tray leave the
-composer; newer typing and files survive. Refused submissions restore their exact payload. Uncertain
-transport outcomes keep the payload and block automatic replay until the conversation is reconciled.
+composer; newer typing and files survive. Refused submissions restore their exact payload. A send whose
+outcome is unknown stays in the transcript and in this browser's storage, reloads included, until the server
+holds its `request_id` or refuses it, or the user signs out. When the server does not hold it, the notice offers
+only a resend with the same `request_id`, because the first request may still be under way; nothing resends it
+by itself.
 
 ### Chat list motion
 

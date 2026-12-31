@@ -4,7 +4,7 @@ import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import type { CommandDecision, Session, Settings, TtsFailureCondition } from '@maudecode/talaria-web-contracts'
 import type { ExecutionMode, OwnerActionRequest } from '@maudecode/talaria-web-contracts'
-import { adoptTurn, cancelTurn, getStreamContext, reloadUncertainSend, retryPendingTurn, startTurn } from '../../stream/connection'
+import { adoptTurn, cancelTurn, getStreamContext, outcomeUnknown, reconnectDelay, reloadUncertainSend, retryPendingTurn, startTurn } from '../../stream/connection'
 import { forgetOwnSteer, onReturnToComposer, rememberOwnSteer, returnToComposer } from './composerReturn'
 import { dispatch, getTurnIntent, setTurnIntent, useTurnIntent } from '../../stream/store'
 import { useBootstrap } from '../../app/bootstrap'
@@ -36,7 +36,7 @@ import { BotDeliveriesCard, useBotDeliveries } from '../background/BotDeliveries
 import { beginFirstSend, endFirstSend, failFirstSend, getFirstSend, ownsFirstSend, useFirstSend } from '../chat/firstSend'
 import { REST_MS, onComposerRestRequest, requestScroll } from '../chat/sendMotion'
 import { MOTION_EASE, prefersReducedMotion } from '../../lib/motion'
-import { randomHex } from '../../lib/randomHex'
+import { randomHex, randomUuid } from '../../lib/randomHex'
 import { QueueCard } from './QueueCard'
 import { composerStateId, type QueuedTurn } from './queue'
 import { stopSpeaking } from '../voice/tts'
@@ -147,10 +147,25 @@ function usePhone(): boolean {
   return phone
 }
 
-/** What a turn posts besides its text: the session's model and workspace, and the active profile. */
+/**
+ * TAL-3608: posts a steer again under the same `steer_id`, which the server delivers once, until it accepts or refuses it.
+ * A lost response, a 5xx or a proxy's answer says nothing about delivery, on a repeat either; only a refusal rejects.
+ */
+async function deliverSteer(body: Parameters<typeof api.steerChat>[0], current: () => boolean) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await api.steerChat(body) } catch (error) {
+      if (!outcomeUnknown(error)) throw error
+      await new Promise((resolve) => { window.setTimeout(resolve, reconnectDelay(attempt)) })
+      if (!current()) throw error
+    }
+  }
+}
+
+/** What a turn posts besides its text: its own `request_id`, the session's model and workspace, and the active profile. */
 export function turnRequest(target: Session, profile: string): QueuedTurn['request'] {
-  if (target.owner_attachment) return { profile, submission_id: randomHex() }
-  return { model: target.model ?? undefined, model_provider: target.model_provider ?? undefined, workspace: target.workspace, profile }
+  const request_id = randomUuid()
+  if (target.owner_attachment) return { profile, request_id }
+  return { request_id, model: target.model ?? undefined, model_provider: target.model_provider ?? undefined, workspace: target.workspace, profile }
 }
 
 /**
@@ -601,7 +616,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     rememberOwnSteer(steerId)
     setText('')
     try {
-      const r = await api.steerChat({ session_id: sessionId, text, steer_id: steerId })
+      const r = await deliverSteer({ session_id: sessionId, text, steer_id: steerId }, () => scope === getStreamContext())
       if (scope !== getStreamContext()) return
       // TAL-460: sent during a background turn, the message became the user's own turn; follow it like a send.
       if (r.started_turn) { adoptTurn(sessionId, text, r.started_turn); return }
@@ -712,7 +727,13 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       endFirstSend()
       return res
     } catch (e) {
-      if (scope === getStreamContext()) { showToast(e instanceof Error ? e.message : String(e), 5000, 'error'); failFirstSend() }
+      if (scope === getStreamContext()) {
+        showToast(e instanceof Error ? e.message : String(e), 5000, 'error')
+        // An unconfirmed send still shows in its chat, which owns the text now (TAL-3608).
+        const created = getFirstSend()?.sessionId
+        if (created && getTurnIntent(created).send?.uncertain) endFirstSend()
+        else failFirstSend()
+      }
       throw e
     }
   }
@@ -1044,9 +1065,12 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const ownerInputs = session?.owner_attachment?.queued_input_count ?? 0
   // TAL-1043: an owner input with an unknown outcome blocks sending until it is retried or discarded, so its chip says so.
   const outcomeUnknown = admissions.some((a) => a.status === 'unknown')
-  // A refused send retries; an unconfirmed one reloads the session in place (TAL-3095).
+  // A refused send retries, and so does one the server says it does not hold (TAL-3608); while the server cannot be read,
+  // Reload asks it again (TAL-3095). An unconfirmed one has no way back into the composer: its first request may still be
+  // under way, and the text sent again would be another message.
   const sendAction = (send: NonNullable<typeof intent.send>): Pick<ComposerNotice, 'action'> => {
     if (!sessionId || send.reconciling) return {}
+    if (send.undelivered) return { action: { label: m.retry(), run: () => { void retryPendingTurn(sessionId)?.catch(showErrorToast) } } }
     if (send.uncertain) return { action: { label: m.reload(), run: () => { void reloadUncertainSend(sessionId).catch(showErrorToast) } } }
     return send.error && !send.files ? { action: { label: m.retry(), run: () => { void retryPendingTurn(sessionId)?.catch(() => undefined) } } } : {}
   }

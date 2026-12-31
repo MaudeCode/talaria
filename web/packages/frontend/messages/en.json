@@ -329,7 +329,7 @@
 	"composer_send": "Send message",
 	"composer_send_checking": "Checking whether it sent",
 	"composer_send_refused": "Message was not accepted",
-	"composer_send_uncertain": "Send could not be confirmed. Reload the conversation to reconcile it before sending again.",
+	"composer_send_uncertain": "Send could not be confirmed. Retry it before sending again.",
 	"composer_send_unconfirmed": "Send not confirmed",
 	"composer_sending": "Sending",
 	"composer_steer": "Steer current response",

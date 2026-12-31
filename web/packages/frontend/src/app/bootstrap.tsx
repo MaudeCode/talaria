@@ -7,7 +7,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { Bootstrap } from '@maudecode/talaria-web-contracts'
 import { configureClient } from '../api/client'
 import { fetchBootstrap } from '../api/endpoints'
-import { teardownAll } from '../stream/connection'
+import { setSendPerson, teardownAll } from '../stream/connection'
 import { appUrl } from '../lib/appRoot'
 import { bootLocale } from '../i18n/runtime'
 import { resetIdentityCache } from '../api/queryClient'
@@ -33,6 +33,7 @@ export async function loadBootstrap(): Promise<Bootstrap> {
     try {
       const data = await fetchBootstrap()
       configureClient({ csrfToken: data.csrf_token, authEnabled: data.auth.auth_enabled, onUnauthorized: handleAuthExpired })
+      setSendPerson(data.auth.person?.id ?? null)
       await bootLocale(data.language, data.browser_language)
       current = { state: 'ready', data, requestedAt }
       return data

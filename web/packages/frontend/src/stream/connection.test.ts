@@ -5,6 +5,7 @@ import ownerFixture from '../../../../../contracts/fixtures/gateway-owner.json'
 import { ChatStartResponseSchema } from '@maudecode/talaria-web-contracts'
 import { keys } from '../api/queryKeys'
 import { ApiError } from '../schemas/common'
+import { readPersisted } from '../lib/persisted'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import { parseChatEvent } from '@maudecode/talaria-web-contracts'
 
@@ -28,7 +29,7 @@ vi.mock('../api/sse', () => ({
   },
 }))
 
-const { attachToStream, resetConnectionsForTests, teardown, teardownAll, discardSession, configureStream, hasLiveConnection, reconcileSession, startTurn, cancelTurn, retryPendingTurn, reloadUncertainSend } = await import('./connection')
+const { attachToStream, resetConnectionsForTests, teardown, teardownAll, discardSession, configureStream, hasLiveConnection, reconcileSession, startTurn, cancelTurn, retryPendingTurn, reloadUncertainSend, restoreSend } = await import('./connection')
 const { onReturnToComposer, rememberOwnSteer, returnToComposer } = await import('../features/composer/composerReturn')
 const withdrawn = (steer_id: string | null, reason: string, text: string) => parseChatEvent('steer_withdrawn', JSON.stringify({ steer_id, reason, text }))!
 const { getStreamState, resetStreamStoreForTests, getTurnIntent } = await import('./store')
@@ -418,6 +419,7 @@ describe('navigation ownership and retention (TAL-1050)', () => {
     await attachToStream(SID, 'run-a')
     opened[0]!.onEvent(token('Working'), 'run-a:1')
     vi.mocked(api.startChat).mockResolvedValueOnce({ status: 'suppressed' })
+    vi.mocked(api.fetchSession).mockResolvedValueOnce({ session: sessionFixture({ session_id: SID }) })
     await startTurn({ sessionId: SID, message: '/control', request: {} })
     expect(opened[0]!.close).not.toHaveBeenCalled()
     expect(hasLiveConnection(SID)).toBe(true)
@@ -471,13 +473,6 @@ describe('navigation ownership and retention (TAL-1050)', () => {
 
 
 describe('pending admission and cancellation intent (TAL-1079)', () => {
-  it('holds an HTTP admission with an explicitly unknown owner outcome', async () => {
-    vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'http', status: 409, path: '/api/chat/start', message: 'Owner outcome unknown', body: { outcome_unknown: true } }))
-    await expect(startTurn({ sessionId: SID, message: 'Retain this work', request: { submission_id: 'retained-owner-request' } })).rejects.toThrow('Owner outcome unknown')
-    expect(getTurnIntent(SID).send).toMatchObject({ uncertain: true, request: { submission_id: 'retained-owner-request' } })
-    expect(retryPendingTurn(SID)).toBeUndefined()
-    expect(api.startChat).toHaveBeenCalledOnce()
-  })
   beforeEach(() => {
     opened.length = 0
     readyState = 1
@@ -487,7 +482,7 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     vi.mocked(api.fetchStreamStatus).mockReset().mockResolvedValue({ active: true, stream_id: 'run-a', blocking_stream_id: 'run-a' })
     vi.mocked(api.fetchSession).mockReset().mockResolvedValue({ session: sessionFixture({ session_id: SID, messages: [] }) })
   })
-  afterEach(() => { vi.useRealTimers(); resetConnectionsForTests() })
+  afterEach(() => { vi.useRealTimers(); resetConnectionsForTests(); localStorage.clear() })
 
   it('deduplicates unresolved sends and does not let an old auth response settle a new identical session', async () => {
     const old = deferred<Awaited<ReturnType<typeof api.startChat>>>()
@@ -552,7 +547,7 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     beginFirstSend('stop')
     bindFirstSend(sessionId)
     vi.mocked(api.startChat).mockResolvedValue(response)
-    await startTurn({ sessionId, message: 'stop', request: { submission_id: 'voice-stop-once' } })
+    await startTurn({ sessionId, message: 'stop', request: {} })
     expect(getTurnIntent(sessionId).send).toBeUndefined()
     expect(getFirstSend()).toBeNull()
     expect(api.startChat).toHaveBeenCalledOnce()
@@ -607,7 +602,7 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
 
   it('follows the turn without a lock when the session reports this start admitted it (TAL-3095)', async () => {
     vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
-    vi.mocked(api.fetchSession).mockImplementation(() => Promise.resolve({ session: sessionFixture({ session_id: SID, messages: [], active_stream_id: 'run-new', pending_user_message: 'Same', active_submission_id: vi.mocked(api.startChat).mock.calls[0]![0].submission_id }) }))
+    vi.mocked(api.fetchSession).mockImplementation(() => Promise.resolve({ session: sessionFixture({ session_id: SID, messages: [], active_stream_id: 'run-new', pending_user_message: 'Same', active_submission_id: vi.mocked(api.startChat).mock.calls[0]![0].request_id }) }))
     vi.mocked(api.fetchStreamStatus).mockResolvedValue({ active: true, stream_id: 'run-new', blocking_stream_id: 'run-new' })
     await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).resolves.toMatchObject({ stream_id: 'run-new' })
     expect(getTurnIntent(SID).send).toBeUndefined()
@@ -623,24 +618,86 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     expect(opened.map((s) => s.streamId)).toEqual(['run-a'])
   })
 
-  it('Reload replaces an unconfirmed send with the fresh session and its running stream (TAL-3095)', async () => {
+  // TAL-3608: the response never arrives; what the session holds decides what became of the message.
+  const lost = (over: Partial<ConstructorParameters<typeof ApiError>[0]> = {}) => new ApiError({ kind: 'network', path: '/api/chat/start', message: 'Connection lost', ...over })
+  const sentId = () => vi.mocked(api.startChat).mock.calls[0]![0].request_id!
+  const kept = () => readPersisted(`hermes-send:${SID}:${sentId()}`)
+
+  it('settles a send with a lost response once the session holds its row, without a second start', async () => {
     const qc = testQueryClient()
     configureStream({ queryClient: qc })
-    vi.mocked(api.startChat).mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
-    await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).rejects.toThrow('Timed out')
-    expect(getTurnIntent(SID).send?.uncertain).toBe(true)
-    const fresh = sessionFixture({ session_id: SID, messages: [{ role: 'user', message_id: '1', content: 'Same' }], active_stream_id: 'run-a' })
-    const detail = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
-    vi.mocked(api.fetchSession).mockReturnValue(detail.promise)
-    const reloading = reloadUncertainSend(SID)
-    expect(getTurnIntent(SID).send).toMatchObject({ uncertain: true, reconciling: true })
-    detail.resolve({ session: fresh })
-    await reloading
+    vi.mocked(api.startChat).mockRejectedValue(lost())
+    const held = () => sessionFixture({ session_id: SID, messages: [{ role: 'user', message_id: '1', content: 'Same', request_id: sentId() }, { role: 'assistant', message_id: '2', content: 'Done' }] })
+    vi.mocked(api.fetchSession).mockImplementation(() => Promise.resolve({ session: held() }))
+    await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).resolves.toMatchObject({ ok: true, session: { session_id: SID } })
     expect(getTurnIntent(SID).send).toBeUndefined()
-    expect(qc.getQueryData(keys.sessions.detail(SID))).toEqual({ session: fresh })
-    expect(opened.map((s) => s.streamId)).toEqual(['run-a'])
+    expect(kept()).toBeNull()
+    expect(qc.getQueryData(keys.sessions.detail(SID))).toEqual({ session: held() })
     expect(api.startChat).toHaveBeenCalledOnce()
     qc.clear()
+  })
+
+  // Each answer leaves the outcome open, whatever its transport shape.
+  it.each([
+    ['a dropped connection', () => lost()],
+    ['a server error', () => lost({ kind: 'http', status: 502 })],
+    ['a stated unknown outcome', () => lost({ kind: 'http', status: 409, body: { outcome_unknown: true } })],
+    ['a response cut off mid-read', () => new TypeError('Failed to read body')],
+  ])('keeps a send the server never received after %s and resends it as the same request', async (_name, error) => {
+    vi.mocked(api.startChat).mockRejectedValueOnce(error()).mockResolvedValueOnce({ stream_id: 'run-a' })
+    await expect(startTurn({ sessionId: SID, message: 'Same', request: { profile: 'default' } })).rejects.toThrow()
+    expect(getTurnIntent(SID).send).toMatchObject({ text: 'Same', uncertain: true })
+    // Asking again proves nothing new, so the message stays.
+    await reloadUncertainSend(SID)
+    expect(getTurnIntent(SID).send).toMatchObject({ text: 'Same', uncertain: true })
+    expect(kept()).toContain('Same')
+    await retryPendingTurn(SID)
+    expect(vi.mocked(api.startChat).mock.calls.map(([body]) => body)).toEqual(Array(2).fill({ session_id: SID, message: 'Same', profile: 'default', request_id: sentId() }))
+    expect(opened.map((s) => s.streamId)).toEqual(['run-a'])
+    expect(getTurnIntent(SID).send).toBeUndefined()
+    expect(kept()).toBeNull()
+  })
+
+  it('restores an unconfirmed send after a reload and settles it when the session turns out to hold it', async () => {
+    vi.mocked(api.startChat).mockRejectedValue(lost())
+    vi.mocked(api.fetchSession).mockRejectedValue(lost())
+    const attachments = [{ path: '/synthetic/notes.txt', filename: 'notes.txt' }]
+    await expect(startTurn({ sessionId: SID, message: 'Same', request: { attachments } })).rejects.toThrow('Connection lost')
+    // A reload drops the page's memory, not the browser's storage.
+    resetConnectionsForTests()
+    expect(getTurnIntent(SID).send).toBeUndefined()
+    const detail = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
+    vi.mocked(api.fetchSession).mockReturnValue(detail.promise)
+    restoreSend(SID)
+    expect(getTurnIntent(SID).send).toMatchObject({ text: 'Same', attachments, request: { request_id: sentId() }, uncertain: true, reconciling: true })
+    detail.resolve({ session: sessionFixture({ session_id: SID, messages: [{ role: 'user', message_id: '1', content: 'Same', request_id: sentId() }] }) })
+    await vi.waitFor(() => expect(getTurnIntent(SID).send).toBeUndefined())
+    expect(kept()).toBeNull()
+    expect(api.startChat).toHaveBeenCalledOnce()
+  })
+
+  it('returns an undelivered message to the composer once its resend is refused', async () => {
+    const returned = vi.fn()
+    const off = onReturnToComposer(SID, returned)
+    const attachments = [{ path: '/synthetic/notes.txt', filename: 'notes.txt' }]
+    vi.mocked(api.startChat).mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost({ kind: 'http', status: 409, message: 'Busy' }))
+    await expect(startTurn({ sessionId: SID, message: 'Same', request: { attachments } })).rejects.toThrow('Connection lost')
+    expect(returned).not.toHaveBeenCalled()
+    await expect(retryPendingTurn(SID)).rejects.toThrow('Busy')
+    expect(returned).toHaveBeenCalledExactlyOnceWith('Same', 'return', attachments)
+    expect(getTurnIntent(SID).send).toBeUndefined()
+    expect(kept()).toBeNull()
+    off()
+  })
+
+  it('drops an unconfirmed send another tab settled, never for another message of that tab', async () => {
+    vi.mocked(api.startChat).mockRejectedValue(lost())
+    await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).rejects.toThrow('Connection lost')
+    const settledElsewhere = (requestId: string) => window.dispatchEvent(new StorageEvent('storage', { key: `hermes-send:${SID}:${requestId}`, newValue: null }))
+    settledElsewhere('00000000-0000-4000-8000-000000000001')
+    expect(getTurnIntent(SID).send).toMatchObject({ text: 'Same', uncertain: true })
+    settledElsewhere(sentId())
+    expect(getTurnIntent(SID).send).toBeUndefined()
   })
 
   it('Reload keeps the lock when the session cannot be read (TAL-3095)', async () => {
@@ -659,8 +716,8 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     await retryPendingTurn(SID)
     // The exact retry keeps the refused start's identity (TAL-3095).
     const first = vi.mocked(api.startChat).mock.calls[0]![0]
-    expect(first.submission_id).toEqual(expect.any(String))
-    expect(api.startChat).toHaveBeenNthCalledWith(2, { session_id: SID, message: 'Original prompt', ...request, submission_id: first.submission_id })
+    expect(first.request_id).toEqual(expect.any(String))
+    expect(api.startChat).toHaveBeenNthCalledWith(2, { session_id: SID, message: 'Original prompt', ...request, request_id: first.request_id })
     expect(getTurnIntent(SID).send).toBeUndefined()
   })
 

@@ -33,9 +33,11 @@ export function openChatStream(streamId: string, replay: { afterSeq: number; aft
   }
   const source = new EventSource(resolveApiUrl(`api/chat/stream?${params.toString()}`).href, { withCredentials: true })
   const listener = (name: string) => (ev: Event) => {
-    const me = ev as MessageEvent<string>
-    const parsed = parseChatEvent(name, typeof me.data === 'string' ? me.data : '')
-    if (parsed) cb.onEvent(parsed, me.lastEventId)
+    const me = ev as Partial<MessageEvent<string>>
+    // A dropped connection fires a plain `error` event, which is not the run's `error` frame: `onerror` reconnects it.
+    if (typeof me.data !== 'string') return
+    const parsed = parseChatEvent(name, me.data)
+    if (parsed) cb.onEvent(parsed, me.lastEventId ?? '')
     else cb.onUnknown?.(name, me.data)
   }
   for (const name of CHAT_EVENT_NAMES) source.addEventListener(name, listener(name))

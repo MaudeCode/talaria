@@ -499,7 +499,7 @@ describe('Composer', () => {
     renderComposer(native)
     expect(screen.queryByRole('button', { name: /attach files/i })).not.toBeInTheDocument()
     await userEvent.type(screen.getByRole('textbox'), 'Continue with the same Agent{Enter}')
-    await waitFor(() => expect(api.startChat).toHaveBeenCalledWith(expect.objectContaining({ session_id: native.session_id, message: 'Continue with the same Agent', submission_id: expect.stringMatching(/^[a-f0-9]{32}$/) })))
+    await waitFor(() => expect(api.startChat).toHaveBeenCalledWith(expect.objectContaining({ session_id: native.session_id, message: 'Continue with the same Agent', request_id: expect.stringMatching(/^[a-f0-9-]{36}$/) })))
   })
 
   it('offers an image-staging owner only the kinds its server lists, and keeps a long paste as text (TAL-1344)', () => {
@@ -1511,7 +1511,7 @@ describe('Composer', () => {
     expect(api.startChat).toHaveBeenCalledOnce()
   })
 
-  it('offers Reload on an unconfirmed send and drops the lock from the fresh session (TAL-3095)', async () => {
+  it('offers Reload while an unconfirmed send cannot be checked, then only Retry once the server lacks it (TAL-3095, TAL-3608)', async () => {
     vi.mocked(api.startChat).mockClear().mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
     vi.mocked(api.fetchSession).mockReset().mockRejectedValueOnce(new ApiError({ kind: 'timeout', path: '/api/session', message: 'Timed out' })).mockResolvedValue({ session: { ...writable, is_streaming: false } })
     renderComposer({ ...writable, is_streaming: false })
@@ -1520,10 +1520,13 @@ describe('Composer', () => {
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(await screen.findByText('Send not confirmed')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }))
-    await waitFor(() => expect(getTurnIntent('s1').send).toBeUndefined())
-    expect(screen.queryByText('Send not confirmed')).toBeNull()
-    expect(api.fetchSession).toHaveBeenCalledTimes(2)
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByText('Send not confirmed')).toBeInTheDocument()
+    expect(screen.queryByText(/Pending/)).toBeNull()
+    expect(box).toHaveValue('')
     expect(api.startChat).toHaveBeenCalledOnce()
+    // The first request may still be under way, so the text cannot be taken back and sent as another message.
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
   })
 
   it('names a busy send by the server\'s decision for the draft (TAL-1927)', async () => {
@@ -1652,6 +1655,31 @@ describe('Composer', () => {
     const steerId = getStreamState().turns.s1!.pendingSteers[0]!.steerId
     expect(api.steerChat).toHaveBeenCalledWith({ session_id: 's1', text: 'Check the backup logs too', steer_id: steerId })
     expect(screen.getByRole('textbox')).toHaveValue('')
+  })
+
+  it.each([
+    ['accepts it', () => Promise.resolve({ accepted: true, steer_id: 'ignored' }), true],
+    ['refuses it', () => Promise.resolve({ accepted: false, fallback: 'not_running' as const, stream_id: null }), false],
+    ['refuses it with an error', () => Promise.reject(new ApiError({ kind: 'http', status: 409, path: '/api/chat/steer', message: 'Steer refused' })), false],
+  ])('keeps a steer with a lost response shown and asks again under its id until the server %s (TAL-3608)', async (_name, answer, delivered) => {
+    const again = deferred<undefined>()
+    vi.mocked(api.steerChat).mockReset()
+      .mockRejectedValueOnce(new ApiError({ kind: 'network', path: '/api/chat/steer', message: 'Connection lost' }))
+      // A proxy's 502 on the repeat does not say what became of the first request either.
+      .mockRejectedValueOnce(new ApiError({ kind: 'http', status: 502, path: '/api/chat/steer', message: 'Bad gateway' }))
+      .mockImplementationOnce(async () => { await again.promise; return answer() })
+    renderComposer(writable, running())
+    await userEvent.type(screen.getByRole('textbox'), 'Check the backup logs too{Enter}')
+    await waitFor(() => expect(api.steerChat).toHaveBeenCalledTimes(3))
+    const bodies = vi.mocked(api.steerChat).mock.calls.map(([body]) => body)
+    expect(bodies).toEqual(Array(3).fill(bodies[0]))
+    const shown = [{ text: 'Check the backup logs too', state: 'sending' }]
+    expect(getStreamState().turns.s1!.pendingSteers).toMatchObject(shown)
+    expect(screen.getByRole('textbox')).toHaveValue('')
+    await act(async () => { again.resolve(undefined); await again.promise })
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(delivered ? '' : 'Check the backup logs too'))
+    expect(getStreamState().turns.s1!.pendingSteers).toMatchObject(delivered ? shown : [])
+    expect(api.steerChat).toHaveBeenCalledTimes(3)
   })
 
   it('follows the turn the server started when a message lands during a background turn (TAL-460)', async () => {

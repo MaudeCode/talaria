@@ -31,7 +31,7 @@ it('sends tail=1 only for a live-tail attach, never beside a resume cursor (TAL-
   expect(urls.map((url) => [url.searchParams.get('tail'), url.searchParams.get('after_seq')])).toEqual([['1', null], [null, '3'], [null, null]])
 })
 
-/** What a browser does when a response ends cleanly: it reports `error`, stays connecting, and reopens by itself. */
+/** What a browser does when a response ends cleanly: it fires a plain `error` event, stays connecting, and reopens by itself. */
 class RotatingSource extends EventTarget {
   static last: RotatingSource
   readyState = 1
@@ -40,13 +40,14 @@ class RotatingSource extends EventTarget {
   onerror: (() => void) | null = null
   constructor() { super(); RotatingSource.last = this }
   close() { this.closed = true; this.readyState = 2 }
-  rotate() { this.readyState = 0; this.onerror?.(); this.readyState = 1; this.onopen?.() }
+  rotate() { this.readyState = 0; this.dispatchEvent(new Event('error')); this.onerror?.(); this.readyState = 1; this.onopen?.() }
   frame(name: string, data: unknown) { this.dispatchEvent(new MessageEvent(name, { data: JSON.stringify(data) })) }
 }
 
 const emptyGroup = { available: false, reason: null, room: null, rows: [], paused: [], cursor: 0, has_more: false, next_before_seq: null }
 
 it.each<{ feed: string; open: (onFrame: () => void) => SseHandle; name: string; data: unknown }>([
+  { feed: 'chat', open: (onEvent) => openChatStream('run', null, { onEvent }), name: 'token', data: { text: 'Hi' } },
   { feed: 'session channel', open: (onEvent) => openSessionStream('s', { onEvent }), name: 'session-updated', data: { session_id: 's' } },
   { feed: 'merged sidebar', open: (onEvent) => openSessionListStream({ onEvent }), name: 'initial', data: {} },
   { feed: 'groups', open: (onView) => openGroupStream('room', onView), name: 'snapshot', data: emptyGroup },
