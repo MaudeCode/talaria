@@ -380,7 +380,6 @@ export function runJournalBackendConformance(name: string, make: (env?: Record<s
       return {
         rows: await backend.readRunEvents(sid, rid),
         after: await backend.readRunEvents(sid, rid, { afterSeq: 1, maxSeq: 2 }),
-        tail: await backend.readRunEventTail(sid, rid, 1024, 2),
         found,
         latest: await backend.latestRunSummary(sid, rid),
         replay: { status: replay.status, events: replay.events },

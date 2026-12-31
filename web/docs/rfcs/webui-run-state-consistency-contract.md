@@ -192,7 +192,9 @@ the summary without client-side parsing.
 7. **Recovery work is bounded.** Session load and live-run reattach may project
    a recent journal window while preserving the latest durable cursor and total
    event count. They never parse, serialize, or render an unbounded active
-   journal in one request. The append-only journal stays authoritative.
+   journal in one request. Settling a dead run once reads its whole journal, a
+   page at a time, so it recovers every output row while holding only those
+   rows. The append-only journal stays authoritative.
 8. **Automatic turns have a distinct budget.** A process-completion wakeup turn
    (`sessions/completions.ts`) runs under its own retry and batch limits, and a
    limit exit is reported as an automatic-wakeup limit, never as a user

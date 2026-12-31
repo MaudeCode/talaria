@@ -433,8 +433,10 @@ describe('run summary reads', () => {
       return { summary, requested: read.mock.calls.reduce((total, call) => total + Number(call[2]), 0) }
     } finally { read.mockRestore() }
   }
-  const fullRead = async (journal: JsonJournal): Promise<ReturnType<typeof summaryFromTail>> =>
-    summaryFromTail('session', 'run', await journal.readRunEventTail('session', 'run', RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS))
+  const fullRead = async (journal: JsonJournal): Promise<ReturnType<typeof summaryFromTail>> => {
+    const events = await journal.readRunEvents('session', 'run')
+    return summaryFromTail('session', 'run', { events, truncated: events.length > RUN_SUMMARY_MAX_ROWS || fs.statSync(journal.pathFor('session', 'run')).size > RUN_SUMMARY_MAX_BYTES })
+  }
 
   it.each([
     ['3 MiB of few rows', 30, 100 * KIB, false],

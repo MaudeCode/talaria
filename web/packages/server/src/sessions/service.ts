@@ -37,7 +37,7 @@ import { sessionFindMatches } from './find.js'
 import { ensureMessageIds, promptMessageId, unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
-import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutputRows, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
+import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
 import { withBackgroundUpdates } from './background-updates.js'
 import { withResultFocusPaths } from './tool-display.js'
 import { inheritedTalariaActivities, pruneTalariaActivities, recordTalariaActivity, talariaActivity, withTalariaActivities } from './talaria-activities.js'
@@ -308,12 +308,9 @@ export interface SessionServiceDeps {
   media?: { access: MediaAccessBase; localIo: (profile: string | null) => boolean; serverOwner: () => Promise<boolean>; signingKey: () => Buffer }
 }
 
-/** TAL-536: the most of a dead run's journal stale-stream cleanup reads (Python's recovery window). */
 /** The Agent reserves this `/model` target on every surface: it returns the chat to its profile's default model (TAL-1814). */
 const MODEL_RESET_TOKEN = 'reset'
 const isModelReset = (model: unknown): boolean => typeof model === 'string' && model.trim().toLowerCase() === MODEL_RESET_TOKEN
-const RECOVERY_JOURNAL_MAX_BYTES = 8 * 1024 * 1024
-const RECOVERY_JOURNAL_MAX_ROWS = 65536
 
 /** TAL-1284: an idle session compacts ahead of its next turn from this share (percent) of that turn's threshold. */
 export const IDLE_COMPACTION_PERCENT = 95
@@ -1754,9 +1751,11 @@ export class SessionService {
     // flight becomes a durable user turn, the output its journal holds follows it, and an interruption marker closes a
     // run that never finished with an answer, so a dead stream never silently drops what the user sent or what streamed.
     const turnId = str(target.active_stream_id)
-    // ponytail: one bounded tail read (Python's recovery window); a journal past it recovers its latest output only.
-    const events = (await this.deps.journal?.readRunEventTail(target.session_id, turnId, RECOVERY_JOURNAL_MAX_BYTES, RECOVERY_JOURNAL_MAX_ROWS))?.events ?? []
-    const { rows: output, answered } = journalOutputRows(events, turnId)
+    // The whole run, a page of its journal at a time: only the rows it leaves are held.
+    const run = journalOutput(turnId)
+    let journalStart = 0
+    for await (const event of this.deps.journal?.iterRunEvents(target.session_id, turnId) ?? []) { journalStart ||= event.created_at; run.add(event) }
+    const { rows: output, answered } = run.finish()
     const pendingText = str(target.pending_user_message)
     const attachments = [...target.pending_attachments]
     // The run's starting read died with its worker: the state.db rows from before it started stand in for it. Its own
@@ -1764,7 +1763,7 @@ export class SessionService {
     const read = await this.settlementRead(target)
     // A turn admits itself without the lock, so the run read above may no longer be the session's.
     if (target.active_stream_id !== turnId || !this.hasDeadStream(target)) return
-    const runStart = target.pending_started_at || events[0]?.created_at || this.deps.now()
+    const runStart = target.pending_started_at || journalStart || this.deps.now()
     const before = read.rows.filter((m) => Number(m.timestamp) < runStart)
     const runRows = read.rows.filter((m) => Number(m.timestamp) >= runStart)
     const ownRows = target.hasPendingPrompt ? runStateDbRows(runRows, pendingText) : null

@@ -56,6 +56,14 @@ describe('stale-stream cleanup with a run journal', () => {
     expect(detail.session.messages.at(-1)?._anchor_activity_scene).toMatchObject({ final_answer: 'It is a monorepo.' })
   })
 
+  it('a journal of 9 MiB is recovered from its first output row to its last (TAL-3601)', async () => {
+    const progress: [string, Json] = ['tool_progress', { id: 'call-1', text: 'x'.repeat(1024 * 1024) }]
+    const sid = await deadRun('deadrun3601long', [...work.slice(0, 4), ...Array<[string, Json]>(9).fill(progress), ...work.slice(4), ['token', { text: 'It is a mono' }]])
+    const { messages } = (await recovered(sid))
+    expect(messages.map((m) => m.content)).toEqual(['summarize the repo', 'Checking the tree.', 'It is a mono', MARKER])
+    expect(messages[1]).toMatchObject({ reasoning: 'Look at the files first.', _partial_tool_calls: [{ tid: 'call-1', done: true, snippet: 'README.md' }] })
+  })
+
   it('prose that never streamed and a steer keep their place among the calls', async () => {
     const call = (id: string): [string, Json][] => [['tool', { name: 'terminal', args: { command: 'ls' }, id }], ['tool_complete', { name: 'terminal', id, preview: 'README.md' }]]
     const sid = await deadRun('deadrun3598interim', [
@@ -213,8 +221,8 @@ describe('stale-stream cleanup with a run journal', () => {
   const holdRecovery = (sid: string) => {
     const reading = deferred()
     const release = deferred()
-    const original = s.deps.journal.readRunEventTail.bind(s.deps.journal)
-    const reads = vi.spyOn(s.deps.journal, 'readRunEventTail').mockImplementationOnce(async (...args) => { reading.resolve(); await release.promise; return original(...args) })
+    const original = s.deps.journal.iterRunEvents.bind(s.deps.journal)
+    const reads = vi.spyOn(s.deps.journal, 'iterRunEvents').mockImplementationOnce(async function* (...args) { reading.resolve(); await release.promise; yield* original(...args) })
     const lock = vi.spyOn(s.deps.sessionStore, 'withLock')
     onTestFinished(() => { reads.mockRestore(); lock.mockRestore() })
     return {

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { RELAY_CLOSE_EVENTS } from '@maudecode/talaria-web-contracts'
 
 
-import { LIVE_SNAPSHOT_MAX_BYTES, LIVE_SNAPSHOT_MAX_ROWS, RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS, RUN_SUMMARY_TAIL_BYTES, SESSION_REPLAY_MAX_BYTES, SESSION_REPLAY_MAX_ROWS, staleInterruptedEvent, retentionPolicy, RUN_JOURNAL_DIR_NAME, validateId, parseRunJournalEventId, journalEvent, selectAuthoritativeTerminalEvent, summaryFromEvents, summaryFromTail, archivedSummary, type JournalEvent, type RunSummary, type PruneOptions, type PruneResult } from '../journal.js'
+import { RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS, RUN_SUMMARY_TAIL_BYTES, SESSION_REPLAY_MAX_BYTES, SESSION_REPLAY_MAX_ROWS, staleInterruptedEvent, retentionPolicy, RUN_JOURNAL_DIR_NAME, validateId, parseRunJournalEventId, journalEvent, selectAuthoritativeTerminalEvent, summaryFromEvents, summaryFromTail, archivedSummary, type JournalEvent, type RunSummary, type PruneOptions, type PruneResult } from '../journal.js'
 import type { JournalBackend, JournalEventMeta, JournalInput, SessionJournalReplay, StagedJournalEvent } from './backend.js'
 import { ARCHIVE_DIR, ARCHIVE_SUFFIX, JournalArchiveError, JournalReadLimit, NOFOLLOW, StagedFile, fsyncDir, logicalBytes, runLines, stageArchive } from './json-journal-archive.js'
 const SAFE_ID_RE = /^[A-Za-z0-9_.-]+$/
@@ -194,10 +194,6 @@ export class JsonJournal implements JournalBackend {
     const events: JournalEvent[] = []
     for await (const event of this.iterRunEvents(sessionId, runId, opts)) events.push(event)
     return events
-  }
-  async readRunEventTail(sessionId: string, runId: string, maxBytes = LIVE_SNAPSHOT_MAX_BYTES, maxRows = LIVE_SNAPSHOT_MAX_ROWS): Promise<{ events: JournalEvent[]; truncated: boolean }> {
-    const files = await this.openRun(sessionId, runId)
-    try { return await JsonJournal.tailOf(files, sessionId, runId, maxBytes, maxRows) } finally { await files.close() }
   }
   async latestRunSummary(sessionId: string, runId: string): Promise<RunSummary> {
     return (await this.summaryOf(sessionId, runId)) ?? { ...JsonJournal.summaryFromEvents(sessionId, runId, []), journal_truncated: false }

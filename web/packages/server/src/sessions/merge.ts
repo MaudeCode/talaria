@@ -6,7 +6,7 @@ import { isAbsolute } from 'node:path'
  * `_extract_tool_calls_from_messages`, `_build_partial_message`).
  */
 import { buildActiveTurnToken, completedToolIndex } from '../redact.js'
-import { selectAuthoritativeTerminalEvent, type JournalEvent } from './journal.js'
+import { laterTerminalEvent, type JournalEvent } from './journal.js'
 import { isDict, oneLine, sortKeys, str } from '../util.js'
 import { agentMessageId, promptMessageId } from './transcript-row.js'
 import { stateDbMessageBucket, stateDbMessageKey, stateDbKeyFingerprint, stateDbRowId, stateDbIdentityKeys, stateDbMessageRepresented, stateDbUids } from './state-db-identity.js'
@@ -1284,7 +1284,15 @@ export function buildPartialMessage(contentText: string, reasoningText: string, 
  * passes it as `live`, calls in the order they started: those records carry each result, also one that landed after a Stop
  * closed the journal. Whatever the journal never got ends the rows, like an open `[` its audio tag filter still held.
  */
-export function journalOutputRows(events: JournalEvent[], turnId: string, live: { text: string; reasoning: string; calls: Record<string, unknown>[] } = { text: '', reasoning: '', calls: [] }): { rows: Message[]; answered: boolean } {
+export function journalOutputRows(events: JournalEvent[], turnId: string, live?: LiveRunOutput): JournalOutput {
+  const output = journalOutput(turnId, live)
+  for (const event of events) output.add(event)
+  return output.finish()
+}
+interface LiveRunOutput { text: string; reasoning: string; calls: Record<string, unknown>[] }
+interface JournalOutput { rows: Message[]; answered: boolean }
+/** `journalOutputRows` fed one event at a time, so a reader of a long run holds its rows and never its whole journal. */
+export function journalOutput(turnId: string, live: LiveRunOutput = { text: '', reasoning: '', calls: [] }): { add: (event: JournalEvent) => void; finish: () => JournalOutput } {
   const rows: Message[] = []
   const calls: Record<string, unknown>[] = []
   let text = ''
@@ -1293,6 +1301,7 @@ export function journalOutputRows(events: JournalEvent[], turnId: string, live: 
   let tools: Record<string, unknown>[] = []
   let at = 0
   let interim = false
+  let done: JournalEvent | null = null
   const flush = (): void => {
     const row = buildPartialMessage(text, reasoning, tools, at)
     if (row) rows.push({ ...row, ...(interim ? { _interim: true } : {}), _turn_id: turnId })
@@ -1301,7 +1310,8 @@ export function journalOutputRows(events: JournalEvent[], turnId: string, live: 
     reasoning = ''
     tools = []
   }
-  for (const e of events) {
+  const add = (e: JournalEvent): void => {
+    done = laterTerminalEvent(done, e)
     const p = isDict(e.payload) ? e.payload : {}
     // Prose that never streamed; a copy of streamed text or reasoning adds nothing.
     const said = e.event === 'interim_assistant' && p.already_streamed !== true && p.reasoning_echo !== true ? str(p.text).trim() : ''
@@ -1327,32 +1337,34 @@ export function journalOutputRows(events: JournalEvent[], turnId: string, live: 
       // The record is shared with the row that holds it, so a completion after its row closed still lands.
       const call = calls[completedToolIndex(calls, str(p.id), p.name)]
       if (call && !live.calls.length) Object.assign(call, { done: true, snippet: p.preview, is_error: p.is_error === true, duration: p.duration ?? null, ...(isDict(p.result_view) ? { result_view: p.result_view } : {}), ...(isDict(p.edit_diff) ? { edit_diff: p.edit_diff } : {}) })
-    } else continue
+    } else return
     at = e.created_at || at
   }
-  if (at) {
-    const rest = { text: live.text.slice(journaled.text), reasoning: live.reasoning.slice(journaled.reasoning) }
-    if ((rest.text || rest.reasoning) && (tools.length || interim)) flush()
-    text += rest.text
-    reasoning += rest.reasoning
-    tools.push(...live.calls.slice(calls.length))
-  }
-  flush()
-  const done = selectAuthoritativeTerminalEvent(events)
-  if (done?.event !== 'done') return { rows, answered: false }
-  // The last row answers only with visible prose and no calls after it (a reasoning-only segment is no answer).
-  const last = rows[rows.length - 1]
-  if (last && !last._partial_tool_calls && !last._interim && str(last.content)) {
-    delete last._partial
+  const finish = (): JournalOutput => {
+    if (at) {
+      const rest = { text: live.text.slice(journaled.text), reasoning: live.reasoning.slice(journaled.reasoning) }
+      if ((rest.text || rest.reasoning) && (tools.length || interim)) flush()
+      text += rest.text
+      reasoning += rest.reasoning
+      tools.push(...live.calls.slice(calls.length))
+    }
+    flush()
+    if (done?.event !== 'done') return { rows, answered: false }
+    // The last row answers only with visible prose and no calls after it (a reasoning-only segment is no answer).
+    const last = rows[rows.length - 1]
+    if (last && !last._partial_tool_calls && !last._interim && str(last.content)) {
+      delete last._partial
+      return { rows, answered: true }
+    }
+    const settled = isDict(done.payload) && isDict(done.payload.session) && Array.isArray(done.payload.session.messages) ? done.payload.session.messages : []
+    const answer = settled.findLast((m): m is Message => isDict(m) && m.role === 'assistant' && m._turn_id === turnId)
+    // Its visible prose, from string or structured content, as the scene's final answer reads it.
+    const content = answer && !answer._error && !(Array.isArray(answer.tool_calls) && answer.tool_calls.length) ? splitDisplayText(messageText(answer.content))[0] : ''
+    if (!content) return { rows, answered: false }
+    rows.push({ role: 'assistant', content, timestamp: Math.trunc(done.created_at), _turn_id: turnId })
     return { rows, answered: true }
   }
-  const settled = isDict(done.payload) && isDict(done.payload.session) && Array.isArray(done.payload.session.messages) ? done.payload.session.messages : []
-  const answer = settled.findLast((m): m is Message => isDict(m) && m.role === 'assistant' && m._turn_id === turnId)
-  // Its visible prose, from string or structured content, as the scene's final answer reads it.
-  const content = answer && !answer._error && !(Array.isArray(answer.tool_calls) && answer.tool_calls.length) ? splitDisplayText(messageText(answer.content))[0] : ''
-  if (!content) return { rows, answered: false }
-  rows.push({ role: 'assistant', content, timestamp: Math.trunc(done.created_at), _turn_id: turnId })
-  return { rows, answered: true }
+  return { add, finish }
 }
 
 /** Inline thinking openers: `<think>`/`<thinking>` in any case and with attributes (as the Agent's own split), and the channel forms. */
