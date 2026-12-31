@@ -41,12 +41,14 @@ it('keeps activity provenance on duplicated and partially branched transcripts',
       { role: 'assistant', content: 'First answer', timestamp: 2, _turn_id: 'first' },
       { role: 'user', content: 'Private second instruction', timestamp: 3, _source: 'talaria', _turn_id: 'second' },
       { role: 'assistant', content: 'Second answer', timestamp: 4, _turn_id: 'second' },
+      { role: 'local_notice', message_id: 'notice', content: 'Closed', timestamp: 5 },
     ] }, { workspace: server.state, model: null })
     recordTalariaActivity(source, 'turn:first', { ...talariaActivity('future', 'First safe activity'), id: 'first-event' })
     recordTalariaActivity(source, 'turn:second', { ...talariaActivity('future', 'Second safe activity'), id: 'second-event' })
+    recordTalariaActivity(source, 'message:notice', { ...talariaActivity('session_closed', 'Session closed'), id: 'notice-event' })
     await server.deps.sessionStore.save(source)
     const ids = (reply: Record<string, unknown>) => ((reply.session as { messages: { _talaria_activity?: { id: string } }[] }).messages).flatMap((row) => row._talaria_activity ? [row._talaria_activity.id] : [])
-    expect(ids(await server.deps.sessions.duplicate(source.session_id))).toEqual(['first-event', 'second-event'])
+    expect(ids(await server.deps.sessions.duplicate(source.session_id))).toEqual(['first-event', 'second-event', 'notice-event'])
     const branch = await server.deps.sessions.branch(source.session_id, { keep_count: 2 })
     expect(ids({ session: await server.deps.sessions.publicSession(await server.deps.sessionStore.get(String(branch.session_id))) })).toEqual(['first-event'])
   } finally { await server.close() }

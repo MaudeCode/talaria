@@ -44,11 +44,11 @@ export function pruneTalariaActivities(session: Session, messages: unknown[]): v
   Object.assign(session.extra, inheritedTalariaActivities(session, messages))
 }
 
-/** Duplicate and partial branch have separate constructors; both inherit only the kept rows' receipts. */
-export function inheritedTalariaActivities(session: Session, messages: unknown[]): { talaria_activities: Record<string, unknown> } {
-  const retained = new Set(messages.filter(isDict).map(activityIdentity))
+/** Duplicate and partial branch have separate constructors; both inherit only the kept rows' receipts, under the new ids of `renamed` rows. */
+export function inheritedTalariaActivities(session: Session, messages: unknown[], renamed: ReadonlyMap<string, string> = new Map()): { talaria_activities: Record<string, unknown> } {
+  const retained = new Map(messages.filter(isDict).map((row) => [activityIdentity(row), activityIdentity({ ...row, message_id: renamed.get(str(row.message_id)) ?? row.message_id })]))
   const records = isDict(session.extra.talaria_activities) ? session.extra.talaria_activities : {}
-  return { talaria_activities: structuredClone(Object.fromEntries(Object.entries(records).filter(([key]) => retained.has(key)))) }
+  return { talaria_activities: structuredClone(Object.fromEntries(Object.entries(records).flatMap(([key, record]) => { const kept = retained.get(key); return kept === undefined ? [] : [[kept, record]] }))) }
 }
 
 /** Exact admission identities establish provenance; text and embedded JSON never do. */

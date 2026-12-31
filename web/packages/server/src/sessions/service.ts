@@ -34,7 +34,7 @@ import type { CliLoadOptions } from './cli-sessions.js'
 import { completionIncomplete, fallbackHandoffSummary, HANDOFF_SYSTEM_PROMPT, handoffMarker, handoffPayload, handoffTranscript, messageHandoffPayload, sameHandoff } from './handoff.js'
 import { sessionOutline } from './outline.js'
 import { sessionFindMatches } from './find.js'
-import { ensureMessageIds, promptMessageId, transcriptRowKey, unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
+import { ensureMessageIds, promptMessageId, transcriptRowKey, unreadAfter, viewedRow, withNewMessageIds, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
@@ -3608,29 +3608,43 @@ export class SessionService {
 
   async duplicate(sid: string): Promise<Record<string, unknown>> {
     await this.rejectViewOnly(sid, 'duplicated')
-    const session = (await this.store.load(sid))
-    if (!session) throw new HttpFailure(404, 'Session not found')
-    const now = this.deps.now()
-    // A truncation cut names deleted state.db rows of the source; the copy's own state.db rows are all genuine (TAL-504).
-    const watermark = session.truncation_watermark_compressed ? { truncation_watermark: session.truncation_watermark, truncation_boundary: session.truncation_boundary, truncation_watermark_compressed: true } : {}
-    const copied = new Session(
-      {
-        owner_person_id: this.store.newSessionOwner(),
-        title: `${session.title || 'Untitled'} (copy)`, workspace: session.workspace, model: session.model, model_provider: session.model_provider,
-        messages: withMirrorSources(copyJson(session.messages), session), tool_calls: copyJson(session.tool_calls), pinned: false, archived: false, project_id: session.project_id, profile: session.profile,
-        input_tokens: session.input_tokens, output_tokens: session.output_tokens, estimated_cost: session.estimated_cost, cache_read_tokens: session.cache_read_tokens, cache_write_tokens: session.cache_write_tokens,
-        personality: session.personality, reasoning_effort: session.reasoning_effort, service_tier: session.service_tier, enabled_toolsets: session.enabled_toolsets, context_length: session.context_length, context_window_source: session.context_window_source, threshold_tokens: session.threshold_tokens,
-        ...watermark, context_messages: copyJson(session.context_messages),
-        gateway_routing: copyJson(session.gateway_routing), gateway_routing_history: copyJson(session.gateway_routing_history), llm_title_generated: session.llm_title_generated,
-        manual_title: session.manual_title, composer_draft: copyJson(session.composer_draft), context_engine: session.context_engine, context_engine_state: copyJson(session.context_engine_state),
-        ...inheritedSkillUses(session, true), ...inheritedTalariaActivities(session, session.messages), created_at: now, updated_at: now,
-      },
-      { workspace: session.workspace, model: session.model },
-    )
+    const copied = await this.withMutationLock(sid, () => this.copyOf(sid), { allowReadOnly: true })
     await this.store.touch(copied)
     await this.store.save(copied)
     this.publish('session_duplicate', copied.profile, copied.session_id)
     return { session: (await this.publicSession(copied)) }
+  }
+
+  /**
+   * The unsaved duplicate of session `sid`: every row it shows, under new ids (TAL-3602), up to a running turn's prompt.
+   * Runs under the source's lock, like `forkOf`.
+   */
+  private async copyOf(sid: string): Promise<Session> {
+    // The resident record: it also holds a settled reply whose save is still to be retried (TAL-3601).
+    const session = await this.store.get(sid).catch((error: unknown) => { throw error instanceof SessionNotFound ? new HttpFailure(404, 'Session not found') : error })
+    const now = this.deps.now()
+    const read = await this.stateDbRead(session)
+    const shown = this.shownTranscript(session, read)
+    const keep = settledCount(session, shown)
+    const { rows, renamed } = withNewMessageIds(copyJson(shown.slice(0, keep)))
+    // A context row stands for its transcript row, so it takes the same new id.
+    const context = copyJson(truncateContextForDisplayKeep(this.modelContext(session, read.rows), shown, keep)).map((m) => { const message_id = renamed.get(str(m.message_id)); return message_id ? { ...m, message_id } : m })
+    // A truncation cut names deleted state.db rows of the source; the copy's own state.db rows are all genuine (TAL-504).
+    const watermark = session.truncation_watermark_compressed ? { truncation_watermark: session.truncation_watermark, truncation_boundary: session.truncation_boundary, truncation_watermark_compressed: true } : {}
+    return new Session(
+      {
+        owner_person_id: this.store.newSessionOwner(),
+        title: `${session.title || 'Untitled'} (copy)`, workspace: session.workspace, model: session.model, model_provider: session.model_provider,
+        messages: withMirrorSources(rows, session), tool_calls: copyJson(session.tool_calls), pinned: false, archived: false, project_id: session.project_id, profile: session.profile,
+        input_tokens: session.input_tokens, output_tokens: session.output_tokens, estimated_cost: session.estimated_cost, cache_read_tokens: session.cache_read_tokens, cache_write_tokens: session.cache_write_tokens,
+        personality: session.personality, reasoning_effort: session.reasoning_effort, service_tier: session.service_tier, enabled_toolsets: session.enabled_toolsets, context_length: session.context_length, context_window_source: session.context_window_source, threshold_tokens: session.threshold_tokens,
+        ...watermark, context_messages: context,
+        gateway_routing: copyJson(session.gateway_routing), gateway_routing_history: copyJson(session.gateway_routing_history), llm_title_generated: session.llm_title_generated,
+        manual_title: session.manual_title, composer_draft: copyJson(session.composer_draft), context_engine: session.context_engine, context_engine_state: copyJson(session.context_engine_state),
+        ...inheritedSkillUses(session, true), ...inheritedTalariaActivities(session, shown.slice(0, keep), renamed), created_at: now, updated_at: now,
+      },
+      { workspace: session.workspace, model: session.model },
+    )
   }
 
   async branch(sid: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -3669,11 +3683,7 @@ export class SessionService {
     // Python: `keep_count` indexes the merged display transcript, never the raw sidecar array.
     const sourceMessages = this.mergedTranscript(source, source.messages, stateRows)
     if (messageId) keepCount = this.keepCountOf(sourceMessages, messageId, keepCount, read, { through: true })
-    // TAL-3263: a whole-session branch of a running chat stops before the running turn's prompt; the rows its tool rounds
-    // flushed to state.db have not settled, and an unanswered tool call would poison the branch's model context.
-    const turn = activeTurn(source)
-    const running = keepCount === null && turn ? runningTurnStart(sourceMessages, { ...turn, localCount: source.messages.length }) : -1
-    const forkKeep = keepCount ?? (running >= 0 ? running : sourceMessages.length)
+    const forkKeep = keepCount ?? settledCount(source, sourceMessages)
     const forked = sourceMessages.slice(0, forkKeep)
     const title = customTitle ?? `${source.title || 'Untitled'} (fork)`
     // The branch's model context must carry the retained state.db rows too: the new id has no state.db rows of its
@@ -4294,6 +4304,17 @@ export function markSessionTitleGenerated(session: Session): void {
   session.llm_title_generated = true
   session.manual_title = false
   Reflect.deleteProperty(session.extra, TENTATIVE_TITLE_KEY)
+}
+
+/**
+ * How many of `shown` a whole copy of session `s` takes. TAL-3263: a running chat's copy stops before the running turn's
+ * prompt; the rows its tool rounds flushed to state.db have not settled, and an unanswered tool call would poison the
+ * copy's model context.
+ */
+function settledCount(s: Session, shown: Message[]): number {
+  const turn = activeTurn(s)
+  const running = turn ? runningTurnStart(shown, { ...turn, localCount: s.messages.length }) : -1
+  return running >= 0 ? running : shown.length
 }
 
 /**

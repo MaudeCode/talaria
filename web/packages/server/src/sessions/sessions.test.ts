@@ -1778,7 +1778,24 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(await reopened(sid)).toEqual([])
   })
 
-  it.each(['undo', 'retry'])('refuses %s when the state.db read fails, since the last exchange can be in it', async (action) => {
+  // TAL-3602
+  it('duplicates every visible row in order, each under a new id', async () => {
+    const sid = await seeded(FOUR)
+    commit(sid, [['user', 'cli 1', 104], ['assistant', 'cli answer 1', 105]])
+    const source = await detailRows(sid)
+    const copy = String(((await json(await post(s, '/api/session/duplicate', { session_id: sid }))).session as Json).session_id)
+    for (const reload of [false, true]) {
+      if (reload) s.deps.sessionStore.sessions.delete(copy)
+      const rows = await detailRows(copy)
+      expect(rows.map((m) => [m.role, m.content])).toEqual(source.map((m) => [m.role, m.content]))
+      expect(new Set([...source, ...rows].map((m) => m.message_id)).size).toBe(12)
+    }
+    expect(await sent(copy)).toEqual(['u1', 'a1', 'u2', 'a2', 'cli 1', 'cli answer 1'])
+    // The source keeps its ids.
+    expect(await detailRows(sid)).toEqual(source)
+  })
+
+  it.each(['undo', 'retry', 'duplicate'])('refuses %s when the state.db read fails, since the last exchange can be in it', async (action) => {
     const sid = await seeded(FOUR)
     const read = vi.spyOn(s.deps.sessions, 'stateDbRead').mockResolvedValueOnce({ rows: [], idCapable: false, ok: false, reason: 'state.db is busy', generation: null })
     try { expect((await post(s, `/api/session/${action}`, { session_id: sid })).status).toBe(503) } finally { read.mockRestore() }
@@ -3209,13 +3226,13 @@ describe('session detail transcript cursor (TAL-316)', () => {
     }
   })
 
-  it.each([['journaled', true], ['unjournaled', false]])('branches a %s running chat at its completed turns, in display and model context (TAL-3263)', async (_label, journaled) => {
+  it.each([['branch', 'journaled', true], ['branch', 'unjournaled', false], ['duplicate', 'journaled', true]] as const)('%s copies a %s running chat up to its completed turns, in display and model context (TAL-3263)', async (action, _label, journaled) => {
     const { sid, streamId, release } = await runningTurn()
     const findRunSummary = journaled ? null : vi.spyOn(s.deps.journal, 'findRunSummary').mockResolvedValue(null)
     try {
       const startedAt = Number((await s.deps.sessionStore.get(sid)).pending_started_at)
-      const branch = await json(await post(s, '/api/session/branch', { session_id: sid }))
-      const child = await s.deps.sessionStore.get(String(branch.session_id))
+      const reply = await json(await post(s, `/api/session/${action}`, { session_id: sid }))
+      const child = await s.deps.sessionStore.get(String(reply.session_id ?? (reply.session as Json).session_id))
       for (const rows of [child.messages, child.context_messages]) {
         expect(rows.map((m) => m.content)).toEqual(['earlier', 'earlier reply'])
         expect(rows.every((m) => m._turn_id !== streamId && Number(m.timestamp ?? 0) < startedAt)).toBe(true)
