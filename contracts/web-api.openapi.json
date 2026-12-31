@@ -13155,6 +13155,9 @@
                                   "consumed_at": {
                                     "type": "number"
                                   },
+                                  "after_message_id": {
+                                    "type": "string"
+                                  },
                                   "phase_duration": {
                                     "type": "number"
                                   }
@@ -22088,6 +22091,9 @@
                                   "consumed_at": {
                                     "type": "number"
                                   },
+                                  "after_message_id": {
+                                    "type": "string"
+                                  },
                                   "phase_duration": {
                                     "type": "number"
                                   }
@@ -29097,6 +29103,9 @@
                                   },
                                   "consumed_at": {
                                     "type": "number"
+                                  },
+                                  "after_message_id": {
+                                    "type": "string"
                                   },
                                   "phase_duration": {
                                     "type": "number"
@@ -40756,6 +40765,9 @@
                                   "consumed_at": {
                                     "type": "number"
                                   },
+                                  "after_message_id": {
+                                    "type": "string"
+                                  },
                                   "phase_duration": {
                                     "type": "number"
                                   }
@@ -51365,6 +51377,9 @@
                                   },
                                   "consumed_at": {
                                     "type": "number"
+                                  },
+                                  "after_message_id": {
+                                    "type": "string"
                                   },
                                   "phase_duration": {
                                     "type": "number"
@@ -62461,6 +62476,9 @@
                                   "consumed_at": {
                                     "type": "number"
                                   },
+                                  "after_message_id": {
+                                    "type": "string"
+                                  },
                                   "phase_duration": {
                                     "type": "number"
                                   }
@@ -69414,6 +69432,9 @@
                                   },
                                   "consumed_at": {
                                     "type": "number"
+                                  },
+                                  "after_message_id": {
+                                    "type": "string"
                                   },
                                   "phase_duration": {
                                     "type": "number"
@@ -76431,6 +76452,9 @@
                                   "consumed_at": {
                                     "type": "number"
                                   },
+                                  "after_message_id": {
+                                    "type": "string"
+                                  },
                                   "phase_duration": {
                                     "type": "number"
                                   }
@@ -83444,6 +83468,9 @@
                                   },
                                   "consumed_at": {
                                     "type": "number"
+                                  },
+                                  "after_message_id": {
+                                    "type": "string"
                                   },
                                   "phase_duration": {
                                     "type": "number"
@@ -105781,6 +105808,9 @@
                                   "consumed_at": {
                                     "type": "number"
                                   },
+                                  "after_message_id": {
+                                    "type": "string"
+                                  },
                                   "phase_duration": {
                                     "type": "number"
                                   }
@@ -112909,6 +112939,9 @@
                                   },
                                   "consumed_at": {
                                     "type": "number"
+                                  },
+                                  "after_message_id": {
+                                    "type": "string"
                                   },
                                   "phase_duration": {
                                     "type": "number"
@@ -120743,6 +120776,9 @@
                                   "consumed_at": {
                                     "type": "number"
                                   },
+                                  "after_message_id": {
+                                    "type": "string"
+                                  },
                                   "phase_duration": {
                                     "type": "number"
                                   }
@@ -128014,6 +128050,9 @@
                                       "consumed_at": {
                                         "type": "number"
                                       },
+                                      "after_message_id": {
+                                        "type": "string"
+                                      },
                                       "phase_duration": {
                                         "type": "number"
                                       }
@@ -132220,7 +132259,7 @@
                         "unconfirmed"
                       ],
                       "type": "string",
-                      "description": "Where a deny's instruction went: into the running turn, queued next in this session, or unknown because the steer lost its acknowledgment (it may have landed, so it is not sent again)."
+                      "description": "Where a deny's instruction went: into the running turn, queued next in this session, or unknown because the steer lost its acknowledgment (it may have landed, so it is not sent again). An instruction nothing took or stored fails the request instead."
                     }
                   },
                   "required": [
@@ -195086,6 +195125,9 @@
                                   },
                                   "consumed_at": {
                                     "type": "number"
+                                  },
+                                  "after_message_id": {
+                                    "type": "string"
                                   },
                                   "phase_duration": {
                                     "type": "number"

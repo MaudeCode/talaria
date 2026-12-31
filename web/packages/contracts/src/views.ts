@@ -555,8 +555,8 @@ export const MessageSchema = z.looseObject({
   reasoning_titles: z.array(z.string()).optional(),
   /** The running turn's prompt, which the turn's settlement replaces with its persisted row. */
   _active_turn_user: z.boolean().optional(),
-  /** A consumed steer at its causal place in the turn: display-only, never model history. A steer only the Agent recorded has no timing. */
-  _steer: z.looseObject({ steer_id: z.string(), submitted_at: z.number().nullable().optional(), consumed_at: z.number().optional(), phase_duration: z.number().optional() }).optional(),
+  /** A consumed steer at its causal place in the turn: display-only, never model history. A steer only the Agent recorded has no timing. `after_message_id` is the place its `steer_consumed` event named. */
+  _steer: z.looseObject({ steer_id: z.string(), submitted_at: z.number().nullable().optional(), consumed_at: z.number().optional(), after_message_id: z.string().optional(), phase_duration: z.number().optional() }).optional(),
   /** On a steered turn's last reply: seconds from the last consumed steer to the turn's end. */
   _final_phase_duration: z.number().optional(),
   _copy_button: z.boolean().optional().describe("Whether the assistant message has text eligible for the footer Copy button."),
@@ -995,8 +995,8 @@ export const StreamStatusSchema = z.looseObject({ activity_phase: SessionActivit
 export type StreamStatus = z.infer<typeof StreamStatusSchema>
 /**
  * TAL-424: a pending steer is no longer pending without the Agent taking it: Edit and Cancel by the user, `stopped` by a
- * Stop (`text` goes back to the composer), or `followup` when the server sends it as the next turn. `steer_id` is null
- * for text another surface queued with the Agent.
+ * Stop or a refused follow-up turn (`text` goes back to the composer), or `followup` once the server has sent it as the
+ * next turn. `steer_id` is null for text another surface queued with the Agent.
  */
 export const SteerWithdrawnSchema = z.object({ steer_id: z.string().nullable(), reason: z.enum(['edit', 'cancel', 'stopped', 'followup']), text: z.string() })
 export type SteerWithdrawn = z.infer<typeof SteerWithdrawnSchema>
@@ -1089,12 +1089,14 @@ export const PromptWithdrawalField = PromptWithdrawalSchema.nullable().optional(
 
 export const ApprovalPendingEnvelopeSchema = z.looseObject({ pending: ApprovalPendingSchema.nullable(), pending_count: z.number().int(), withdrawn: PromptWithdrawalField })
 export const ApprovalChoiceSchema = z.enum(['once', 'session', 'always', 'deny'])
-export const ApprovalRespondRequestSchema = z.looseObject({ session_id: SessionIdSchema, choice: ApprovalChoiceSchema, approval_id: z.string().optional(), instruction: z.string().optional(), command: z.string().optional(), yolo: z.boolean().optional(), run_id: z.string().optional(), mirror_token: z.string().optional(),
+export const ApprovalRespondRequestSchema = z.looseObject({ session_id: SessionIdSchema, choice: ApprovalChoiceSchema, approval_id: z.string().optional(), instruction: z.string().optional(),
+  steer_id: z.string().optional().describe('TAL-3603: the client\'s own id for a direct chat\'s `instruction`, 1-128 URL-safe characters. `steer_withdrawn` names it when its text comes back, which can be before this request answers.'),
+  command: z.string().optional(), yolo: z.boolean().optional(), run_id: z.string().optional(), mirror_token: z.string().optional(),
   include: z.array(z.number().int().positive()).optional()
     .describe('TAL-3324: the `index` of each of the approval\'s `jobs` to save. Omitted saves every job; a deny ignores it. An empty list, or an index the approval does not list, is refused with 400.') })
 export const ApprovalRespondResponseSchema = z.looseObject({ ok: z.boolean(), choice: z.string().optional(), yolo_enabled: z.boolean().optional(), stale_cleared: z.boolean().optional(), error: z.string().optional(), pending_count: z.number().optional(),
   instruction_outcome: z.enum(['steered', 'queued', 'unconfirmed']).optional()
-    .describe('Where a deny\'s instruction went: into the running turn, queued next in this session, or unknown because the steer lost its acknowledgment (it may have landed, so it is not sent again).') })
+    .describe('Where a deny\'s instruction went: into the running turn, queued next in this session, or unknown because the steer lost its acknowledgment (it may have landed, so it is not sent again). An instruction nothing took or stored fails the request instead.') })
 export type ApprovalInstructionOutcome = NonNullable<z.infer<typeof ApprovalRespondResponseSchema>['instruction_outcome']>
 
 export const ClarifyChoiceSchema = z.union([z.string(), z.looseObject({ label: z.string().optional(), value: z.string().optional(), text: z.string().optional() })])

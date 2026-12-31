@@ -123,11 +123,11 @@ export function terminalStateForEvent(eventName: string, payload: unknown): stri
 }
 
 /** The terminal event that stands for a run once `event` follows `held`: its last one, a `stream_end` only without another. */
-export function laterTerminalEvent(held: JournalEvent | null, event: JournalEvent): JournalEvent | null {
+export function laterTerminalEvent<E extends Pick<JournalEvent, 'event' | 'terminal'>>(held: E | null, event: E): E | null {
   return event.terminal && (event.event !== 'stream_end' || !held || held.event === 'stream_end') ? event : held
 }
 export function selectAuthoritativeTerminalEvent(events: JournalEvent[]): JournalEvent | null {
-  return events.reduce(laterTerminalEvent, null)
+  return events.reduce<JournalEvent | null>(laterTerminalEvent, null)
 }
 
 export function summaryFromEvents(sessionId: string, runId: string, events: JournalEvent[]): RunSummary {

@@ -15,11 +15,12 @@ describe('deny with an instruction in a direct chat', () => {
   let s: TestServer
   let sidecar: FakeSidecar
   let finishTurn: () => void
+  let crashTurn: () => void
   let sid: string
   let approval: Json
   const post = (path: string, body: unknown) => s.get(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const respond = (body: Json) => post('/api/approval/respond', { session_id: sid, approval_id: 'live-approval', ...body })
-  const tell = () => respond({ choice: 'deny', instruction: INSTRUCTION })
+  const tell = (extra: Json = {}) => respond({ choice: 'deny', instruction: INSTRUCTION, ...extra })
   const sent = (method: string) => sidecar.calls.filter((c) => c.method === method).map((c) => c.params as Json)
   const order = () => sidecar.calls.map((c) => c.method).filter((m) => m === 'chat.steer' || m === 'approval.respond')
 
@@ -28,7 +29,7 @@ describe('deny with an instruction in a direct chat', () => {
     sidecar.respond('chat.start', (params, emit) => {
       if (params.user_message !== 'dangerous') return finished(str(params.user_message))
       emit({ event: 'approval', data: approval })
-      return new Promise((resolve) => { finishTurn = () => { resolve(finished('dangerous')) } })
+      return new Promise((resolve, reject) => { finishTurn = () => { resolve(finished('dangerous')) }; crashTurn = () => { reject(new Error('synthetic crash')) } })
     })
     sid = str(((await (await post('/api/session/new', {})).json()) as { session: Json }).session.session_id)
     expect((await post('/api/chat/start', { session_id: sid, message: 'dangerous' })).status).toBe(200)
@@ -63,6 +64,73 @@ describe('deny with an instruction in a direct chat', () => {
     await vi.waitFor(() => { expect(sent('chat.start').map((p) => p.user_message)).toEqual(['dangerous', INSTRUCTION]) })
     expect(sent('chat.start')[1]).toMatchObject({ session_id: sid })
     expect(sent('chat.start').some((p) => p.session_id === other)).toBe(false)
+  })
+
+  it('refuses the deny and keeps the approval when a refused steer cannot be stored (TAL-3603)', async () => {
+    await park()
+    sidecar.respond('chat.steer', () => ({ accepted: false, fallback: 'not_running' }))
+    vi.spyOn(s.deps.sessionStore, 'save').mockRejectedValueOnce(new Error('synthetic full disk'))
+    const res = await tell()
+    expect(res.status).toBe(503)
+    expect(await res.json()).not.toHaveProperty('instruction_outcome')
+    expect(sent('approval.respond')).toEqual([])
+    // Nothing took the text, so the approval still takes any answer.
+    expect(await (await tell()).json()).toMatchObject({ ok: true, instruction_outcome: 'queued' })
+  })
+
+  it.each(['killed', 'shut down'])('delivers an instruction queued before the server is %s once, when its chat is next read (TAL-3603)', async (end) => {
+    await park()
+    sidecar.respond('chat.steer', () => ({ accepted: false, fallback: 'not_running' }))
+    expect(await (await tell()).json()).toMatchObject({ instruction_outcome: 'queued' })
+    if (end === 'shut down') await s.deps.turns.drain({ waitMs: 0, settleMs: 5000 })
+    // A minute on, so the lost run is past its start guard.
+    const after = await bootTestServer({ sidecar, now: () => Date.now() / 1000 + 60, env: { HERMES_HOME: s.state, TALARIA_WEB_STATE_DIR: s.state, TALARIA_WEB_DEFAULT_WORKSPACE: s.workspace } })
+    try {
+      const read = async () => ((await (await after.get(`/api/session?session_id=${sid}`)).json()) as { session: { active_stream_id: unknown; messages: Json[] } }).session
+      await vi.waitFor(async () => {
+        const session = await read()
+        expect(session.active_stream_id).toBeNull()
+        expect(session.messages.filter((m) => m.role === 'user').map((m) => m.content)).toEqual(['dangerous', INSTRUCTION])
+      })
+      expect(sent('chat.start').map((p) => p.user_message)).toEqual(['dangerous', INSTRUCTION])
+    } finally { await after.close() }
+  })
+
+  it.each(['the Stop', 'the run'])('a Stop gives a queued instruction back under its own id when %s settles the turn first (TAL-3603)', async (first) => {
+    await park()
+    sidecar.respond('chat.steer', () => ({ accepted: false, fallback: 'not_running' }))
+    const steer_id = 'steer-own'
+    expect(await (await tell({ steer_id })).json()).toMatchObject({ instruction_outcome: 'queued' })
+    const stream = str((await s.deps.sessionStore.get(sid)).active_stream_id)
+    sidecar.respond('chat.interrupt', async () => {
+      if (first === 'the run') { crashTurn(); await s.deps.turns.finished(stream) }
+      return { ok: true }
+    })
+    expect(await (await s.get(`/api/chat/cancel?stream_id=${stream}`)).json()).toMatchObject({ withdrawn_steers: [{ steer_id, reason: 'stopped', text: INSTRUCTION }] })
+    finishTurn()
+    await s.deps.turns.finished(stream)
+    // The user has the text again, so no later turn sends it.
+    const next = str(((await (await post('/api/chat/start', { session_id: sid, message: 'next' })).json()) as Json).stream_id)
+    await s.deps.turns.finished(next)
+    expect(sent('chat.start').map((p) => p.user_message)).toEqual(['dangerous', 'next'])
+  })
+
+  it('does not give back a refused instruction it could not take out of the queue, and sends it once later (TAL-3603)', async () => {
+    await park()
+    sidecar.respond('chat.steer', () => ({ accepted: false, fallback: 'not_running' }))
+    expect(await (await tell()).json()).toMatchObject({ instruction_outcome: 'queued' })
+    const stream = str((await s.deps.sessionStore.get(sid)).active_stream_id)
+    vi.spyOn(s.deps.turns, 'startServerTurn').mockImplementationOnce(() => {
+      vi.spyOn(s.deps.sessionStore, 'save').mockRejectedValueOnce(new Error('synthetic full disk'))
+      return Promise.resolve({ _status: 503, error: 'synthetic refusal' })
+    })
+    finishTurn()
+    const frames = await s.sse(`/api/chat/stream?stream_id=${stream}&replay=1`, (f) => f.event === 'stream_end')
+    expect(s.logs.some((line) => line.includes('failed to clear returned instructions'))).toBe(true)
+    expect(frames.filter((f) => f.event === 'steer_withdrawn')).toEqual([])
+    await s.deps.turns.finished(stream)
+    await post('/api/chat/start', { session_id: sid, message: 'next' })
+    await vi.waitFor(() => { expect(sent('chat.start').map((p) => p.user_message)).toEqual(['dangerous', 'next', INSTRUCTION]) })
   })
 
   it('refuses a repeat and an allow while the steer is in flight, and steers once', async () => {

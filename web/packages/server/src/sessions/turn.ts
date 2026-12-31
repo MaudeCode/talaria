@@ -1,4 +1,4 @@
-import { ADMISSION_SUBMISSION_KEY, activeRequestId, admittedStart, admittedTurn, applyPlanGauge, clearPendingTurn, projectPromptCache, recordAdmissionSubmission, recordAdmittedIds, savedTerminalCwd, TERMINAL_CWD_KEY, withdrawTurn } from './session.js'
+import { ADMISSION_SUBMISSION_KEY, activeRequestId, admittedStart, admittedTurn, applyPlanGauge, clearPendingTurn, projectPromptCache, type QueuedInstruction, queuedInstructions, recordAdmissionSubmission, recordAdmittedIds, savedTerminalCwd, setQueuedInstructions, TERMINAL_CWD_KEY, withdrawTurn } from './session.js'
 /**
  * One agent turn: admission, pending-state persistence, the sidecar
  * `chat.start` call, live frame relay into the journal and stream channel,
@@ -48,7 +48,7 @@ import { turnReplyRow, turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { turnFileChanges, type TurnFilesRecord } from './file-changes.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, rowAnsweredIds, rowCallIds, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
+import { agentSteerText, insertSteerRow, journalOutput, type JournalOutputReader, TOOL_PLACE, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
@@ -176,15 +176,19 @@ export interface TurnRunnerDeps {
 
 /**
  * A steer the Agent has not taken yet (TAL-424: owned by the server, shown to every client). `sending_now`: a Send now
- * put it back on the Agent's queue while tools yield.
+ * put it back on the Agent's queue while tools yield. `untaken`: the run ended without taking it, and its follow-up turn
+ * is not admitted yet (TAL-3603).
  */
-interface SteerRecord { steer_id: string; session_id: string; stream_id: string; text: string; display_text: string; created_at: number; state: 'pending' | 'sending_now'; talariaActivity?: import('@maudecode/talaria-web-contracts').TalariaActivity }
-interface FollowUpMessage { text: string; steerIds?: string[]; activity?: import('@maudecode/talaria-web-contracts').TalariaActivity | undefined }
+interface SteerRecord { steer_id: string; session_id: string; stream_id: string; text: string; display_text: string; created_at: number; state: 'pending' | 'sending_now'; untaken?: true; talariaActivity?: import('@maudecode/talaria-web-contracts').TalariaActivity }
+type SteerFrame = ['steer_consumed' | 'steer_withdrawn', Record<string, unknown>]
+/** `workspaceServerOwner` false: a non-owner's instruction, which runs only in a workspace its sender may use. */
+interface FollowUpMessage { text: string; steers: { steer_id: string | null; text: string }[]; workspaceServerOwner?: false; activity?: import('@maudecode/talaria-web-contracts').TalariaActivity | undefined }
 /**
- * A steer the Agent took, with where it landed: after the last tool that had completed when it was consumed.
+ * A steer the Agent took, with the row it follows (TAL-3603), decided once when it was consumed: the last call the Agent had
+ * finished, else the last row shown. `after_tool_call_id` names that call alone.
  * `redirected`: delivered by Send now as the Agent's own correction row, which becomes this steer's row.
  */
-interface ConsumedSteer { steer_id: string; text: string; agent_text: string; submitted_at: number; consumed_at: number; after_tool_call_id: string | null; redirected?: boolean }
+interface ConsumedSteer { steer_id: string; text: string; agent_text: string; submitted_at: number; consumed_at: number; after_message_id: string; after_tool_call_id: string | null; redirected?: boolean }
 export type SteerWithdrawReason = SteerWithdrawRequest['reason']
 
 export interface StartTurnOptions {
@@ -417,8 +421,6 @@ export class TurnRunner {
   private readonly approvalTells = new Map<string, 'steering' | ApprovalInstructionOutcome>()
   /** TAL-2332: each running turn's live activity groups, so a consumed steer can end the open one. */
   private readonly liveGroups = new Map<string, LiveActivityGroups>()
-  /** TAL-1912: instructions a turn refused, per session; they go on as its next turn, sent once by the server. */
-  private readonly queuedInstructions = new Map<string, string[]>()
   private readonly consumedSteers = new Map<string, ConsumedSteer[]>()
   /**
    * TAL-2637: each running turn's workspace and the commit `HEAD` named when it was dispatched (null without one), and
@@ -433,6 +435,8 @@ export class TurnRunner {
   private readonly steerRewrites = new Map<string, Promise<unknown>>()
   private readonly deferredPendingSteer = new Map<string, string>()
   private readonly lastCompletedTool = new Map<string, string>()
+  /** Each running turn's output so far, as its saved rows would hold it: a consumed steer follows its last row (TAL-3603). */
+  private readonly outputs = new Map<string, JournalOutputReader>()
   /** TAL-397: each running turn's live counters, once the Agent reported any; an error or cancel persists them too. */
   private readonly liveUsage = new Map<string, UsageCounters>()
   /** TAL-397: each running turn's latest todo list, which an error or cancel keeps on the session. */
@@ -689,11 +693,11 @@ export class TurnRunner {
    * Admit automatic turns through the same workspace recovery and model resolution as user turns. After the user's Stop
    * none starts (TAL-899): the answer is a `held` 409, and the caller keeps its work for the user's next turn.
    */
-  async startServerTurn(session: Session, opts: Pick<StartTurnOptions, 'msg' | 'source' | 'goalRelated' | 'completionKeys' | 'backgroundUpdate' | 'talariaActivity' | 'voiceTurn' | 'steerIds'>): Promise<AdmissionResult> {
+  async startServerTurn(session: Session, opts: Pick<StartTurnOptions, 'msg' | 'source' | 'goalRelated' | 'completionKeys' | 'backgroundUpdate' | 'talariaActivity' | 'voiceTurn' | 'steerIds' | 'workspaceServerOwner'>): Promise<AdmissionResult> {
     if ((await this.automaticTurnsHeld(session.session_id))) return { _status: 409, error: 'automatic turns are held after Stop', held: true }
     try {
       const service = this.deps.service()
-      const workspace = (await service.turnWorkspace(session))
+      const workspace = (await service.turnWorkspace(session, undefined, opts.workspaceServerOwner))
       const [model, modelProvider, normalizedModel] = service.turnModel(session)
       return (await this.admit(session, { ...opts, workspace, model, modelProvider, normalizedModel }))
     } catch (error) {
@@ -954,6 +958,8 @@ export class TurnRunner {
       deps.log(`[webui] WARNING: run journal degraded for stream ${streamId}: ${(error as Error).message}`)
     }
     const failure: TurnFailure = { apperror: null, cancelled: false }
+    /** TAL-424: the failed run's untaken steers go on as one follow-up turn, started just before its `apperror` (TAL-3603). */
+    let failedFollowUp: string | null = null
     let succeeded = false
     let failing: Promise<void> | null = null
     const settleFailure = (): Promise<void> => succeeded ? Promise.resolve() : failing ??= (async () => { await opts.onFailing?.() })().catch((error: unknown) => {
@@ -980,6 +986,8 @@ export class TurnRunner {
     // before the journal holds the turn.
     interface Outgoing { item: StreamItem; ready: boolean; sent: () => void }
     const outbox: Outgoing[] = []
+    const output = journalOutput(streamId)
+    this.outputs.set(streamId, output)
     let tokenWrites: Promise<void> = Promise.resolve()
     const send = (outgoing?: Outgoing): void => {
       if (outgoing) outbox.push(outgoing)
@@ -1037,7 +1045,7 @@ export class TurnRunner {
       if (event === 'provider_phase') return
       if (event === 'apperror') failure.apperror = data
       else if (event === 'cancel') failure.cancelled = true
-      for (const steerEvent of this.takeSteerEventsBefore(streamId, event)) (await put(steerEvent[0], steerEvent[1]))
+      if (failedFollowUp === null) for (const steerEvent of this.takeSteerEventsBefore(streamId, event)) (await put(steerEvent[0], steerEvent[1]))
       if (this.registry.cancelled.has(streamId) && !['cancel', 'apperror', 'steer_consumed', 'steer_withdrawn', 'run_status'].includes(event)) return
       if (event === 'apperror' || event === 'cancel') await settleFailure()
       if (OUTCOME_EVENTS.has(event)) outcome = event
@@ -1062,7 +1070,10 @@ export class TurnRunner {
         // Stop after it is no cancellation. The channel and journal stay open for the title and steer frames.
         this.registry.activeRuns.delete(streamId)
         this.settledStreams.add(streamId)
+        // Its result is reported here, because clients stop reading at the frame.
+        if (event === 'apperror' && !this.registry.cancelled.has(streamId)) for (const frame of await this.startSteerFollowUp(sessionId, streamId, failedFollowUp ?? '')) await put(...frame)
       }
+      output.add({ event, payload: data, created_at: meta.createdAt ?? deps.now(), terminal })
       const item: StreamItem = [event, data, null, meta.redacted]
       const journalFailed = (error: unknown): null => {
         this.registry.degradedJournals.add(streamId)
@@ -1236,8 +1247,6 @@ export class TurnRunner {
     let agentDispatched = false
     let streamWrites: Promise<void> = Promise.resolve()
     let streamWriteError: Error | undefined
-    // TAL-424: steers an errored turn ended without taking, sent as one follow-up turn once this one is torn down.
-    let followUp: (string | FollowUpMessage)[] = []
     try {
       if (!sidecar) throw new SidecarError('The Agent sidecar is not running; chat is unavailable until it starts.', { condition: 'sidecar_unavailable' })
       if (materializeError) throw new Error(`Could not load this message's attachments: ${materializeError.message}`)
@@ -1422,7 +1431,9 @@ export class TurnRunner {
                 const workIds = backgroundWorkIds(data.name, rawResult)
                 if (workIds.length) deps.onBackgroundWork?.(sessionId, s.profile ?? null, opts.voiceTurn ? workIds : undefined)
                 const id = (tc && toolIds.get(tc)) || str(data.tid) || mintToolId()
-                this.lastCompletedTool.set(streamId, id)
+                // The Agent takes a steer once a whole batch of calls is done, whichever of them finished last.
+                const lastCall = liveToolCalls.at(-1)
+                this.lastCompletedTool.set(streamId, (tc && lastCall && liveToolCalls.every((call) => call.done) && toolIds.get(lastCall)) || id)
                 // TAL-2325: its media files load the moment this frame shows their URLs, before its rows reach the transcript.
                 if (!outcome.is_error) grantLiveMedia(sessionId, data.name, rawResult)
                 const redacted = deps.redactEnabled()
@@ -1618,18 +1629,18 @@ export class TurnRunner {
         // Settle the steers first so the persisted turn carries every consumed one; the Agent's pending text is sent next.
         // A withdraw or Send now still in flight finishes first, so the settlement sees the queue it left.
         await this.steerRewrites.get(streamId)
-        const { events: steerEvents, leftovers } = this.finalizeSteers(streamId, str(result.pending_steer), 'followup')
+        const { events: steerEvents, unmatched } = this.finalizeSteers(streamId, str(result.pending_steer), 'followup')
         // TAL-2057: the provider's safety filter refused the turn; the sidecar took it out of the Agent's context.
         const refusedNotice = result.failure_reason === 'content_policy_blocked' ? result.content_refused_notice ?? '' : null
         const errored = await this.persistError(s, settlement, run, streamId, classification.label, payload, resultMessages, result.provider, refusedNotice)
         if (!errored) { await refused(); return }
         s = errored
-        followUp = leftovers
         // TAL-512: a btw error carries no session: its journaled frame must not keep a copy of the parent conversation.
         if (!opts.ephemeral) payload.session = (await this.publicTerminalSession(s, streamId))
         payload.session_id = s.session_id
         payload.old_session_id = sessionId
         for (const [event, data] of steerEvents) (await put(event, data))
+        failedFollowUp = unmatched
         await put('apperror', payload)
         return
       }
@@ -1667,9 +1678,12 @@ export class TurnRunner {
       }
       // The Agent's last pending-steer text settles the remaining steers before the turn is written back.
       await this.steerRewrites.get(streamId)
-      const { events: steerEvents, leftovers } = this.finalizeSteers(streamId, result.pending_steer, 'followup')
+      const { events: steerEvents, unmatched } = this.finalizeSteers(streamId, result.pending_steer, 'followup')
       for (const call of liveToolCalls) call.tid = settledCallId(call.tid)
-      for (const steer of this.consumedSteers.get(streamId) ?? []) steer.after_tool_call_id &&= settledCallId(steer.after_tool_call_id)
+      for (const steer of this.consumedSteers.get(streamId) ?? []) {
+        steer.after_tool_call_id &&= settledCallId(steer.after_tool_call_id)
+        if (steer.after_message_id.startsWith(TOOL_PLACE)) steer.after_message_id = `${TOOL_PLACE}${settledCallId(steer.after_message_id.slice(TOOL_PLACE.length))}`
+      }
       const usage = result.usage
       const now = deps.now()
       const startedAt = activeRun?.started_at ?? now
@@ -1847,7 +1861,7 @@ export class TurnRunner {
         // TAL-1005: a turn that settled at or above the next turn's threshold starts the compaction now, so the next message
         // usually finds the session compacted; a follow-up turn admitted meanwhile joins it.
         void deps.service().ensureCompacted(sessionId)
-        await this.startSteerFollowUp(sessionId, leftovers)
+        for (const frame of await this.startSteerFollowUp(sessionId, streamId, unmatched)) await put(...frame)
         await deps.syncUsage?.(s, usedModel || null)
       } catch (error) { logAfterOutcome(error) }
       // TAL-3130: the on-send title settles first, so the post-reply pass refines what it wrote and never races it.
@@ -1939,7 +1953,6 @@ export class TurnRunner {
       // TAL-1005: a Stop or an error after the turn ran on a compaction's result left that job's estimate under a context
       // its prompt and work may have grown; the idle trigger judges the context measured again.
       if (!succeeded && !ownershipRefused && !opts.ephemeral) void deps.service().remeasureContext(sessionId).then((measured) => { if (measured) void deps.service().ensureCompacted(sessionId) })
-      await this.startSteerFollowUp(sessionId, followUp)
     }
   }
 
@@ -2306,6 +2319,7 @@ export class TurnRunner {
     this.consumedSteers.delete(streamId)
     this.turnBases.delete(streamId)
     this.lastCompletedTool.delete(streamId)
+    this.outputs.delete(streamId)
     this.liveGroups.delete(streamId)
     this.settledStreams.delete(streamId)
     this.stopTerminals.delete(streamId)
@@ -2683,6 +2697,8 @@ export class TurnRunner {
       interrupt = sidecar ? sidecar.call('chat.interrupt', { stream_id: streamId }, { timeoutMs: shutdown ? SHUTDOWN_INTERRUPT_TIMEOUT_MS : 5_000 }).catch(() => null) : Promise.resolve(null)
       this.interrupts.set(streamId, interrupt)
     }
+    // Taken before the run can settle on its own, so whichever of it and this Stop ends the turn leaves none behind.
+    const instructions = sessionId ? await this.withdrawInstructions(sessionId, streamId) : []
     const reply = await interrupt
     await this.countTurnFiles(streamId)
     const leftover = str(reply?.pending_steer)
@@ -2724,7 +2740,7 @@ export class TurnRunner {
       await writes
     }
     this.abortControllers.get(streamId)?.abort()
-    const withdrawn = steerEvents.filter(([event]) => event === 'steer_withdrawn').map(([, data]) => data as SteerWithdrawn)
+    const withdrawn = [...instructions, ...steerEvents].filter(([event]) => event === 'steer_withdrawn').map(([, data]) => data as SteerWithdrawn)
     return { cancelled: true, withdrawn }
   }
 
@@ -2825,7 +2841,7 @@ export class TurnRunner {
   }
 
   /** Python `_webui_steer_events_before` for terminal frames: cancel/apperror flush consumed steers and leftovers first. */
-  private takeSteerEventsBefore(streamId: string, event: string): [string, Record<string, unknown>][] {
+  private takeSteerEventsBefore(streamId: string, event: string): SteerFrame[] {
     if (event !== 'cancel' && event !== 'apperror') return []
     if (!(this.steers.get(streamId) ?? []).length) return []
     return this.finalizeSteers(streamId, '', 'stopped').events
@@ -2845,17 +2861,19 @@ export class TurnRunner {
     const consumedAt = this.deps.now()
     const afterToolCallId = this.lastCompletedTool.get(record.stream_id) ?? null
     const consumed = this.consumedSteers.get(record.stream_id) ?? []
+    let after = afterToolCallId && !opts.redirected ? `${TOOL_PLACE}${afterToolCallId}` : this.outputs.get(record.stream_id)?.last() ?? promptMessageId(record.stream_id)
+    // Steers taken at one point follow each other.
+    for (const c of consumed) if (c.after_message_id === after) after = `steer:${c.steer_id}`
     if (!consumed.some((c) => c.steer_id === record.steer_id)) {
-      consumed.push({ steer_id: record.steer_id, text: record.display_text || record.text, agent_text: record.text, submitted_at: record.created_at, consumed_at: consumedAt, after_tool_call_id: afterToolCallId, ...(opts.redirected ? { redirected: true } : {}) })
+      consumed.push({ steer_id: record.steer_id, text: record.display_text || record.text, agent_text: record.text, submitted_at: record.created_at, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId, ...(opts.redirected ? { redirected: true } : {}) })
       this.consumedSteers.set(record.stream_id, consumed)
     }
-    return { steer_id: record.steer_id, session_id: record.session_id, stream_id: record.stream_id, display_text: record.display_text, created_at: record.created_at, ...(record.talariaActivity ? { talaria_activity: record.talariaActivity } : { agent_text: record.text }), text: record.display_text || record.text, consumed_at: consumedAt, after_tool_call_id: afterToolCallId }
+    return { steer_id: record.steer_id, session_id: record.session_id, stream_id: record.stream_id, display_text: record.display_text, created_at: record.created_at, ...(record.talariaActivity ? { talaria_activity: record.talariaActivity } : { agent_text: record.text }), text: record.display_text || record.text, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId }
   }
 
   /**
-   * Consumed steers become display-only `_steer` user rows at their causal place in the turn: after the tool results of
-   * the call that had completed when the Agent took them (else right after the turn's prompt), in consumption order,
-   * each with the phase it ended. Returns where the last phase starts. Replaces the turn's earlier placement, so the
+   * Consumed steers become display-only `_steer` user rows at the place they were given when the Agent took them
+   * (`after_message_id`), in consumption order, each with the phase it ended. Returns where the last phase starts. Replaces the turn's earlier placement, so the
    * mid-turn save and the terminal one agree. Leftover steers are not persisted.
    */
   private placeConsumedSteers(s: Session, streamId: string, startedAt: number | null): number | null {
@@ -2866,7 +2884,7 @@ export class TurnRunner {
     for (const steer of steers) {
       const row: Message = {
         role: 'user', content: steer.text, message_id: `steer:${steer.steer_id}`, timestamp: steer.consumed_at, _turn_id: streamId,
-        _steer: { steer_id: steer.steer_id, submitted_at: steer.submitted_at, consumed_at: steer.consumed_at, phase_duration: roundDuration(steer.consumed_at - boundary) },
+        _steer: { steer_id: steer.steer_id, submitted_at: steer.submitted_at, consumed_at: steer.consumed_at, after_message_id: steer.after_message_id, phase_duration: roundDuration(steer.consumed_at - boundary) },
       }
       // An Agent that records the steer it delivered does so at its exact place: that row becomes the steer, not a copy.
       const agentRows = s.messages.flatMap((m, i) => (m._turn_id === streamId && agentSteerText(m) !== null ? [i] : []))
@@ -2878,7 +2896,7 @@ export class TurnRunner {
         // Never another steer's row: without its own correction row (the Agent joins two redirects) it gets a new one.
         agentRow = own >= 0 ? own : undefined
       }
-      if (agentRow === undefined) s.messages.splice(steerInsertIndex(s.messages, streamId, steer.after_tool_call_id), 0, row)
+      if (agentRow === undefined) insertSteerRow(s.messages, row, steer.after_tool_call_id)
       else s.messages[agentRow] = row
       boundary = steer.consumed_at
     }
@@ -2956,55 +2974,131 @@ export class TurnRunner {
   }
 
   /**
-   * Terminal steer bookkeeping: the records the Agent no longer holds are consumed; the rest it never took are either
-   * `stopped` (withdrawn with their text for the composer) or returned as one `followup` turn's texts (TAL-424).
+   * Terminal steer bookkeeping: the records the Agent no longer holds are consumed. The rest it never took are withdrawn
+   * with their text for the composer (`stopped`), or stay in the queue until `startSteerFollowUp` decides them (TAL-3603),
+   * where a Stop that lands first still finds them. `unmatched` is pending text that is another surface's.
    */
-  private finalizeSteers(streamId: string, leftoverText: string, mode: 'stopped' | 'followup'): { events: [string, Record<string, unknown>][]; leftovers: (string | FollowUpMessage)[] } {
+  private finalizeSteers(streamId: string, leftoverText: string, mode: 'stopped' | 'followup'): { events: SteerFrame[]; unmatched: string } {
     const records = this.steers.get(streamId) ?? []
     this.steers.delete(streamId)
+    const untaken = records.findIndex((r) => r.untaken)
     // Text that ends with none of these steers is another surface's: the Agent took every one of them.
-    const start = TurnRunner.pendingSteerSuffixStart(records, leftoverText) ?? records.length
-    const consumed = records.slice(0, start)
+    const start = untaken >= 0 ? untaken : TurnRunner.pendingSteerSuffixStart(records, leftoverText) ?? records.length
     const left = records.slice(start)
     const matched = left.map((r) => r.text).join('\n')
     const unmatched = matched ? leftoverText.slice(0, leftoverText.length - matched.length).replace(/\n+$/, '') : leftoverText
-    const events: [string, Record<string, unknown>][] = consumed.map((r) => ['steer_consumed', this.consumedSteerPayload(r)])
-    for (const r of left) events.push(['steer_withdrawn', { steer_id: r.steer_id, reason: mode, text: r.display_text }])
-    if (mode === 'followup') return { events, leftovers: [...(unmatched ? [unmatched] : []), ...left.map((r) => ({ text: r.text, steerIds: [r.steer_id], activity: r.talariaActivity }))] }
+    const events: SteerFrame[] = records.slice(0, start).map((r) => ['steer_consumed', this.consumedSteerPayload(r)])
+    if (mode === 'followup') {
+      for (const r of left) r.untaken = true
+      if (left.length) this.steers.set(streamId, left)
+      return { events, unmatched }
+    }
+    for (const r of left) events.push(['steer_withdrawn', { steer_id: r.steer_id, reason: 'stopped', text: r.display_text }])
     if (unmatched) events.push(['steer_withdrawn', { steer_id: null, reason: 'stopped', text: unmatched }])
-    return { events, leftovers: [] }
+    return { events, unmatched: '' }
   }
 
   /**
    * TAL-424: the steers a finished turn never took go on as one follow-up turn, sent once by the server for every client.
-   * Should another turn already hold the session, they steer into that one instead, so no text is lost.
+   * Should another turn already hold the session, they steer into that one instead. Returns the frames that tell clients
+   * what became of each (TAL-3603): sent on as `followup`, or `stopped` with its text for the composer when it was refused.
    */
-  private async startSteerFollowUp(sessionId: string, leftovers: (string | FollowUpMessage)[]): Promise<void> {
-    const texts = [...(this.queuedInstructions.get(sessionId) ?? []), ...leftovers]
-    this.queuedInstructions.delete(sessionId)
-    if (!texts.length) return
+  private startSteerFollowUp(sessionId: string, streamId: string | null, unmatched = ''): Promise<SteerFrame[]> {
+    return this.inChain(`follow-up:${sessionId}`, () => this.sendFollowUps(sessionId, streamId, unmatched))
+  }
+
+  private async sendFollowUps(sessionId: string, streamId: string | null, unmatched: string): Promise<SteerFrame[]> {
+    const left = streamId ? this.steers.get(streamId) ?? [] : []
+    const queued = await this.deps.store.get(sessionId).then(queuedInstructions, () => [])
     const entries: FollowUpMessage[] = []
-    for (const item of texts) {
-      const next = typeof item === 'string' ? { text: item } : item
+    const texts: FollowUpMessage[] = [
+      ...queued.map((instruction) => ({ text: instruction.text, steers: [instruction], ...(instruction.server_owner ? {} : { workspaceServerOwner: false as const }) })),
+      ...(unmatched ? [{ text: unmatched, steers: [{ steer_id: null, text: unmatched }] }] : []),
+      ...left.map((r) => ({ text: r.text, steers: [{ steer_id: r.steer_id, text: r.display_text }], activity: r.talariaActivity })),
+    ]
+    for (const next of texts) {
       const last = entries.at(-1)
-      if (last && !last.activity && !next.activity) entries[entries.length - 1] = { text: `${last.text}\n${next.text}`, steerIds: [...(last.steerIds ?? []), ...(next.steerIds ?? [])] }
+      if (last && !last.activity && !next.activity && last.workspaceServerOwner === next.workspaceServerOwner) entries[entries.length - 1] = { ...last, text: `${last.text}\n${next.text}`, steers: [...last.steers, ...next.steers] }
       else entries.push(next)
     }
+    const frames: SteerFrame[] = []
+    const returned = new Set<string | null>()
     for (const entry of entries) {
-      let s: Session
-      try { s = (await this.deps.store.get(sessionId)) } catch { return }
-      const started = await this.startServerTurn(s, { msg: entry.text, talariaActivity: entry.activity, steerIds: entry.steerIds })
-      if (!started._status || started._status < 400) continue
-      if (started._status === 409 && started.active_stream_id) {
-        const result = await this.steer(sessionId, entry.text, entry.activity?.summary ?? entry.text, `steer-${randomUUID()}`, entry.activity)
-        if (result.accepted !== true) this.deps.log(`[webui] WARNING: steer follow-up for ${sessionId} was not accepted (${str(result.fallback)})`)
-        else if (entry.steerIds) {
-          const taken = await this.deps.store.get(sessionId)
-          recordAdmittedIds(taken, entry.steerIds, started.active_stream_id)
-          await this.deps.store.save(taken)
-        }
-      } else this.deps.log(`[webui] WARNING: steer follow-up for ${sessionId} not started (${String(started._status)}): ${str(started.error)}`)
+      const refusal = await this.sendFollowUp(sessionId, entry).catch((error: unknown) => (error instanceof Error ? error.message : String(error)))
+      if (refusal) this.deps.log(`[webui] WARNING: steer follow-up for ${sessionId} not started ${refusal}`)
+      // Without a stream no client hears that the text comes back, so a refused instruction stays queued.
+      if (refusal && !streamId) continue
+      for (const steer of entry.steers) {
+        if (refusal) returned.add(steer.steer_id)
+        if (refusal || steer.steer_id) frames.push(['steer_withdrawn', { steer_id: steer.steer_id, reason: refusal ? 'stopped' : 'followup', text: steer.text }])
+      }
     }
+    if (streamId) this.steers.delete(streamId)
+    // One a turn took is out of the queue with its admission.
+    const back = queued.filter((instruction) => returned.has(instruction.steer_id))
+    if (back.length) {
+      try { await this.updateInstructions(sessionId, (kept) => kept.filter((q) => !back.some((b) => b.steer_id === q.steer_id))) } catch (error) {
+        this.deps.log(`[webui] WARNING: failed to clear returned instructions for ${sessionId}: ${(error as Error).message}`)
+        // Still queued, so a later turn sends them: giving the text back as well could run it twice.
+        return frames.filter(([, frame]) => !back.some((b) => b.steer_id === frame.steer_id))
+      }
+    }
+    return frames
+  }
+
+  /** Saves the session's queued instructions as `change` leaves them; rejects, with them unchanged, when the store refuses. */
+  private updateInstructions(sessionId: string, change: (queued: QueuedInstruction[]) => QueuedInstruction[]): Promise<void> {
+    return this.deps.store.withLock(sessionId, async () => {
+      const s = await this.deps.store.get(sessionId)
+      const before = queuedInstructions(s)
+      const after = change(before)
+      if (!before.length && !after.length) return
+      setQueuedInstructions(s, after)
+      try { await this.deps.store.save(s, { touchUpdatedAt: false }) } catch (error) { setQueuedInstructions(s, before); throw error }
+    })
+  }
+
+  /**
+   * TAL-3603: like its untaken steers, a stopped turn's queued instructions go back to the user. A server shutting down
+   * keeps them: the next one sends them.
+   */
+  private async withdrawInstructions(sessionId: string, streamId: string): Promise<SteerFrame[]> {
+    if (this.shutdownStops.has(streamId)) return []
+    let taken: QueuedInstruction[] = []
+    try { await this.updateInstructions(sessionId, (queued) => { taken = queued; return [] }) } catch (error) {
+      this.deps.log(`[webui] WARNING: failed to withdraw instructions for ${sessionId}: ${(error as Error).message}`)
+      return []
+    }
+    const frames = taken.map(({ steer_id, text }): SteerFrame => ['steer_withdrawn', { steer_id, reason: 'stopped', text }])
+    for (const frame of frames) await this.emitToSession(sessionId, ...frame)
+    return frames
+  }
+
+  /** TAL-3603: a chat read with instructions queued and no turn left to send them, as after a restart, sends them itself. */
+  sendQueuedInstructions(sessionId: string): void {
+    // A worker still settling its turn sends them.
+    if (this.sessionPuts.has(sessionId) || this.registry.activeRunStreamForSession(sessionId)) return
+    void this.startSteerFollowUp(sessionId, null)
+  }
+
+  /** Null once a turn has the text, else why none took it. */
+  private async sendFollowUp(sessionId: string, entry: FollowUpMessage): Promise<string | null> {
+    const s = await this.deps.store.get(sessionId)
+    const steerIds = entry.steers.flatMap((steer) => steer.steer_id ?? [])
+    const started = await this.startServerTurn(s, { msg: entry.text, talariaActivity: entry.activity, steerIds, workspaceServerOwner: entry.workspaceServerOwner })
+    if (!started._status || started._status < 400) return null
+    if (started._status !== 409 || !started.active_stream_id) return `(${String(started._status)}): ${str(started.error)}`
+    const result = await this.steer(sessionId, entry.text, entry.activity?.summary ?? entry.text, `steer-${randomUUID()}`, entry.activity)
+    // Its text may have landed: giving it back or sending it again could run it twice. A copy the Agent holds and never takes
+    // comes back with that turn's result.
+    if (result.outcome_unknown === true) this.deps.log(`[webui] WARNING: steer follow-up for ${sessionId} was not confirmed; it is not sent again`)
+    else if (result.accepted !== true) return `(${str(result.fallback)})`
+    try {
+      const taken = await this.deps.store.get(sessionId)
+      recordAdmittedIds(taken, steerIds, started.active_stream_id)
+      if (steerIds.length) await this.deps.store.save(taken)
+    } catch (error) { this.deps.log(`[webui] WARNING: failed to save delivered steers for ${sessionId}: ${(error as Error).message}`) }
+    return null
   }
 
   /**
@@ -3107,12 +3201,17 @@ export class TurnRunner {
   }
 
   private withSteerChain<T>(streamId: string, sessionId: string, fn: () => Promise<T>): Promise<T> {
-    const run = (this.steerChains.get(streamId) ?? Promise.resolve()).then(async () => {
+    return this.inChain(streamId, async () => {
       await this.deps.service().getForMutation(sessionId)
       return fn()
     })
-    const settled = run.catch(() => undefined).then(() => { if (this.steerChains.get(streamId) === settled) this.steerChains.delete(streamId) })
-    this.steerChains.set(streamId, settled)
+  }
+
+  /** Runs `fn` after every earlier one under the same key: a stream's steers, or a session's follow-up turns. */
+  private inChain<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const run = (this.steerChains.get(key) ?? Promise.resolve()).then(fn)
+    const settled = run.catch(() => undefined).then(() => { if (this.steerChains.get(key) === settled) this.steerChains.delete(key) })
+    this.steerChains.set(key, settled)
     return run
   }
 
@@ -3203,7 +3302,7 @@ export class TurnRunner {
    * sends only the deny, so the instruction never goes out twice and an allow cannot release the command.
    * `answeredBy` is the session whose agent gave the answer (TAL-1169); the answered tool row records it.
    */
-  async respondApproval(sessionId: string, choice: string, approvalId: string, enableYolo: boolean, instruction = '', answeredBy?: ApprovalAnswerer, include?: number[]): Promise<Record<string, unknown>> {
+  async respondApproval(sessionId: string, choice: string, approvalId: string, enableYolo: boolean, instruction: QueuedInstruction | null = null, answeredBy?: ApprovalAnswerer, include?: number[]): Promise<Record<string, unknown>> {
     const owner = this.deps.service().owner
     const owned = await owner?.isOwned(sessionId) === true
     if (!owned) sessionId = (await this.deps.service().idForMutation(sessionId))
@@ -3214,11 +3313,11 @@ export class TurnRunner {
     const skipsCommitted = enableYolo && [...this.approvalTells.keys()].some((tell) => tell.startsWith(committed) && skipAnswers(this.deps.pending.peekApproval(sessionId, tell.slice(committed.length)).entry ?? {}))
     if (skipsCommitted || told === 'steering' || (told && choice !== 'deny')) return { ok: false, choice, error: 'This approval is already being denied', _status: 409 }
     if (!told && !instruction) return this.answerApproval(sessionId, choice, approvalId, enableYolo, owned, answeredBy, include)
-    if (!told) {
+    if (!told && instruction) {
       if (!owned && this.deps.pending.peekApproval(sessionId, approvalId).entry?.can_deny_with_instruction !== true) return { ok: false, choice, error: 'This approval does not take an instruction', _status: 409 }
       this.approvalTells.set(key, 'steering')
       try {
-        this.approvalTells.set(key, owned ? await owner!.tell(sessionId, approvalId, instruction) : await this.tellTurn(sessionId, instruction))
+        this.approvalTells.set(key, owned ? await owner!.tell(sessionId, approvalId, instruction.text) : await this.tellTurn(sessionId, instruction))
       } catch (error) {
         // Nothing took the text, so the approval is still free to answer.
         this.approvalTells.delete(key)
@@ -3231,14 +3330,20 @@ export class TurnRunner {
     return { ...answer, instruction_outcome }
   }
 
-  /** A direct chat's running turn takes the text as a steer, or the session holds it for its next turn. */
-  private async tellTurn(sessionId: string, text: string): Promise<ApprovalInstructionOutcome> {
-    const steered = await this.steer(sessionId, text, text, `steer-${randomUUID()}`)
+  /**
+   * A direct chat's running turn takes the text as a steer, or the session holds it for its next turn. Rejects when it
+   * could do neither, which leaves the approval free to answer.
+   */
+  private async tellTurn(sessionId: string, instruction: QueuedInstruction): Promise<ApprovalInstructionOutcome> {
+    const steered = await this.steer(sessionId, instruction.text, instruction.text, instruction.steer_id)
     if (steered.accepted === true) return 'steered'
     if (steered.outcome_unknown === true) return 'unconfirmed'
-    this.queuedInstructions.set(sessionId, [...(this.queuedInstructions.get(sessionId) ?? []), text])
-    // A turn still running starts it when it settles; one that already settled left nobody to.
-    if (!this.registry.activeRunStreamForSession(sessionId)) await this.startSteerFollowUp(sessionId, [])
+    try { await this.updateInstructions(sessionId, (queued) => [...queued, instruction]) } catch (error) {
+      this.deps.log(`[webui] WARNING: failed to queue an instruction for ${sessionId}: ${(error as Error).message}`)
+      throw new HttpFailure(503, 'The instruction could not be saved; retry in a moment.')
+    }
+    // A turn still running sends it when it settles; one that already settled left nobody to.
+    if (!this.registry.activeRunStreamForSession(sessionId)) await this.startSteerFollowUp(sessionId, null)
     return 'queued'
   }
 
@@ -3448,24 +3553,6 @@ function isCancelMarker(m: Message): boolean {
 
 export { HttpFailure }
 
-/** Where a consumed steer goes: past the tool results of the call it followed, else past the turn's prompt. */
 function roundDuration(seconds: number): number {
   return Math.round(Math.max(0, seconds) * 1000) / 1000
-}
-
-function steerInsertIndex(messages: Message[], turnId: string, afterToolCallId: string | null): number {
-  // The steer followed that call's result: right after its row (a `tool` row, or a user row of `tool_result` blocks), even
-  // when the same assistant message made later calls; steers already placed there keep their consumption order.
-  const result = afterToolCallId ? messages.findIndex((m) => m._turn_id === turnId && rowAnsweredIds(m).includes(afterToolCallId)) : -1
-  if (result !== -1) {
-    let i = result + 1
-    while (i < messages.length && messages[i]!._turn_id === turnId && messages[i]!._steer) i += 1
-    return i
-  }
-  let at = afterToolCallId ? messages.findIndex((m) => m._turn_id === turnId && m.role === 'assistant' && rowCallIds(m).includes(afterToolCallId)) : -1
-  if (at === -1) at = messages.findIndex((m) => m._turn_id === turnId && m.role === 'user' && !m._steer)
-  if (at === -1) return messages.length
-  let i = at + 1
-  while (i < messages.length && messages[i]!._turn_id === turnId && (messages[i]!.role === 'tool' || messages[i]!._steer)) i += 1
-  return i
 }

@@ -1,7 +1,30 @@
 import { describe, expect, it, vi } from 'vitest'
-import { contextUsage, Session } from './session.js'
+import { contextUsage, queuedInstructions, recordAdmittedIds, Session, setQueuedInstructions, withdrawTurn } from './session.js'
 
 type Json = Record<string, unknown>
+
+describe('queued approval instructions (TAL-3603)', () => {
+  const instruction = { steer_id: 'told', text: 'use staging', server_owner: false }
+  const taken = () => {
+    const s = new Session({ session_id: 'queued' }, { workspace: '/tmp', model: 'm' })
+    setQueuedInstructions(s, [instruction])
+    recordAdmittedIds(s, ['told'], 'its-turn')
+    return s
+  }
+
+  it('never brings back an instruction a turn took once its admission record has expired', () => {
+    const s = taken()
+    for (let i = 0; i < 100; i += 1) recordAdmittedIds(s, [`later-${String(i)}`], `turn-${String(i)}`)
+    expect(queuedInstructions(s)).toEqual([])
+  })
+
+  it('keeps an instruction whose turn was refused before it ran', () => {
+    const s = taken()
+    expect(queuedInstructions(s)).toEqual([])
+    withdrawTurn(s, 'its-turn')
+    expect(queuedInstructions(s)).toEqual([instruction])
+  })
+})
 
 describe('server-computed context ring (TAL-299)', () => {
   it('uses the post-compression estimate, else the last prompt, never the cumulative input, over a known window only', () => {

@@ -5,13 +5,14 @@
  */
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SidecarParams, SidecarResultInput } from '@maudecode/talaria-web-contracts'
 import type { SidecarReply } from '../sidecar/server-methods.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, type SseFrame, type TestServer, chatResult } from '../test/harness.js'
 import { attached, bootOwnerAttachment, sid as ownedSid, snapshot } from '../test/gateway-owner.js'
 import { tempDir } from '../test/temp-dir.js'
+import { str } from '../util.js'
 
 const ISSUER = 'https://identity.invalid'
 const OIDC_ENV = { TALARIA_WEB_OIDC_ISSUER: ISSUER, TALARIA_WEB_OIDC_CLIENT_ID: 'synthetic-client', TALARIA_WEB_OIDC_ALLOW_CLAIM: 'email_verified', TALARIA_WEB_OIDC_ALLOW_VALUES: 'true', TALARIA_WEB_OIDC_OWNER_CLAIM: 'groups', TALARIA_WEB_OIDC_OWNER_VALUES: 'admins' }
@@ -106,6 +107,37 @@ describe('workspace authority from the request', () => {
         expect(response.status, `${route} owner=${String(owner)}`).toBe(owner ? 200 : 400)
         if (!owner) expect(await response.json(), route).toMatchObject({ error: `Path is outside the allowed workspace roots: ${home}` })
       }
+    }
+  })
+
+  it.each([false, true])('runs a queued approval instruction in the owner\'s `$HOME` chat only for the owner (TAL-3603, owner %s)', async (owner) => {
+    const home = realpathSync(tempDir('talaria-person-home-'))
+    const sidecar = new FakeSidecar()
+    const starts: string[] = []
+    let finish: () => void = () => undefined
+    sidecar.respond('chat.start', (params, emit) => {
+      starts.push(str(params.user_message))
+      if (starts.length > 1) return turnResult(params)
+      emit({ event: 'approval', data: { request_id: 'held', pattern_key: 'rm', command: 'rm -rf x', tool_name: 'terminal', cwd: '' } })
+      return new Promise((resolve) => { finish = () => { resolve(turnResult(params)) } })
+    })
+    sidecar.respond('chat.steer', () => ({ accepted: false, fallback: 'not_running' }))
+    sidecar.respond('approval.respond', () => ({ ok: true, resolved: 1, choice: 'deny' }))
+    s = await bootTestServer({ home, sidecar, env: OIDC_ENV, deps: (deps) => { deps.oidc.sessionBindingIsCurrent = () => Promise.resolve(true) } })
+    const server = s
+    onTestFinished(() => { finish() })
+    const olive = signIn(server, 'olive', true)
+    const sid = await chat(server, olive, { workspace: home })
+    const stream = ((await (await post(server, olive, '/api/chat/start', { session_id: sid, message: 'task' })).json()) as { stream_id: string }).stream_id
+    await vi.waitFor(() => { expect(server.deps.pending.approvalPending(sid).pending).not.toBeNull() })
+    const denied = await post(server, owner ? olive : boundLogin(server, 'default'), '/api/approval/respond', { session_id: sid, approval_id: 'held', choice: 'deny', instruction: 'instead' })
+    expect(await denied.json()).toMatchObject({ instruction_outcome: 'queued' })
+    finish()
+    await server.deps.turns.finished(stream)
+    if (owner) await vi.waitFor(() => { expect(starts).toEqual(['task', 'instead']) })
+    else {
+      expect(server.logs.filter((line) => line.includes('Path is outside the allowed workspace roots'))).toHaveLength(1)
+      expect(starts).toEqual(['task'])
     }
   })
 

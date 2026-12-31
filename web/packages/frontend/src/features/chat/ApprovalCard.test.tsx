@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import { act, fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react'
 import { deferred, queryWrapper } from '../../test/fixtures'
@@ -11,6 +11,7 @@ vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { ApprovalCard, ApprovalCards } from './ApprovalCard'
 import { Menu, MenuItem } from '../../ui/Menu'
+import { onReturnToComposer, returnStoppedSteer } from '../composer/composerReturn'
 import { showToast } from '../toast/toast'
 import { ApiError } from '../../schemas/common'
 import type { ApprovalPending } from '@maudecode/talaria-web-contracts'
@@ -336,6 +337,19 @@ describe('ApprovalCard deny with an instruction (TAL-1912)', () => {
     expect(await screen.findByRole('textbox', { name: 'What should Hermes do instead?' })).toHaveValue('  use the staging copy ')
     expect(api.fetchApprovalPending).toHaveBeenCalledWith('s1')
     expect(api.respondApproval).toHaveBeenCalledTimes(1)
+  })
+
+  it('owns the instruction, so its text comes back here even before the deny is answered (TAL-3603)', async () => {
+    vi.mocked(api.respondApproval).mockImplementationOnce(({ steer_id }) => {
+      returnStoppedSteer('s1', steer_id ?? null, 'use staging')
+      return Promise.resolve({ ok: true, choice: 'deny', instruction_outcome: 'queued' as const })
+    })
+    const onResolved = vi.fn(), returned = vi.fn()
+    onTestFinished(onReturnToComposer('s1', returned))
+    render(<ApprovalCard sessionId="s1" pending={pending} onResolved={onResolved} />)
+    await userEvent.type(await openBox(), 'use staging{Enter}')
+    await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(1))
+    expect(returned).toHaveBeenCalledExactlyOnceWith('use staging', 'return', undefined)
   })
 
   it('says so when the server cannot confirm the instruction arrived', async () => {

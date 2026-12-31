@@ -158,8 +158,27 @@ export function admittedTurn(s: Pick<Session, 'extra'>, id: string): string | un
   return isDict(kept) ? str(kept[id]) || undefined : undefined
 }
 export function recordAdmittedIds(s: Pick<Session, 'extra'>, ids: readonly string[], turnId: string): void {
+  if (!ids.length) return
+  // An instruction an earlier turn took leaves the queue before the record that says so can expire.
+  setQueuedInstructions(s, queuedInstructions(s))
   const kept = s.extra[ADMITTED_IDS_KEY]
-  if (ids.length) s.extra[ADMITTED_IDS_KEY] = Object.fromEntries([...Object.entries(isDict(kept) ? kept : {}), ...ids.map((id) => [id, turnId])].slice(-ADMITTED_IDS_KEPT))
+  s.extra[ADMITTED_IDS_KEY] = Object.fromEntries([...Object.entries(isDict(kept) ? kept : {}), ...ids.map((id) => [id, turnId])].slice(-ADMITTED_IDS_KEPT))
+}
+/**
+ * TAL-3603: an `extra` key: the instructions of denied approvals whose steer the running Agent refused, oldest first. A
+ * turn takes each one, or it goes back to the user.
+ */
+const QUEUED_INSTRUCTIONS_KEY = 'queued_instructions'
+/** `server_owner`: whether its sender manages this server; the turn it starts may use only the workspaces its sender may. */
+export interface QueuedInstruction { steer_id: string; text: string; server_owner: boolean }
+/** The instructions no turn has taken. A taken one stays stored until the next admission, so `withdrawTurn` brings it back. */
+export function queuedInstructions(s: Pick<Session, 'extra'>): QueuedInstruction[] {
+  const kept = s.extra[QUEUED_INSTRUCTIONS_KEY]
+  return (Array.isArray(kept) ? kept : []).flatMap((item: unknown) => (isDict(item) && !admittedTurn(s, str(item.steer_id)) ? [{ steer_id: str(item.steer_id), text: str(item.text), server_owner: item.server_owner === true }] : []))
+}
+export function setQueuedInstructions(s: Pick<Session, 'extra'>, queued: readonly QueuedInstruction[]): void {
+  if (queued.length) s.extra[QUEUED_INSTRUCTIONS_KEY] = queued
+  else Reflect.deleteProperty(s.extra, QUEUED_INSTRUCTIONS_KEY)
 }
 /** A turn that was refused before it ran leaves nothing: no prompt row, no pending state, and its ids may be sent again. */
 export function withdrawTurn(s: Session, turnId: string): void {

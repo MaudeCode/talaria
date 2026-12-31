@@ -104,7 +104,8 @@ and the per-session relay. The chat-turn events:
 | `context_status` | Context window / usage status |
 | `goal` | `/goal` progress after a goal turn: `state` `evaluating`, then `continuing` or `idle` with the Agent's verdict and message |
 | `goal_continue` | The server started the goal's continuation turn (`stream_id`, `continuation_prompt`) |
-| `steer_consumed` | User steer inserted into the active run, with stable `steer_id`, text, and consumption timestamp |
+| `steer_consumed` | User steer inserted into the active run, with stable `steer_id`, text, consumption timestamp and place (`after_message_id`) |
+| `steer_withdrawn` | A steer the Agent never took, with its `text` and `reason`: `edit` or `cancel` by the user, `followup` once the server has sent it as the next turn, `stopped` when a Stop or a refused follow-up turn returns the text to the composer |
 | `state_saved` | Durable state write acknowledgment |
 | `todo_state` | Todo / checklist panel update |
 | `bg_task_complete` | Background process or delegation finished for this session |
@@ -121,6 +122,15 @@ call whose Agent id an earlier call of the run already has (TAL-3616). Clients s
 by `id` only. `steer_consumed.after_tool_call_id` names the same `id`. Public
 frames never carry the sidecar-internal `tid`; journal rows written before this
 field replay with `tid` mapped to `id`.
+
+Steer place: the server decides once, when the Agent takes a steer, which row it
+follows, and ships it as `steer_consumed.after_message_id` (TAL-3603). The saved
+row's `_steer.after_message_id` is the same value. It is `tool:<call id>` after a
+call, `steer:<steer id>` after a steer taken at the same point,
+`output:<turn>:<n>` after the run's nth stretch of prose, or `prompt:<turn>`
+before any output. A client that shows no row by that name puts the steer after
+the last row it shows, never at the top of the turn. `after_tool_call_id` stays
+for clients from before this field.
 
 Relay close set (stop draining the live queue): `stream_end`, `cancel`,
 `apperror`, and legacy `error` (`RELAY_CLOSE_EVENTS`).

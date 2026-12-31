@@ -46,6 +46,7 @@ describe('live activity text processing', () => {
 
   it('keeps cached content current and rekeys it when a consumed steer shifts segment positions', () => {
     const run = liveRun()
+    run.emit({ event: 'tool_complete', data: { id: 'a', name: 'read_file' } })
     run.emit({ event: 'token', data: { text: '<think>Plan</think>Answer<tool_call>hidden</tool_call>' } })
     liveActivity(run.turn)
     run.emit({ event: 'reasoning', data: { text: 'Check<tool_call>hidden</tool_call>', titles: ['First'] } })
@@ -54,15 +55,15 @@ describe('live activity text processing', () => {
     run.emit({ event: 'token', data: { text: 'Next' } })
     const before = liveActivity(run.turn)
     const strip = vi.spyOn(text, 'stripToolCallXml')
-    const after = liveActivity(run.emit({ event: 'steer_consumed', data: { steer_id: 'hint', text: 'Focus', after_tool_call_id: null } }))
-    expect(after.items).toEqual([
+    const after = liveActivity(run.emit({ event: 'steer_consumed', data: { steer_id: 'hint', text: 'Focus', after_message_id: 'tool:a' } }))
+    expect(after.items.slice(1)).toEqual([
       { key: 'steering:hint', kind: 'steering', text: 'Focus', consumed: true },
-      { key: 'text:1:thinking', kind: 'reasoning', text: 'Plan' },
-      { key: 'text:1', kind: 'text', text: 'Answer' },
-      { key: 'reasoning:2', kind: 'reasoning', text: 'Check more', titles: ['Second'] },
-      { key: 'text:3', kind: 'text', text: 'Next' },
+      { key: 'text:2:thinking', kind: 'reasoning', text: 'Plan' },
+      { key: 'text:2', kind: 'text', text: 'Answer' },
+      { key: 'reasoning:3', kind: 'reasoning', text: 'Check more', titles: ['Second'] },
+      { key: 'text:4', kind: 'text', text: 'Next' },
     ])
-    expect(before.items[0]?.key).toBe('text:0:thinking')
+    expect(before.items[1]?.key).toBe('text:1:thinking')
     expect(strip.mock.calls).toEqual([['Next']])
   })
 })

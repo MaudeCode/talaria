@@ -2768,6 +2768,16 @@
           "reason": "stopped",
           "text": "Text another surface queued"
         }
+      },
+      {
+        "event": "steer_consumed",
+        "data": {
+          "steer_id": "steer-contract-4",
+          "text": "Check the restore too",
+          "consumed_at": 1770000302,
+          "after_message_id": "output:contract-steer-run:0",
+          "after_tool_call_id": null
+        }
       }
     ],
     "source_kind": "webui",
