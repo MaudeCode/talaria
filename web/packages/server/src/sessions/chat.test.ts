@@ -5429,7 +5429,7 @@ describe('stale session models after an Agent sign-in change (TAL-542)', () => {
         session.model_provider = provider
         await s.deps.sessionStore.save(session)
         const started = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'continue' }))
-        await s.sse(`/api/chat/stream?stream_id=${String(started.stream_id)}&replay=1`, (f) => f.event === 'done' || f.event === 'apperror')
+        await s.sse(`/api/chat/stream?stream_id=${String(started.stream_id)}&replay=1`, (f) => f.event === 'stream_end')
         return started
       }
       await startWith('claude-sonnet-4', 'anthropic')

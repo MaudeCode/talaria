@@ -226,7 +226,7 @@ it('updates row controls when the server changes read-only and branching capabil
   expect(screen.getByRole('button', { name: 'Edit message' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Regenerate response' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Branch from here' }))
-  await waitFor(() => expect(api.branchSession).toHaveBeenCalledWith('memo-chat', 1))
+  await waitFor(() => expect(api.branchSession).toHaveBeenCalledWith('memo-chat', '1'))
   act(() => { qc.setQueryData(keys.sessions.detail(session.session_id), { session: { ...session, read_only: true, can_branch: false } }) })
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit message' })).not.toBeInTheDocument())
   expect(screen.queryByRole('button', { name: 'Regenerate response' })).not.toBeInTheDocument()
@@ -235,6 +235,15 @@ it('updates row controls when the server changes read-only and branching capabil
   await waitFor(() => expect(screen.getByRole('button', { name: 'Edit message' })).toBeInTheDocument())
   expect(screen.getByRole('button', { name: 'Regenerate response' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Branch from here' })).toBeInTheDocument()
+})
+
+it('says why a branch was refused and reads the chat again', async () => {
+  chat(false)
+  vi.mocked(api.branchSession).mockRejectedValueOnce(new ApiError({ kind: 'http', status: 409, path: '/api/session/branch', message: 'This message is no longer in the chat.', body: {} }))
+  const reads = vi.mocked(api.fetchSession).mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: 'Branch from here' }))
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith('This message is no longer in the chat.', 4000, 'error'))
+  await waitFor(() => expect(vi.mocked(api.fetchSession).mock.calls.length).toBeGreaterThan(reads))
 })
 
 interface ComposerProps { onModelChange: (model: string, provider: string | null) => void; session: { model?: string | null; enabled_toolsets?: string[] | null; personality?: string | null; owner_attachment?: { admissions: { admission_id: string }[]; queued_input_count?: number } } | null; yolo: boolean; reasoning: string | null

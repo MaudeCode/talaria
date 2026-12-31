@@ -499,7 +499,7 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       await guardVisibility(ctx, input.session_id)
       // A body without `confirm_deep_truncate` is a released App's, which asked on the device before sending it.
       const hold = input.confirm_deep_truncate === undefined ? null : { confirmToken: input.confirm_deep_truncate ? input.confirm_token ?? null : null }
-      return await ctx.deps.sessions.truncate(input.session_id, input.keep_count, hold) as never
+      return await ctx.deps.sessions.truncate(input.session_id, input.keep_count, hold, input.message_id ?? null) as never
     }),
     clear: os.session.clear.handler(async ({ input, context: { ctx } }) => {
       await guardVisibility(ctx, input.session_id)

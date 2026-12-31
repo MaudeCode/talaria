@@ -1,0 +1,4 @@
+{
+  "message_not_found": { "error": "This message is no longer in the chat. Reload the chat and try again.", "code": "message_not_found" },
+  "message_position_mismatch": { "error": "The chat changed since it was loaded. Reload the chat and try again.", "code": "message_position_mismatch" }
+}

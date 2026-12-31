@@ -54,6 +54,17 @@ export function ensureMessageIds(rows: readonly unknown[], opts: { taken?: Reado
   return changed
 }
 
+/** TAL-3602: `rows` for a copy of their chat, each under a new `message_id`, and the new id of each old one. */
+export function withNewMessageIds<T extends Row>(rows: readonly T[]): { rows: T[]; renamed: Map<string, string> } {
+  const renamed = new Map<string, string>()
+  const copies = rows.map((row) => {
+    const message_id = randomUUID()
+    renamed.set(transcriptRowKey(row), message_id)
+    return { ...row, message_id }
+  })
+  return { rows: copies, renamed }
+}
+
 /** The transcript's key for a row: its `message_id`. */
 export const transcriptRowKey = (row: Row): string => str(row.message_id)
 

@@ -108,6 +108,25 @@ describe('retry and undo cut the model context at the selected turn (TAL-1027)',
     } finally { await s.deps.settings.save({ api_redact_enabled: true }) }
   })
 
+  // TAL-3602: a steer joined the running turn; it never started one.
+  it.each([
+    { recorded: 'by Talaria', steer: { role: 'user', content: 'steer it', _steer: { steer_id: 's1' }, timestamp: 5 } },
+    { recorded: 'by the Agent', steer: { role: 'user', content: 'steer it', display_kind: 'steer', timestamp: 5 } },
+  ])('Undo, Retry and Regenerate take a steered turn whole, from its prompt (steer recorded $recorded)', async ({ steer }) => {
+    const turn = [...DISPLAY, steer, { role: 'assistant', content: 'a2 steered', timestamp: 6 }]
+    const run = async (path: string, body: Json = {}): Promise<{ answer: Json; persisted: unknown[]; shown: unknown[] }> => {
+      const sid = await seeded(turn, turn)
+      const answer = await (await post(path, { session_id: sid, ...body })).json() as Json
+      const shown = contents((await s.deps.sessionStore.get(sid)).messages)
+      return { answer, shown, persisted: (await afterReload(sid)).persisted }
+    }
+    const before = ['earlier user', 'answer']
+    expect(await run('/api/session/undo')).toMatchObject({ answer: { ok: true, removed_count: 4, removed_preview: 'u2' }, shown: before, persisted: before })
+    expect(await run('/api/session/retry')).toMatchObject({ answer: { ok: true, removed_count: 4, last_user_text: 'u2', last_user_prompt: 'u2' }, shown: before, persisted: before })
+    // Regenerate cuts at the reply after the steer and resends this text.
+    expect((await run('/api/session/truncate', { keep_count: 5 })).answer).toMatchObject({ ok: true, last_user_text: 'u2' })
+  })
+
   it('removes a turn the server just settled without clearing the earlier context', async () => {
     const sid = await seeded(DISPLAY.slice(0, 2), DISPLAY.slice(0, 2))
     await afterReload(sid)

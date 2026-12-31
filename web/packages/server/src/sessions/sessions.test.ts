@@ -1716,6 +1716,95 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     }
   })
 
+  /** The transcript rows as the detail ships them, whose ids clients send back. */
+  const detailRows = async (sid: string): Promise<Json[]> => ((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]
+  const idOf = async (sid: string, content: string): Promise<string> => String((await detailRows(sid)).find((m) => m.content === content)!.message_id)
+  /** The session as stored, read without the server's cache. */
+  const reopened = (sid: string): Promise<unknown[]> => { s.deps.sessionStore.sessions.delete(sid); return served(sid) }
+
+  // TAL-3602: Edit names the user row it reopens, Regenerate the reply it replaces.
+  it.each([['Edit', 'u2', ['inserted', 'u1', 'a1']], ['Regenerate', 'a2', ['inserted', 'u1', 'a1', 'u2']]] as const)('%s cuts at the row its message_id names after a row was inserted before it', async (_action, content, kept) => {
+    const sid = await seeded(FOUR)
+    const message_id = await idOf(sid, content)
+    const session = await s.deps.sessionStore.get(sid)
+    session.messages = [{ role: 'assistant', content: 'inserted', timestamp: 99 }, ...session.messages]
+    await s.deps.sessionStore.save(session)
+    const res = await post(s, '/api/session/truncate', { session_id: sid, message_id, confirm_deep_truncate: false })
+    expect(res.status).toBe(200)
+    expect(await json(res)).toMatchObject({ ok: true, last_user_text: 'u2' })
+    expect(await reopened(sid)).toEqual(kept)
+  })
+
+  it('cuts and branches at a CLI row by its message_id', async () => {
+    const sid = await seeded(FOUR)
+    commit(sid, [['user', 'u3', 104], ['assistant', 'a3', 105]])
+    const branch = await json(await post(s, '/api/session/branch', { session_id: sid, message_id: await idOf(sid, 'u3') }))
+    expect(await served(String(branch.session_id))).toEqual(['u1', 'a1', 'u2', 'a2', 'u3'])
+    expect((await post(s, '/api/session/truncate', { session_id: sid, message_id: await idOf(sid, 'a3') })).status).toBe(200)
+    expect(await reopened(sid)).toEqual(['u1', 'a1', 'u2', 'a2', 'u3'])
+  })
+
+  it.each([
+    ['an id the chat does not hold', () => ({ message_id: 'gone' }), 'message_not_found'],
+    ['a keep_count that disagrees with the id', (id: string) => ({ message_id: id, keep_count: 1 }), 'message_position_mismatch'],
+  ] as const)('refuses %s and changes nothing', async (_name, target, code) => {
+    const sid = await seeded(FOUR)
+    const body = { session_id: sid, ...target(await idOf(sid, 'u2')) }
+    const updatedAt = (await s.deps.sessionStore.get(sid)).updated_at
+    const refusals = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/history-target-refusals.json', import.meta.url), 'utf8')) as Record<string, unknown>
+    for (const path of ['truncate', 'branch']) {
+      const res = await post(s, `/api/session/${path}`, body)
+      expect(res.status, path).toBe(409)
+      expect(await json(res), path).toEqual(refusals[code])
+    }
+    // Not even the time of its last change, which orders the chat list.
+    expect((await s.deps.sessionStore.get(sid)).updated_at).toBe(updatedAt)
+    expect(await reopened(sid)).toEqual(['u1', 'a1', 'u2', 'a2'])
+    // Both naming one row is the same cut.
+    expect((await post(s, '/api/session/truncate', { session_id: sid, message_id: await idOf(sid, 'u2'), keep_count: 2 })).status).toBe(200)
+    expect(await reopened(sid)).toEqual(['u1', 'a1'])
+  })
+
+  // TAL-3602: the last exchange can be one the Agent recorded from the CLI.
+  it.each(['undo', 'retry'])('%s removes only the last CLI exchange, also after a reload', async (action) => {
+    const sid = await seeded(FOUR.slice(0, 2))
+    commit(sid, [['user', 'cli 1', 104], ['assistant', 'cli answer 1', 105], ['user', 'cli 2', 106], ['assistant', 'cli answer 2', 107]])
+    const kept = ['u1', 'a1', 'cli 1', 'cli answer 1']
+    const res = await post(s, `/api/session/${action}`, { session_id: sid })
+    expect(await json(res)).toMatchObject({ ok: true, removed_count: 2, ...(action === 'retry' ? { last_user_prompt: 'cli 2' } : { removed_preview: 'cli 2' }) })
+    expect(await reopened(sid)).toEqual(kept)
+    expect(await sent(sid)).toEqual(kept)
+    // The next ones remove the first CLI exchange, then the Web exchange.
+    expect(await json(await post(s, `/api/session/${action}`, { session_id: sid }))).toMatchObject({ ok: true, removed_count: 2 })
+    expect(await reopened(sid)).toEqual(['u1', 'a1'])
+    expect(await json(await post(s, `/api/session/${action}`, { session_id: sid }))).toMatchObject({ ok: true, removed_count: 2 })
+    expect(await reopened(sid)).toEqual([])
+  })
+
+  // TAL-3602
+  it('duplicates every visible row in order, each under a new id', async () => {
+    const sid = await seeded(FOUR)
+    commit(sid, [['user', 'cli 1', 104], ['assistant', 'cli answer 1', 105]])
+    const source = await detailRows(sid)
+    const copy = String(((await json(await post(s, '/api/session/duplicate', { session_id: sid }))).session as Json).session_id)
+    for (const reload of [false, true]) {
+      if (reload) s.deps.sessionStore.sessions.delete(copy)
+      const rows = await detailRows(copy)
+      expect(rows.map((m) => [m.role, m.content])).toEqual(source.map((m) => [m.role, m.content]))
+      expect(new Set([...source, ...rows].map((m) => m.message_id)).size).toBe(12)
+    }
+    expect(await sent(copy)).toEqual(['u1', 'a1', 'u2', 'a2', 'cli 1', 'cli answer 1'])
+    // The source keeps its ids.
+    expect(await detailRows(sid)).toEqual(source)
+  })
+
+  it.each(['undo', 'retry', 'duplicate'])('refuses %s when the state.db read fails, since the last exchange can be in it', async (action) => {
+    const sid = await seeded(FOUR)
+    const read = vi.spyOn(s.deps.sessions, 'stateDbRead').mockResolvedValueOnce({ rows: [], idCapable: false, ok: false, reason: 'state.db is busy', generation: null })
+    try { expect((await post(s, `/api/session/${action}`, { session_id: sid })).status).toBe(503) } finally { read.mockRestore() }
+    expect(await reopened(sid)).toEqual(['u1', 'a1', 'u2', 'a2'])
+  })
+
   it('a clear covers every row it read; a row committed after it appears', async () => {
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/clear', { session_id: sid })).status).toBe(200)
@@ -3140,13 +3229,13 @@ describe('session detail transcript cursor (TAL-316)', () => {
     }
   })
 
-  it.each([['journaled', true], ['unjournaled', false]])('branches a %s running chat at its completed turns, in display and model context (TAL-3263)', async (_label, journaled) => {
+  it.each([['branch', 'journaled', true], ['branch', 'unjournaled', false], ['duplicate', 'journaled', true]] as const)('%s copies a %s running chat up to its completed turns, in display and model context (TAL-3263)', async (action, _label, journaled) => {
     const { sid, streamId, release } = await runningTurn()
     const findRunSummary = journaled ? null : vi.spyOn(s.deps.journal, 'findRunSummary').mockResolvedValue(null)
     try {
       const startedAt = Number((await s.deps.sessionStore.get(sid)).pending_started_at)
-      const branch = await json(await post(s, '/api/session/branch', { session_id: sid }))
-      const child = await s.deps.sessionStore.get(String(branch.session_id))
+      const reply = await json(await post(s, `/api/session/${action}`, { session_id: sid }))
+      const child = await s.deps.sessionStore.get(String(reply.session_id ?? (reply.session as Json).session_id))
       for (const rows of [child.messages, child.context_messages]) {
         expect(rows.map((m) => m.content)).toEqual(['earlier', 'earlier reply'])
         expect(rows.every((m) => m._turn_id !== streamId && Number(m.timestamp ?? 0) < startedAt)).toBe(true)
@@ -3155,6 +3244,25 @@ describe('session detail transcript cursor (TAL-316)', () => {
       findRunSummary?.mockRestore()
       release()
     }
+  })
+
+  it.each([['the Agent has saved', true], ['only the turn holds', false]])('branches and edits at a running prompt %s, by the id the chat shows (TAL-3602)', async (_label, saved) => {
+    const { sid, release } = await runningTurn()
+    try {
+      if (!saved) {
+        const db = openStateDb(join(s.state, 'state.db'))
+        db.prepare("DELETE FROM messages WHERE session_id = ? AND content NOT LIKE 'earlier%'").run(sid)
+        db.close()
+      }
+      const session = await s.deps.sessionStore.get(sid)
+      session.context_messages = structuredClone(session.messages)
+      const message_id = ((await detail(sid)).messages as Json[]).find((m) => m.content === 'read it')?.message_id
+      const branch = await json(await post(s, '/api/session/branch', { session_id: sid, message_id }))
+      const child = await s.deps.sessionStore.get(String(branch.session_id))
+      for (const rows of [child.messages, child.context_messages]) expect(rows.map((m) => m.content)).toEqual(['earlier', 'earlier reply', 'read it'])
+      expect((await post(s, '/api/session/truncate', { session_id: sid, message_id })).status).toBe(200)
+      expect((await s.deps.sessionStore.get(sid)).messages.map((m) => m.content)).toEqual(['earlier', 'earlier reply'])
+    } finally { release() }
   })
 
   it('ships a running turn without a journal as an open running scene of its persisted rows, in every window (TAL-374)', async () => {

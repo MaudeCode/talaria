@@ -164,10 +164,10 @@ export const moveSession = (session_id: SessionId, project_id: string | null) =>
 export const duplicateSession = (session_id: SessionId) => orpc().session.duplicate({ session_id })
 /** Creates a session from a JSON export's document; the server validates `messages` and the workspace. */
 export const importSession = (doc: Parameters<ReturnType<typeof orpc>['session']['import']>[0]) => orpc().session.import(doc)
-/** `keep_count`: number of messages (absolute, from the start of the session) to copy or keep; omit to fork the whole conversation. */
-export const branchSession = (session_id: SessionId, keep_count?: number) => orpc().session.branch({ session_id, ...(keep_count !== undefined ? { keep_count } : {}) })
-/** TAL-929: a cut of more than one user turn answers `confirm_required` and changes nothing until resent with its `confirm_token`. */
-export const truncateSession = (session_id: SessionId, keep_count: number, confirm_token?: string) => orpc().session.truncate({ session_id, keep_count, confirm_deep_truncate: confirm_token !== undefined, ...(confirm_token !== undefined ? { confirm_token } : {}) })
+/** `message_id`: the last message to copy; omit to fork the whole conversation. */
+export const branchSession = (session_id: SessionId, message_id?: string) => orpc().session.branch({ session_id, ...(message_id !== undefined ? { message_id } : {}) })
+/** Removes the message `message_id` names and all after it. TAL-929: a cut of more than one user turn answers `confirm_required` and changes nothing until resent with its `confirm_token`. */
+export const truncateSession = (session_id: SessionId, message_id: string, confirm_token?: string) => orpc().session.truncate({ session_id, message_id, confirm_deep_truncate: confirm_token !== undefined, ...(confirm_token !== undefined ? { confirm_token } : {}) })
 export const undoSession = (session_id: SessionId) => orpc().session.undo({ session_id })
 export const retrySession = (session_id: SessionId) => orpc().session.retry({ session_id })
 export const clearSession = (session_id: SessionId) => orpc().session.clear({ session_id })

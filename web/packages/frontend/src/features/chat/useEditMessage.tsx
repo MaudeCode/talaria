@@ -62,7 +62,7 @@ export function useEditMessage(sessionId: string | null, refresh: (accepted?: un
   }
   const edit = async (sid: string, row: VisibleMessage, text: string, token?: string) => {
     await runHistory(m.editing(), async (current) => {
-      const r = await api.truncateSession(sid, row.index, token)
+      const r = await api.truncateSession(sid, row.message.message_id, token)
       if (!current()) return
       // A cut the server asks to confirm is not made: the transcript comes back while the question shows.
       if (!r.ok) { setPending({ sessionId: sid, row, text, discard: r.discard_messages, token: r.confirm_token, scope: getStreamContext() }); throw new ConfirmationAsked() }

@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Undo, Retry, Edit and Branch act on the message you chose, also after a steered reply or a chat continued from the command line, and Duplicate copies every message the chat shows.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

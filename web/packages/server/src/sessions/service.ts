@@ -21,7 +21,7 @@ import type { DraftStore } from './drafts.js'
 import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, buildSidebarGroups, effectiveListSourceMode, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
-import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, normalizeAnchorSceneMessageRef, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
+import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, nextTurn, normalizeAnchorSceneMessageRef, opensTurn, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
 import { activeRequestId, activeSubmissionId, clearPendingTurn, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
 import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
@@ -34,7 +34,7 @@ import type { CliLoadOptions } from './cli-sessions.js'
 import { completionIncomplete, fallbackHandoffSummary, HANDOFF_SYSTEM_PROMPT, handoffMarker, handoffPayload, handoffTranscript, messageHandoffPayload, sameHandoff } from './handoff.js'
 import { sessionOutline } from './outline.js'
 import { sessionFindMatches } from './find.js'
-import { ensureMessageIds, promptMessageId, unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
+import { ensureMessageIds, promptMessageId, transcriptRowKey, unreadAfter, viewedRow, withNewMessageIds, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
@@ -801,7 +801,7 @@ export class SessionService {
    */
   stateDbRead(s: Session): Promise<StateDbRead> {
     if (isSubagentView(s)) return Promise.resolve(failedStateDbRead())
-    return stateDbSessionReadAsync(failedStateDbRead(), 'stateDbSessionRead', this.stateDbPath(s.profile), s.session_id, { stitch: false, lineage: stateDbReadLineage(s) })
+    return stateDbSessionReadAsync({ ...failedStateDbRead(), reason: TRANSCRIPT_UNREADABLE }, 'stateDbSessionRead', this.stateDbPath(s.profile), s.session_id, { stitch: false, lineage: stateDbReadLineage(s) })
   }
 
   /** `stateDbRead`'s projection of the rows past `afterId` alone (the detail's page tail), on the state.db worker. */
@@ -2889,15 +2889,17 @@ export class SessionService {
    * TAL-929: under a `hold`, a cut that discards more than one user turn changes nothing and answers with its counts,
    * unless `confirmToken` is the token of the rows it would remove now: a transcript that changed since asks again.
    * Without one (a released App, which asked on the device) the cut proceeds as before.
+   * TAL-3602: `messageId` names the first row to remove; `keepRaw`, its position, is the older form.
    */
-  async truncate(sid: string, keepRaw: unknown, hold: { confirmToken: string | null } | null = null): Promise<Record<string, unknown>> {
+  async truncate(sid: string, keepRaw: unknown, hold: { confirmToken: string | null } | null = null, messageId: string | null = null): Promise<Record<string, unknown>> {
     await this.rejectViewOnly(sid, 'modified')
-    if (keepRaw === null || keepRaw === undefined) throw new HttpFailure(400, 'Missing required field(s): keep_count')
+    const positioned = keepRaw !== null && keepRaw !== undefined
+    if (!positioned && !messageId) throw new HttpFailure(400, 'Missing required field(s): message_id')
     // Python `int(body["keep_count"])`: a float truncates, a non-integer string is rejected.
-    let keep: number
+    let keep = 0
     if (typeof keepRaw === 'number') keep = Number.isFinite(keepRaw) ? Math.trunc(keepRaw) : Number.NaN
     else if (typeof keepRaw === 'boolean') keep = keepRaw ? 1 : 0
-    else keep = /^[+-]?\d+$/.test(str(keepRaw).trim()) ? Number.parseInt(str(keepRaw).trim(), 10) : Number.NaN
+    else if (positioned) keep = /^[+-]?\d+$/.test(str(keepRaw).trim()) ? Number.parseInt(str(keepRaw).trim(), 10) : Number.NaN
     if (!Number.isInteger(keep)) throw new HttpFailure(400, 'keep_count must be an integer')
     if (keep < 0) throw new HttpFailure(400, 'keep_count must be non-negative')
     let s!: Session
@@ -2905,6 +2907,13 @@ export class SessionService {
       s = current
       // One state.db read decides and marks the boundary, so a row committed meanwhile is neither counted nor hidden.
       const read = await this.stateDbRead(s)
+      const merged = this.mergedTranscript(s, s.messages, read.rows)
+      if (messageId) {
+        const shown = this.withRunningPrompt(s, merged)
+        keep = this.keepCountOf(shown, messageId, positioned ? keep : null, read)
+        // A prompt only the running turn holds is a row of the chat but not of `merged`.
+        if (shown.length > merged.length && shown.findIndex((row, i) => row !== merged[i]) < keep) keep -= 1
+      }
       if (hold) {
         // A failed read cannot say whether a CLI continuation would go too: fail closed. The Agent keeps a state.db for every
         // profile it has run in, so a missing one is never evidence of a session without state.db rows.
@@ -2912,9 +2921,7 @@ export class SessionService {
         const held = (await this.heldCut(s, keep, read.rows))
         if (held && held.confirm_token !== hold.confirmToken) return held
       }
-      // A cut inside the state.db continuation keeps the continuation's rows before it: the boundary below hides every
-      // row this read saw, so those rows join the stored transcript and model history first.
-      const transcript = keep >= s.messages.length ? this.mergedTranscript(s, s.messages, read.rows) : s.messages
+      const transcript = keep >= s.messages.length ? merged : s.messages
       const row = transcript[keep]
       // TAL-2952: the prompt of the turn the cut lands in, which Regenerate resends.
       const cutUser = findLastUserIndex(transcript.slice(0, keep + 1))
@@ -2923,10 +2930,7 @@ export class SessionService {
       const restored = await Promise.all(attachments.map((attachment) => this.restoreEditAttachment(sid, attachment)))
       const last_user_attachments = restored.filter((attachment) => attachment !== null)
       const dropped_attachment_count = attachments.length - last_user_attachments.length
-      if (keep > s.messages.length) {
-        if (s.context_messages.length) s.context_messages = this.modelContext(s, read.rows)
-        s.messages = transcript
-      }
+      this.adoptContinuation(s, merged, read, keep)
       truncateSessionAtKeep(s, keep, this.deps.now())
       this.markStateDbSeen(s, read, { boundary: true })
       await this.store.save(s)
@@ -2935,6 +2939,42 @@ export class SessionService {
     if (!result.ok) return result
     await this.deps.runtime.evictAgent(sid)
     return { ...result, session: (await this.publicSession(s)) }
+  }
+
+  /** TAL-3602: `rows` as the chat names them: a running turn's prompt under its pending identity (TAL-368), saved yet or not. */
+  private withRunningPrompt(s: Session, rows: Message[], localCount = s.messages.length): Message[] {
+    const pending = this.pendingTurn(s)
+    return pending ? withPendingUserTurn(rows, { ...pending, localCount }) : rows
+  }
+
+  /** TAL-3602: the rows the chat shows, state.db continuation included. An unreadable state.db is no evidence there is none. */
+  private shownTranscript(s: Session, read: StateDbRead): Message[] {
+    if (read.reason !== null) throw new HttpFailure(503, read.reason)
+    return this.mergedTranscript(s, s.messages, read.rows)
+  }
+
+  /**
+   * A cut inside the state.db continuation keeps the continuation's rows before it: the boundary the cut records hides every
+   * row its read saw, so those rows join the stored transcript and model history first.
+   */
+  private adoptContinuation(s: Session, merged: Message[], read: StateDbRead, keep: number): void {
+    if (keep <= s.messages.length) return
+    if (s.context_messages.length) s.context_messages = this.modelContext(s, read.rows)
+    s.messages = merged
+  }
+
+  /**
+   * TAL-3602: how many of `rows` come before the one `messageId` names, counting it too when `through`. Refuses an id the
+   * transcript does not hold and a client's `keepCount` for another row, so a cut never lands on a row nobody chose.
+   */
+  private keepCountOf(rows: readonly Message[], messageId: string, keepCount: number | null, read: StateDbRead, opts: { through?: boolean } = {}): number {
+    const at = rows.findIndex((m) => transcriptRowKey(m) === messageId)
+    // The row can be one the unreadable state.db holds.
+    if (at < 0 && read.reason !== null) throw new HttpFailure(503, read.reason)
+    if (at < 0) throw new HttpFailure(409, 'This message is no longer in the chat. Reload the chat and try again.', { code: 'message_not_found' })
+    const keep = opts.through ? at + 1 : at
+    if (keepCount !== null && keepCount !== keep) throw new HttpFailure(409, 'The chat changed since it was loaded. Reload the chat and try again.', { code: 'message_position_mismatch' })
+    return keep
   }
 
   /**
@@ -3496,7 +3536,7 @@ export class SessionService {
     const retried = await this.withMutationLock(sid, async () => {
       const s = (await this.mutationTarget(sid, 'modified'))
       const read = await this.stateDbRead(s)
-      const history = s.messages
+      const history = this.shownTranscript(s, read)
       const lastUser = findLastUserIndex(history)
       if (lastUser === null) return { error: 'No previous message to retry.' }
       // What a client resends (TAL-515): the files that reached the model, which only ever got attachments with a path,
@@ -3507,6 +3547,7 @@ export class SessionService {
       const lastUserPrompt = stripWorkspacePrefix(lastUserAttachments.length ? stripAttachedFilesMarker(lastUserText) : lastUserText, true)
       if (!lastUserPrompt && !lastUserAttachments.length) return { error: 'The last message has nothing to resend.' }
       const removed = history.length - lastUser
+      this.adoptContinuation(s, history, read, lastUser)
       shrinkTo(s, lastUser, this.deps.now())
       this.markStateDbSeen(s, read, { boundary: true })
       await this.store.save(s)
@@ -3541,13 +3582,14 @@ export class SessionService {
     const undone = await this.withMutationLock(sid, async () => {
       const s = (await this.mutationTarget(sid, 'modified'))
       const read = await this.stateDbRead(s)
-      const history = s.messages
+      const history = this.shownTranscript(s, read)
       const lastUser = findLastUserIndex(history)
       if (lastUser === null) return { error: 'Nothing to undo.' }
       const removedText = str(redactText(extractText(normalizeUserDisplay(history[lastUser])?.content), this.deps.redactEnabled()))
       const removed = history.length - lastUser
       const since = undoSpanStart(history.slice(0, lastUser + 1))
       const span = since !== null && s.workspace ? { profile_home: this.deps.profileHome(s.profile ?? this.deps.activeProfile()), workspace: s.workspace, since } : null
+      this.adoptContinuation(s, history, read, lastUser)
       shrinkTo(s, lastUser, this.deps.now())
       this.markStateDbSeen(s, read, { boundary: true })
       await this.store.save(s)
@@ -3577,29 +3619,43 @@ export class SessionService {
 
   async duplicate(sid: string): Promise<Record<string, unknown>> {
     await this.rejectViewOnly(sid, 'duplicated')
-    const session = (await this.store.load(sid))
-    if (!session) throw new HttpFailure(404, 'Session not found')
-    const now = this.deps.now()
-    // A truncation cut names deleted state.db rows of the source; the copy's own state.db rows are all genuine (TAL-504).
-    const watermark = session.truncation_watermark_compressed ? { truncation_watermark: session.truncation_watermark, truncation_boundary: session.truncation_boundary, truncation_watermark_compressed: true } : {}
-    const copied = new Session(
-      {
-        owner_person_id: this.store.newSessionOwner(),
-        title: `${session.title || 'Untitled'} (copy)`, workspace: session.workspace, model: session.model, model_provider: session.model_provider,
-        messages: withMirrorSources(copyJson(session.messages), session), tool_calls: copyJson(session.tool_calls), pinned: false, archived: false, project_id: session.project_id, profile: session.profile,
-        input_tokens: session.input_tokens, output_tokens: session.output_tokens, estimated_cost: session.estimated_cost, cache_read_tokens: session.cache_read_tokens, cache_write_tokens: session.cache_write_tokens,
-        personality: session.personality, reasoning_effort: session.reasoning_effort, service_tier: session.service_tier, enabled_toolsets: session.enabled_toolsets, context_length: session.context_length, context_window_source: session.context_window_source, threshold_tokens: session.threshold_tokens,
-        ...watermark, context_messages: copyJson(session.context_messages),
-        gateway_routing: copyJson(session.gateway_routing), gateway_routing_history: copyJson(session.gateway_routing_history), llm_title_generated: session.llm_title_generated,
-        manual_title: session.manual_title, composer_draft: copyJson(session.composer_draft), context_engine: session.context_engine, context_engine_state: copyJson(session.context_engine_state),
-        ...inheritedSkillUses(session, true), ...inheritedTalariaActivities(session, session.messages), created_at: now, updated_at: now,
-      },
-      { workspace: session.workspace, model: session.model },
-    )
+    const copied = await this.withMutationLock(sid, () => this.copyOf(sid), { allowReadOnly: true })
     await this.store.touch(copied)
     await this.store.save(copied)
     this.publish('session_duplicate', copied.profile, copied.session_id)
     return { session: (await this.publicSession(copied)) }
+  }
+
+  /**
+   * The unsaved duplicate of session `sid`: every row it shows, under new ids (TAL-3602), up to a running turn's prompt.
+   * Runs under the source's lock, like `forkOf`.
+   */
+  private async copyOf(sid: string): Promise<Session> {
+    // The resident record: it also holds a settled reply whose save is still to be retried (TAL-3601).
+    const session = await this.store.get(sid).catch((error: unknown) => { throw error instanceof SessionNotFound ? new HttpFailure(404, 'Session not found') : error })
+    const now = this.deps.now()
+    const read = await this.stateDbRead(session)
+    const shown = this.shownTranscript(session, read)
+    const keep = settledCount(session, shown)
+    const { rows, renamed } = withNewMessageIds(copyJson(shown.slice(0, keep)))
+    // A context row stands for its transcript row, so it takes the same new id.
+    const context = copyJson(truncateContextForDisplayKeep(this.modelContext(session, read.rows), shown, keep)).map((m) => { const message_id = renamed.get(str(m.message_id)); return message_id ? { ...m, message_id } : m })
+    // A truncation cut names deleted state.db rows of the source; the copy's own state.db rows are all genuine (TAL-504).
+    const watermark = session.truncation_watermark_compressed ? { truncation_watermark: session.truncation_watermark, truncation_boundary: session.truncation_boundary, truncation_watermark_compressed: true } : {}
+    return new Session(
+      {
+        owner_person_id: this.store.newSessionOwner(),
+        title: `${session.title || 'Untitled'} (copy)`, workspace: session.workspace, model: session.model, model_provider: session.model_provider,
+        messages: withMirrorSources(rows, session), tool_calls: copyJson(session.tool_calls), pinned: false, archived: false, project_id: session.project_id, profile: session.profile,
+        input_tokens: session.input_tokens, output_tokens: session.output_tokens, estimated_cost: session.estimated_cost, cache_read_tokens: session.cache_read_tokens, cache_write_tokens: session.cache_write_tokens,
+        personality: session.personality, reasoning_effort: session.reasoning_effort, service_tier: session.service_tier, enabled_toolsets: session.enabled_toolsets, context_length: session.context_length, context_window_source: session.context_window_source, threshold_tokens: session.threshold_tokens,
+        ...watermark, context_messages: context,
+        gateway_routing: copyJson(session.gateway_routing), gateway_routing_history: copyJson(session.gateway_routing_history), llm_title_generated: session.llm_title_generated,
+        manual_title: session.manual_title, composer_draft: copyJson(session.composer_draft), context_engine: session.context_engine, context_engine_state: copyJson(session.context_engine_state),
+        ...inheritedSkillUses(session, true), ...inheritedTalariaActivities(session, shown.slice(0, keep), renamed), created_at: now, updated_at: now,
+      },
+      { workspace: session.workspace, model: session.model },
+    )
   }
 
   async branch(sid: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -3621,7 +3677,7 @@ export class SessionService {
       if (keepCount < 0) throw new HttpFailure(400, 'keep_count must be non-negative')
     }
     const customTitle = body.title ? str(body.title).trim().slice(0, 80) || null : null
-    const branch = await this.withMutationLock(sid, async () => this.forkOf(await branchSource(), keepCount, customTitle), { allowReadOnly: true })
+    const branch = await this.withMutationLock(sid, async () => this.forkOf(await branchSource(), keepCount, str(body.message_id) || null, customTitle), { allowReadOnly: true })
     await this.store.touch(branch)
     if (branch.messages.length) {
       await this.store.save(branch)
@@ -3631,22 +3687,23 @@ export class SessionService {
   }
 
   /** The unsaved branch of `source`. Runs under the source's lock, so its rows and its copied fields are one state. */
-  private async forkOf(source: Session, keepCount: number | null, customTitle: string | null): Promise<Session> {
-    if (!source.branchSourceReadonly) { try { (await this.store.save(source)) } catch { /* ignore */ } }
-    const stateRows = await this.stateDbRows(source)
+  private async forkOf(source: Session, keepCount: number | null, messageId: string | null, customTitle: string | null): Promise<Session> {
+    const read = await this.stateDbRead(source)
+    const stateRows = read.rows
     // Python: `keep_count` indexes the merged display transcript, never the raw sidecar array.
-    const sourceMessages = this.mergedTranscript(source, source.messages, stateRows)
-    // TAL-3263: a whole-session branch of a running chat stops before the running turn's prompt; the rows its tool rounds
-    // flushed to state.db have not settled, and an unanswered tool call would poison the branch's model context.
-    const turn = activeTurn(source)
-    const running = keepCount === null && turn ? runningTurnStart(sourceMessages, { ...turn, localCount: source.messages.length }) : -1
-    const forkKeep = keepCount ?? (running >= 0 ? running : sourceMessages.length)
+    const sourceMessages = this.withRunningPrompt(source, this.mergedTranscript(source, source.messages, stateRows))
+    if (messageId) keepCount = this.keepCountOf(sourceMessages, messageId, keepCount, read, { through: true })
+    // After the refusals: a save moves the chat in the list.
+    if (!source.branchSourceReadonly) { try { (await this.store.save(source)) } catch { /* ignore */ } }
+    const forkKeep = keepCount ?? settledCount(source, sourceMessages)
     const forked = sourceMessages.slice(0, forkKeep)
     const title = customTitle ?? `${source.title || 'Untitled'} (fork)`
     // The branch's model context must carry the retained state.db rows too: the new id has no state.db rows of its
     // own, and the runner prefers a non-empty context over the displayed messages.
     const sourceContext = stateRows.length ? this.mergedTranscript(source, source.context_messages.length ? source.context_messages : source.messages.map(withheldRowForModel), stateRows) : source.context_messages
-    const forkedContext = copyJson(truncateContextForDisplayKeep(sourceContext, sourceMessages, forkKeep))
+    // An empty context stands for the branch's own messages, which hold the prompt already.
+    const shownContext = sourceContext.length ? this.withRunningPrompt(source, sourceContext, source.context_messages.length || source.messages.length) : sourceContext
+    const forkedContext = copyJson(truncateContextForDisplayKeep(shownContext, sourceMessages, forkKeep))
     return new Session(
       {
         owner_person_id: this.store.newSessionOwner(),
@@ -4263,10 +4320,29 @@ export function markSessionTitleGenerated(session: Session): void {
   Reflect.deleteProperty(session.extra, TENTATIVE_TITLE_KEY)
 }
 
-/** The last user turn; an ask the safety filter refused (TAL-2057) is never one, as the Agent never rewinds to it. */
-function findLastUserIndex(history: unknown[]): number | null {
-  for (let i = history.length - 1; i >= 0; i -= 1) if (isDict(history[i]) && (history[i] as Message).role === 'user' && refusedNotice(history[i]) === null) return i
-  return null
+/**
+ * How many of `shown` a whole copy of session `s` takes. TAL-3263: a running chat's copy stops before the running turn's
+ * prompt; the rows its tool rounds flushed to state.db have not settled, and an unanswered tool call would poison the
+ * copy's model context.
+ */
+function settledCount(s: Session, shown: Message[]): number {
+  const turn = activeTurn(s)
+  const running = turn ? runningTurnStart(shown, { ...turn, localCount: s.messages.length }) : -1
+  return running >= 0 ? running : shown.length
+}
+
+/**
+ * The prompt of the last turn, by the turn boundary the transcript shows: a steer joins its turn (TAL-3602). An ask the
+ * safety filter refused (TAL-2057) opens none, as the Agent never rewinds to it.
+ */
+function findLastUserIndex(history: readonly Message[]): number | null {
+  let last: number | null = null
+  let cursor = TURN_START
+  history.forEach((m, i) => {
+    if (refusedNotice(m) === null && agentSteerText(m) === null && opensTurn(m, cursor.stopped)) last = i
+    cursor = nextTurn(m, i, cursor)
+  })
+  return last
 }
 
 /** Python `_sanitize_error`: absolute paths in an error message never reach the client. */
