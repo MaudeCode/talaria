@@ -2,7 +2,7 @@
   "entries": [
     {
       "category": "Fixed",
-      "summary": "After the server restarts during a reply, the chat shows that it is recovering, then all of the work the reply had done, however long it ran. A change that could not be saved is kept until the next save.",
+      "summary": "After the server restarts during a reply, the chat list keeps showing the chat as running until its work is recovered, and all of that work comes back however long it ran. A change that could not be saved is kept until the next save.",
       "highlight": false,
       "components": [
         "web"

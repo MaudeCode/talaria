@@ -71,12 +71,16 @@ describe('stable message ids', () => {
 
   it('gives an old document the same ids again when saving them failed', async () => {
     await legacy('ids_unsaved', [twin, twin])
-    const load = async () => (await s.deps.sessionStore.load('ids_unsaved'))!.messages.map((m) => m.message_id)
-    const saving = vi.spyOn(s.deps.sessionStore, 'save').mockRejectedValue(new Error('synthetic full disk'))
+    const load = async () => (await s.deps.sessionStore.load('ids_unsaved'))!
+    const idsOf = (session: Session) => session.messages.map((m) => m.message_id)
+    const saving = vi.spyOn(s.deps.sessionStore.backend, 'write').mockRejectedValue(new Error('synthetic full disk'))
     try {
-      const first = await load()
+      const first = idsOf(await load())
       expect(first.every((id) => typeof id === 'string')).toBe(true)
-      expect(await load()).toEqual(first)
+      const again = await load()
+      expect(idsOf(again)).toEqual(first)
+      // Nothing is lost with it, so the cache need not hold it.
+      expect(await s.deps.sessionStore.isEvictable(again)).toBe(true)
       expect(saving).toHaveBeenCalledTimes(2)
     } finally { saving.mockRestore() }
   })

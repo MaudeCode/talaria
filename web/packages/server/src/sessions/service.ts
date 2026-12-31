@@ -312,6 +312,8 @@ export interface SessionServiceDeps {
 const MODEL_RESET_TOKEN = 'reset'
 const isModelReset = (model: unknown): boolean => typeof model === 'string' && model.trim().toLowerCase() === MODEL_RESET_TOKEN
 
+/** The fields that say which run a session holds and since when. */
+type SessionRun = Pick<Session, 'session_id' | 'active_stream_id' | 'pending_started_at' | 'hasPendingPrompt'>
 /** A stored run this new with no live stream may still be starting, so it is not recovered yet. */
 const RUN_START_GUARD_S = 30
 
@@ -1209,7 +1211,7 @@ export class SessionService {
   /** `compact()` with the wire streaming/read-only flags (TAL-312), for replies that return the session row. */
   async wireRow(s: Session): Promise<Record<string, unknown>> {
     const [row] = await this.ownerLocked([{ ...s.compact({ contextLengthFor: this.deps.contextLengthFor, contextWindowSourceFor: this.deps.contextWindowSourceFor, modelOptionFor: this.deps.modelOptionFor }), activity_phase: await this.activityPhase(s), context_detail_key: this.contextDetailKey(s), assistant_name: this.assistantName(s), ...await this.sessionPlace(s), focus_path: sessionFocusPath(s.tool_calls, this.deps.redactEnabled(), s.workspace) }])
-    return withSessionWireFlags(row!, this.deps.runtime.activeStreamIds, this.recovering(row!))
+    return withSessionWireFlags(row!, this.deps.runtime.activeStreamIds, this.showsRecovering(row!))
   }
 
   /**
@@ -1560,7 +1562,7 @@ export class SessionService {
     Object.assign(raw, await this.sessionPlace(s))
     raw.branched_from = (await this.branchedFrom(s))
     raw.focus_path = sessionFocusPath(s.tool_calls, this.deps.redactEnabled(), s.workspace)
-    withSessionWireFlags(raw, activeStreamIds, this.recovering(raw))
+    withSessionWireFlags(raw, activeStreamIds, this.showsRecovering(raw))
     // A metadata-only read lacks the history the gate counts, so it carries no flag.
     if (loadMessages) raw.can_compress = limited ? raw.read_only !== true && !isClaudeCodeSessionId(s.session_id) && (!s.active_stream_id || this.compactionWaiters.has(s.active_stream_id)) && limited.enoughContext : this.canCompress(s, raw.read_only === true, stateRows)
     raw.confirms_deep_truncate = true
@@ -1745,19 +1747,22 @@ export class SessionService {
   private hasDeadStream(session: Session): boolean { return this.lostRunWait(session) === 0 }
 
   /** Seconds until this session's lost run can be recovered, 0 once it can; null while its run is live or it has none. */
-  private lostRunWait(session: Pick<Session, 'session_id' | 'active_stream_id' | 'pending_started_at' | 'hasPendingPrompt'>): number | null {
+  private lostRunWait(session: SessionRun): number | null {
     const streamId = session.active_stream_id
     if (!streamId || this.deps.runtime.activeStreamIds.has(streamId) || this.deps.runtime.activeRunStream(session.session_id)) return null
     // A prompt this new may still be starting: a turn admits itself without the lock.
     return session.hasPendingPrompt && session.pending_started_at ? Math.max(0, RUN_START_GUARD_S - (this.deps.now() - session.pending_started_at)) : 0
   }
 
+  /** TAL-3601: this session's run is lost and waits out the start guard. */
+  isRecovering(session: SessionRun): boolean { return Boolean(this.lostRunWait(session)) }
+
   private readonly recoveryNotices = new Set<string>()
   /**
-   * TAL-3601: this row's run is lost and waits out the start guard. Clients are told to read the chat again when the guard
-   * ends: the detail read then recovers it.
+   * `isRecovering` for a row about to be sent. A client that saw it is told to read the chat again when the guard ends:
+   * the detail read then recovers it, and the list needs no reread interval of its own.
    */
-  recovering(row: Record<string, unknown>): boolean {
+  showsRecovering(row: Record<string, unknown>): boolean {
     const sid = str(row.session_id)
     const streamId = str(row.active_stream_id)
     const wait = this.lostRunWait({ session_id: sid, active_stream_id: streamId, pending_started_at: Number(row.pending_started_at) || null, hasPendingPrompt: row.has_pending_user_message === true })
@@ -1931,7 +1936,7 @@ export class SessionService {
     const projectNames = new Map(projects
       .filter((project) => params.allProfiles || this.deps.profilesMatch(project.profile ?? null, activeProfile))
       .map((project) => [project.project_id, redactString(project.name, redact)]))
-    return sessionListResponse(payload, { ...this.deps.runtime, recovering: (row) => this.recovering(row) }, redact, this.deps.now(), (row) => ({
+    return sessionListResponse(payload, { ...this.deps.runtime, recovering: (row) => this.showsRecovering(row) }, redact, this.deps.now(), (row) => ({
       workspace_name: workspaceName(row),
       project_name: projectNames.get(str(row.project_id)) ?? null,
     }), params.detailedRows === true)
@@ -1969,8 +1974,8 @@ export class SessionService {
   /** TAL-1167: the agent tool `queue_list`: the target's run state and its detail's `pending_steers`. */
   agentQueue(target: Session): SidecarServerResultInput<'server.queue_list'> {
     const streamId = str(target.active_stream_id)
-    const isStreaming = Boolean(streamId) && this.deps.runtime.activeStreamIds.has(streamId)
-    return { session_id: target.session_id, is_streaming: isStreaming, pending_steers: this.pendingSteersOf(isStreaming ? streamId : null) }
+    const live = Boolean(streamId) && this.deps.runtime.activeStreamIds.has(streamId)
+    return { session_id: target.session_id, is_streaming: live || this.isRecovering(target), pending_steers: this.pendingSteersOf(live ? streamId : null) }
   }
 
   /**
@@ -1987,7 +1992,7 @@ export class SessionService {
     return {
       session_id: sid,
       outcome,
-      is_streaming: Boolean(streamId) && this.deps.runtime.activeStreamIds.has(streamId),
+      is_streaming: Boolean(streamId) && this.deps.runtime.activeStreamIds.has(streamId) || this.isRecovering(s),
       run_state: (await this.activityPhase(s)) ?? null,
       last_assistant_message: text === null ? null : text.slice(0, SESSION_WAIT_MESSAGE_LIMIT),
       truncated: text !== null && text.length > SESSION_WAIT_MESSAGE_LIMIT,
@@ -2005,7 +2010,7 @@ export class SessionService {
     const redact = this.deps.redactEnabled()
     const workspaceName = await this.workspaceNames(sessions)
     const redactRow = (item: Row) => {
-      withSessionWireFlags(item, this.deps.runtime.activeStreamIds, this.recovering(item))
+      withSessionWireFlags(item, this.deps.runtime.activeStreamIds, this.showsRecovering(item))
       item.workspace_name = workspaceName(item)
       if (typeof item.title === 'string') item.title = redactText(item.title, redact)
       for (const f of ['display_title', '_state_db_title', 'parent_title']) if (typeof item[f] === 'string') item[f] = redactText(item[f], redact)

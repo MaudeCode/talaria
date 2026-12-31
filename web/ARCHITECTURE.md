@@ -280,7 +280,7 @@ an Agent-owned profile directory.
 Operator-supplied key files, Agent-owned formats, workspace contents, attachments, logs/PIDs and installation
 rollback artifacts remain filesystem resources.
 
-`journals` owns run append/replay, bounded tails, summaries, retention and legacy turn-journal recovery reads.
+`journals` owns run append/replay, summaries, retention and legacy turn-journal recovery reads.
 It protects active writers during pruning. Sidecar frames are processed in order and published after append;
 arrival timestamps remain authoritative for event times, tool durations and metering even when storage is slow.
 The JSON journal keeps at most 1,000 recently used run-to-session resolutions per backend instance.

@@ -328,7 +328,7 @@ export type ActivityTool = z.infer<typeof ActivityToolSchema>
  * Server-selected precedence: compression, rate-limit wait, prompt reading, working. Null ends the run status. TAL-2337: while
  * the run works and a call runs, `current_tool` names it as its transcript row does (the one an approval holds carries the
  * `pending_approval` outcome); absent between calls and from an older server, which keep "Working". TAL-3601: `recovering` is a
- * run that lost its server, until its saved output can be put in the chat; clients show it as any phase they do not know.
+ * run that lost its server, until its saved output can be put in the chat; clients without a label for it show the run as working.
  */
 export const RunStatusSchema = z.discriminatedUnion('phase', [
   z.object({ phase: z.literal('compressing') }),

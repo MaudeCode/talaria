@@ -682,7 +682,7 @@ export async function handleSessionJournalStream(ctx: RequestContext, sessionId:
     let fresh = session
     try { fresh = (await ctx.deps.sessionStore.get(sessionId, { metadataOnly: true })) } catch { fresh = session }
     const row = { activity_phase: await ctx.deps.sessions.activityPhase(fresh), ...fresh.compact({ contextLengthFor: ctx.deps.sessions.deps.contextLengthFor, contextWindowSourceFor: ctx.deps.sessions.deps.contextWindowSourceFor, modelOptionFor: ctx.deps.sessions.deps.modelOptionFor }), run_status: ctx.deps.sessions.currentRunStatus(sessionId, activeStreamId), read_only: (await ctx.deps.sessions.isReadOnly(fresh)) }
-    sse.event('session_snapshot', { session: withSessionWireFlags(row, new Set(activeStreamId ? [activeStreamId] : []), ctx.deps.sessions.recovering(row)) })
+    sse.event('session_snapshot', { session: withSessionWireFlags(row, new Set(activeStreamId ? [activeStreamId] : []), ctx.deps.sessions.showsRecovering(row)) })
   }
   const attach = (): { sub: StreamSubscriber | null; streamId: string | null; snapshot: { last_event_id: string | null } } => {
     const streamId = ctx.deps.registry.activeRunStreamForSession(sessionId)

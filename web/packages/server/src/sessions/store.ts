@@ -292,7 +292,7 @@ export class SessionStore {
       session.sidecarLoadedSignature = stored.revision
       this.persistedMessages.set(session, { rows: messages })
       const migrated = migrateMessageIds(session, stored.revision)
-      if ((collapsed || migrated) && (opts.saveRepairs ?? true)) { try { await this.save(session, { touchUpdatedAt: false, skipIndex: true }) } catch { /* best effort */ } }
+      if ((collapsed || migrated) && (opts.saveRepairs ?? true)) { try { await this.save(session, { touchUpdatedAt: false, skipIndex: true }) } catch { this.dirty.delete(session) /* best effort: the next load repairs it again */ } }
       try { if (opts.drafts ?? true) session.composer_draft = (await this.deps.drafts.read(sid, session.composer_draft)) } catch { /* ignore */ }
       return session
     }
@@ -421,6 +421,8 @@ export class SessionStore {
   private inTurn(s: Session): boolean {
     return Boolean(s.active_stream_id || s.pending_user_message || s.pending_started_at || this.unsaved.has(s.session_id))
   }
+  /** The only copy of something: a turn, or a change its last save did not write. */
+  private held(s: Session): boolean { return this.inTurn(s) || this.dirty.has(s) }
   private async cachedLagsStorage(cached: Session): Promise<boolean> {
     if (this.inTurn(cached)) return false
     return await this.backend.revision(cached.session_id) !== cached.sidecarLoadedSignature
@@ -623,7 +625,7 @@ export class SessionStore {
 
   async isEvictable(s: Session | undefined): Promise<boolean> {
     if (!s) return true
-    if (!s.session_id || this.inTurn(s) || this.dirty.has(s)) return false
+    if (!s.session_id || this.held(s)) return false
     if (s.loadedMetadataOnly) return true
     try { if (await this.backend.readDocument(s.session_id, { metadataOnly: true })) return true } catch { /* corrupt */ }
     if (s.messages.length || Object.keys(s.composer_draft).length || await this.backend.exists(s.session_id)) return false
@@ -636,7 +638,7 @@ export class SessionStore {
     for (const sid of [...this.sessions.keys()]) {
       if (this.sessions.size <= limit) break
       const session = this.sessions.get(sid)
-      if (await this.isEvictable(session) && this.sessions.get(sid) === session && !(session && (this.inTurn(session) || this.dirty.has(session)))) {
+      if (await this.isEvictable(session) && this.sessions.get(sid) === session && !(session && this.held(session))) {
         this.sessions.delete(sid)
         evicted += 1
       }

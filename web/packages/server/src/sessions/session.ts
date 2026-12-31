@@ -755,7 +755,7 @@ export class Session {
       active_stream_id: this.active_stream_id,
       pending_user_message: this.pending_user_message,
       has_pending_user_message: hasPending,
-      pending_started_at: this.pending_started_at,
+      ...(this.pending_started_at === null ? {} : { pending_started_at: this.pending_started_at }),
       is_cli_session: this.is_cli_session,
       source_tag: this.source_tag,
       raw_source: this.raw_source,

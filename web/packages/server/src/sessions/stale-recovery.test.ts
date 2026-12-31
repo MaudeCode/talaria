@@ -76,10 +76,12 @@ describe('stale-stream cleanup with a run journal', () => {
     const announced = s.deps.events.subscribe()
     onTestFinished(() => { announced.close() })
     const recovering = { is_streaming: true, active_stream_id: null, run_status: { phase: 'recovering' } }
-    expect(await detail()).toMatchObject({ ...recovering, activity_phase: 'running' })
+    // As after a restart, the list has only what is stored.
+    s.deps.sessionStore.sessions.clear()
     expect(await row()).toMatchObject(recovering)
+    expect(await detail()).toMatchObject({ ...recovering, activity_phase: 'running' })
     // Told to read again once the guard ends.
-    expect(await announced.next()).toMatchObject({ session_id: sid })
+    expect(await announced.next()).toMatchObject({ reason: 'session_recovery', session_id: sid })
     clock = startedAt + 30
     for (let read = 0; read < 2; read += 1) expect(((await detail()).messages as Json[]).map((m) => m.content)).toEqual(['summarize the repo', 'Checking the tree.', 'It is a mono', MARKER])
     expect(await row()).toMatchObject({ is_streaming: false, active_stream_id: null, run_status: null })

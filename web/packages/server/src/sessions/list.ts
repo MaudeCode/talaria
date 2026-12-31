@@ -621,7 +621,7 @@ function withSidebarSources(rows: Row[], params: ListParams): Row[] {
  * `active_stream_id` is a live runtime stream, and a stale id goes out as `null`; `read_only` folds the persisted flag
  * with the view-only subagent rule (a not-claimable foreign row or owner-locked sidecar arrives already marked); the
  * `can_*` flags mirror the branch, pin, archive, delete, duplicate and share gates; `sort_ts` is the time the row sorts and
- * date-buckets by (TAL-306). TAL-3601: a chat whose lost run waits for its recovery (`SessionService.recovering`) reads as
+ * date-buckets by (TAL-306). TAL-3601: a chat whose lost run waits for its recovery (`SessionService.isRecovering`) reads as
  * running too, with a `recovering` run status and no stream to attach. Clients render these as-is.
  */
 export function withSessionWireFlags<T extends Row>(row: T, activeStreamIds: ReadonlySet<string>, recovering = false): T {
@@ -642,7 +642,6 @@ export function withSessionWireFlags<T extends Row>(row: T, activeStreamIds: Rea
   if (recovering && !r.read_only) {
     r.is_streaming = true
     r.run_status ??= { phase: 'recovering' }
-    if ('activity_phase' in r) r.activity_phase = 'running'
   }
   // The branch gate (`SessionService.branch`): never a subagent child, and a read-only source only when it is a cron run.
   const ownerReadOnly = r.read_only && Boolean(r.read_only_reason)
