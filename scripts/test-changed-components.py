@@ -738,7 +738,7 @@ class RealDiffTests(unittest.TestCase):
         # need only the tooling checks, as does a removed job, which only stops running. Path detection's outputs feed
         # every job, so unmapped outputs keep the whole ci.yml route, as do triggers, permissions and unknown jobs.
         original = ("# Header.\nname: CI\non: push\nconcurrency:\n  group: ci\njobs:\n  changes:\n    runs-on: ubuntu-latest\n"
-                    "    outputs:\n      app: x\n      app_hosted_repeat: z\n    steps:\n      - run: classify\n"
+                    "    outputs:\n      app: x\n    steps:\n      - run: classify\n"
                     "  app-checks:\n    runs-on: ubuntu-latest\n    steps:\n      - run: old-static\n"
                     "  app-macos-tooling:\n    runs-on: macos-latest\n    steps:\n      - run: old-check\n"
                     "  app:\n    uses: ./.github/workflows/app-tests.yml\n    with:\n      mode: hosted\n"
@@ -755,7 +755,6 @@ class RealDiffTests(unittest.TestCase):
             ("the App job", ("uses: ./.github/workflows/app-tests.yml", "uses: ./.github/workflows/other.yml"), {"app", "contracts", "tooling"}),
             ("App lane selection", ("mode: hosted", "mode: build"), {"tooling"}),
             ("path detection's outputs", ("app: x", "app: y"), ci),
-            ("remove the App hosted repeat output", ("      app_hosted_repeat: z\n", ""), {"tooling"}),
             ("the Agent image outputs", ("      app: x", "      app: x\n      web_agent_image: y\n"
                                           "      web_agent_image_base: z"), {"web_agent_image", "tooling"}),
             ("the browser spec batch output", ("      app: x", "      app: x\n      web_browser_spec_batches: y"),
@@ -780,7 +779,7 @@ class RealDiffTests(unittest.TestCase):
                 self.write(workflow, original.replace(old, new, 1))
                 self.assertEqual(self.classify(base, self.commit(name)), expected)
 
-    def test_app_workflow_orchestration_does_not_select_product_suites(self):
+    def test_app_workflow_selects_the_runner_it_changes(self):
         path = ".github/workflows/app-tests.yml"
         original = ("jobs:\n  app-build:\n    steps:\n      - run: build\n"
                     "  package-test:\n    # Old description.\n    steps:\n      - run: package\n"
@@ -790,9 +789,13 @@ class RealDiffTests(unittest.TestCase):
         self.write(path, original)
         base = self.commit("fixture App workflow")
         self.write(path, original.replace("Old description.", "New description.")
-                                 .replace("run: plan", "run: plan-new").replace("run: test", "run: test-new")
+                                 .replace("run: plan", "run: plan-new")
                                  .replace("run: receipts", "run: verify-receipts"))
         self.assertEqual(self.classify(base, self.commit("hosted test orchestration")), {"tooling"})
+        self.write(path, original.replace("run: test", "run: test-new"))
+        flags = self.outputs(base, self.commit("hosted test runner"), "--app-plan")
+        self.assertEqual({key for key in ALL if flags[key] == "true"}, {"app", "tooling"})
+        self.assertEqual(flags["app_hosted"], "full")
         self.write(path, original.replace("run: build", "run: build-new"))
         self.assertEqual(self.classify(base, self.commit("App build command")), {"app", "tooling"})
         self.write(path, original.replace("run: package", "run: package-new"))

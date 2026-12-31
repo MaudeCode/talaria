@@ -86,10 +86,10 @@ def discover(root=HERE.parents[1]):
     return sorted(identifier.split("/")[1] for identifier in found.whole(found.test_classes))
 
 
-def duo(identifiers, root=HERE.parents[1]):
+def duo(identifiers, root=HERE.parents[1], *, focused=False):
     """(planned, {left out: ticket}) for the native Duo shard of a lane's identifiers at the checkout under `root`."""
     try:
-        return app_test_plan.duo_selection(universe(root), identifiers)
+        return app_test_plan.duo_selection(universe(root), identifiers, focused=focused)
     except app_test_plan.Uncertain as error:
         raise ValueError(str(error)) from error
 
@@ -162,10 +162,11 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
     if lane["mode"] == "empty" or not lane.get("identifiers"):
         raise ValueError("an empty lane has no shards; the workflow skips the simulators")
     identifiers = [f"{TARGET}/{cls}" for cls in (classes if classes is not None else discover())] if full else lane["identifiers"]
-    duo_planned, duo_left_out = (native or duo)(identifiers)
+    focused = lane.get("focused", False) or repetitions > 1
+    duo_planned, duo_left_out = native(identifiers) if native else duo(identifiers, focused=focused)
     # A focused investigation stays on one runner, using the Duo when its selection needs it.
-    focused_duo = repetitions > 1 and bool(duo_planned)
-    if repetitions > 1:
+    focused_duo = focused and bool(duo_planned)
+    if focused:
         duo_planned = []
     # An explicit Duo-only selection needs no iPhone runner. A class shared between
     # devices stays on iPhone, with the native methods excluded even on the catch-all.
@@ -174,7 +175,7 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
         excluded.update(duo_left_out)
         identifiers = [name for name in identifiers if name not in excluded and name.rsplit("/", 1)[0] not in excluded]
     limit = max(1, MAX_SHARDS - reserved - (1 if duo_planned else 0))
-    if repetitions > 1:
+    if focused:
         limit = 1  # A focused investigation repeats its selection on one runner.
     grouped = groups(identifiers, table)
     widths = range(1, min(limit, len(grouped)) + 1)
@@ -426,7 +427,8 @@ def focus(repetitions, identifiers, root=HERE.parents[1]):
         if len(parts) == 3 and parts[2] not in universe.all_methods(parts[1]):
             raise ValueError(f"{target}/{parts[1]} has no test method {parts[2]} at this checkout")
     lanes = {name: {"mode": "empty", "identifiers": [], "reasons": ["Not requested."]} for name in app_test_plan.TARGETS}
-    lanes[target] = {"mode": "explicit", "identifiers": app_test_plan.collapse(set(identifiers)),
+    # app-tests.yml passes just this lane to plan, including for a single attempt.
+    lanes[target] = {"mode": "explicit", "focused": True, "identifiers": app_test_plan.collapse(set(identifiers)),
                      "reasons": [f"Focused diagnostic, {repetitions} attempt(s)."]}
     return {"version": 1, "focused": True, "repetitions": int(repetitions), "target": target, "lanes": lanes}
 

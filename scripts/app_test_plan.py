@@ -632,7 +632,7 @@ def native_duo(universe):
         universe.trail, universe.written = saved
 
 
-def duo_selection(universe, identifiers):
+def duo_selection(universe, identifiers, *, focused=False):
     """(planned, left out) for the Duo shard: the native Duo tests within a hosted lane's identifiers, and the known
     failures among them with their tickets. A known failure the universe no longer has is stale."""
     for known, ticket in DUO_KNOWN_FAILURES.items():
@@ -646,6 +646,8 @@ def duo_selection(universe, identifiers):
                 chosen.add(test)
             elif selected.startswith(f"{test}/"):
                 chosen.add(selected)
+    if focused:  # Diagnostics must be able to reproduce the failures ordinary CI omits.
+        return collapse(chosen), {}
     covered = {known for known in DUO_KNOWN_FAILURES if any(known == test or known.startswith(f"{test}/") for test in chosen)}
     return collapse(chosen - covered), {known: DUO_KNOWN_FAILURES[known] for known in sorted(covered)}
 
