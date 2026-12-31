@@ -32,8 +32,8 @@ from conftest import SidecarProcess, owner_plugins
 PHASES = Phases(STARTED)
 
 
-def daemon(home, env, *, warm_sidecar=None):
-    return PHASES.daemon(owner_daemon, agent, home, env, barrier=False, warm_sidecar=warm_sidecar)
+def daemon(home, env, *, warm_sidecars=()):
+    return PHASES.daemon(owner_daemon, agent, home, env, barrier=False, warm_sidecars=warm_sidecars)
 
 
 WITNESS_HOOK = '''
@@ -265,7 +265,7 @@ def probe_restart(home: Path, workspace: Path, witness: Path, peer, env, mode: s
     call = owner.call
     try:
         with PHASES.successor(agent, home, env) as activate:
-            with daemon(home, env, warm_sidecar=owner.sidecar) as (first, desc):
+            with daemon(home, env, warm_sidecars=(owner.sidecar,)) as (first, desc):
                 natives(ids, workspace, [(mode, home, desc)], model="owner-fixture", provider="custom", base_url=peer.url,
                         safe_mode=safe, ignore_user_config=True, toolsets=[])
             sid = ids[mode]

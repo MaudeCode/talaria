@@ -1225,7 +1225,7 @@ async def probe_restart(home, peer, env, sidecar, viewer):
             await asyncio.sleep(POLL_SECONDS)
         return value
 
-    with daemon(agent, home, env, barrier=False) as (proc, desc):
+    with daemon(agent, home, env, barrier=False, warm_sidecars=(viewer, sidecar)) as (proc, desc):
         async with websocket(home, desc) as native:
             created = await rpc(native, "session.create", request_id="restart-create", source="cli", toolsets=["terminal"])
             sid = created["result"]["session_id"]
@@ -1858,7 +1858,7 @@ def run_alone(mode, home, peer, env, alpha):
             successor = PHASES.successor(agent, home, env) if mode == "profiles-restart" else nullcontext()
             with closing(SidecarProcess(home)) as sidecar, successor as restart:
                 first_env = setup_owner_env(env) if restart else env
-                with daemon(agent, home, first_env, barrier=False, warm_sidecar=sidecar) as (proc, desc):
+                with daemon(agent, home, first_env, barrier=False, warm_sidecars=(sidecar,)) as (proc, desc):
                     asyncio.run(probe_profiles(home, peer, desc, proc, sidecar, restart))
         elif mode == "restart":
             with closing(SidecarProcess(home)) as sidecar, closing(SidecarProcess(home)) as viewer:
