@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Synthetic device-runner target and cleanup checks; never builds, installs on or launches a real iPhone."""
-import os
 import plistlib
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+
+from script_test_support import fake_tool_env
 
 source = Path(__file__).resolve().parent / 'run-ios-device'
 UDID = '00008150-000A0B0C0D0E0F10'
@@ -39,8 +40,8 @@ def run(*options, prepare=lambda repo: None, **environment):
     (tools / 'PlistBuddy').write_text(PLIST_BUDDY)
     (tools / 'PlistBuddy').chmod(0o755)
     prepare(repo)
-    env = dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}', _TALARIA_ENV_LOADED='1',
-               CALL_LOG=str(work / 'calls'), SELECTED_UDID=UDID)
+    env = fake_tool_env(tools, _TALARIA_ENV_LOADED='1',
+                        CALL_LOG=str(work / 'calls'), SELECTED_UDID=UDID)
     for inherited in ('TALARIA_DEVICE_ID', 'SELECT_FAILS', 'XCODEBUILD_STATUS'):
         env.pop(inherited, None)
     env.update(environment)

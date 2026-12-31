@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Exercise the simulator runner with disposable state and fake platform tools."""
-import os
 from pathlib import Path
 import signal
 import subprocess
 import tempfile
 import time
+
+from script_test_support import fake_tool_env
 
 SOURCE = Path(__file__).with_name('run-ios')
 UDID = '11111111-2222-3333-4444-555555555555'
@@ -62,8 +63,8 @@ def run(options=(), *, failure=None, fail_simctl=None):
         developer = work / 'Developer'
         (developer / 'Applications' / 'Simulator.app').mkdir(parents=True)
         log, ready = work / 'calls', work / 'ready'
-        env = dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}',
-                   CALL_LOG=str(log), READY=str(ready), FAKE_DEVELOPER_DIR=str(developer))
+        env = fake_tool_env(tools,
+                            CALL_LOG=str(log), READY=str(ready), FAKE_DEVELOPER_DIR=str(developer))
         env.pop('FAIL_TOOL', None)
         env.pop('FAIL_SIMCTL', None)
         if failure:

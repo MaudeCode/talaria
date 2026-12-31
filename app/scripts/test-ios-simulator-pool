@@ -10,6 +10,8 @@ import sys
 import tempfile
 import time
 
+from script_test_support import fake_tool_env
+
 root = Path(__file__).resolve().parent
 with tempfile.TemporaryDirectory(prefix='ios-pool-check-') as directory:
     work = Path(directory)
@@ -62,12 +64,12 @@ fi
     runtimes.write_text(json.dumps({'runtimes': [
         dict(identifier='com.apple.CoreSimulator.SimRuntime.iOS-26-4', buildversion='23E254a'),
         dict(identifier='com.apple.CoreSimulator.SimRuntime.iOS-27-0', buildversion='24A5408d')]}))
-    env = dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}',
-               IOS_SIMULATOR_POOL_DIR=str(work / 'leases'), POOL_FIXTURE=str(fixture),
-               POOL_RUNTIMES=str(runtimes),
-               POOL_DELETIONS=str(work / 'deletions'), POOL_CREATIONS=str(work / 'creations'), POOL_ERASURES=str(work / 'erasures'),
-               POOL_SHUTDOWNS=str(work / 'shutdowns'),
-               POOL_ERASE_FAIL=str(work / 'erase-fail'), POOL_BOOT_FAIL=str(work / 'boot-fail'))
+    env = fake_tool_env(tools,
+                        IOS_SIMULATOR_POOL_DIR=str(work / 'leases'), POOL_FIXTURE=str(fixture),
+                        POOL_RUNTIMES=str(runtimes),
+                        POOL_DELETIONS=str(work / 'deletions'), POOL_CREATIONS=str(work / 'creations'), POOL_ERASURES=str(work / 'erasures'),
+                        POOL_SHUTDOWNS=str(work / 'shutdowns'),
+                        POOL_ERASE_FAIL=str(work / 'erase-fail'), POOL_BOOT_FAIL=str(work / 'boot-fail'))
     for key in ('IOS_SIMULATOR_ID', 'IOS_SIMULATOR_RUNTIME', 'IOS_SIMULATOR_DEVICE_TYPE'):
         env.pop(key, None)
     processes = []

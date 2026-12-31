@@ -2,6 +2,7 @@
 # ci/memory-sampler against fake top, sysctl, memory_pressure, vm_stat and footprint; reads nothing from this machine.
 # Assertions use [ ], not [[ ]]: macOS bash 3.2 does not exit on a failed [[ ]] under set -e.
 set -euo pipefail
+source "$(dirname "$0")/test_assertions.sh"
 
 script="$(cd "$(dirname "$0")" && pwd)/memory-sampler"
 work="$(mktemp -d)"
@@ -28,7 +29,7 @@ for tool in top sysctl memory_pressure vm_stat footprint; do
   printf '#!/usr/bin/env bash\ncat "%s/%s.$(cat "%s/n")"\n' "$work" "$tool" "$work" > "$work/bin/$tool"
   chmod +x "$work/bin/$tool"
 done
-export PATH="$work/bin:$PATH"
+use_fake_tools "$work/bin"
 log="$work/memory.log" xcodebuild_log="$work/xcodebuild.log"
 
 # fixture N SWAP_USED_MB SIMRENDERSERVER_MEM SIMRENDERSERVER_PEAK_BYTES

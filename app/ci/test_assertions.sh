@@ -3,6 +3,12 @@
 # [[ ]] assertion passed whatever it checked (TAL-752). Each of these exits on its own and says what it expected.
 # Source it: source "$(dirname "$0")/test_assertions.sh"
 
+# Keep child shells from restoring host tools ahead of the fakes.
+use_fake_tools() {
+  unset BASH_ENV ENV
+  export PATH="$1:$PATH"
+}
+
 # Usage: expect_eq ACTUAL EXPECTED
 expect_eq() {
   [[ "$1" == "$2" ]] || { printf "Expected '%s', got '%s'\n" "$2" "$1" >&2; exit 1; }

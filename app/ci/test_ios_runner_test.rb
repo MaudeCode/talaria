@@ -10,6 +10,10 @@ require "tmpdir"
 class TestIOSRunnerTest < Minitest::Test
   WORKFLOWS = File.expand_path("../../.github/workflows", __dir__)
 
+  def fake_tool_env(directory)
+    { "BASH_ENV" => nil, "ENV" => nil, "PATH" => "#{directory}:#{ENV.fetch('PATH')}" }
+  end
+
   def workflow_text(name) = File.read(File.join(WORKFLOWS, name), encoding: "UTF-8")
   def workflow_jobs(name) = YAML.safe_load_file(File.join(WORKFLOWS, name), aliases: true)["jobs"]
 
@@ -130,8 +134,8 @@ class TestIOSRunnerTest < Minitest::Test
         File.write(devices_path, JSON.generate("devices" => inventory))
         File.write(env_path, "")
         output, errors, status = Open3.capture3(
-          { "PATH" => "#{root}:#{ENV.fetch('PATH')}", "XCODE_VERSION" => "27.1", "GITHUB_ENV" => env_path,
-            "TALARIA_TEST_RUNTIMES" => runtime_path, "TALARIA_TEST_DEVICES" => devices_path },
+          fake_tool_env(root).merge("XCODE_VERSION" => "27.1", "GITHUB_ENV" => env_path,
+            "TALARIA_TEST_RUNTIMES" => runtime_path, "TALARIA_TEST_DEVICES" => devices_path),
           "bash", "-c", action["runs"]["steps"].last["run"]
         )
         if expected
@@ -272,8 +276,8 @@ class TestIOSRunnerTest < Minitest::Test
                                              runtime.call("TV", "appletvsimulator"), runtime.call("IOS-B", "iphonesimulator"),
                                              runtime.call("XR", "xrsimulator")].reduce(:merge)))
         File.write(summary, "")
-        Open3.capture3({ "PATH" => "#{root}:#{ENV.fetch('PATH')}", "INVENTORY" => inventory, "REFUSE" => refuse,
-                         "GITHUB_STEP_SUMMARY" => summary, "TALARIA_RUNTIME_READS" => "5" }, "bash", "-c", script)
+        Open3.capture3(fake_tool_env(root).merge("INVENTORY" => inventory, "REFUSE" => refuse,
+                         "GITHUB_STEP_SUMMARY" => summary, "TALARIA_RUNTIME_READS" => "5"), "bash", "-c", script)
       end
       output, errors, status = run.call("TV XR")
       assert(status.success?, "#{output}\n#{errors}")
@@ -517,8 +521,8 @@ class TestIOSRunnerTest < Minitest::Test
           printf 'BOOTED_AT=%s START_SECONDS=%s\n' "$SIMULATOR_BOOTED_AT" "$start_seconds"
         SH
         output, errors, status = Open3.capture3(
-          { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "HOME" => home_dir, "RUNNER_TEMP" => temp_dir,
-            "CLOCK" => clock, "LOG" => log }.merge(env),
+          fake_tool_env(bin).merge("HOME" => home_dir, "RUNNER_TEMP" => temp_dir,
+            "CLOCK" => clock, "LOG" => log).merge(env),
           "bash", "-c", script, chdir: root
         )
         assert_equal(expect_success, status.success?, "#{command} (duo=#{duo}) status=#{status.exitstatus}:\n#{output}\n#{errors}")

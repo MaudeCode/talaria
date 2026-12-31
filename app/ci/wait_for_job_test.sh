@@ -24,7 +24,8 @@ while (( $# )); do [[ "$1" == --jq ]] && filter="$2"; shift; done
 jq -r "$filter" "$fixture"
 EOF
 chmod +x "$work/bin/gh"
-export PATH="$work/bin:$PATH" WAIT_TEST_DIR="$work" WAIT_FOR_JOB_POLL_SECONDS=0 GH_API_POLL_SECONDS=0
+use_fake_tools "$work/bin"
+export WAIT_TEST_DIR="$work" WAIT_FOR_JOB_POLL_SECONDS=0 GH_API_POLL_SECONDS=0
 export GITHUB_REPOSITORY=MaudeCode/talaria GITHUB_RUN_ID=1 GITHUB_RUN_ATTEMPT=2
 
 # job NAME ATTEMPT STATUS CONCLUSION [UPLOAD_STEP_CONCLUSION]

@@ -12,7 +12,7 @@
     "scripts",
     "web/scripts"
   ],
-  "filePattern": "^(?:app/scripts/test-test-ios|app/TalariaTests/.*\\.swift|app/TalariaKit/Tests/.*\\.swift|web/sidecar/tests/.*\\.py|relay/tests/.*\\.ts|web/packages/[^/]+/(?:e2e/.*|src/test/.*|src/.*\\.test|(?:vitest|playwright)\\.config)\\.tsx?|scripts/test-[^/]+\\.py|app/ci/[^/]+_test\\.(?:py|rb|sh)|web/scripts/(?:.*/)?test[^/]*\\.py|releases/test_[^/]+\\.py)$",
+  "filePattern": "^(?:app/scripts/(?:test-[^/]+|[^/]+\\.test\\.mjs)|app/TalariaTests/.*\\.swift|app/TalariaKit/Tests/.*\\.swift|web/sidecar/tests/.*\\.py|relay/tests/.*\\.ts|web/packages/[^/]+/(?:e2e/.*|src/test/.*|src/.*\\.test|(?:vitest|playwright)\\.config)\\.tsx?|scripts/test-[^/]+\\.py|app/ci/[^/]+_test\\.(?:py|rb|sh)|web/scripts/(?:.*/)?test[^/]*\\.py|releases/test_[^/]+\\.py)$",
   "excludeFilePattern": "/node_modules/",
   "baseline": "scripts/test-rules-baseline.json",
   "rules": {
@@ -409,6 +409,20 @@
         "pattern": "\\b(?:get_launchd_plist_path|get_systemd_unit_path|_generated_launch_files|refresh_launch_files)\\("
       },
       "message": "test-audit leak: the Agent's launch-file paths follow pwd's account home, not HOME; run a launch-file proof under launch_file_env(...), which points pwd at the disposable home in every process (docs/testing.md)"
+    },
+    "host-fake-tool-path": {
+      "paths": [
+        "app/scripts/",
+        "app/ci/"
+      ],
+      "patterns": [
+        "\\bdict\\(\\s*os\\.environ\\s*,\\s*PATH\\s*=",
+        "\\*\\*os\\.environ\\s*,\\s*['\"]PATH['\"]\\s*:",
+        "\\.\\.\\.process\\.env\\s*,\\s*PATH\\s*:",
+        "\\{\\s*[\"']PATH[\"']\\s*=>.*ENV\\.fetch\\([\"']PATH[\"']\\)",
+        "^\\s*export PATH=.*:\\$PATH"
+      ],
+      "message": "test-audit host: set up fake tools with fake_tool_env or use_fake_tools, or pass a clean child environment. Shell startup files can replace PATH (docs/testing.md)"
     },
     "host-account-agent": {
       "paths": [

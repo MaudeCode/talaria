@@ -9,6 +9,8 @@ import tempfile
 import time
 import unittest
 
+from script_test_support import fake_tool_env
+
 SCRIPTS = Path(__file__).resolve().parent
 FAKE_XCRUN = '''#!/usr/bin/env python3
 import os, pathlib, signal, sys, time
@@ -106,8 +108,8 @@ class PreparationTests(unittest.TestCase):
         tool = self.bin / 'xcrun'
         tool.write_text(FAKE_XCRUN)
         tool.chmod(0o755)
-        self.env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}',
-                        PREPARE_TEST_STATE=str(self.root), TMPDIR=str(self.scratch) + '/', GITHUB_ACTIONS='false')
+        self.env = fake_tool_env(self.bin,
+                                 PREPARE_TEST_STATE=str(self.root), TMPDIR=str(self.scratch) + '/', GITHUB_ACTIONS='false')
 
     def stop_process(self, process, *pid_files):
         if process in self.stopped:
