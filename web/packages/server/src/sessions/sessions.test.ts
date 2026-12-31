@@ -1816,12 +1816,20 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect((await s.deps.sessionStore.get(sid)).state_db_seen_id).toBe(covered)
   })
 
+  it('a turn in a compressed chat without a marker keeps a late row its context never held (TAL-3604)', async () => {
+    const sid = await seeded(FOUR)
+    const session = await s.deps.sessionStore.get(sid)
+    session.context_messages = rows([['user', '[CONTEXT COMPACTION] u1 and a1', 103]])
+    await s.deps.sessionStore.save(session)
+    commit(sid, [['user', 'late CLI', 50], ['assistant', 'late reply', 51]])
+    const shown = await served(sid)
+    expect(shown).toEqual(['u1', 'a1', 'u2', 'a2', 'late CLI', 'late reply'])
+    await turn(sid, 'next')
+    expect(await reopened(sid)).toEqual([...shown, 'next', 'next answered'])
+  })
+
   it('manual compression covers the rows it read; a later row stamped before the boundary still appears', async () => {
-    sidecar.respond('runtime.ensure_current', () => ({ current: true as const, agent_revision: null }))
-    sidecar.respond('chat.compress', (params) => {
-      const history = params.conversation_history
-      return { status: 'compressed', messages: [history[0]!, history.at(-1)!], before_tokens: 400, after_tokens: 120, message: null, agent_session_id: params.session_id, commit_token: null, summary: { noop: false, headline: 'Compressed', token_line: '', note: null } }
-    })
+    compresses()
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/compress', { session_id: sid })).status).toBe(200)
     const covered = maxId(sid)
@@ -1830,6 +1838,29 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(await served(sid)).toEqual(['u1', 'a1', 'u2', 'a2', 'Compressed', 'late CLI'])
     expect((await sent(sid))).toEqual(['u1', 'a2', 'late CLI'])
     expect((await s.deps.sessionStore.get(sid)).state_db_seen_id).toBe(covered)
+  })
+
+  /** The sidecar's answer to a manual compression that keeps the first and last model rows. */
+  function compresses(): void {
+    sidecar.respond('runtime.ensure_current', () => ({ current: true as const, agent_revision: null }))
+    sidecar.respond('chat.compress', (params) => {
+      const history = params.conversation_history
+      return { status: 'compressed', messages: [history[0]!, history.at(-1)!], before_tokens: 400, after_tokens: 120, message: null, agent_session_id: params.session_id, commit_token: null, summary: { noop: false, headline: 'Compressed', token_line: '', note: null } }
+    })
+  }
+
+  it('shows a late row older than the newest local row in a chat without a marker, before and after a compression (TAL-3604)', async () => {
+    const sid = String((await newSession(s)).session_id)
+    // The Agent stamped the rows of the Web turn itself, so its copies match no local timestamp.
+    await writeMessages(s, sid, rows([['user', 'u1', 100], ['assistant', 'a1', 101], ['user', 'web', 300], ['assistant', 'web reply', 301]]))
+    commit(sid, [['user', 'u1', 100], ['assistant', 'a1', 101], ['user', 'web', 299.5], ['assistant', 'web reply', 300.5], ['user', 'late CLI', 200], ['assistant', 'late reply', 201]])
+    expect((await s.deps.sessionStore.get(sid)).state_db_seen_id).toBeNull()
+    const shown = ['u1', 'a1', 'web', 'web reply', 'late CLI', 'late reply']
+    expect(await served(sid)).toEqual(shown)
+    expect(await sent(sid)).toEqual(shown)
+    compresses()
+    expect((await post(s, '/api/session/compress', { session_id: sid })).status).toBe(200)
+    expect((await reopened(sid)).filter((c) => c !== 'Compressed')).toEqual(shown)
   })
 
   /** A Web turn whose Agent writes its own rows to state.db, stamped by the Agent rather than the server. */
@@ -1888,7 +1919,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect((await sent(sid)).filter((c) => c === 'background work after stop')).toEqual([])
   })
 
-  it('falls back to the timestamp rules after an older release saves the session without moving a boundary', async () => {
+  it('falls back to the cut\'s watermark after an older release saves the session without moving a boundary', async () => {
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/truncate', { session_id: sid, keep_count: 4 })).status).toBe(200)
     commit(sid, [['user', 'u3', 104], ['assistant', 'a3', 105]])
@@ -2264,7 +2295,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(shown.filter((c) => c === 'after stop' || c === 'CLI during stop')).toEqual(['CLI during stop'])
   })
 
-  it('falls back to the timestamp rules after an older release moves the boundary', async () => {
+  it('drops the marker after an older release moves the boundary', async () => {
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/truncate', { session_id: sid, keep_count: 4 })).status).toBe(200)
     commit(sid, [['user', 'u3', 104], ['assistant', 'a3', 105]])
@@ -2449,7 +2480,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect((await served(sid)).filter((c) => c === `${long} new tail`)).toHaveLength(1)
   })
 
-  it('falls back to the timestamp rules when state.db is recreated and its ids start over', async () => {
+  it('drops the marker when state.db is recreated and its ids start over', async () => {
     const fresh = await bootTestServer()
     try {
       const sid = String(((await json(await post(fresh, '/api/session/new', {}))).session as Json).session_id)
@@ -2476,7 +2507,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     } finally { await fresh.close() }
   })
 
-  it('falls back to the timestamp rules when a recreated state.db reuses the marker row\'s role and timestamp', async () => {
+  it('drops the marker when a recreated state.db reuses its row\'s role and timestamp', async () => {
     const fresh = await bootTestServer()
     try {
       const sid = String(((await json(await post(fresh, '/api/session/new', {}))).session as Json).session_id)
@@ -2493,15 +2524,15 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       fresh.deps.sessions.markStateDbSeen(session, await fresh.deps.sessions.stateDbRead(session))
       await fresh.deps.sessionStore.save(session)
       expect(session.state_db_seen_id).toBe(4)
-      // A rebuilt database whose id 4 is again an assistant row at 103, after three new CLI rows.
-      build(`${path}.new`, [['user', 'r1', 110], ['user', 'r2', 111], ['user', 'r3', 112], ['assistant', 'a2', 103]])
+      // A rebuilt database whose id 4 is again an assistant row at 103, among new CLI rows.
+      build(`${path}.new`, [['user', 'r1', 110], ['user', 'r2', 111], ['user', 'r3', 112], ['assistant', 'r4', 103]])
       renameSync(`${path}.new`, path)
       const shown = (((await json(await fresh.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]).map((m) => m.content)
-      expect(shown).toEqual(['u1', 'a1', 'u2', 'a2', 'r1', 'r2', 'r3'])
+      expect(shown).toEqual(['u1', 'a1', 'u2', 'a2', 'r1', 'r2', 'r3', 'r4'])
     } finally { await fresh.close() }
   })
 
-  it('keeps the timestamp rules for a state.db without message ids', async () => {
+  it('keeps a cut\'s watermark for a state.db without message ids', async () => {
     const legacy = await bootTestServer()
     try {
       const sid = String(((await json(await post(legacy, '/api/session/new', {}))).session as Json).session_id)
@@ -2546,7 +2577,7 @@ describe('a compressed Web session follows its state.db lineage (TAL-529)', () =
   }
 
   /** A Web session whose next turn the Agent compresses: it ends the Web id and continues on `<sid>-tip`. */
-  async function compressedSession(): Promise<string> {
+  async function compressedSession(concurrent: [string, string, number][] = []): Promise<string> {
     const sid = String((await newSession(s)).session_id)
     await writeMessages(s, sid, [{ role: 'user', content: 'u1', timestamp: 100 }, { role: 'assistant', content: 'a1', timestamp: 101 }])
     db((conn) => {
@@ -2559,7 +2590,7 @@ describe('a compressed Web session follows its state.db lineage (TAL-529)', () =
         conn.prepare("UPDATE sessions SET ended_at = 200, end_reason = 'compression' WHERE id = ?").run(sid)
         conn.prepare('INSERT INTO sessions (id, source, started_at, parent_session_id) VALUES (?, ?, ?, ?)').run(`${sid}-tip`, 'webui', 200, sid)
         // The continuation restates the compressed context, then takes the turn's own rows.
-        insert(conn, `${sid}-tip`, [['user', '[summary] u1/a1', 200], ['assistant', 'a1', 200], ['user', str(params.user_message), 201], ['assistant', 'next answered', 202]])
+        insert(conn, `${sid}-tip`, [['user', '[summary] u1/a1', 200], ['assistant', 'a1', 200], ['user', str(params.user_message), 201], ...concurrent, ['assistant', 'next answered', 202]])
       })
       return { ...completedTurn([...context, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'next answered' }]), compressed: true, agent_session_id: `${sid}-tip` }
     })
@@ -2574,6 +2605,12 @@ describe('a compressed Web session follows its state.db lineage (TAL-529)', () =
     expect(settled).not.toContain('[summary] u1/a1')
     db((conn) => { insert(conn, `${sid}-tip`, [['user', 'CLI on tip', 300], ['assistant', 'CLI reply', 301]]) })
     expect(await served(sid)).toEqual([...settled, 'CLI on tip', 'CLI reply'])
+  })
+
+  it('shows a CLI row committed to the compression tip before the turn settles (TAL-3604)', async () => {
+    const sid = await compressedSession([['user', 'CLI on tip meanwhile', 201.5]])
+    expect((await served(sid)).toSorted()).toEqual(['CLI on tip meanwhile', 'a1', 'next', 'next answered', 'u1'])
+    expect((await s.deps.sessionStore.get(sid)).context_messages.filter((m) => m.content === 'CLI on tip meanwhile')).toHaveLength(1)
   })
 
   it('deleting the session removes its compression continuation too, resolved inside one sidecar transaction (TAL-792)', async () => {

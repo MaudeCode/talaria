@@ -454,12 +454,6 @@ describe('mergeSessionMessagesAppendOnly truncation watermark (TAL-504)', () => 
   const contents = (rows: { content?: unknown }[]) => rows.map((m) => m.content)
   const state = [msg('user', 'u1', 100), msg('assistant', 'a1', 101), msg('user', 'u2', 102), msg('assistant', 'a2', 103), msg('user', 'u3', 104), msg('assistant', 'a3', 105)]
 
-  it.each(['user', 'assistant'])('keeps stale marker-like %s prose behind the legacy timestamp gate', (role) => {
-    const local = [msg('user', 'Latest request', 200), msg('assistant', 'Latest reply', 201)]
-    const old = msg(role, '[context compaction] is the literal syntax in this example.', 100)
-    expect(mergeSessionMessagesAppendOnly(local, [old])).toEqual(local)
-  })
-
   it('keeps the deleted tail out while the sidecar has not advanced past the watermark', () => {
     expect(contents(mergeSessionMessagesAppendOnly(state.slice(0, 2), state, { truncationWatermark: 101 }))).toEqual(['u1', 'a1'])
   })
@@ -770,10 +764,22 @@ describe('mergeSessionMessagesAppendOnly by state.db row id (TAL-493)', () => {
     expect(contents(mergeSessionMessagesAppendOnly(local, [row(3, 'user', 'ok', 400), row(7, 'user', 'ok', 400)], { stateDbSeenId: 6 }))).toEqual(['u1', 'a1', 'web', 'web reply', 'ok', 'ok'])
   })
 
-  it('keeps the timestamp rules without a seen id or without row ids', () => {
-    const late = [row(1, 'user', 'u1', 100), row(3, 'user', 'late CLI', 200)]
-    expect(contents(mergeSessionMessagesAppendOnly(sidecar, late, {}))).toEqual(['u1', 'a1', 'web', 'web reply'])
-    expect(contents(mergeSessionMessagesAppendOnly(sidecar, late.map(({ role, content, timestamp }) => ({ role, content, timestamp })), { stateDbSeenId: 2 }))).toEqual(['u1', 'a1', 'web', 'web reply'])
+  // TAL-3604
+  it.each([
+    ['row ids', (list: ReturnType<typeof row>[]) => list],
+    ['no row ids', (list: ReturnType<typeof row>[]) => list.map(({ role, content, timestamp }) => ({ role, content, timestamp }))],
+  ] as const)('covers the rows up to the newest one the transcript holds without a marker, with %s', (_name, shape) => {
+    // Row 3 was never shown; the Agent stamped its copies of the Web turn itself.
+    const state = [row(1, 'user', 'u1', 100), row(2, 'assistant', 'a1', 101), row(3, 'assistant', 'unreported work', 102), row(4, 'user', 'web', 299), row(5, 'assistant', 'web reply', 300), row(6, 'user', 'web', 200), row(7, 'assistant', 'late reply', 201)]
+    expect(contents(mergeSessionMessagesAppendOnly(sidecar, shape(state)))).toEqual(['u1', 'a1', 'web', 'web reply', 'web', 'late reply'])
+    // A transcript that holds none of them covers none.
+    expect(contents(mergeSessionMessagesAppendOnly([{ role: 'user', content: 'other', timestamp: 400 }], shape(state)))).toHaveLength(8)
+  })
+
+  it('recognizes the rows of a replaced database without a marker (TAL-3604)', () => {
+    const local = [row(11, 'user', 'u1', 100), row(12, 'tool', 'output', 101), row(13, 'assistant', 'a1', 102)].map((m) => ({ ...m, _state_db_generation: 'old' }))
+    const state = [row(1, 'user', 'u1', 100), row(2, 'tool', 'output', 101), row(3, 'assistant', 'a1', 102), row(4, 'user', 'late CLI', 50)].map((m) => ({ ...m, _state_db_generation: 'new' }))
+    expect(contents(mergeSessionMessagesAppendOnly(local, state, { stateDbGeneration: 'old' }))).toEqual(['u1', 'output', 'a1', 'late CLI'])
   })
 })
 

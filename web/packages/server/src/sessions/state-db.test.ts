@@ -833,18 +833,18 @@ describe('state.db projection', () => {
     const created = (await (await post('/api/session/new', {})).json()) as { session: { session_id: string } }
     const webSid = created.session.session_id
     const web = (await s.deps.sessionStore.get(webSid))
-    web.messages = [{ role: 'user', content: 'from web', timestamp: 5000 }, { role: 'assistant', content: 'web reply', timestamp: 5001 }]
+    web.messages = [{ role: 'user', content: 'user says', timestamp: 5000 }, { role: 'assistant', content: 'assistant says', timestamp: 5001 }]
     await s.deps.sessionStore.save(web)
     insertSession(db, { id: webSid, source: 'webui', started_at: 5000, messages: [['user', 5000], ['assistant', 5001], ['user', 5100], ['assistant', 5101]] })
     body = (await (await s.get(`/api/session?session_id=${webSid}`)).json()) as { session: Record<string, unknown> }
-    expect((body.session.messages as { content: string; timestamp: number }[]).map((m) => m.content)).toEqual(['from web', 'web reply', 'user says', 'assistant says'])
+    expect((body.session.messages as { content: string; timestamp: number }[]).map((m) => m.content)).toEqual(['user says', 'assistant says', 'user says', 'assistant says'])
     expect(body.session.message_count).toBe(4)
     // Branching indexes that same merged transcript (Python `_merged_session_messages_for_display`): a keep_count past
     // the sidecar tail keeps the CLI turns instead of silently dropping them.
     const branched = (await (await post('/api/session/branch', { session_id: webSid, keep_count: 3 })).json()) as { session_id: string }
-    expect((await s.deps.sessionStore.get(branched.session_id)).messages.map((m) => m.content)).toEqual(['from web', 'web reply', 'user says'])
+    expect((await s.deps.sessionStore.get(branched.session_id)).messages.map((m) => m.content)).toEqual(['user says', 'assistant says', 'user says'])
     // ...and the branch's model context carries the retained CLI row as well (the branch id has no state.db rows).
-    expect((await s.deps.sessionStore.get(branched.session_id)).context_messages.map((m) => m.content)).toEqual(['from web', 'web reply', 'user says'])
+    expect((await s.deps.sessionStore.get(branched.session_id)).context_messages.map((m) => m.content)).toEqual(['user says', 'assistant says', 'user says'])
   })
 
   it('applies the state.db owner to an existing sidecar: messaging and Claude Code owners lock it, WebUI-born and claimable CLI sidecars stay writable (TAL-358)', async () => {

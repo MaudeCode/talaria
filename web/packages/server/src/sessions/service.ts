@@ -37,7 +37,7 @@ import { sessionFindMatches } from './find.js'
 import { ensureMessageIds, promptMessageId, transcriptRowKey, unreadAfter, viewedRow, withNewMessageIds, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
-import { agentSteerText, insertSteerRow, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
+import { agentSteerText, insertSteerRow, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, normalizeUserDisplay, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, settledIdentity, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
 import { withBackgroundUpdates } from './background-updates.js'
 import { withResultFocusPaths } from './tool-display.js'
 import { inheritedTalariaActivities, pruneTalariaActivities, recordTalariaActivity, talariaActivity, withTalariaActivities } from './talaria-activities.js'
@@ -855,7 +855,7 @@ export class SessionService {
     const priorGeneration = markedStateDbGeneration(s)
     if (priorGeneration !== null) stampStateDbGeneration([...s.messages, ...s.context_messages], priorGeneration)
     // A failed read says nothing. A settlement keeps the marker; a boundary drops it (fail closed): it may cut rows the
-    // marker still admits without moving a field, and the timestamp rules honour its watermark.
+    // marker still admits without moving a field, and a session without a marker honours its watermark.
     if (!read.ok) {
       if (opts.boundary) { s.state_db_seen_id = null; s.state_db_seen_boundary = null; s.state_db_seen_stamp = null }
       return
@@ -890,7 +890,17 @@ export class SessionService {
     const identities = (m: Message): string[] => stateDbIdentityKeys(m, includeUids, generation)
     const startedWith = new Set(turn.previousContext.flatMap((m) => identities(m)))
     const wasInContext = (m: Message): boolean => stateDbMessageRepresented(m, startedWith, includeUids, generation)
-    const earlier = mergeSessionMessagesAppendOnly(s.messages, read.rows.filter(wasInContext), { stateDbSeenId: -1, stateDbGeneration: generation }).slice(s.messages.length)
+    const marker = currentStateDbSeenId(s, read.rows)
+    const startId = generationChanged ? null : turn.startId ?? null
+    // TAL-3604: rows from before the turn that its context never held (a compacted one takes no state.db row) but the chat
+    // shows. The turn's own rows place no marker for them.
+    const predates = (m: Message): boolean => startId !== null && typeof m._state_db_row_id === 'number' && m._state_db_row_id <= startId
+    const prior = s.messages.filter((m) => m._turn_id !== turn.turnId)
+    const ownIds = new Set(s.messages.filter((m) => m._turn_id === turn.turnId).flatMap(identities))
+    const unread = mergeSessionMessagesAppendOnly(prior, read.rows.filter(predates), { ...truncationOpts(s), stateDbSeenId: marker, stateDbGeneration: generation })
+      .slice(prior.length).filter((m) => !wasInContext(m) && !stateDbMessageRepresented(m, ownIds, includeUids, generation))
+    const kept = new Set([...mergeSessionMessagesAppendOnly(s.messages, read.rows.filter(wasInContext), { stateDbSeenId: -1, stateDbGeneration: generation }).slice(s.messages.length), ...unread])
+    const earlier = read.rows.filter((m) => kept.has(m))
     const added = new Map<string, number>()
     const addedIds = new Set(agentAdded.flatMap((m) => identities(m)))
     for (const m of agentAdded) {
@@ -898,7 +908,7 @@ export class SessionService {
     }
     const ownWorkAfter = turn.agentRows?.length || generationChanged ? null : turn.startId ?? null
     // Without a current marker, the turn's own starting read is the baseline: rows committed after it are judged here.
-    const seenId = currentStateDbSeenId(s, read.rows) ?? (generationChanged ? null : turn.startId ?? null)
+    const seenId = marker ?? startId
     const shown = read.rows.length ? mergeSessionMessagesAppendOnly(s.messages, read.rows, { ...truncationOpts(s), stateDbSeenId: seenId, stateDbGeneration: generation }) : s.messages
     const fresh = new Set(shown.slice(s.messages.length))
     // The turn's own rows the merge already matched to their local copies use up their share before any shown row can.
@@ -912,13 +922,27 @@ export class SessionService {
     }
     const missed = [...fresh].filter((m) => {
       const id = m._state_db_row_id
-      if (wasInContext(m)) return false
+      if (wasInContext(m) || predates(m)) return false
       if (stateDbMessageRepresented(m, addedIds, includeUids, generation)) return false
       const key = settledIdentity(m)
       const left = added.get(key) ?? 0
       if (left > 0) { added.set(key, left - 1); return false }
       return !(ownWorkAfter !== null && typeof id === 'number' && id > ownWorkAfter)
     })
+    // TAL-529: a compression rotation moved the Agent to a continuation, whose first rows restate the compressed context;
+    // the read follows the new lineage from here. TAL-3604: a row there that the Agent did not report is another writer's
+    // and joins the transcript before the marker passes it. Those before the first row of the turn are the restated context.
+    const lineage = read.lineage
+    const moved = JSON.stringify(lineage) !== JSON.stringify(s.state_db_lineage ?? [s.session_id])
+    if (moved && turn.agentRows?.length && read.rotated?.ok) {
+      const before = new Set(read.rows.map((m) => m._state_db_row_id))
+      const reportedIds = new Set(turn.agentRows.flatMap((m) => stateDbIdentityKeys(m, true, generation)))
+      const reportedTexts = new Set(agentAdded.map(settledIdentity))
+      const reported = (m: Message): boolean => stateDbMessageRepresented(m, reportedIds, true, generation)
+      const continued = read.rotated.rows.filter((m) => !before.has(m._state_db_row_id) && !isContextCompressionMarker(m))
+      const restated = continued.findIndex((m) => reported(m) || reportedTexts.has(settledIdentity(m)))
+      if (restated >= 0) missed.push(...withoutRows(continued.slice(restated).filter((m) => !reported(m)), copyJson(turn.agentRows)))
+    }
     if (earlier.length || missed.length) {
       // The rows joining the transcript give way to an id one of its rows already holds.
       ensureMessageIds(s.messages)
@@ -928,17 +952,10 @@ export class SessionService {
       const at = s.messages.findIndex((m) => m._turn_id === turn.turnId)
       s.messages.splice(at < 0 ? s.messages.length : at, 0, ...copyJson(earlier))
     }
-    if (missed.length) {
-      s.messages.push(...copyJson(missed))
-      if (s.context_messages.length) s.context_messages = mergeSessionMessagesAppendOnly(s.context_messages, copyJson(missed), { stateDbSeenId: -1, stateDbGeneration: generation })
-    }
+    if (missed.length) s.messages.push(...copyJson(missed))
+    if (s.context_messages.length && (unread.length || missed.length)) s.context_messages = mergeSessionMessagesAppendOnly(s.context_messages, copyJson([...unread, ...missed]), { stateDbSeenId: -1, stateDbGeneration: generation })
     this.markStateDbSeen(s, read)
-    // TAL-529: a compression rotation moved the Agent to a continuation, whose first rows restate the compressed context.
-    // The read follows the new lineage from here, and everything it holds now is covered.
-    // ponytail: a CLI row committed to the continuation before this settlement is covered with them; telling them apart
-    // needs the Agent to mark the rows it writes at rotation.
-    const lineage = read.lineage
-    if (JSON.stringify(lineage) !== JSON.stringify(s.state_db_lineage ?? [s.session_id])) {
+    if (moved) {
       s.state_db_lineage = lineage.length > 1 ? lineage : null
       this.markStateDbSeen(s, read.rotated ?? failedStateDbRead())
     }
@@ -4388,11 +4405,6 @@ function runStateDbRows(rows: Message[], prompt: string): Message[] | null {
   return rows.slice(at, end < 0 ? undefined : end)
 }
 
-/** TAL-493: a row's full-text identity; one with no text (reasoning or media only) by its raw role, content, and reasoning. */
-function settledIdentity(m: Message): string {
-  return messageIdentity(m, Infinity) ?? JSON.stringify([m.role ?? null, m.content ?? null, reasoningFieldsText(m)])
-}
-
 /** `rows` minus one occurrence of each base row, retaining its numeric provenance on the Agent's history copy. */
 function withoutRows(rows: Message[], base: Message[]): Message[] {
   const left = new Map<string, { rows: Message[]; at: number }>()
@@ -4423,7 +4435,7 @@ function stateDbMarkKey(s: Session, stateRows: Message[], seenId: number | null)
 
 /**
  * The recorded state.db marker while what it was recorded under still holds and this version wrote the session last (an
- * older release can apply a boundary that changes no field), else null (the timestamp rules apply).
+ * older release can apply a boundary that changes no field), else null (the merge places it by the rows the transcript holds).
  */
 function currentStateDbSeenId(s: Session, stateRows: Message[]): number | null {
   const seenId = s.state_db_seen_id
