@@ -1,6 +1,6 @@
 """Diagnostic creation modes on a real disposable owner, a loopback provider and pre-import witnesses.
 
-A sitecustomize audit hook in every owner/worker interpreter records opens under the sentinel
+A sitecustomize audit hook in every managed worker records opens under the sentinel
 roots, imports of sentinel modules and process launches. The worker's records prove what safe
 mode never touched; the provider's requests and the witness files are the positive controls.
 
@@ -66,7 +66,7 @@ def _hook(event, args):
     elif event == "import" and args and isinstance(args[0], str) and "sentinel" in args[0]:
         _record("import", args[0])
 
-if _log and _roots:
+if _worker and _log and _roots:
     sys.addaudithook(_hook)
 '''
 SENTINELS = ("CONFIG_SENTINEL", "SOUL_SENTINEL", "MEMORY_SENTINEL", "USER_SENTINEL", "RULES_SENTINEL")
@@ -256,46 +256,50 @@ def probe_controls(home: Path, workspace: Path, witness: Path, peer, env):
 def probe_restart(home: Path, workspace: Path, witness: Path, peer, env, mode: str):
     """One diagnostic session's frozen policy across an owner restart."""
     # Controls and safe prove Web creation. Seed the frozen policy on the first
-    # owner directly, then launch the sidecar alongside its replacement.
+    # owner directly while the sidecar and replacement import their gateway code.
     safe, ids = mode == "safe", {}
-    with daemon(home, env) as (_, desc):
-        natives(ids, workspace, [(mode, home, desc)], model="owner-fixture", provider="custom", base_url=peer.url,
-                safe_mode=safe, ignore_user_config=True)
-    sid = ids[mode]
     owner, audit = Owner(home, workspace, peer), Witness(witness / "audit.jsonl")
     call = owner.call
     try:
-        with daemon(home, env, warm_sidecar=owner.sidecar):
-            text, expected = ("SAFE_AFTER_RESTART", set()) if safe else ("CONFIG_AFTER_RESTART", set(SENTINELS) - {"CONFIG_SENTINEL"})
-            assert receipt_policy(home, sid) == {"safe_mode": safe, "ignore_user_config": True}
-            submitted = call("submit", sid, request_id="restart-" + mode, text=text)
-            assert submitted["receipt"], submitted
-            end = time.monotonic() + 60
-            # Each Web snapshot opens a new owner connection. Read the durable
-            # admission while the worker runs, then verify settlement over Web.
-            with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
-                while True:
-                    row = db.execute("SELECT status FROM session_admissions WHERE target_session_id=? AND request_id=?",
-                                     (sid, "restart-" + mode)).fetchone()
-                    if row and row[0] in {"unknown", "terminal"}:
-                        current = call("snapshot", sid)
-                        assert current["state"] == "attached", current
-                        pending = current["snapshot"]["pending"]
-                        if not current["snapshot"]["running"] and all(p["status"] in {"unknown", "terminal"} for p in pending):
-                            break
-                    assert time.monotonic() < end, row
-                    time.sleep(POLL_SECONDS)
-            if request_for(peer, text):
-                assert sentinels_in(request_for(peer, text)) == expected, request_for(peer, text)
-            else:
-                assert [p["status"] for p in pending] == ["unknown"], pending
-                discarded = call("discard", sid, admission_id=pending[0]["admission_id"],
-                                 execution_generation=pending[0]["execution_generation"])
-                assert discarded["state"] == "attached", discarded
-                settle(call, sid)
-            events = audit.take()
-            gone({e["pid"] for e in events if e["worker"]})
-            assert not any(path.endswith(("config.yaml", ".env")) for path in worker_opened(events)), events
+        with PHASES.successor(agent, home, env) as activate:
+            with daemon(home, env, warm_sidecar=owner.sidecar) as (first, desc):
+                natives(ids, workspace, [(mode, home, desc)], model="owner-fixture", provider="custom", base_url=peer.url,
+                        safe_mode=safe, ignore_user_config=True, toolsets=[])
+            sid = ids[mode]
+            with activate(first):
+                text, expected = ("SAFE_AFTER_RESTART", set()) if safe else ("CONFIG_AFTER_RESTART", set(SENTINELS) - {"CONFIG_SENTINEL"})
+                assert receipt_policy(home, sid) == {"safe_mode": safe, "ignore_user_config": True}
+                submitted = call("submit", sid, request_id="restart-" + mode, text=text)
+                assert submitted["receipt"], submitted
+                end = time.monotonic() + 60
+                # Each Web snapshot opens a new owner connection. Read the durable
+                # admission while the worker runs, then verify settlement over Web.
+                with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
+                    while True:
+                        row = db.execute("SELECT status FROM session_admissions WHERE target_session_id=? AND request_id=?",
+                                         (sid, "restart-" + mode)).fetchone()
+                        if row and row[0] in {"unknown", "terminal"}:
+                            current = call("snapshot", sid)
+                            assert current["state"] == "attached", current
+                            pending = current["snapshot"]["pending"]
+                            if not current["snapshot"]["running"] and all(p["status"] in {"unknown", "terminal"} for p in pending):
+                                break
+                        assert time.monotonic() < end, row
+                        time.sleep(POLL_SECONDS)
+                requests = request_for(peer, text)
+                if requests:
+                    assert sentinels_in(requests) == expected, requests
+                else:
+                    assert [p["status"] for p in pending] == ["unknown"], pending
+                    discarded = call("discard", sid, admission_id=pending[0]["admission_id"],
+                                     execution_generation=pending[0]["execution_generation"])
+                    assert discarded["state"] == "attached", discarded
+                    settle(call, sid)
+                events = audit.take()
+                workers = {e["pid"] for e in events if e["worker"]}
+                assert not requests or workers, "provider received a turn without a managed worker witness"
+                gone(workers)
+                assert not any(path.endswith(("config.yaml", ".env")) for path in worker_opened(events)), events
         print(json.dumps({"scenario": "restart-" + mode, "session": sid, "provider_requests": len(peer.requests)}))
     finally:
         peer.release.set()
@@ -402,7 +406,7 @@ def main():
     home.mkdir(mode=0o700, exist_ok=True)
     root = home.parent
     alpha, workspace, witness, hooks = home / "profiles/alpha", root / "workspace", root / "witness", root / "hooks"
-    for path in (alpha, workspace, witness, hooks):
+    for path in (workspace, witness, hooks):
         path.mkdir(parents=True, exist_ok=True)
     (hooks / "sitecustomize.py").write_text(WITNESS_HOOK)
     peer = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
@@ -413,7 +417,9 @@ def main():
     [scenario] = sys.argv[1:]
     assert scenario in SCENARIOS, scenario
     write_profile(home, workspace, peer.url, witness, mcp=scenario in MCP_SCENARIOS)
-    write_profile(alpha, workspace, peer.url, witness, "ALPHA_", mcp=scenario in MCP_SCENARIOS)
+    if scenario == "safe-sibling":
+        alpha.mkdir(parents=True)
+        write_profile(alpha, workspace, peer.url, witness, "ALPHA_", mcp=False)
     env = child_env()
     env.update(HOME=os.environ["HOME"], HERMES_HOME=str(home), PYTHONPATH=f"{hooks}{os.pathsep}{agent}",
                OPENAI_API_KEY="loopback-only", OPENAI_BASE_URL=peer.url, HERMES_STATE_DB_GUARD_BYPASS="1",

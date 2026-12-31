@@ -1,0 +1,25 @@
+"""Real gateway entry points for concurrent sibling boots and a gated replacement."""
+import asyncio
+import os
+from pathlib import Path
+import select
+import sys
+
+from gateway.run import main, start_gateway
+
+
+if __name__ == "__main__":
+    home = Path(os.environ["HERMES_HOME"]).resolve()
+    assert os.environ["PYTEST_CURRENT_TEST"].startswith("talaria ") and home.is_relative_to(Path.home().resolve())
+    if sys.argv[1:] == ["--successor"]:
+        # Only imports overlap the previous owner. Run the ordinary entry point
+        # after the parent has reaped that owner, never on a closed pipe.
+        sys.argv.pop()
+        if not select.select([sys.stdin], [], [], 120)[0] or sys.stdin.buffer.read(1) != b"1":
+            raise SystemExit("missing gateway handoff")
+        main()
+    else:
+        # Until a live owner publishes its served set the Agent refuses any sibling
+        # boot. These homes are disjoint by construction. The native force option
+        # permits concurrent startup while retaining each home's own runtime lock.
+        raise SystemExit(0 if asyncio.run(start_gateway(force=True)) else 1)

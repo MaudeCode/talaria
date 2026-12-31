@@ -3,12 +3,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
+import subprocess
 import sys
 import time
 
 # Each poll is a full reconnect through a sidecar and the owner. Tighter polling only takes CPU from the turn being
 # waited for, most of all with parallel peers on a small CI runner.
 POLL_SECONDS = .25
+PEER_DAEMON = str(Path(__file__).with_name("gateway_peer_daemon.py"))
 # The one-shot note an owner since v1.0.5 appends to a CLI-launched chat's first turn Talaria submits (TAL-3237).
 SURFACE_NOTE = "\n\n[System: This conversation is now being answered on a different interface: "
 
@@ -50,12 +52,51 @@ class Phases:
                 assert reply and reply["id"] == probe and reply["result"]["state"] == "stopped", reply
             yield owner
 
+    @contextmanager
+    def successor(self, agent, home, env):
+        """Import a fresh gateway while the first boots. Only the handoff starts it."""
+        from local_recovery_probe import control
+        from tests.waiting import wait_until
+
+        with (home / "successor.log").open("w") as log, subprocess.Popen(
+            [sys.executable, PEER_DAEMON, "--successor"], cwd=agent, env=env,
+            stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+        ) as proc:
+            def ready():
+                if proc.poll() is not None:
+                    raise AssertionError((home / "successor.log").read_text())
+                try:
+                    desc = control(home, "identify")
+                except (OSError, ValueError):
+                    return False
+                return desc.get("pid") == proc.pid and desc.get("state") == "ready"
+
+            def stop():
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=10)
+
+            @contextmanager
+            def activate(previous):
+                assert previous.poll() is not None, "previous gateway is still running"
+                proc.stdin.write(b"1")
+                proc.stdin.close()
+                wait_until(ready, timeout=120, interval=.05, what="replacement gateway ready")
+                try:
+                    yield proc
+                finally:
+                    stop()
+
+            try:
+                yield lambda previous: self.daemons(activate(previous))
+            finally:
+                stop()  # Also covers a failed first boot or handoff.
+
     def siblings(self, factory, agent, home, env, alpha):
         """Two standalone profiles sharing the same disposable host."""
-        fixture = str(Path(__file__).with_name("gateway_sibling_daemon.py"))
         alpha_env = dict(env, HERMES_HOME=str(alpha), OPENAI_API_KEY="alpha-only")
-        return self.daemons(factory(agent, home, env, barrier=True, fixture=fixture),
-                            factory(agent, alpha, alpha_env, barrier=True, fixture=fixture))
+        return self.daemons(factory(agent, home, env, barrier=True, fixture=PEER_DAEMON),
+                            factory(agent, alpha, alpha_env, barrier=True, fixture=PEER_DAEMON))
 
     @contextmanager
     def daemons(self, *contexts):

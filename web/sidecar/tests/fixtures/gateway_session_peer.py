@@ -1340,7 +1340,7 @@ async def probe_restart(home, peer, env, sidecar, viewer):
             assert "MUST_NOT_RUN" not in json.dumps(peer.requests[count:]), peer.requests[count:]
 
 
-async def probe_profiles(home, peer, desc, proc, env, sidecar, *, restart):
+async def probe_profiles(home, peer, desc, proc, sidecar, restart):
     from dataclasses import replace
     from hermes_cli.gateway_runtime import discover_gateway_endpoint
     from hermes_cli.gateway_runtime_discovery import DiscoveryError
@@ -1377,7 +1377,7 @@ async def probe_profiles(home, peer, desc, proc, env, sidecar, *, restart):
         with closing(SessionDB(home / "state.db")) as store:
             store.append_message(root_id, "user", "BLOCK_STARTED")
             assert any(row["content"] == "BLOCK_STARTED" for row in store.get_messages(root_id))
-        with daemon(agent, home, env, barrier=False):
+        with restart(proc):
             successor = discover_gateway_endpoint(alpha)
             assert successor.state == "ready" and successor.endpoint.instance_id != discovered.endpoint.instance_id, successor
             try:
@@ -1848,15 +1848,17 @@ def run_on_owner(mode, home, peer, desc, proc, env):
 
 
 def run_alone(mode, home, peer, env, alpha):
-    from contextlib import closing
+    from contextlib import closing, nullcontext
     arm(peer, home, mode)
     with PHASES.probe(mode):
         if mode == "dedicated":
             with PHASES.siblings(owner_daemon, agent, home, env, alpha) as [(_, desc), (_, alpha_desc)]:
                 asyncio.run(probe_dedicated(home, peer, desc, alpha, alpha_desc))
         elif mode in PROFILE_MODES:
-            with closing(SidecarProcess(home)) as sidecar, daemon(agent, home, env, barrier=False, warm_sidecar=sidecar) as (proc, desc):
-                asyncio.run(probe_profiles(home, peer, desc, proc, env, sidecar, restart=mode == "profiles-restart"))
+            successor = PHASES.successor(agent, home, env) if mode == "profiles-restart" else nullcontext()
+            with closing(SidecarProcess(home)) as sidecar, successor as restart:
+                with daemon(agent, home, env, barrier=False, warm_sidecar=sidecar) as (proc, desc):
+                    asyncio.run(probe_profiles(home, peer, desc, proc, sidecar, restart))
         elif mode == "restart":
             with closing(SidecarProcess(home)) as sidecar, closing(SidecarProcess(home)) as viewer:
                 asyncio.run(probe_restart(home, peer, env, sidecar, viewer))
