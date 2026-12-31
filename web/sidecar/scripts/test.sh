@@ -15,9 +15,21 @@ if [[ ! -x "$venv/bin/python" ]]; then
   # pytest 9.2 renames parametrized case ids, which the reviewed inventory in tests/process_inventory.json lists.
   "$venv/bin/python" -m pip install --quiet --disable-pip-version-check "pytest>=8,<9.2"
 fi
-state="${TMPDIR:-/tmp}/talaria-sidecar-tests.$$"
-mkdir -p "$state"
-trap 'rm -rf -- "$state"' EXIT
+state=$(mktemp -d "${TMPDIR:-/tmp}/talaria-sidecar-tests.XXXXXXXX")
+state=$(cd "$state" && pwd -P)
+suite_pid=
+cleanup() {
+  trap '' INT TERM
+  if [[ -n "$suite_pid" ]]; then
+    kill -TERM "$suite_pid" 2>/dev/null || true
+    wait "$suite_pid" 2>/dev/null || true
+  fi
+  TMPDIR="$state" "$venv/bin/python" -I "$here/scripts/suite_runner.py" --reap-state || echo "Sidecar state sweep failed" >&2
+  rm -rf -- "$state"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 cd "$here"
 # GitHub's relocated Linux Python needs LD_LIBRARY_PATH; nothing else from the caller's environment leaks in.
 env -i PATH="$PATH" HOME="$state" TMPDIR="$state" ${LD_LIBRARY_PATH:+LD_LIBRARY_PATH="$LD_LIBRARY_PATH"} \
@@ -28,4 +40,9 @@ env -i PATH="$PATH" HOME="$state" TMPDIR="$state" ${LD_LIBRARY_PATH:+LD_LIBRARY_
   ${TALARIA_SIDECAR_WORKERS+TALARIA_SIDECAR_WORKERS="$TALARIA_SIDECAR_WORKERS"} \
   ${TALARIA_SIDECAR_TOTAL_WORKERS:+TALARIA_SIDECAR_TOTAL_WORKERS="$TALARIA_SIDECAR_TOTAL_WORKERS"} \
   PYTHONPATH="$here" \
-  "$venv/bin/python" "$here/scripts/suite_runner.py" "$@"
+  "$venv/bin/python" "$here/scripts/suite_runner.py" "$@" &
+suite_pid=$!
+status=0
+wait "$suite_pid" || status=$?
+suite_pid=
+exit "$status"

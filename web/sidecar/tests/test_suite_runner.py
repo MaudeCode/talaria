@@ -533,6 +533,31 @@ def test_workers_and_detached_children_cleaned_on_abort(project, failure, proc_e
             os.kill(int(pidfile.read_text()), signal.SIGKILL)
 
 
+def test_shell_reaps_state_after_runner_is_killed(project):
+    review_process_cases(project, 'Proves shell cleanup after the Python runner loses its finally block.',
+                         'tests/test_crash.py::test_crash')
+    pidfile = project / 'survivor.pid'
+    (project / 'tests/test_crash.py').write_text(textwrap.dedent(f"""
+        import os, pathlib, signal, subprocess, sys
+        from suite_runner import process_snapshot
+        def test_crash(tmp_path):
+            runner = os.getppid()
+            assert any(pid == runner and {str(project / 'scripts/suite_runner.py')!r} in args
+                       for pid, _, _, args in process_snapshot())
+            child = subprocess.Popen([sys.executable, '-c', 'import signal; signal.pause()', str(tmp_path)])
+            pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))
+            assert child.poll() is None
+            os.kill(runner, signal.SIGKILL)
+    """))
+    try:
+        result = run(project, 1)
+        assert result.returncode != 0
+        assert not process_is_live(int(pidfile.read_text())), 'shell left a live worker child'
+    finally:
+        if pidfile.exists() and process_is_live(int(pidfile.read_text())):
+            os.kill(int(pidfile.read_text()), signal.SIGKILL)
+
+
 def test_cleanup_fixture_runs_after_subprocess_mocks_are_restored(project):
     review_process_cases(project, 'Proves the real process scan runs after subprocess mocks unwind and cache state stays test-local.',
                          'tests/test_mocks.py::test_mock', 'tests/test_mocks.py::test_next_cache')

@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -13,7 +14,7 @@ from contextlib import contextmanager
 import pytest
 
 from conftest import SidecarProcess, AGENT_DIR, AGENT_PYTHON, fake_module, process_snapshot
-from test_agent_mutation import native_agent, wait_for, wait_for_agent_exit, supervised_inventory
+from test_agent_mutation import agent_lifetime, native_agent, wait_for, wait_for_agent_exit, supervised_inventory
 
 
 def test_snapshot_excludes_an_unreaped_dead_child_with_a_readable_birth(supervised_inventory, monkeypatch):
@@ -602,6 +603,11 @@ def git(root, *args):
 def supervised_agent(tmp_path, *, local_edit_file=False, repair_module_change=False, runtime_importable=False, dashboards=1, depth=1, gateways=True, dependency_sync=False, readiness=None, legacy=False, refresh=False, stop_seconds=None, modern_first=False, gateway_respawn=False, gateway_profiles=1, transient=False, respawn_barrier=False, backend_respawn=False, backend_purpose="dashboard"):
     root, home, _, _ = native_agent(tmp_path)
     modules = root / 'hermes_cli'
+    (root / 'tool.py').write_text('''import watch_owner
+import sys, time
+from pathlib import Path
+while Path(sys.argv[1]).exists(): time.sleep(.01)
+''')
     writer = root / 'writer.py'
     writer.write_text(writer.read_text().replace("home=Path(sys.argv[1])", """home=Path(sys.argv[1])
 import fcntl
@@ -615,7 +621,7 @@ if (home/'hold-runtime-publication').exists():
 import subprocess
 tool=None
 if (home/'hold-successor-drain').exists():
- tool=subprocess.Popen([sys.executable,'-c',"import sys,time; from pathlib import Path; flag=Path(sys.argv[1]); exec('while flag.exists(): time.sleep(.01)')",str(home/'hold-successor-drain')])
+ tool=subprocess.Popen([sys.executable,str(Path(__file__).with_name('tool.py')),str(home/'hold-successor-drain')])
 """).replace("(home/'active').unlink(missing_ok=True)", """while (home/'hold-successor-drain').exists(): time.sleep(.01)
 if tool is not None: tool.wait(timeout=5)
 (home/'active').unlink(missing_ok=True)"""))
@@ -653,6 +659,8 @@ def native_pid(label):
   except FileNotFoundError: return None
   return pid if alive(pid) else None
  return service_pid(label)
+def start_supervisor(label):
+ subprocess.Popen([sys.executable,str(ROOT/'supervisor.py'),label],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
 def start(label):
  cfg=json.loads((HOME/'services'/label/'config.json').read_text())
  if cfg['depth']==0 and cfg['purpose']!='gateway':
@@ -667,7 +675,7 @@ def start(label):
  if cfg['purpose']=='gateway':
   (Path(cfg['home'])/'pause').unlink(missing_ok=True)
  with (HOME/'services'/label/'starts').open('a') as f: f.write('start\\n')
- subprocess.Popen([sys.executable,str(ROOT/'supervisor.py'),label],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+ start_supervisor(label)
  deadline=time.monotonic()+4
  while not service_pid(label) and time.monotonic()<deadline: time.sleep(.01)
  if not service_pid(label): raise RuntimeError('supervisor was not ready')
@@ -689,11 +697,11 @@ def ledger():
    result.append(row)
  return result
 ''')
-    (root / 'wrapper.py').write_text('import subprocess, sys\nraise SystemExit(subprocess.call(sys.argv[1:]))\n')
-    (root / 'inert.py').write_text("import sys,time\nfrom pathlib import Path\nwhile not (Path(sys.argv[1])/'stop').exists(): time.sleep(.01)\n")
-    (root / 'supervisor.py').write_text('''import json, os, signal, subprocess, sys, threading, time
+    (root / 'wrapper.py').write_text('import watch_owner\nimport subprocess, sys\nraise SystemExit(subprocess.call(sys.argv[1:]))\n')
+    (root / 'inert.py').write_text("import watch_owner\nimport sys,time\nfrom pathlib import Path\nwhile not (Path(sys.argv[1])/'stop').exists(): time.sleep(.01)\n")
+    (root / 'supervisor.py').write_text('''import watch_owner\nimport json, os, signal, subprocess, sys, threading, time
 from pathlib import Path
-from synthetic_services import HOME, ROOT, publish_pid
+from synthetic_services import HOME, ROOT, publish_pid, start_supervisor
 label=sys.argv[1]; folder=HOME/'services'/label
 cfg=json.loads((folder/'config.json').read_text())
 helper=None
@@ -727,7 +735,7 @@ try:
     (folder/'backend-respawn-once').unlink(missing_ok=True)
     (Path(cfg['home'])/'pause').unlink(missing_ok=True)
     if (folder/'hold-successor').exists(): (Path(cfg['home'])/'hold-successor-drain').touch()
-    subprocess.Popen([sys.executable,str(ROOT/'supervisor.py'),label],start_new_session=True)
+    start_supervisor(label)
     while int((folder/'service.pid').read_text())==os.getpid(): time.sleep(.01)
     break
    elif (folder/'respawn-once').exists():
@@ -750,7 +758,7 @@ finally:
 ''')
     (modules / 'backend_retirement.py').write_bytes((AGENT_DIR / 'hermes_cli/backend_retirement.py').read_bytes())
     (modules / 'web_server_idle_proof.py').write_text("import os\nfrom pathlib import Path\ndef idle_proof(): return {'idle': not (Path(os.environ['BACKEND_HOME'])/'busy').exists()}\n")
-    (root / 'backend.py').write_text('''import json, os, signal, sys, threading, traceback
+    (root / 'backend.py').write_text('''import watch_owner\nimport json, os, signal, sys, threading, traceback
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from synthetic_services import publish_pid
@@ -1078,32 +1086,84 @@ def run_git(command,args,**kw):
     target = git(root, 'rev-parse', 'HEAD')
     git(root, 'reset', '--hard', base)
     env = {**os.environ, 'HERMES_HOME': str(home), 'PATH': str(binary) + os.pathsep + os.environ['PATH']}
-    supervisors = [subprocess.Popen([AGENT_PYTHON, str(root / 'supervisor.py'), cfg['label']], env=env) for cfg in configs]
-    sidecar = None
+    with agent_lifetime(root, home) as supervisors:
+        for cfg in configs:
+            supervisors.append(subprocess.Popen([AGENT_PYTHON, str(root / 'supervisor.py'), cfg['label']], env=env))
+        sidecar = None
+        try:
+            wait_for(lambda: (not gateways or all((Path(c['home'])/'active').exists() for c in configs if c['purpose']=='gateway')) and all((Path(c['home']) / 'backend.pid').exists() for c in configs if c['purpose'] != 'gateway'),
+                     lambda: ''.join(path.read_text() for path in {Path(c['home']) / 'backend.stderr' for c in configs} if path.exists()))
+            sidecar = SidecarProcess(home, agent_dir=root, python=AGENT_PYTHON, env={'PATH': env['PATH']})
+            yield root, home, base, target, sidecar, configs
+        finally:
+            for cfg in configs:
+                (Path(cfg['home']) / 'hold-runtime-publication').unlink(missing_ok=True)
+            if sidecar is not None:
+                sidecar.close()
+            for cfg in configs:
+                (home / 'services' / cfg['label'] / 'disarm').touch()
+                (home / 'services' / cfg['label'] / 'hold-respawn').unlink(missing_ok=True)
+                (Path(cfg['home']) / 'slow-stop').unlink(missing_ok=True)
+                (Path(cfg['home']) / 'hold-successor-drain').unlink(missing_ok=True)
+                if cfg['purpose'] == 'gateway':
+                    (Path(cfg['home']) / 'stop').touch()
+                else:
+                    with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+                        os.kill(int((Path(cfg['home']) / 'backend.pid').read_text()), signal.SIGTERM)
+            for proc in supervisors:
+                proc.wait(timeout=8)
+            wait_for(lambda: not list((home / 'services').glob('*/service.pid')))
+            wait_for_agent_exit(root, home)
+
+
+def test_detached_service_exits_with_killed_worker(tmp_path):
+    root, home = tmp_path / 'agent', tmp_path / 'home'
+    ready = tmp_path / 'ready'
+    worker = subprocess.Popen([sys.executable, '-c', '''
+import sys
+from pathlib import Path
+from test_agent_services import supervised_agent
+directory = Path(sys.argv[1])
+with supervised_agent(directory, backend_respawn=True):
+    (directory / 'ready').touch()
+    sys.stdin.read()
+''', str(tmp_path)], cwd=Path(__file__).parent, stdin=subprocess.PIPE)
+
+    def services():
+        return {pid: args for pid, _, _, args in process_snapshot() if str(root) + '/' in args}
+
     try:
-        wait_for(lambda: (not gateways or all((Path(c['home'])/'active').exists() for c in configs if c['purpose']=='gateway')) and all((Path(c['home']) / 'backend.pid').exists() for c in configs if c['purpose'] != 'gateway'),
-                 lambda: ''.join(path.read_text() for path in {Path(c['home']) / 'backend.stderr' for c in configs} if path.exists()))
-        sidecar = SidecarProcess(home, agent_dir=root, python=AGENT_PYTHON, env={'PATH': env['PATH']})
-        yield root, home, base, target, sidecar, configs
+        wait_for(lambda: ready.exists() or worker.poll() is not None)
+        assert ready.exists(), worker.returncode
+        service = home / 'services/synthetic.dashboard.1/service.pid'
+        original = int(service.read_text())
+        backend = home / 'backend.pid'
+        first = int(backend.read_text())
+        os.kill(first, signal.SIGKILL)
+        wait_for(lambda: int(backend.read_text()) != first)
+        successor = int(service.read_text())
+        assert successor != original and os.getsid(successor) == successor
+        tree = services()
+        assert 'supervisor.py' in tree[successor]
+        assert 'backend.py' in tree[int(backend.read_text())]
+        assert 'writer.py' in tree[int((home / 'active').read_text())]
+        assert any('wrapper.py' in args for args in tree.values())
+        address = ('127.0.0.1', int((home / 'backend.port').read_text()))
+        with socket.create_connection(address, timeout=8):
+            pass
+        worker.kill()
+        assert worker.wait(timeout=8) == -signal.SIGKILL
+        wait_for(lambda: not services(), lambda: f'services survived worker death: {services()}')
+        with socket.socket() as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(address)
     finally:
-        for cfg in configs:
-            (Path(cfg['home']) / 'hold-runtime-publication').unlink(missing_ok=True)
-        if sidecar is not None:
-            sidecar.close()
-        for cfg in configs:
-            (home / 'services' / cfg['label'] / 'disarm').touch()
-            (home / 'services' / cfg['label'] / 'hold-respawn').unlink(missing_ok=True)
-            (Path(cfg['home']) / 'slow-stop').unlink(missing_ok=True)
-            (Path(cfg['home']) / 'hold-successor-drain').unlink(missing_ok=True)
-            if cfg['purpose'] == 'gateway':
-                (Path(cfg['home']) / 'stop').touch()
-            else:
-                with contextlib.suppress(FileNotFoundError, ProcessLookupError):
-                    os.kill(int((Path(cfg['home']) / 'backend.pid').read_text()), signal.SIGTERM)
-        for proc in supervisors:
-            proc.wait(timeout=8)
-        wait_for(lambda: not list((home / 'services').glob('*/service.pid')))
-        wait_for_agent_exit(root, home)
+        worker.kill()
+        worker.wait(timeout=8)
+        worker.stdin.close()
+        for pid in services():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
 
 
 def test_updates_and_recovery_attest_barrier_controlled_descendant_exits(tmp_path):

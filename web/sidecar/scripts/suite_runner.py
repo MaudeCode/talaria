@@ -9,6 +9,7 @@ import atexit
 import json
 import contextlib
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -377,28 +378,43 @@ def cleanup(processes, state):
         except ProcessLookupError:
             pass
         proc.wait()
-    # Tests can detach a process from pytest's group. Reuse the fixture's
-    # disposable-path ownership rule to clean those up on crashes/cancellation.
-    rows = process_snapshot()
-    parents = {pid: ppid for pid, ppid, _, _ in rows}
-    ancestors, pid = set(), os.getpid()
-    while pid > 1 and pid not in ancestors:
-        ancestors.add(pid)
-        pid = parents.get(pid, 0)
-    owned = {os.getpid()}
+    try:
+        reap_state(state, groups={proc.pid for proc in processes})
+    finally:
+        reap_orphans(processes, terminate=True)
+
+
+def reap_state(*paths, groups=None, recorded=()):
+    """Stop detached jobs and descendants, including successors born during a sweep."""
+    matches = re.compile('(?:' + '|'.join(re.escape(str(path)) for path in paths) + r')(?=/|\s|$)')
+    deadline = time.monotonic() + 8
     while True:
-        expanded = owned | {pid for pid, parent in parents.items() if parent in owned}
-        if expanded == owned:
-            break
-        owned = expanded
-    groups = {proc.pid for proc in processes}
-    for pid, _, pgid, args in rows:
-        if (str(state) in args or pid in owned or pgid in groups) and pid not in ancestors:
-            try:
+        rows = process_snapshot()
+        parents = {pid: ppid for pid, ppid, _, _ in rows}
+        ancestors, pid = {0, 1}, os.getpid()
+        while pid not in ancestors:
+            ancestors.add(pid)
+            pid = parents.get(pid, 0)
+        # An ancestor can name the directory in its command line. Never expand
+        # from it into sibling workers or other invocations.
+        owned = {pid for pid, ppid, pgid, args in rows if pid not in ancestors
+                 and (matches.search(args) or (groups is not None and (pgid in groups or ppid == os.getpid())))}
+        while True:
+            expanded = owned | {pid for pid, parent in parents.items() if parent in owned}
+            if expanded == owned:
+                break
+            owned = expanded
+        if not owned:
+            return
+        # Stop known service leaders first, but never trust stale PID files alone.
+        for pid in sorted(owned, key=lambda pid: pid not in recorded):
+            with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-    reap_orphans(processes, terminate=True)
+        # Only the first snapshot includes the runner's already-exited ps child.
+        groups = None
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"test processes survived SIGKILL: {owned}")
+        time.sleep(.02)
 
 
 def merge_reports(jobs, destination, extra=None):
@@ -585,6 +601,12 @@ def run(args):
 
 
 def main():
+    if sys.argv[1:] == ['--reap-state']:
+        state = Path(os.environ['TMPDIR'])
+        if not state.is_absolute() or not state.name.startswith('talaria-sidecar-tests.'):
+            raise ValueError('expected a disposable sidecar test directory')
+        reap_state(state)
+        return 0
     if sys.argv[1:2] == ['--record-durations'] and len(sys.argv) == 3:
         record_durations(sys.argv[2])
         return 0

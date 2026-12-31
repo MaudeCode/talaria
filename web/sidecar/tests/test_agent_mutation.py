@@ -1,4 +1,5 @@
 """Real supervisor/process lifetime tests with a disposable native-Agent protocol double."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from contextlib import contextmanager
 import pytest
 
 from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, process_snapshot
+from suite_runner import reap_state
 
 
 def wait_for(predicate, describe=lambda: ''):
@@ -25,6 +27,30 @@ def wait_for_agent_exit(root, home):
     """Wait for all disposable Agent processes, including restarted supervisors."""
     wait_for(lambda: not any(str(root) in args or str(home) in args
                              for _, _, _, args in process_snapshot()))
+
+
+@contextmanager
+def agent_lifetime(root, home):
+    """Only the test worker holds this lock. SIGKILL releases it even across detached restarts."""
+    with (root.parent / 'owner.lock').open('w') as owner:
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        children = []
+        try:
+            yield children
+        except BaseException:
+            # On a failed disarm or wait, PID files are hints only. Never signal a
+            # reused PID unless the process still names this disposable fixture.
+            records = [*home.glob('services/*/service.pid'), *home.rglob('backend.pid'), *home.rglob('active')]
+            pids = set()
+            for record in records:
+                try:
+                    pids.add(int(record.read_text()))
+                except (OSError, ValueError):
+                    pass
+            reap_state(root, home, recorded=pids)
+            for child in children:
+                child.wait(timeout=8)
+            raise
 
 
 # The Agent's home resolution as these synthetic writers use it: HERMES_HOME alone, so the override is a no-op.
@@ -42,7 +68,18 @@ def native_agent(tmp_path, *, git_history=True):
     home.mkdir()
     (root / 'run_agent.py').write_text('raise RuntimeError("not required for repair")\n')
     (root / 'hermes_constants.py').write_text(SYNTHETIC_CONSTANTS)
-    (root / 'writer.py').write_text('''import os, sys, time
+    (root / 'watch_owner.py').write_text('''import fcntl, os, threading
+from pathlib import Path
+owner = (Path(__file__).parent.parent / 'owner.lock').open('r')
+def watch():
+    try:
+        fcntl.flock(owner, fcntl.LOCK_SH)
+    finally:
+        os._exit(1)
+threading.Thread(target=watch, daemon=True).start()
+''')
+    (root / 'writer.py').write_text('''import watch_owner
+import os, sys, time
 from pathlib import Path
 home=Path(sys.argv[1])
 (home/'active.tmp').write_text(str(os.getpid()))
@@ -217,18 +254,20 @@ def _checkout_move(token,*args,**kwargs):
 
 @contextmanager
 def own_agent(root, home, base, target, env=None):
-    writer = subprocess.Popen([sys.executable, str(root / 'writer.py'), str(home)])
-    wait_for(lambda: (home / 'active').exists())
-    sidecar = SidecarProcess(home, agent_dir=root, python=sys.executable, env=env)
-    try:
-        yield root, home, base, target, sidecar
-    finally:
-        sidecar.close()
-        (home / 'stop').touch()
-        wait_for(lambda: not (home / 'active').exists())
-        writer.wait(timeout=5)
-        # Crash recovery publishes its journal before the supervisor exits.
-        wait_for_agent_exit(root, home)
+    with agent_lifetime(root, home) as children:
+        writer = subprocess.Popen([sys.executable, str(root / 'writer.py'), str(home)])
+        children.append(writer)
+        wait_for(lambda: (home / 'active').exists())
+        sidecar = SidecarProcess(home, agent_dir=root, python=sys.executable, env=env)
+        try:
+            yield root, home, base, target, sidecar
+        finally:
+            sidecar.close()
+            (home / 'stop').touch()
+            wait_for(lambda: not (home / 'active').exists())
+            writer.wait(timeout=5)
+            # Crash recovery publishes its journal before the supervisor exits.
+            wait_for_agent_exit(root, home)
 
 
 @pytest.fixture

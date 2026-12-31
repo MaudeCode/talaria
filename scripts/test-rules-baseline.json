@@ -77,6 +77,24 @@
   },
   "exceptions": [
     {
+      "rule": "leak-detached-child",
+      "file": "web/sidecar/tests/test_agent_services.py",
+      "count": 1,
+      "reason": "The shared restart path launches a supervisor whose entire synthetic service tree watches the worker lock."
+    },
+    {
+      "rule": "leak-detached-child",
+      "file": "web/sidecar/tests/test_agent_mutation.py",
+      "count": 1,
+      "reason": "A resumed synthetic writer watches the original worker lock across sessions."
+    },
+    {
+      "rule": "leak-detached-child",
+      "file": "web/sidecar/tests/test_suite_runner.py",
+      "count": 2,
+      "reason": "The cancellation proof deliberately isolates a nested runner and a bounded orphan to verify cleanup, with independent teardown in the outer test."
+    },
+    {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_aux_funnel.py",
       "count": 1,
