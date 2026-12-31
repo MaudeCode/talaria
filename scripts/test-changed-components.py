@@ -28,7 +28,7 @@ spec.loader.exec_module(browser)
 sys.path.insert(0, str(SCRIPT.parent))
 import app_test_plan as app_plan  # noqa: E402
 MAX_SPECS = browser.MAX_SPECS
-ALL = {"app", "app_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
+ALL = {"app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
        "contracts", "tooling"}
 CONSUMERS = {"app", "web_server", "web_frontend", "web_sidecar", "relay", "contracts"}
 FIXTURE_SUITES = {"web_server", "web_frontend", "contracts"}
@@ -54,9 +54,9 @@ class RoutingTests(unittest.TestCase):
             # Every script is mapped; an unmapped one would select the full suite.
             (["scripts/check"], {"tooling"}),
             (["scripts/test-check-relay-local.py"], {"tooling"}),
-            (["scripts/check-ui-rules.mjs"], {"app_tooling", "web_frontend", "tooling"}),
-            (["app/ci/ui-rules.json"], {"app_tooling", "web_frontend", "tooling"}),
-            (["app/ci/ui-rules-baseline.json"], {"app_tooling", "tooling"}),
+            (["scripts/check-ui-rules.mjs"], {"app_checks", "web_frontend", "tooling"}),
+            (["app/ci/ui-rules.json"], {"app_checks", "tooling"}),
+            (["app/ci/ui-rules-baseline.json"], {"app_checks", "tooling"}),
             (["web/packages/frontend/scripts/ui-rules.json"], {"web_frontend"}),
             ([".githooks/pre-push", "scripts/install-git-hooks", "scripts/test-pre-push-hook.py"], {"tooling"}),
             # The phone test server and its test run in the tooling job (TAL-2621).
@@ -132,21 +132,25 @@ class RoutingTests(unittest.TestCase):
             (["web/Dockerfile"], {"docker", "web_server", "tooling"}),
             (["web/docker_init.bash"], {"docker", "web_server", "tooling"}),
             (["web/.env.example"], {"web_server"}),
-            (["app/Talaria/Features/Chat/ChatView.swift"], {"app", "app_tooling"}),
+            (["app/Talaria/Features/Chat/ChatView.swift"], {"app", "app_checks"}),
             (["app/Talaria/Resources/Guide.md"], {"app"}),
-            (["app/Talaria/Resources/Localizable.xcstrings"], {"app", "app_tooling"}),
-            (["app/Talaria/Resources/Nested/InfoPlist.xcstrings"], {"app", "app_tooling"}),
+            (["app/Talaria/Resources/Localizable.xcstrings"], {"app", "app_checks"}),
+            (["app/Talaria/Resources/Nested/InfoPlist.xcstrings"], {"app", "app_checks"}),
             (["app/Talaria/Networking/APIClient.swift"], {"app", "contracts"}),
             # The Web server's provider icon test reads the App's icon registry and SVGs (TAL-1858).
             (["app/Talaria/Models/ProviderIconRegistry.swift"], {"app", "contracts", "web_server"}),
             (["app/Talaria/Resources/ProviderIcons.xcassets/ProviderIconOpenAI.imageset/icon.svg"], {"app", "web_server"}),
-            (["app/ci/release_notes.py"], {"app_tooling", "tooling"}),
-            (["app/ci/check-string-catalogs"], {"app_tooling", "tooling"}),
-            (["app/ci/check_string_catalogs_test.py"], {"app_tooling", "tooling"}),
-            (["app/scripts/test-ios"], {"app_tooling", "tooling"}),
+            (["app/ci/release_notes.py"], {"app_checks", "tooling"}),
+            (["app/ci/check-string-catalogs"], {"app_checks", "tooling"}),
+            (["app/ci/check_string_catalogs_test.py"], {"app_checks", "tooling"}),
+            (["app/scripts/benchmark-display-phases"], {"app_checks", "tooling"}),
+            (["app/scripts/test-benchmark-display-phases"], {"app_checks", "tooling"}),
+            *[([f"app/scripts/{script}"], {"app_macos_tooling", "tooling"}) for script in (
+                "test-ios", "test-test-ios", "ios-simulator-pool", "test-ios-simulator-pool", "ios-simulator-doctor",
+                "test-ios-simulator-doctor", "select-ios-simulator", "setup-ios-test-pool", "xctest-launch", "load-env")],
             (["app/scripts/prepare-ui-simulator", "app/scripts/ready-simulator-documents",
               "app/scripts/ready-simulator-notifications", "app/scripts/seed-simulator-photo"], {"app", "tooling"}),
-            (["app/scripts/test-prepare-ui-simulator"], {"app_tooling", "tooling"}),
+            (["app/scripts/test-prepare-ui-simulator"], {"tooling"}),
             (["app/scripts/validate-upstream-contract"], {"contracts", "tooling"}),
             (["relay/convex/cleanup.ts", "relay/tests/crypto.test.ts"], {"relay"}),
             (["relay/convex/http.ts"], {"relay"}),
@@ -202,10 +206,10 @@ class RoutingTests(unittest.TestCase):
               ".xcodebuildmcp/config.yaml", ".gitleaksignore"], {"tooling"}),
             ([".github/workflows/web-verify.yml"], {"web_server", "web_frontend", "web_sidecar", "tooling"}),
             ([".github/workflows/relay-verify.yml"], {"relay", "tooling"}),
-            ([".github/workflows/ci.yml"], {"app", "app_tooling", "web_sidecar", "contracts", "tooling"}),
+            ([".github/workflows/ci.yml"], {"app", "app_checks", "app_macos_tooling", "web_sidecar", "contracts", "tooling"}),
             ([".github/workflows/app-tests.yml"], {"app", "contracts", "tooling"}),
             ([".github/actions/setup-xcode/action.yml"], {"app", "tooling"}),
-            ([".github/actions/setup-bash/action.yml"], {"app", "app_tooling", "tooling"}),
+            ([".github/actions/setup-bash/action.yml"], {"app", "app_macos_tooling", "tooling"}),
             ([".github/actions/app-package-tests/action.yml"], {"app", "contracts", "tooling"}),
             (["app/ci/build-for-testing", "app/ci/check-swift-warnings", "app/ci/wait-for-job", "app/ci/gh-api-poll"], {"app", "tooling"}),
             (["app/ci/package-coverage"], {"app", "tooling"}),
@@ -345,7 +349,8 @@ class RoutingTests(unittest.TestCase):
             self.assertTrue(publishes("0" * 40, after))
 
     def test_gate_rejects_missing_or_skipped_required_checks(self):
-        job_suites = {"app": {"app", "contracts"}, "app-tooling": {"app_tooling"},
+        job_suites = {"app": {"app", "contracts"}, "app-checks": {"app_checks"},
+                      "app-macos-tooling": {"app_macos_tooling"},
                       "web": {"web_server", "web_frontend", "web_sidecar"}, "web-docker": {"docker"},
                       "web-agent-image": {"web_agent_image"},
                       "relay": {"relay"}, "contracts": {"contracts"}}
@@ -356,7 +361,7 @@ class RoutingTests(unittest.TestCase):
             needs.update({job: {"result": "success" if suites & selected else "skipped"} for job, suites in job_suites.items()})
             routing.check_results(needs)
             web = ("changes", "tooling", *routing.WEB_ARTIFACT_JOBS)
-            # Experimental Web waits on its own jobs only: the App, App tooling and Relay may fail or be absent.
+            # Experimental Web waits on its own jobs only: App jobs and Relay may fail or be absent.
             routing.check_results({job: needs[job] for job in web}, routing.WEB_ARTIFACT_JOBS)
             for job in needs:
                 for result in ("failure", "cancelled"):
@@ -382,7 +387,10 @@ class RoutingTests(unittest.TestCase):
         # CI's Experimental Web job hands the called workflow exactly the results this set checks; a job missing from its
         # needs would make every check an error, never a pass.
         ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
-        needs_line = re.search(r"needs: \[(.*)\]", routing.workflow_parts(ci)[("job", "experimental")])
+        parts = routing.workflow_parts(ci)
+        gate_needs = re.search(r"needs: \[(.*)\]", parts[("job", "gate")])
+        self.assertEqual(set(gate_needs[1].split(", ")), {"changes", "tooling", *job_suites})
+        needs_line = re.search(r"needs: \[(.*)\]", parts[("job", "experimental")])
         self.assertEqual(set(needs_line[1].split(", ")), {"changes", "tooling", *routing.WEB_ARTIFACT_JOBS})
         # The called workflow checks them against the range since the published revision, once it knows that revision
         # (TAL-3161): without --base the run's own range would decide.
@@ -617,10 +625,13 @@ class RealDiffTests(unittest.TestCase):
         self.git("commit", "-m", name)
         return self.git("rev-parse", "HEAD")
 
-    def classify(self, base, head, *options):
+    def outputs(self, base, head, *options):
         result = subprocess.run([os.sys.executable, str(SCRIPT), f"--base={base}", f"--head={head}", *options],
                                 cwd=self.root, env=self.env, text=True, capture_output=True, check=True)
-        flags = dict(line.split("=", 1) for line in result.stdout.splitlines())
+        return dict(line.split("=", 1) for line in result.stdout.splitlines())
+
+    def classify(self, base, head, *options):
+        flags = self.outputs(base, head, *options)
         self.assertEqual(set(flags), ALL)
         self.assertLessEqual(set(flags.values()), {"true", "false"})
         return {key for key, value in flags.items() if value == "true"}
@@ -707,6 +718,19 @@ class RealDiffTests(unittest.TestCase):
         without_workflow = self.commit("delete the workflow")
         self.assertEqual(self.classify(with_workflow, without_workflow), {"tooling"})
 
+    def test_plans_follow_workflow_overrides(self):
+        ci = ".github/workflows/ci.yml"
+        web = ".github/workflows/web-verify.yml"
+        self.write(ci, "jobs:\n  gate:\n    name: Gate\n")
+        self.write(web, "jobs:\n  sidecar:\n    name: Sidecar\n")
+        base = self.commit("fixture workflows")
+        self.write(ci, "jobs:\n  gate:\n    name: New gate\n")
+        self.write(web, "jobs:\n  sidecar:\n    name: New sidecar\n")
+        self.write("docs/ci.md", "Updated job names\n")
+        flags = self.outputs(base, self.commit("rename jobs"), "--app-plan", "--browser-plan")
+        self.assertEqual((flags["app"], flags["web_frontend"], flags["web_sidecar"]), ("false", "false", "true"))
+        self.assertEqual((flags["app_package"], flags["app_hosted"], flags["web_browser"]), ("empty", "empty", "none"))
+
     def test_a_ci_workflow_change_selects_the_suites_of_the_jobs_it_changes(self):
         # A ci.yml change runs the suites of the jobs and keys it changes (TAL-2461). Column-0 comments, concurrency and
         # the jobs every pull request run executes in full (path detection and the gate)
@@ -714,7 +738,8 @@ class RealDiffTests(unittest.TestCase):
         # every job, so unmapped outputs keep the whole ci.yml route, as do triggers, permissions and unknown jobs.
         original = ("# Header.\nname: CI\non: push\nconcurrency:\n  group: ci\njobs:\n  changes:\n    runs-on: ubuntu-latest\n"
                     "    outputs:\n      app: x\n      app_hosted_repeat: z\n    steps:\n      - run: classify\n"
-                    "  app-tooling:\n    runs-on: macos-latest\n    steps:\n      - run: old-check\n"
+                    "  app-checks:\n    runs-on: ubuntu-latest\n    steps:\n      - run: old-static\n"
+                    "  app-macos-tooling:\n    runs-on: macos-latest\n    steps:\n      - run: old-check\n"
                     "  app:\n    uses: ./.github/workflows/app-tests.yml\n    with:\n      mode: hosted\n"
                     "  web:\n    uses: ./.github/workflows/web-verify.yml\n    with:\n      browser_specs: '[]'\n"
                     "  gate:\n    if: always()\n    steps:\n      - run: judge\n")
@@ -724,7 +749,8 @@ class RealDiffTests(unittest.TestCase):
             ("concurrency", ("group: ci", "group: ci-main"), {"tooling"}),
             ("path detection's steps", ("run: classify", "run: classify --since"), {"tooling"}),
             ("the gate", ("if: always()", "if: '!cancelled()'"), {"tooling"}),
-            ("the App tooling job", ("old-check", "catalog-check"), {"app_tooling", "tooling"}),
+            ("App static checks", ("old-static", "catalog-check"), {"app_checks", "tooling"}),
+            ("App simulator tooling", ("old-check", "pool-check"), {"app_macos_tooling", "tooling"}),
             ("the App job", ("uses: ./.github/workflows/app-tests.yml", "uses: ./.github/workflows/other.yml"), {"app", "contracts", "tooling"}),
             ("App lane selection", ("mode: hosted", "mode: build"), {"tooling"}),
             ("path detection's outputs", ("app: x", "app: y"), ci),
@@ -740,7 +766,7 @@ class RealDiffTests(unittest.TestCase):
             ("the Experimental Web call", ("  gate:", "  experimental:\n    uses: ./.github/workflows/web-experimental.yml\n"
                                           "    with:\n      needs: x\n  gate:"), {"tooling"}),
             ("the trigger", ("on: push", "on: pull_request"), ci),
-            ("a job's name", ("  app-tooling:", "  renamed-tooling:"), ci),
+            ("a job's name", ("  app-macos-tooling:", "  renamed-tooling:"), ci),
             ("an added job", ("  gate:", "  extra:\n    runs-on: ubuntu-latest\n  gate:"), ci),
             ("a removed job", ("  gate:\n    if: always()\n    steps:\n      - run: judge\n", ""), {"tooling"}),
             ("permissions", ("jobs:", "permissions:\n  contents: write\njobs:"), ci),
@@ -758,14 +784,18 @@ class RealDiffTests(unittest.TestCase):
         original = ("jobs:\n  app-build:\n    steps:\n      - run: build\n"
                     "  package-test:\n    # Old description.\n    steps:\n      - run: package\n"
                     "  build-started:\n    steps:\n      - run: plan\n"
-                    "  app-test:\n    steps:\n      - run: test\n")
+                    "  app-test:\n    steps:\n      - run: test\n"
+                    "  app-test-gate:\n    steps:\n      - run: receipts\n")
         self.write(path, original)
         base = self.commit("fixture App workflow")
         self.write(path, original.replace("Old description.", "New description.")
-                                 .replace("run: plan", "run: plan-new").replace("run: test", "run: test-new"))
+                                 .replace("run: plan", "run: plan-new").replace("run: test", "run: test-new")
+                                 .replace("run: receipts", "run: verify-receipts"))
         self.assertEqual(self.classify(base, self.commit("hosted test orchestration")), {"tooling"})
         self.write(path, original.replace("run: build", "run: build-new"))
-        self.assertEqual(self.classify(base, self.commit("App build command")), {"app", "contracts", "tooling"})
+        self.assertEqual(self.classify(base, self.commit("App build command")), {"app", "tooling"})
+        self.write(path, original.replace("run: package", "run: package-new"))
+        self.assertEqual(self.classify(base, self.commit("package runner")), {"contracts", "tooling"})
 
     def test_a_web_workflow_part_change_selects_only_its_suite_and_tooling(self):
         workflow = ".github/workflows/web-verify.yml"
@@ -776,6 +806,9 @@ class RealDiffTests(unittest.TestCase):
         self.write(workflow, original)
         base = self.commit("fixture Web workflow")
         cases = [
+            ("server runner", original.replace("ubuntu-latest", "ubuntu-24.04", 1), "web_server"),
+            ("frontend checks", original + "  frontend-checks:\n    runs-on: ubuntu-latest\n", "web_frontend"),
+            ("sidecar join", original + "  sidecar-shards:\n    runs-on: ubuntu-latest\n", "web_sidecar"),
             ("cap sidecar workers", original.replace("'4'", "'2'"), "web_sidecar"),
             ("rename the selected browser job", original.replace("name: Changed specs", "name: Selected e2e"),
              "web_frontend"),
