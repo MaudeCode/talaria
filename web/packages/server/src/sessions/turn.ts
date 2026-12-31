@@ -3038,6 +3038,8 @@ export class TurnRunner {
     if (back.length) {
       try { await this.updateInstructions(sessionId, (kept) => kept.filter((q) => !back.some((b) => b.steer_id === q.steer_id))) } catch (error) {
         this.deps.log(`[webui] WARNING: failed to clear returned instructions for ${sessionId}: ${(error as Error).message}`)
+        // Still queued, so a later turn sends them: giving the text back as well could run it twice.
+        return frames.filter(([, frame]) => !back.some((b) => b.steer_id === frame.steer_id))
       }
     }
     return frames

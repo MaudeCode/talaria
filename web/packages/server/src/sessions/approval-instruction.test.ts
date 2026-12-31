@@ -115,6 +115,24 @@ describe('deny with an instruction in a direct chat', () => {
     expect(sent('chat.start').map((p) => p.user_message)).toEqual(['dangerous', 'next'])
   })
 
+  it('does not give back a refused instruction it could not take out of the queue, and sends it once later (TAL-3603)', async () => {
+    await park()
+    sidecar.respond('chat.steer', () => ({ accepted: false, fallback: 'not_running' }))
+    expect(await (await tell()).json()).toMatchObject({ instruction_outcome: 'queued' })
+    const stream = str((await s.deps.sessionStore.get(sid)).active_stream_id)
+    vi.spyOn(s.deps.turns, 'startServerTurn').mockImplementationOnce(() => {
+      vi.spyOn(s.deps.sessionStore, 'save').mockRejectedValueOnce(new Error('synthetic full disk'))
+      return Promise.resolve({ _status: 503, error: 'synthetic refusal' })
+    })
+    finishTurn()
+    const frames = await s.sse(`/api/chat/stream?stream_id=${stream}&replay=1`, (f) => f.event === 'stream_end')
+    expect(s.logs.some((line) => line.includes('failed to clear returned instructions'))).toBe(true)
+    expect(frames.filter((f) => f.event === 'steer_withdrawn')).toEqual([])
+    await s.deps.turns.finished(stream)
+    await post('/api/chat/start', { session_id: sid, message: 'next' })
+    await vi.waitFor(() => { expect(sent('chat.start').map((p) => p.user_message)).toEqual(['dangerous', 'next', INSTRUCTION]) })
+  })
+
   it('refuses a repeat and an allow while the steer is in flight, and steers once', async () => {
     await park()
     let release!: () => void
