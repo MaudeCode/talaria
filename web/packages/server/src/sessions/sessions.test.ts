@@ -2071,79 +2071,48 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(await served(sid)).toContain('fixed typo')
   })
 
-  it('drops rows a compaction copy appended to a saved transcript, keeping other state.db rows (TAL-709)', async () => {
-    const sid = String((await newSession(s)).session_id)
-    ;(await writeMessages(s, sid, [
-      { role: 'user', content: 'u1', timestamp: 100, _turn_id: 't1' },
-      { role: 'tool', content: 'full output', timestamp: 101, tool_call_id: 'call_1', _turn_id: 't1' },
-      { role: 'assistant', content: 'a1', timestamp: 102, _turn_id: 't1' },
-      { role: 'user', content: 'from CLI', timestamp: 103, _state_db_row_id: 4 },
-      { role: 'tool', content: '[Duplicate tool output — same content as a more recent call]', timestamp: 101, tool_call_id: 'call_1', _state_db_row_id: 9 },
-      { role: 'user', content: '[Workspace::v1: /w]\nu1', timestamp: 100, _state_db_row_id: 10 },
-      // An edit that kept the CLI row's timestamp is a different message.
-      { role: 'user', content: 'from CLI, edited', timestamp: 103, _state_db_row_id: 11 },
-    ]))
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(['u1', 'full output', 'a1', 'from CLI', 'from CLI, edited'])
-    await s.deps.sessionStore.save((await s.deps.sessionStore.get(sid)))
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(['u1', 'full output', 'a1', 'from CLI', 'from CLI, edited'])
+  it('keeps a state.db row that repeats the text of an earlier Web prompt after a reload (TAL-3604)', async () => {
+    const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
+    await turn(sid, 'continue')
+    commit(sid, [['user', '[Workspace::v1: /w]\ncontinue', 300], ['assistant', 'CLI reply', 301]])
+    const shown = await served(sid)
+    expect(shown.slice(-2)).toEqual([expect.stringMatching(/continue$/), 'CLI reply'])
+    await turn(sid, 'next')
+    expect(await reopened(sid)).toEqual([...shown, 'next', 'next answered'])
   })
 
-  it('drops an appended copy of an earlier attachment prompt and an empty state.db user row from a saved transcript (TAL-2619)', async () => {
+  it('shows each Agent row of a saved transcript once, whatever another row says (TAL-3604)', async () => {
     const sid = String((await newSession(s)).session_id)
-    const attachment = { name: 'shot.jpg', path: '/w/shot.jpg', mime: 'image/jpeg' }
+    const attachments = [{ name: 'shot.jpg', path: '/w/shot.jpg', mime: 'image/jpeg' }]
     const kept: Json[] = [
-      { role: 'user', content: 'look at this', timestamp: 100.4, attachments: [attachment], _turn_id: 't1' },
-      { role: 'user', content: 'and the whole list', timestamp: 101, _turn_id: 't1' },
+      { role: 'user', content: 'u1', timestamp: 100, attachments, _turn_id: 't1', _absorbed_row_ids: [10], _absorbed_message_uids: ['uid-11'] },
+      { role: 'tool', content: 'full output', timestamp: 101, tool_call_id: 'call_1', _state_db_row_id: 2, _turn_id: 't1' },
       { role: 'assistant', content: 'a1', timestamp: 102, _turn_id: 't1' },
-      { role: 'user', content: 'from CLI', timestamp: 103, _state_db_row_id: 4 },
-      { role: 'assistant', content: 'redone', timestamp: 202, _turn_id: 't2' },
+      // Other rows that repeat the prompt: its text and timestamp, its workspace tag, its attached-files line.
+      { role: 'user', content: 'u1', timestamp: 100, _state_db_row_id: 12 },
+      { role: 'user', content: '[Workspace::v1: /w]\nu1', timestamp: 103, _state_db_row_id: 13 },
+      { role: 'user', content: 'u1\n\n[Attached files: /w/shot.jpg]', timestamp: 104, _state_db_row_id: 14 },
+      // A compaction summary shares its row id with the reply it was stored with.
+      { role: 'assistant', content: 'summary', timestamp: 105, _context_compression_marker: true, _state_db_row_id: 15 },
+      { role: 'assistant', content: 'kept reply', timestamp: 105, _state_db_row_id: 15 },
+      // Row ids start over in a replaced database.
+      { role: 'user', content: 'new database', timestamp: 106, _state_db_row_id: 12, _state_db_generation: 'next' },
     ]
-    await writeMessages(s, sid, [
-      ...kept,
-      // The Agent's copies carry their own timestamps, so the [role, timestamp] rule cannot pair them.
-      { role: 'user', content: '[Workspace::v1: /w]\nlook at this\n\n[Attached files: /w/shot.jpg]', timestamp: 100.9, _state_db_row_id: 20 },
-      { role: 'user', content: '', timestamp: 101.2, _state_db_row_id: 21 },
-      // A CLI prompt naming a file no earlier row shows is its own message.
-      { role: 'user', content: 'from CLI\n\n[Attached files: /w/other.jpg]', timestamp: 104, _state_db_row_id: 22 },
-      // So is the same text naming a file whose path only starts with the earlier attachment's.
-      { role: 'user', content: 'look at this\n\n[Attached files: /w/shot.jpg.backup]', timestamp: 105, _state_db_row_id: 23 },
-    ])
-    const expected = [...kept.map((m) => m.content), 'from CLI\n\n[Attached files: /w/other.jpg]', 'look at this\n\n[Attached files: /w/shot.jpg.backup]']
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(expected)
-    await s.deps.sessionStore.save((await s.deps.sessionStore.get(sid)))
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(expected)
-  })
-
-  it("drops the Agent's copies of a turn's prompt it can name from a saved transcript, keeping same-text messages and the model context (TAL-2990)", async () => {
-    const sid = String((await newSession(s)).session_id)
-    const rows: Json[] = [
-      { role: 'user', content: 'u1', timestamp: 100, _turn_id: 't1', _absorbed_row_ids: [10], _absorbed_message_uids: ['uid-11'] },
-      { role: 'assistant', content: 'a1', timestamp: 102, _turn_id: 't1' },
-      // The copies the turn absorbed, named by row id and by message uid, whatever their timestamps.
+    const copies: Json[] = [
+      // The rows the turn absorbed, by row id and by message uid.
       { role: 'user', content: 'u1', timestamp: 150, _state_db_row_id: 10 },
       { role: 'user', content: 'u1', timestamp: 99, _state_db_row_id: 11, _state_db_message_uid: 'uid-11' },
-      // Another surface sent the same text while the turn ran; the turn named other rows.
-      { role: 'user', content: 'u1', timestamp: 101, _state_db_row_id: 12 },
-      // Only the Web's prompt builder wrote the workspace tag.
-      { role: 'user', content: '[Workspace::v1: /w]\nu2', timestamp: 190, _state_db_row_id: 13 },
-      { role: 'user', content: 'u2', timestamp: 200, _turn_id: 't2' },
-      { role: 'assistant', content: 'a2', timestamp: 202, _turn_id: 't2' },
+      // A pruned copy of the turn's own row and one of another writer's.
+      { role: 'tool', content: '[Duplicate tool output]', timestamp: 107, tool_call_id: 'call_1', _state_db_row_id: 2 },
+      { role: 'user', content: '', timestamp: 108, _state_db_row_id: 12 },
     ]
     const session = await s.deps.sessionStore.get(sid)
-    session.messages = rows
-    session.context_messages = rows
+    session.messages = [...kept, ...copies]
+    // The model context keeps the rows a turn absorbed, so its bytes do not change.
+    session.context_messages = [...kept, ...copies]
     await s.deps.sessionStore.save(session)
-    const expected = ['u1', 'a1', 'u1', 'u2', 'a2']
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(expected)
-    expect((await s.deps.sessionStore.get(sid)).context_messages.map((m) => m.content)).toEqual(rows.map((m) => m.content))
-    await s.deps.sessionStore.save((await s.deps.sessionStore.get(sid)))
-    s.deps.sessionStore.sessions.delete(sid)
-    expect(await served(sid)).toEqual(expected)
+    expect(await reopened(sid)).toEqual(kept.map((m) => m.content))
+    expect((await s.deps.sessionStore.get(sid)).context_messages.map((m) => m.content)).toEqual([...kept, ...copies.slice(0, 2)].map((m) => m.content))
   })
 
   it('a settlement whose state.db read fails keeps the marker', async () => {

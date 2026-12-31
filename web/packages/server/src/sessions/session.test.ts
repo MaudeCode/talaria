@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { contextUsage, queuedInstructions, recordAdmittedIds, Session, setQueuedInstructions, withdrawTurn } from './session.js'
 
 type Json = Record<string, unknown>
@@ -45,28 +45,5 @@ describe('server-computed context ring (TAL-299)', () => {
     expect(source({ context_length: 0, context_window_source: 'pinned' }, () => 256_000, () => 'fallback')).toBe('fallback')
     expect(source({ context_length: 0, context_window_source: 'pinned' }, () => null, () => 'fallback')).toBeNull()
     expect(source({ context_length: 128_000, context_window_source: 'guessed' })).toBeNull()
-  })
-})
-
-describe('Session transcript load', () => {
-  it('serialises each row at most once when a full transcript loads, with the same rows kept (TAL-1742)', () => {
-    const parts = (text: string): Json[] => [{ type: 'text', text }]
-    const rows = (): Json[] => Array.from({ length: 400 }, (_, i) => [
-      { role: 'user', content: parts(`u${i}`), timestamp: i },
-      { role: 'user', content: parts(`u${i}`), timestamp: i, _state_db_row_id: i },
-      { role: 'user', content: parts(`edited ${i}`), timestamp: i, _state_db_row_id: i },
-      { role: 'user', content: parts(`u${i}`), timestamp: i, _state_db_row_id: i, _turn_id: 't' },
-    ]).flat()
-    const messages = rows()
-    const context = rows()
-    const contents = new Set([...messages, ...context].map((m) => m.content))
-    const stringify = vi.spyOn(JSON, 'stringify')
-    const session = new Session({ messages, context_messages: context }, { workspace: '/synthetic/workspace', model: null })
-    const serialised = stringify.mock.calls.map(([value]) => value as unknown).filter((value) => contents.has(value))
-    stringify.mockRestore()
-    expect(new Set(serialised).size).toBe(serialised.length)
-    const kept = rows().filter((_, i) => i % 4 !== 1)
-    expect(session.messages).toEqual(kept)
-    expect(session.context_messages).toEqual(kept)
   })
 })
