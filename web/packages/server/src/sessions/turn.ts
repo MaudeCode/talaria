@@ -11,6 +11,7 @@ import { StartupTiming, timingOutcome } from '../startup-timing.js'
 import { randomUUID } from 'node:crypto'
 import { recordTalariaActivity, talariaActivity } from './talaria-activities.js'
 import { closeSync, fstatSync, readFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { openAnchoredFd } from '../workspace/fs.js'
 import { MAX_VISION_IMAGE_BYTES, sniffImageMime } from '../raster-image.js'
 export { sniffImageMime }
@@ -1603,8 +1604,9 @@ export class TurnRunner {
       // ends on a final answer (the current user row or trailing tool activity makes it "lacking").
       const mergedRows = (before: Message[]): Message[] => mergeDisplayMessagesAfterAgentResult(before, turnRows, msgText, { source: opts.source ?? 'webui', activeTurnToken, now: deps.now(), turnId: streamId, attachments: opts.attachments ?? [],
         promptless: result.current_turn_index === undefined && result.current_turn_output_index !== undefined && turnRows[0] !== recoveredPrompt, ...(compactedRun.length ? { compacted: { events: compactedRun, calls: compactedCalls } } : {}) })
+      let merged: Message[] | null = null
       // TAL-512: a btw answer must be a reply this turn added: everything before it is the parent's replayed history.
-      const assistantAdded = assistantReplyAdded(turnRows) || (!opts.ephemeral && !sessionLacksFinalAssistantAnswer(mergedRows(previousMessages)))
+      const assistantAdded = assistantReplyAdded(turnRows) || (!opts.ephemeral && !sessionLacksFinalAssistantAnswer(merged = mergedRows(previousMessages)))
       const lastErr = result.error ?? capturedTerminalError ?? ''
       // Python `_agent_result_terminal_failure`: the Agent's failed, partial, or compression-exhausted result ends the turn
       // even after text streamed; only a partial with no error text and a final answer still completes.
@@ -1690,7 +1692,9 @@ export class TurnRunner {
         const after = rows.slice(at)
         // Only the chat's latest turn sets the state the next one starts from.
         const latest = owned || (!s.active_stream_id && !after.length)
-        s.messages = withoutToolImages(mergedRows(before))
+        // The merge above holds for the first attempt while the chat still has the rows it was built on.
+        s.messages = withoutToolImages(merged && isDeepStrictEqual(before, previousMessages) ? merged : mergedRows(before))
+        merged = null
         if (latest) s.context_messages = dedupeContext(context)
         // The settled turn's own figures: a compaction it waited on (TAL-1005) installed an estimate its prompt now supersedes.
         if (latest) s.post_compression_context_tokens_estimate = result.compressed ? estimate : null
