@@ -43,8 +43,7 @@ it('projects a live Web completion without pairing and keeps terminal failures q
   } finally { await server.close() }
 })
 const RELAY = 'https://relay.talaria.kil.dev'
-// The background publisher and sidecar runs outlast vi.waitFor's 1 s default on a loaded CI runner.
-const waitForRelay = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(check, { timeout: 5000 })
+const waitForRelay = vi.waitFor
 const deletedViews = (s: TestServer): Json[] => (JSON.parse(readFileSync(join(s.state, 'talaria-relay-deleted.json'), 'utf8')) as { views: Json[] }).views
 
 function verifySigned(relay: FakeRelay, call: Captured, path: string): void {

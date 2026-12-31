@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { deferred } from '../test/deferred.js'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SidecarParams, SidecarResult } from '@maudecode/talaria-web-contracts'
@@ -395,27 +396,30 @@ describe('/goal continuation after a goal turn settles (TAL-396)', () => {
   it('a user message sent while the goal is judged runs first and is evaluated as the goal turn', async () => {
     const sid = await newSession()
     sidecar.respond('chat.start', (params) => answer(params, `re: ${str(params.user_message).split('\n').pop() ?? ''}`))
-    let release: () => void = () => undefined
+    const judge = deferred()
+    const reply = deferred()
+    onTestFinished(() => { judge.resolve(); reply.resolve() })
     let evaluations = 0
-    sidecar.respond('goals.evaluate', () => {
-      evaluations += 1
-      if (evaluations > 1) return achieved
-      return new Promise((resolve) => { release = () => { resolve(continueWith('Continue toward the goal.')) } })
+    sidecar.respond('goals.evaluate', async () => {
+      if (++evaluations > 1) return achieved
+      await judge.promise
+      return continueWith('Continue toward the goal.')
     })
     const kickoff = await setGoal(sid)
     await vi.waitFor(() => { expect(evaluations).toBe(1) })
     let userTurn = ''
-    sidecar.respond('chat.start', (params, _emit, opts) => new Promise((resolve) => {
-      opts.signal?.addEventListener('abort', () => { resolve({ ...answer(params, ''), status: 'cancelled' }) })
+    sidecar.respond('chat.start', async (params, _emit, opts) => {
       userTurn = str(params.user_message)
-      setTimeout(() => { resolve(answer(params, 'user answer')) }, 100)
-    }))
+      await reply.promise
+      return opts.signal?.aborted ? { ...answer(params, ''), status: 'cancelled' } : answer(params, 'user answer')
+    })
     const user = await post(s, '/api/chat/start', { session_id: sid, message: 'also add a changelog' })
     expect(user.status).toBe(200)
     const userStream = str((await json(user)).stream_id)
-    release()
+    judge.resolve()
     const first = goalFrames(await untilEnd(kickoff))
     expect(first.map(([event, data]) => [event, data.state])).toEqual([['goal', 'evaluating'], ['goal', 'continuing']])
+    reply.resolve()
     const second = goalFrames(await untilEnd(userStream))
     expect(second.map(([event, data]) => [event, data.state, data.decision])).toEqual([['goal', 'evaluating', undefined], ['goal', 'idle', 'done']])
     await idle(sid)

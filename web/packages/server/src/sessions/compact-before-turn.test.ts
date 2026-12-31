@@ -549,7 +549,7 @@ describe('idle compaction ahead of the next turn', () => {
     await s.sse(`/api/chat/stream?stream_id=${first}`, (f) => f.event === 'compressing')
     expect((await s.get(`/api/chat/cancel?stream_id=${first}`)).status).toBe(200)
     await s.sse(`/api/chat/stream?stream_id=${first}&after_event_id=${first}:0`, (f) => f.event === 'cancel')
-    await vi.waitFor(async () => { expect((await s.deps.sessionStore.get(sid)).active_stream_id).toBeNull() }, { timeout: 10_000 })
+    await vi.waitFor(async () => { expect((await s.deps.sessionStore.get(sid)).active_stream_id).toBeNull() })
     expect(await status(sid)).toBe('running')
     const second = String((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'second' }))).stream_id)
     await s.sse(`/api/chat/stream?stream_id=${second}`, (f) => f.event === 'compressing')

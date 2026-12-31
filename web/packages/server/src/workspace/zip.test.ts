@@ -26,7 +26,7 @@ describe('ZipWriter', () => {
       // Incompressible input so the deflated body keeps flowing into the destroyed sink.
       const chunks = Array.from({ length: 256 }, () => Buffer.from(Array.from({ length: 4096 }, () => Math.floor(Math.random() * 256))))
       const source = Readable.from(chunks)
-      await expect(Promise.race([zip.addFile('big.bin', source), new Promise((_, reject) => setTimeout(() => { reject(new Error('addFile hung')) }, 5_000))])).rejects.toThrow(/client disconnected/)
+      await expect(zip.addFile('big.bin', source)).rejects.toThrow(/client disconnected/)
       expect(source.destroyed).toBe(true)
       await new Promise((r) => setImmediate(r))
       expect(unhandled).toEqual([])

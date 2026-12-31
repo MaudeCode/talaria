@@ -109,7 +109,7 @@ describe('Gateway lifecycle routes (TAL-1627)', () => {
     const { s, sidecar, dispatched } = await boot('https://gateway.example')
     sidecar.respond('runtime.status', () => ({ ...sidecar.describe!, compatible: true, stale: false }))
     const row = async (id: unknown) => ((await json(await s.get('/api/update-notifications'))).notifications as Json[]).find((entry) => entry.id === id)
-    const until = (id: unknown, phase: string) => vi.waitFor(async () => { expect((await row(id))?.phase).toBe(phase) }, { timeout: 10_000 })
+    const until = (id: unknown, phase: string) => vi.waitFor(async () => { expect((await row(id))?.phase).toBe(phase) })
     // The Web-driven restart after a dependency sync.
     s.deps.updates.apply = () => Promise.resolve({ ok: true, target: 'agent', verified_revision: 'e'.repeat(40), verified_version: 'v0.23.0', restart_scheduled: false, gateway_restart: 'waiting_for_idle' })
     const waited = await json(await post(s, '/api/updates/apply', { target: 'agent', tab_id: 'tab-external-wait' }))

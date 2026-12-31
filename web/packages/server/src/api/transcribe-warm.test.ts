@@ -14,13 +14,6 @@ function transcribe(s: TestServer): Promise<Response> {
   return s.get('/api/transcribe', { method: 'POST', body, headers: { 'content-type': 'multipart/form-data; boundary=abc' } })
 }
 
-/** The response, or `'blocked'` when it has not arrived within a second. */
-async function within(response: Promise<Response>): Promise<Response | 'blocked'> {
-  let timer: NodeJS.Timeout | undefined
-  const blocked = new Promise<'blocked'>((resolve) => { timer = setTimeout(() => { resolve('blocked') }, 1_000) })
-  try { return await Promise.race([response, blocked]) } finally { clearTimeout(timer) }
-}
-
 describe('local STT warm-up (TAL-916)', () => {
   let s: TestServer
   let sidecar: FakeSidecar
@@ -53,17 +46,15 @@ describe('local STT warm-up (TAL-916)', () => {
     })
     sidecar.respond('stt.transcribe', () => ({ transcript: 'hot', filtered: false }))
     try {
-      const started = await within(warm(s))
-      expect(started).not.toBe('blocked')
-      expect((started as Response).status).toBe(200)
-      expect(await (started as Response).json()).toEqual({ ok: true })
+      const started = await warm(s)
+      expect(started.status).toBe(200)
+      expect(await started.json()).toEqual({ ok: true })
       expect(warms).toEqual([s.deps.profileHome('default')])
       // A second record start during the load joins it instead of holding another sidecar slot.
-      expect(((await within(warm(s))) as Response).status).toBe(200)
+      expect((await warm(s)).status).toBe(200)
       expect(warms).toHaveLength(1)
-      const transcribed = await within(transcribe(s))
-      expect(transcribed).not.toBe('blocked')
-      expect(await (transcribed as Response).json()).toEqual({ ok: true, transcript: 'hot', filtered: false, no_speech: false, has_usable_transcript: true })
+      const transcribed = await transcribe(s)
+      expect(await transcribed.json()).toEqual({ ok: true, transcript: 'hot', filtered: false, no_speech: false, has_usable_transcript: true })
     } finally {
       finish()
     }

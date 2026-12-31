@@ -3,8 +3,6 @@ import { useJsonStorage } from '../test/storage.js'
  * TAL-259: `GET /api/session/recovery/audit` and `POST /api/session/recovery/repair-safe`, ported from the Python
  * recovery suites. Every case drives the HTTP routes over a disposable state directory.
  */
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -369,15 +367,21 @@ describe('state.db sidecar reconciliation', () => {
 
   it('does not report clean while state.db is write-locked, and waits the lock out', async () => {
     stateDb({ id: 'webui-orphan', messages: 1 })
-    const holder = spawn(process.execPath, ['-e', "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(process.argv[1]); db.exec('BEGIN EXCLUSIVE'); process.stdout.write('locked\\n'); setTimeout(() => { db.exec('COMMIT'); db.close() }, 700)", dbPath()])
+    // The scan runs on the state.db worker, so this connection can hold the write lock
+    // through dispatch and commit while the worker is reading.
+    const holder = openStateDb(dbPath())
+    const post = vi.spyOn(Worker.prototype, 'postMessage')
     try {
-      await once(holder.stdout, 'data')
+      holder.exec('BEGIN EXCLUSIVE')
+      const report = audit()
+      await vi.waitFor(() => { expect(post).toHaveBeenCalledWith(expect.objectContaining({ read: 'stateDbRecoveryCounts' })) })
       const probe = new DatabaseSync(dbPath(), { readOnly: true, timeout: 0 })
-      expect(() => probe.prepare('SELECT count(*) FROM sessions').get(), 'the fixture must hold the lock').toThrow()
-      probe.close()
-      expect(kindsFor(await audit(), 'webui-orphan')).toEqual(['state_db_missing_sidecar'])
+      try { expect(() => probe.prepare('SELECT count(*) FROM sessions').get()).toThrow(/database is locked/) } finally { probe.close() }
+      holder.exec('COMMIT')
+      expect(kindsFor(await report, 'webui-orphan')).toEqual(['state_db_missing_sidecar'])
     } finally {
-      holder.kill()
+      post.mockRestore()
+      holder.close()
     }
   })
 

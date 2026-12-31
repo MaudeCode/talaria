@@ -27,7 +27,7 @@ useJsonStorage()
 type Json = Record<string, unknown>
 
 /** Opens a feed; `opened` resolves at its first frame, which each gateway feed writes only after it subscribed to the watcher. */
-function feed(s: TestServer, path: string, until: (frame: SseFrame) => boolean, opts: { headers?: Record<string, string>; timeoutMs: number }): { frames: Promise<SseFrame[]>; opened: Promise<void> } {
+function feed(s: TestServer, path: string, until: (frame: SseFrame) => boolean, opts?: { headers?: Record<string, string> }): { frames: Promise<SseFrame[]>; opened: Promise<void> } {
   let first!: () => void
   const opened = new Promise<void>((resolve) => { first = resolve })
   return { frames: s.sse(path, (frame) => { first(); return until(frame) }, opts), opened }
@@ -318,7 +318,7 @@ describe('reads during another process\'s DELETE-journal commit (TAL-890)', () =
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.argv[2])); db.exec('COMMIT'); db.close()`
     const holder = spawn(process.execPath, ['-e', script, path, String(ms)], { stdio: 'inherit' })
     const exited = new Promise<void>((resolve, reject) => { holder.on('exit', (code) => { if (code === 0) resolve(); else reject(new Error(`holder exited ${String(code)}`)) }) })
-    await vi.waitFor(() => { expect(readersLockedOut(path)).toBe(true) }, { timeout: 10_000, interval: 5 })
+    await vi.waitFor(() => { expect(readersLockedOut(path)).toBe(true) }, { interval: 5 })
     return { committed: exited }
   }
 
@@ -681,11 +681,11 @@ describe('state.db projection', () => {
     expect(head.headers.get('content-type')).toMatch(/^text\/event-stream/)
     expect(head.headers.get('connection')).not.toBe('close')
     controller.abort()
-    const first = await s.sse('/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed', { timeoutMs: 3000 })
+    const first = await s.sse('/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed')
     expect(first[0]?.event).toBe('sessions_changed')
     expect(((first[0]?.data as Json).sessions as Json[]).map((r) => r.session_id)).toContain('tg-1')
     // A live insert reaches the stream through the watcher poll.
-    const live = feed(s, '/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed' && ((f.data as Json).sessions as Json[]).some((r) => r.session_id === 'tg-gw'), { timeoutMs: 4000 })
+    const live = feed(s, '/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed' && ((f.data as Json).sessions as Json[]).some((r) => r.session_id === 'tg-gw'))
     await live.opened
     insertSession(db, { id: 'tg-gw', source: 'telegram', started_at: 600, title: 'Gateway live', messages: [['user', 601]], chat_id: 'c-gw' })
     expect((await live.frames).some((f) => ((f.data as Json).sessions as Json[]).some((r) => r.session_id === 'tg-gw'))).toBe(true)
@@ -727,17 +727,17 @@ describe('state.db projection', () => {
 
   it('serves the merged sidebar feed with live state.db changes', async () => {
     await s.deps.settings.save({ show_cli_sessions: true })
-    const merged = await s.sse('/api/sessions/events?gateway=1', (f) => f.event === 'gateway_status', { timeoutMs: 3000 })
+    const merged = await s.sse('/api/sessions/events?gateway=1', (f) => f.event === 'gateway_status')
     expect(merged[0]).toMatchObject({ event: 'initial', data: { stream: 'sessions' } })
     expect(merged[1]).toMatchObject({ event: 'gateway_status', data: { ok: true, watcher_running: true } })
     // A live insert reaches the merged feed through the 100 ms poll.
-    const live = feed(s, '/api/sessions/events?gateway=1', (f) => f.event === 'sessions_changed' && (f.data as Json).stream === 'gateway' && ((f.data as Json).sessions as Json[]).some((r) => r.session_id === 'tg-3'), { timeoutMs: 4000 })
+    const live = feed(s, '/api/sessions/events?gateway=1', (f) => f.event === 'sessions_changed' && (f.data as Json).stream === 'gateway' && ((f.data as Json).sessions as Json[]).some((r) => r.session_id === 'tg-3'))
     await live.opened
     insertSession(db, { id: 'tg-3', source: 'telegram', started_at: 500, title: 'Live', messages: [['user', 501]], chat_id: 'c3' })
     const liveFrames = await live.frames
     expect(liveFrames.some((f) => (f.data as Json).stream === 'gateway' && ((f.data as Json).sessions as Json[]).some((r) => r.session_id === 'tg-3'))).toBe(true)
     await s.deps.settings.save({ show_cli_sessions: false })
-    const status = await s.sse('/api/sessions/events?gateway=1', (f) => f.event === 'gateway_status', { timeoutMs: 2000 })
+    const status = await s.sse('/api/sessions/events?gateway=1', (f) => f.event === 'gateway_status')
     expect(status[1]?.data).toMatchObject({ ok: false, enabled: false, error: 'agent sessions not enabled' })
   })
 
@@ -2057,15 +2057,15 @@ describe('gateway session feeds under person isolation (TAL-48)', () => {
         return { cookie: `${s.deps.auth.cookieName()}=${cookie}` }
       }
       const rows = (frames: { event?: string; data?: unknown }[]) => frames.filter((f) => f.event === 'sessions_changed').flatMap((f) => ((f.data as Json).sessions as Json[] | undefined ?? []).map((r) => r.session_id))
-      const owner = await s.sse('/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed', { headers: headers('olive', true), timeoutMs: 3000 })
+      const owner = await s.sse('/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed', { headers: headers('olive', true) })
       expect(rows(owner)).toContain('tg-shared')
       const alice = headers('alice')
       // The standalone feed's initial snapshot omits the unowned Agent chat.
-      const seen = await s.sse('/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed', { headers: alice, timeoutMs: 2500 })
+      const seen = await s.sse('/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed', { headers: alice })
       expect(seen.some((f) => f.event === 'sessions_changed')).toBe(true)
       expect(rows(seen)).not.toContain('tg-shared')
       // A live insert reaching the watcher is withheld from both feeds too.
-      const live = ['/api/sessions/gateway/stream', '/api/sessions/events?gateway=1'].map((path) => feed(s, path, () => false, { headers: alice, timeoutMs: 2000 }))
+      const live = ['/api/sessions/gateway/stream', '/api/sessions/events?gateway=1'].map((path) => feed(s, path, () => false, { headers: alice }))
       await Promise.all(live.map((f) => f.opened))
       const probe = s.deps.gatewayWatchers.get(s.deps.activeProfile()).subscribe()
       insertSession(db, { id: 'tg-live', source: 'telegram', started_at: 600, title: 'Live gateway chat', messages: [['user', 601]], chat_id: 'c-2' })
@@ -2111,7 +2111,8 @@ describe('lineage continuations under person isolation (TAL-48)', () => {
 
       expect((await s.get('/api/session?session_id=alicetip0001', { headers: olive })).status).toBe(404)
       const ids = (frames: { event?: string; data?: unknown }[]) => frames.filter((f) => f.event === 'sessions_changed').flatMap((f) => ((f.data as Json).sessions as Json[] | undefined ?? []).map((r) => r.session_id))
-      const feed = await s.sse('/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed', { headers: olive, timeoutMs: 3000 })
+      const feed = await s.sse('/api/sessions/gateway/stream', (f) => f.event === 'sessions_changed', { headers: olive })
+      expect(feed[0]?.event).toBe('sessions_changed')
       expect(ids(feed)).not.toContain('alicetip0001')
       expect(await s.deps.sessions.foreignOwnerOf('alicetip0001')).toBe(aliceId)
       // A mutation that materializes the tip as a Web document keeps it Alice's.

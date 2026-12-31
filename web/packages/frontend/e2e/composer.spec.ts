@@ -152,22 +152,38 @@ test('the focused composer and the transcript stay reachable when the keyboard s
 })
 
 test('a status chip reports a Talaria server it cannot reach, the stopped overlay takes over, and both clear when it answers again', async ({ page, errors }) => {
+  const start = Date.now()
+  await page.clock.install({ time: start })
   let down = false
-  await page.route('**/api/health/agent', (route) => (down ? route.abort('connectionrefused') : route.fulfill({ json: { alive: true, chat: { available: true, condition: null } } })))
+  let probes = 0
+  await page.route('**/api/health/agent', (route) => {
+    probes++
+    return down ? route.abort('connectionrefused') : route.fulfill({ json: { alive: true, chat: { available: true, condition: null } } })
+  })
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'reach', title: 'Reach', messages: transcript('reach', 2) } } }))
   await page.goto('/session/reach')
   await expect(page.locator('#msg')).toBeVisible()
   down = true
+  // Fire the next health check, then advance only the backoff and rendering work we need.
+  await page.clock.pauseAt(start + 60_000)
   const row = page.locator('.composer-notices [data-notice="runtime:server_unreachable"]')
-  await expect(row).toContainText("Can't reach the Talaria server", { timeout: 15_000 })
-  // Probes back off exponentially (1 s, 2 s, 4 s, …); the third unanswered one covers the page and counts down to the next.
+  await expect.poll(async () => {
+    await page.clock.runFor(50)
+    return row.allTextContents()
+  }).toContainEqual(expect.stringContaining("Can't reach the Talaria server"))
   const overlay = page.getByRole('alertdialog', { name: 'Server stopped' })
-  await expect(overlay).toContainText('Retrying in 4s', { timeout: 10_000 })
-  // Retry probes now: with the server back, both clear well before the scheduled probe would run.
+  await expect.poll(async () => {
+    await page.clock.runFor(1_000)
+    return overlay.allTextContents()
+  }).toContainEqual(expect.stringContaining('Retrying in 4s'))
+  // No time passes for the scheduled retry. Only the button can send the next probe.
+  const before = probes
   down = false
   await overlay.getByRole('button', { name: 'Retry' }).click()
-  await expect(overlay).toHaveCount(0, { timeout: 1_500 })
-  await expect(row).toHaveCount(0, { timeout: 1_500 })
+  await expect.poll(() => probes).toBe(before + 1)
+  await page.clock.resume()
+  await expect(overlay).toHaveCount(0)
+  await expect(row).toHaveCount(0)
   // The refused requests are the point of this test.
   errors.splice(0, errors.length, ...errors.filter((e) => !/health\/agent|ERR_CONNECTION_REFUSED|Failed to load resource/.test(e)))
 })

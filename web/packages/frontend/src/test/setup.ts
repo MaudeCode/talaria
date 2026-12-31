@@ -1,14 +1,16 @@
 import '@testing-library/jest-dom/vitest'
-import { afterEach, vi } from 'vitest'
+import { afterEach, expect, vi } from 'vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { resetToastsForTests } from '../features/toast/toast'
 
-// Testing Library's findBy*/waitFor and vi.waitFor default to 1 s, a short deadline of their own: a lazy page chunk or a
-// query that outlasts it on a loaded runner fails the test (TAL-3258). Every wait defaults to one ceiling, kept below the
-// 20 s testTimeout so a wait that never settles still reports its last assertion rather than a bare test timeout.
-configure({ asyncUtilTimeout: 15_000 })
+// Allow slow CI workers longer than the libraries' 1 s default. Stay below the 20 s
+// test timeout so a failed wait reports its last assertion.
+const waitTimeout = 15_000
+configure({ asyncUtilTimeout: waitTimeout })
 const viWaitFor = vi.waitFor
-vi.waitFor = (callback, options) => viWaitFor(callback, typeof options === 'number' ? options : { timeout: 15_000, ...options })
+vi.waitFor = (callback, options) => viWaitFor(callback, typeof options === 'number' ? options : { timeout: waitTimeout, ...options })
+const poll = expect.poll
+expect.poll = (callback, options) => poll(callback, { timeout: waitTimeout, ...options })
 
 // Component tests own synthetic session data. Feed behavior is exercised by the
 // transcript hook's explicit transport mock and the browser's real SSE tests.

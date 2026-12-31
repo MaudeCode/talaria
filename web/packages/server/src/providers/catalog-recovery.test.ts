@@ -45,7 +45,7 @@ describe('catalog recovery authority (TAL-1110)', () => {
       const failed = await t.s.deps.updateNotifications.begin({ owner: '*', profile: 'default', serverOwner: true }, 'agent')
       await t.s.deps.updateNotifications.transition(failed.id, 'failed')
       t.s.deps.updates.startAutoApply()
-      await vi.waitFor(() => { expect(t.s.deps.updates.cachedStatus().agent_recovery).toMatchObject({ phase: 'complete' }) }, { timeout: 5000 })
+      await vi.waitFor(() => { expect(t.s.deps.updates.cachedStatus().agent_recovery).toMatchObject({ phase: 'complete' }) })
       expect(attempts).toBe(2)
       expect(t.sidecar.recycled).toEqual([])
       expect((await t.get('/api/models')).availability.authoritative).toBe(true)

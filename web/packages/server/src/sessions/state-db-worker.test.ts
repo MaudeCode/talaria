@@ -177,7 +177,7 @@ function holdWorkerRead(matches: (request: StateDbWorkerRequest) => boolean) {
     }
   })
   return {
-    entered: async () => { await vi.waitFor(() => { expect(Atomics.load(barrier, 0)).toBe(1) }, { timeout: 10_000, interval: 10 }) },
+    entered: async () => { await vi.waitFor(() => { expect(Atomics.load(barrier, 0)).toBe(1) }, { interval: 10 }) },
     blocked,
     release: () => { Atomics.store(barrier, 1, 1); Atomics.notify(barrier, 1) },
     restore: () => { spy.mockRestore() },

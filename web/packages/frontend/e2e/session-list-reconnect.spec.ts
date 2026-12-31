@@ -73,7 +73,7 @@ test('external Agent session updates reach the sidebar without polling', async (
     const before = listReads
     db.prepare('UPDATE sessions SET title = ?, message_count = message_count + 1 WHERE id = ?').run('Updated by the Agent', sid)
     db.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, 'user', 'An external update', Date.now() / 1000)
-    await expect(row).toHaveText('Updated by the Agent', { timeout: 5000 })
+    await expect(row).toHaveText('Updated by the Agent')
     expect(listReads).toBeGreaterThan(before)
     await page.screenshot({ path: testInfo.outputPath('after-agent-update.png') })
   } finally {
