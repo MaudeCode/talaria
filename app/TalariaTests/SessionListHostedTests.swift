@@ -188,12 +188,14 @@ final class ToolbarPriorityHostedTests: XCTestCase {
         window.rootViewController = nil
     }
 
-    private func landscapeScene() async throws -> UIWindowScene {
+    private func landscapeScene(barBesideDetail: Bool = false) async throws -> UIWindowScene {
         guard #available(iOS 27.1, *) else { throw XCTSkip("Requires the vertical-bar SDK") }
         let scene = try HostedScene.current()
         try XCTSkipUnless(scene.traitCollection.verticalBarEdge != .unspecified, "Requires the Duo cover's native vertical bar")
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
-        let rotated = await awaitCondition { scene.interfaceOrientation == .landscapeRight }
+        // The Duo puts the bar on the trailing edge in landscapeLeft. With a leading bar
+        // beside the sidebar, UIKit can give both columns horizontal navigation bars.
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: barBesideDetail ? .landscapeLeft : .landscapeRight))
+        let rotated = await awaitCondition { scene.interfaceOrientation == (barBesideDetail ? .landscapeLeft : .landscapeRight) }
         XCTAssertTrue(rotated)
         addTeardownBlock { @MainActor in
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
@@ -330,7 +332,7 @@ final class ToolbarPriorityHostedTests: XCTestCase {
     /// native window and lay it out at the requested width before opening the fixture chat.
     @available(iOS 27.1, *)
     private func openVerticalBarChat(inner: Bool) async throws -> UIWindow {
-        let scene = try await landscapeScene()
+        let scene = try await landscapeScene(barBesideDetail: inner)
         let fixture = try FixtureApp(for: self)
         let window = try hostWindow(fixture.sessionList(), size: scene.coordinateSpace.bounds.size) {
             $0.horizontalSizeClass = inner ? .regular : .compact
@@ -345,6 +347,11 @@ final class ToolbarPriorityHostedTests: XCTestCase {
         let row = try await requireElement(in: window) { $0.accessibilityLabel?.hasPrefix(UITestFixtureURLProtocol.sessionTitle) == true }
         XCTAssertTrue(HostedAccessibility.activate(row))
         _ = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
+        if inner {
+            let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
+            let detail = try XCTUnwrap(split.viewController(for: .secondary))
+            XCTAssertEqual(detail.traitCollection.verticalBarEdge, .trailing, "The chat must own the vertical bar")
+        }
         return window
     }
 
