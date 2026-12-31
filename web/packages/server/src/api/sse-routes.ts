@@ -474,6 +474,9 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
       releaseObservation = acquired.release
       void acquired.ended.then(observationEnded, observationEnded)
     }).catch(observationEnded)
+    // TAL-3609: a queue changed between this viewer's read of the chat and this connection is in no frame it receives.
+    const waiting = await ctx.deps.messageQueues.read(sid)
+    if (waiting.queue.revision) sse.event('message_queue', waiting)
     if (sse.isClosed) return
     const recover = ctx.deps.registry.attachableRunForSession(sid)
     if (recover) {

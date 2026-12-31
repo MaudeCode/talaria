@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "In Talaria Web, queued messages now live on the server: they are sent in order, once each, even with every tab closed or after a restart, and every tab and device shows the same queue. A message that could not be sent stays queued and says why.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

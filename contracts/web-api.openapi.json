@@ -14815,6 +14815,126 @@
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
                         },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
+                        },
                         "run_status": {
                           "anyOf": [
                             {
@@ -23814,6 +23934,126 @@
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
                         },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
+                        },
                         "run_status": {
                           "anyOf": [
                             {
@@ -30856,6 +31096,126 @@
                             ]
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
+                        },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
                         },
                         "run_status": {
                           "anyOf": [
@@ -42548,6 +42908,126 @@
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
                         },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
+                        },
                         "run_status": {
                           "anyOf": [
                             {
@@ -53190,6 +53670,126 @@
                             ]
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
+                        },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
                         },
                         "run_status": {
                           "anyOf": [
@@ -64319,6 +64919,126 @@
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
                         },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
+                        },
                         "run_status": {
                           "anyOf": [
                             {
@@ -71305,6 +72025,126 @@
                             ]
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
+                        },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
                         },
                         "run_status": {
                           "anyOf": [
@@ -78355,6 +79195,126 @@
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
                         },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
+                        },
                         "run_status": {
                           "anyOf": [
                             {
@@ -85401,6 +86361,126 @@
                             ]
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
+                        },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
                         },
                         "run_status": {
                           "anyOf": [
@@ -107771,6 +108851,126 @@
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
                         },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
+                        },
                         "run_status": {
                           "anyOf": [
                             {
@@ -114932,6 +116132,126 @@
                             ]
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
+                        },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
                         },
                         "run_status": {
                           "anyOf": [
@@ -122799,6 +124119,126 @@
                           },
                           "description": "TAL-424: the active stream's pending steers, oldest first."
                         },
+                        "message_queue": {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991,
+                              "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                            },
+                            "entries": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "description": "Names the message in edit, move and remove."
+                                  },
+                                  "request_id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "attachments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "download_url": {
+                                          "type": "string",
+                                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                        },
+                                        "filename": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "path": {
+                                          "type": "string"
+                                        },
+                                        "size": {
+                                          "type": "number"
+                                        },
+                                        "mime": {
+                                          "type": "string"
+                                        },
+                                        "is_image": {
+                                          "type": "boolean"
+                                        },
+                                        "rollback_token": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "audio",
+                                            "video",
+                                            "pdf",
+                                            "file",
+                                            "model",
+                                            "html"
+                                          ],
+                                          "type": "string",
+                                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                        }
+                                      },
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "interrupt": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "request_id",
+                                  "text",
+                                  "attachments",
+                                  "interrupt"
+                                ]
+                              },
+                              "description": "The messages no turn has taken, next first."
+                            },
+                            "refused": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "entry_id": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "entry_id",
+                                    "reason"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "entries",
+                            "refused"
+                          ],
+                          "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
+                        },
                         "run_status": {
                           "anyOf": [
                             {
@@ -130093,6 +131533,126 @@
                               },
                               "description": "TAL-424: the active stream's pending steers, oldest first."
                             },
+                            "message_queue": {
+                              "type": "object",
+                              "properties": {
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991,
+                                  "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                                },
+                                "entries": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128,
+                                        "description": "Names the message in edit, move and remove."
+                                      },
+                                      "request_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      },
+                                      "attachments": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "download_url": {
+                                              "type": "string",
+                                              "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                              "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                            },
+                                            "filename": {
+                                              "type": "string"
+                                            },
+                                            "name": {
+                                              "type": "string"
+                                            },
+                                            "path": {
+                                              "type": "string"
+                                            },
+                                            "size": {
+                                              "type": "number"
+                                            },
+                                            "mime": {
+                                              "type": "string"
+                                            },
+                                            "is_image": {
+                                              "type": "boolean"
+                                            },
+                                            "rollback_token": {
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "enum": [
+                                                "image",
+                                                "audio",
+                                                "video",
+                                                "pdf",
+                                                "file",
+                                                "model",
+                                                "html"
+                                              ],
+                                              "type": "string",
+                                              "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                            }
+                                          },
+                                          "additionalProperties": {}
+                                        }
+                                      },
+                                      "interrupt": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "request_id",
+                                      "text",
+                                      "attachments",
+                                      "interrupt"
+                                    ]
+                                  },
+                                  "description": "The messages no turn has taken, next first."
+                                },
+                                "refused": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "entry_id": {
+                                          "type": "string"
+                                        },
+                                        "reason": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "entry_id",
+                                        "reason"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                                }
+                              },
+                              "required": [
+                                "revision",
+                                "entries",
+                                "refused"
+                              ],
+                              "description": "TAL-3609: the messages waiting for the chat's running turn; absent when it never queued one. The session stream's `message_queue` event carries every change."
+                            },
                             "run_status": {
                               "anyOf": [
                                 {
@@ -132138,6 +133698,1125 @@
                     "cancelled"
                   ],
                   "additionalProperties": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/queue": {
+      "get": {
+        "operationId": "chat.queue.read",
+        "summary": "The messages waiting for the chat's running turn.",
+        "tags": [
+          "chat"
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                    },
+                    "queue": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                        },
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "description": "Names the message in edit, move and remove."
+                              },
+                              "request_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "attachments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "download_url": {
+                                      "type": "string",
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                    },
+                                    "filename": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "size": {
+                                      "type": "number"
+                                    },
+                                    "mime": {
+                                      "type": "string"
+                                    },
+                                    "is_image": {
+                                      "type": "boolean"
+                                    },
+                                    "rollback_token": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "image",
+                                        "audio",
+                                        "video",
+                                        "pdf",
+                                        "file",
+                                        "model",
+                                        "html"
+                                      ],
+                                      "type": "string",
+                                      "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                    }
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "interrupt": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "request_id",
+                              "text",
+                              "attachments",
+                              "interrupt"
+                            ]
+                          },
+                          "description": "The messages no turn has taken, next first."
+                        },
+                        "refused": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "entry_id": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "entry_id",
+                                "reason"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "entries",
+                        "refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session_id",
+                    "queue"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/queue/add": {
+      "post": {
+        "operationId": "chat.queue.add",
+        "summary": "Queue a message for when the running turn settles; an idle chat sends it at once.",
+        "description": "A chat a native owner runs keeps no queue here: the message goes to that owner's own queue (`owner_attachment.admissions`).",
+        "tags": [
+          "chat"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The message's own id, new for every message and reused for every retry of the add. The server queues or sends it once."
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "download_url": {
+                          "type": "string",
+                          "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                          "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                        },
+                        "filename": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "size": {
+                          "type": "number"
+                        },
+                        "mime": {
+                          "type": "string"
+                        },
+                        "is_image": {
+                          "type": "boolean"
+                        },
+                        "rollback_token": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "image",
+                            "audio",
+                            "video",
+                            "pdf",
+                            "file",
+                            "model",
+                            "html"
+                          ],
+                          "type": "string",
+                          "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                        }
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "interrupt": {
+                    "type": "boolean",
+                    "description": "Place it after the interrupts already waiting and ahead of every other message."
+                  },
+                  "connect_card": {
+                    "type": "boolean",
+                    "description": "As on `/api/chat/start`."
+                  },
+                  "skill_secret": {
+                    "type": "boolean",
+                    "description": "As on `/api/chat/start`."
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "request_id",
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                    },
+                    "queue": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                        },
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "description": "Names the message in edit, move and remove."
+                              },
+                              "request_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "attachments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "download_url": {
+                                      "type": "string",
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                    },
+                                    "filename": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "size": {
+                                      "type": "number"
+                                    },
+                                    "mime": {
+                                      "type": "string"
+                                    },
+                                    "is_image": {
+                                      "type": "boolean"
+                                    },
+                                    "rollback_token": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "image",
+                                        "audio",
+                                        "video",
+                                        "pdf",
+                                        "file",
+                                        "model",
+                                        "html"
+                                      ],
+                                      "type": "string",
+                                      "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                    }
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "interrupt": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "request_id",
+                              "text",
+                              "attachments",
+                              "interrupt"
+                            ]
+                          },
+                          "description": "The messages no turn has taken, next first."
+                        },
+                        "refused": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "entry_id": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "entry_id",
+                                "reason"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "entries",
+                        "refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session_id",
+                    "queue"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/queue/edit": {
+      "post": {
+        "operationId": "chat.queue.edit",
+        "summary": "Change a queued message's text.",
+        "tags": [
+          "chat"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Names the message in edit, move and remove."
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "id",
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                    },
+                    "queue": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                        },
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "description": "Names the message in edit, move and remove."
+                              },
+                              "request_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "attachments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "download_url": {
+                                      "type": "string",
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                    },
+                                    "filename": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "size": {
+                                      "type": "number"
+                                    },
+                                    "mime": {
+                                      "type": "string"
+                                    },
+                                    "is_image": {
+                                      "type": "boolean"
+                                    },
+                                    "rollback_token": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "image",
+                                        "audio",
+                                        "video",
+                                        "pdf",
+                                        "file",
+                                        "model",
+                                        "html"
+                                      ],
+                                      "type": "string",
+                                      "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                    }
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "interrupt": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "request_id",
+                              "text",
+                              "attachments",
+                              "interrupt"
+                            ]
+                          },
+                          "description": "The messages no turn has taken, next first."
+                        },
+                        "refused": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "entry_id": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "entry_id",
+                                "reason"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "entries",
+                        "refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session_id",
+                    "queue"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/queue/move": {
+      "post": {
+        "operationId": "chat.queue.move",
+        "summary": "Move a queued message.",
+        "tags": [
+          "chat"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Names the message in edit, move and remove."
+                  },
+                  "before_id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "description": "Names the message in edit, move and remove."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The message it goes in front of; null moves it to the end."
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "id",
+                  "before_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                    },
+                    "queue": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                        },
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "description": "Names the message in edit, move and remove."
+                              },
+                              "request_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "attachments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "download_url": {
+                                      "type": "string",
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                    },
+                                    "filename": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "size": {
+                                      "type": "number"
+                                    },
+                                    "mime": {
+                                      "type": "string"
+                                    },
+                                    "is_image": {
+                                      "type": "boolean"
+                                    },
+                                    "rollback_token": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "image",
+                                        "audio",
+                                        "video",
+                                        "pdf",
+                                        "file",
+                                        "model",
+                                        "html"
+                                      ],
+                                      "type": "string",
+                                      "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                    }
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "interrupt": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "request_id",
+                              "text",
+                              "attachments",
+                              "interrupt"
+                            ]
+                          },
+                          "description": "The messages no turn has taken, next first."
+                        },
+                        "refused": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "entry_id": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "entry_id",
+                                "reason"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "entries",
+                        "refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session_id",
+                    "queue"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/queue/remove": {
+      "post": {
+        "operationId": "chat.queue.remove",
+        "summary": "Remove a queued message and the files uploaded for it.",
+        "tags": [
+          "chat"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Names the message in edit, move and remove."
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                    },
+                    "queue": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                        },
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "description": "Names the message in edit, move and remove."
+                              },
+                              "request_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "attachments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "download_url": {
+                                      "type": "string",
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                    },
+                                    "filename": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "size": {
+                                      "type": "number"
+                                    },
+                                    "mime": {
+                                      "type": "string"
+                                    },
+                                    "is_image": {
+                                      "type": "boolean"
+                                    },
+                                    "rollback_token": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "image",
+                                        "audio",
+                                        "video",
+                                        "pdf",
+                                        "file",
+                                        "model",
+                                        "html"
+                                      ],
+                                      "type": "string",
+                                      "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                    }
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "interrupt": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "request_id",
+                              "text",
+                              "attachments",
+                              "interrupt"
+                            ]
+                          },
+                          "description": "The messages no turn has taken, next first."
+                        },
+                        "refused": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "entry_id": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "entry_id",
+                                "reason"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "entries",
+                        "refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session_id",
+                    "queue"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/queue/retry": {
+      "post": {
+        "operationId": "chat.queue.retry",
+        "summary": "Send the next message again after a refusal.",
+        "tags": [
+          "chat"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                  }
+                },
+                "required": [
+                  "session_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                    },
+                    "queue": {
+                      "type": "object",
+                      "properties": {
+                        "revision": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Rises with every change to the queue; of two copies of one chat's queue, the higher is the newer."
+                        },
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "description": "Names the message in edit, move and remove."
+                              },
+                              "request_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "attachments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "download_url": {
+                                      "type": "string",
+                                      "pattern": "^(?:\\/api\\/groups\\/file\\?|\\.\\/api\\/media\\?)",
+                                      "description": "Where clients load the attachment: a group file, or (TAL-2682) the session media URL of a photo the Agent's image notes name on a user row."
+                                    },
+                                    "filename": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "type": "string"
+                                    },
+                                    "size": {
+                                      "type": "number"
+                                    },
+                                    "mime": {
+                                      "type": "string"
+                                    },
+                                    "is_image": {
+                                      "type": "boolean"
+                                    },
+                                    "rollback_token": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "image",
+                                        "audio",
+                                        "video",
+                                        "pdf",
+                                        "file",
+                                        "model",
+                                        "html"
+                                      ],
+                                      "type": "string",
+                                      "description": "TAL-2507: the server's display kind for this attachment, from its `is_image`, mime or name. Stamped on every session message, pending and upload attachment; clients render it and never classify names or mimes. Writes omit it."
+                                    }
+                                  },
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "interrupt": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "request_id",
+                              "text",
+                              "attachments",
+                              "interrupt"
+                            ]
+                          },
+                          "description": "The messages no turn has taken, next first."
+                        },
+                        "refused": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "entry_id": {
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "entry_id",
+                                "reason"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle."
+                        }
+                      },
+                      "required": [
+                        "revision",
+                        "entries",
+                        "refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "session_id",
+                    "queue"
+                  ]
                 }
               }
             }

@@ -1,4 +1,4 @@
-import { ContextWindowSourceSchema, PlanGaugeSchema, type ContextWindowSource, type PlanGauge, type PromptCacheStatus } from '@maudecode/talaria-web-contracts'
+import { ContextWindowSourceSchema, PlanGaugeSchema, type ContextWindowSource, type MessageQueue, type PlanGauge, type PromptCacheStatus, type QueuedMessage } from '@maudecode/talaria-web-contracts'
 import type { SessionPrefixIndex } from './prefix-index.js'
 /**
  * The persisted WebUI session record (Python `api/models.Session`). The file
@@ -11,6 +11,8 @@ import { validServiceTier, type ServiceTier } from '../config/agent-config.js'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { resolvePathLikePython } from '../workspace/paths.js'
+import type { PersonAccess } from '../auth/person.js'
+import { attachmentKind } from '../workspace/upload.js'
 import { turnOrigin } from './background-updates.js'
 import { withLegacyCompactionRow } from './compress.js'
 import { agentMessageId, promptMessageId } from './transcript-row.js'
@@ -125,10 +127,13 @@ export function admittedTurn(s: Pick<Session, 'extra'>, id: string): string | un
 }
 export function recordAdmittedIds(s: Pick<Session, 'extra'>, ids: readonly string[], turnId: string): void {
   if (!ids.length) return
-  // An instruction an earlier turn took leaves the queue before the record that says so can expire.
+  // An instruction or message an earlier turn took leaves its queue before the record that says so can expire.
   setQueuedInstructions(s, queuedInstructions(s))
+  const queue = messageQueue(s)
+  if (MESSAGE_QUEUE_KEY in s.extra) s.extra[MESSAGE_QUEUE_KEY] = queue
   const kept = s.extra[ADMITTED_IDS_KEY]
   s.extra[ADMITTED_IDS_KEY] = Object.fromEntries([...Object.entries(isDict(kept) ? kept : {}), ...ids.map((id) => [id, turnId])].slice(-ADMITTED_IDS_KEPT))
+  noteQueueChange(s, queue)
 }
 /**
  * TAL-3603: an `extra` key: the instructions of denied approvals whose steer the running Agent refused, oldest first. A
@@ -146,12 +151,42 @@ export function setQueuedInstructions(s: Pick<Session, 'extra'>, queued: readonl
   if (queued.length) s.extra[QUEUED_INSTRUCTIONS_KEY] = queued
   else Reflect.deleteProperty(s.extra, QUEUED_INSTRUCTIONS_KEY)
 }
+/**
+ * TAL-3609: an `extra` key: the messages waiting for the chat's running turn, next first. Like an instruction, one a turn
+ * took stays stored until the next admission, hidden by its `request_id`, so `withdrawTurn` brings it back.
+ */
+const MESSAGE_QUEUE_KEY = 'message_queue'
+/** Besides what clients see: who sent it, for the turn it starts, and the prompts its client can answer. */
+export interface StoredQueuedMessage extends QueuedMessage { server_owner: boolean; person: PersonAccess | null; notification_owner: string | null; connect_card: boolean; skill_secret: boolean }
+export interface StoredMessageQueue { revision: number; entries: StoredQueuedMessage[]; refused: MessageQueue['refused'] }
+/** The chat's queue without the messages a turn took; only the next message's refusal counts. */
+export function messageQueue(s: Pick<Session, 'extra'>): StoredMessageQueue {
+  const kept = s.extra[MESSAGE_QUEUE_KEY] as StoredMessageQueue | undefined
+  const entries = (kept?.entries ?? []).filter((entry) => !admittedTurn(s, entry.request_id))
+  return { revision: kept?.revision ?? 0, entries, refused: kept?.refused?.entry_id === entries[0]?.id ? kept?.refused ?? null : null }
+}
+/** Any change to the queue ends the wait after a refusal, unless it records one. */
+export function setMessageQueue(s: Pick<Session, 'extra'>, entries: readonly StoredQueuedMessage[], refused: MessageQueue['refused'] = null): void {
+  s.extra[MESSAGE_QUEUE_KEY] = { revision: messageQueue(s).revision + 1, entries, refused }
+}
+/** Raises the queue's revision when an admission or its withdrawal took a message out or brought one back. */
+function noteQueueChange(s: Pick<Session, 'extra'>, before: StoredMessageQueue): void {
+  if (messageQueue(s).entries.length !== before.entries.length) s.extra[MESSAGE_QUEUE_KEY] = { ...(s.extra[MESSAGE_QUEUE_KEY] as StoredMessageQueue), revision: before.revision + 1 }
+}
+/** The queue as clients see it; null for a chat that never queued a message. */
+export function messageQueueView(s: Pick<Session, 'extra'>): MessageQueue | null {
+  if (!(MESSAGE_QUEUE_KEY in s.extra)) return null
+  const { revision, entries, refused } = messageQueue(s)
+  return { revision, refused, entries: entries.map(({ id, request_id, text, attachments, interrupt }) => ({ id, request_id, text, interrupt, attachments: attachments.map(({ rollback_token: _token, ...file }) => ({ ...file, kind: attachmentKind(file) })) })) }
+}
 /** A turn that was refused before it ran leaves nothing: no prompt row, no pending state, and its ids may be sent again. */
 export function withdrawTurn(s: Session, turnId: string): void {
   s.messages = s.messages.filter((m) => !(m.role === 'user' && m._turn_id === turnId))
   clearPendingTurn(s)
+  const queue = messageQueue(s)
   const kept = s.extra[ADMITTED_IDS_KEY]
   if (isDict(kept)) s.extra[ADMITTED_IDS_KEY] = Object.fromEntries(Object.entries(kept).filter(([, turn]) => turn !== turnId))
+  noteQueueChange(s, queue)
 }
 
 /**
@@ -642,6 +677,8 @@ export class Session {
     if (this.owner_person_id) meta.owner_person_id = this.owner_person_id
     // TAL-1423: likewise a chat's own speed, so a chat without one keeps its existing document bytes.
     if (this.service_tier !== null) meta.service_tier = this.service_tier
+    // TAL-3609: likewise a chat's queued messages, with the record of the ones a turn took.
+    if (MESSAGE_QUEUE_KEY in this.extra) for (const key of [MESSAGE_QUEUE_KEY, ADMITTED_IDS_KEY]) if (key in this.extra) meta[key] = this.extra[key]
     meta.message_count = this.messages.length
     meta.anchor_scene_index = anchorSceneIndexFromRecords(this.anchor_activity_scenes)
     this.anchorSceneIndex = { ...(meta.anchor_scene_index as Record<string, number>) }

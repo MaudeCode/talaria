@@ -10,7 +10,7 @@ import { orpc, timeout } from './orpc'
 import type { GroupOperation, ReportExportFormat } from '@maudecode/talaria-web-contracts'
 
 import type { ConnectorOperationView, OwnerActionRequest, AgentImportSource, SessionHandoffRequest } from '@maudecode/talaria-web-contracts'
-import type { DecisionAnswerInput, OutboundDraftAction, OutboundDraftRef, SpeechVoiceSet, SpeechVoicesQuery, WebPushPreferences } from '@maudecode/talaria-web-contracts'
+import type { DecisionAnswerInput, MessageQueueAddRequest, MessageQueueEditRequest, MessageQueueMoveRequest, MessageQueueRemoveRequest, OutboundDraftAction, OutboundDraftRef, SpeechVoiceSet, SpeechVoicesQuery, WebPushPreferences } from '@maudecode/talaria-web-contracts'
 import { contractFetch, postForm, request, resolveApiUrl } from './client'
 import { loadedBuild, tabId } from '../app/tabBuild'
 import { UploadResponseSchema, SessionIdSchema, type ChatStartRequest, type SessionId, type SessionNewRequestSchema, type SteerRequestSchema, type ApprovalRespondRequestSchema, type ClarifyRespondRequestSchema } from '@maudecode/talaria-web-contracts'
@@ -199,6 +199,13 @@ export const deleteProject = (project_id: string) => orpc().projects.delete({ pr
 // Chat
 /** Web renders connect cards and masked skill setup; advertise both on every user-started turn. */
 export const startChat = (body: ChatStartRequest) => orpc().chat.start({ ...body, connect_card: true, skill_secret: true }, { signal: timeout(60_000) })
+/** TAL-3609: a chat's messages waiting for its running turn, which the server sends. */
+export const fetchMessageQueue = (session_id: string) => orpc().chat.queue.read({ session_id })
+export const queueMessage = (body: MessageQueueAddRequest) => orpc().chat.queue.add({ ...body, connect_card: true, skill_secret: true })
+export const editQueuedMessage = (body: MessageQueueEditRequest) => orpc().chat.queue.edit(body)
+export const moveQueuedMessage = (body: MessageQueueMoveRequest) => orpc().chat.queue.move(body)
+export const removeQueuedMessage = (body: MessageQueueRemoveRequest) => orpc().chat.queue.remove(body)
+export const retryMessageQueue = (session_id: string) => orpc().chat.queue.retry({ session_id })
 export const cancelChat = (stream_id: string) => orpc().chat.cancel({ stream_id })
 export const steerChat = (body: z.infer<typeof SteerRequestSchema>) => orpc().chat.steer(body)
 export const withdrawSteer = (body: SteerWithdrawRequest) => orpc().chat.steerWithdraw(body)

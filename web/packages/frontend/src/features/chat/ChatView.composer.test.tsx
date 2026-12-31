@@ -6,7 +6,7 @@ import { configureClient, resetClientForTests } from '../../api/client'
 import { createMemoryAdapter } from '../../schemas/adapters/memory'
 import * as toast from '../toast/toast'
 import { keys } from '../../api/queryKeys'
-import { sessionFixture, testQueryClient } from '../../test/fixtures'
+import { deferred, sessionFixture, testQueryClient } from '../../test/fixtures'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
 import { contractOutput } from '../../test/responses'
 import { dispatch, resetStreamStoreForTests } from '../../stream/store'
@@ -302,19 +302,20 @@ it.each([
   qc.clear()
 })
 
+const ID_A = '00000000-0000-4000-8000-00000000000a'
 it.each([
-  ['the interrupt busy mode', { chat: 'interrupt-mode', interrupt: (text: string) => ({ value: text, keys: { altKey: true } }), queue: (text: string) => ({ value: text, keys: { ctrlKey: true } }) }],
-  ['/interrupt', { chat: 'interrupt-command', interrupt: (text: string) => ({ value: `/interrupt ${text}`, keys: {} }), queue: (text: string) => ({ value: `/queue ${text}`, keys: {} }) }],
-] as const)('%s sends its message next, after earlier interrupts and ahead of queued messages (TAL-3264)', async (_, send) => {
-  const session = sessionFixture({ session_id: send.chat, messages: [{ message_id: '1', role: 'user', content: 'Question' }] })
+  ['the interrupt busy mode', { chat: 'interrupt-mode', interrupt: (text: string) => ({ value: text, keys: { altKey: true } }) }],
+  ['/interrupt', { chat: 'interrupt-command', interrupt: (text: string) => ({ value: `/interrupt ${text}`, keys: {} }) }],
+] as const)('%s reaches the server\'s queue before it stops the turn, and this client starts nothing (TAL-3264, TAL-3609)', async (_, send) => {
+  const waiting = [{ id: ID_A, request_id: ID_A, text: 'A', attachments: [], interrupt: false }]
+  const session = sessionFixture({ session_id: send.chat, messages: [{ message_id: '1', role: 'user', content: 'Question' }], message_queue: { revision: 1, entries: waiting, refused: null } })
   const qc = testQueryClient({ staleTime: Infinity })
   vi.mocked(api.fetchSession).mockResolvedValue({ session })
   qc.setQueryData(keys.sessions.detail(session.session_id), { session })
-  localStorage.setItem(`hermes-queue:${send.chat}`, JSON.stringify(['A', 'B'].map((text) => ({ id: text, text, attachments: [], request: { profile: 'default' } }))))
-  let cancelled!: () => void
-  vi.spyOn(api, 'cancelChat').mockReturnValue(new Promise((resolve) => { cancelled = () => resolve({ ok: true, cancelled: true }) }))
-  vi.spyOn(api, 'fetchStreamStatus').mockResolvedValue(contractOutput('chat.streamStatus', { active: false, stream_id: 'interrupted-run', blocking_stream_id: null }))
+  const cancelChat = vi.spyOn(api, 'cancelChat').mockReturnValue(new Promise(() => undefined))
   const startChat = vi.spyOn(api, 'startChat').mockReturnValue(new Promise(() => undefined))
+  const added = deferred<Awaited<ReturnType<typeof api.queueMessage>>>()
+  const queueMessage = vi.spyOn(api, 'queueMessage').mockReturnValue(added.promise)
   vi.mocked(api.classifyCommand).mockImplementation((text) => {
     const [, name, args = ''] = /^\/(interrupt|queue) (.*)$/.exec(text) ?? []
     return Promise.resolve(contractOutput('commands.classify', name ? { kind: 'client', name, args } : { kind: 'text' }))
@@ -322,21 +323,19 @@ it.each([
   dispatch({ type: 'start', sessionId: session.session_id, streamId: 'interrupted-run', turnId: null, userMessageId: null, userText: 'Question', now: Date.now() })
   const view = render(<QueryClientProvider client={qc}><ChatView sessionId={session.session_id} /></QueryClientProvider>)
   await waitFor(() => expect(qc.isFetching()).toBe(0))
-  const box = screen.getByRole('textbox')
-  const queuedTexts = () => (JSON.parse(localStorage.getItem(`hermes-queue:${send.chat}`) ?? '[]') as { text: string }[]).map((q) => q.text)
-  const submit = async ({ value, keys: held }: { value: string; keys: object }, expected: string[]) => {
-    fireEvent.change(box, { target: { value } })
-    fireEvent.keyDown(box, { key: 'Enter', code: 'Enter', ...held })
-    await waitFor(() => expect(queuedTexts()).toEqual(expected))
-  }
-  await submit(send.interrupt('C'), ['C', 'A', 'B'])
-  await submit(send.interrupt('D'), ['C', 'D', 'A', 'B'])
-  await submit(send.queue('E'), ['C', 'D', 'A', 'B', 'E'])
-  expect(api.cancelChat).toHaveBeenCalledOnce()
-  cancelled()
+  const { value, keys: held } = send.interrupt('B')
+  fireEvent.change(screen.getByRole('textbox'), { target: { value } })
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', code: 'Enter', ...held })
+  // Shown at once, ahead of the ordinary message, while the server has not answered.
+  fireEvent.click(await screen.findByRole('button', { name: '2 queued' }))
+  expect((await screen.findAllByRole('listitem')).map((row) => row.textContent)).toEqual(['B', 'A'])
+  await waitFor(() => expect(queueMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ session_id: send.chat, text: 'B', interrupt: true })))
+  expect(cancelChat).not.toHaveBeenCalled()
+  const request_id = queueMessage.mock.calls[0]![0].request_id
+  added.resolve({ session_id: send.chat, queue: { revision: 2, entries: [{ id: request_id, request_id, text: 'B', attachments: [], interrupt: true }, ...waiting], refused: null } })
+  await waitFor(() => expect(cancelChat).toHaveBeenCalledExactlyOnceWith('interrupted-run'))
   act(() => dispatch({ type: 'event', sessionId: session.session_id, streamId: 'interrupted-run', event: { event: 'cancel', data: {} }, lastEventId: 'interrupted-run:1', now: Date.now() }))
-  await waitFor(() => expect(startChat).toHaveBeenCalledOnce())
-  expect(startChat.mock.calls[0]?.[0].message).toBe('C')
+  expect(startChat).not.toHaveBeenCalled()
   view.unmount()
   qc.clear()
 })

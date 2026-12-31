@@ -24,6 +24,7 @@ import { GatewaySessions, gatewayStreamVisible } from './sessions/gateway-sessio
 import { readImportableAgentSessionRowsAsync } from './sessions/state-db.js'
 import { CompletionDrain } from './sessions/completions.js'
 import { BackgroundActivity, BackgroundTaskStore, settledActivityPhase, startBackgroundCommand } from './sessions/background-tasks.js'
+import { MessageQueues } from './sessions/message-queue.js'
 import { PromptQueues } from './sessions/prompt-queues.js'
 import { DecisionReviews } from './sessions/decisions.js'
 import { Proposals } from './sessions/proposals.js'
@@ -482,6 +483,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       compressionStartedAt: (streamId: string): number | null => turns.compressionStartedAt(streamId),
       automaticTurnsHeld: async (sid: string): Promise<boolean> => (await turns.automaticTurnsHeld(sid)),
       sendQueuedInstructions: (sid: string): void => { turns.sendQueuedInstructions(sid) },
+      sendQueuedMessages: (sid: string): void => { void deps.messageQueues.drain(sid, false) },
       sessionNotices: (sid: string): SessionNotice[] => turns.sessionNotices(sid),
       sessionGoal: (sid: string): SessionGoal | null => turns.sessionGoal(sid),
       evictAgent: async (sid, endSession) => {
@@ -701,6 +703,8 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     events,
     onTerminal: (streamId, phase) => { notifications.noteTerminal(streamId, phase) },
     onTurnStart: () => { completions.wake() },
+    drainQueue: (sessionId) => deps.messageQueues.drain(sessionId),
+    queueRefused: (sessionId, reason) => deps.messageQueues.refuse(sessionId, reason),
     onTurnEnd: (sessionId) => { void completions.drainDeferred(sessionId) },
     onBackgroundWork: (sessionId, profile, spokenIds) => {
       background.refresh(sessionId, profile)
@@ -1201,6 +1205,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     journal,
     background,
     promptQueues: new PromptQueues(storage.documents, () => deps),
+    messageQueues: new MessageQueues(storage.documents, () => deps),
     decisions,
     proposals,
     show,
@@ -1253,7 +1258,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     // Embedded shells are separate process groups that would outlive the worker: terminate and reap them on both exits.
     // A running retention sweep stops before the exit, like on shutdown.
     // TAL-1628: local runs still going when the restart-safety wait ends are saved as interrupted through the stop path's drain.
-    requestRestart: () => { void waitUntilRestartSafe(restartBlockers, { log }).then(() => turns.drain({ waitMs: 0, settleMs: RUN_SETTLE_MS })).then(() => deps.gatewayRestarts.quiesce()).then(() => deps.hygiene.stop()).then(() => auth.flushPersistence()).then(() => deps.promptQueues.close()).then(() => store.close()).then(async () => { deps.terminals.closeAll({ immediate: true }); await purgeAgentPycache(); process.exit(RESTART_EXIT_CODE) }) },
+    requestRestart: () => { void waitUntilRestartSafe(restartBlockers, { log }).then(() => turns.drain({ waitMs: 0, settleMs: RUN_SETTLE_MS })).then(() => deps.gatewayRestarts.quiesce()).then(() => deps.hygiene.stop()).then(() => auth.flushPersistence()).then(() => deps.promptQueues.close()).then(() => deps.messageQueues.close()).then(() => store.close()).then(async () => { deps.terminals.closeAll({ immediate: true }); await purgeAgentPycache(); process.exit(RESTART_EXIT_CODE) }) },
     updates: null as unknown as UpdateService,
     updateNotifications,
     pruneAdvice,

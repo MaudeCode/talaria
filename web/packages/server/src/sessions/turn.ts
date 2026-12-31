@@ -153,6 +153,10 @@ export interface TurnRunnerDeps {
   onTurnStart?: (sessionId: string) => void
   /** Runs after the run is retired (Python teardown idle hook: deferred process wakeups). */
   onTurnEnd?: (sessionId: string) => void
+  /** TAL-3609: sends the session's next queued message; it resolves once that turn is admitted or refused. */
+  drainQueue?: (sessionId: string) => Promise<void>
+  /** TAL-3609: a queued message's turn was admitted, then refused before it ran, so the message is waiting again. */
+  queueRefused?: (sessionId: string, reason: string) => Promise<void>
   /** TAL-576: the profile's authoritative config file (`AgentConfig.path`); `<home>/config.yaml` when absent. */
   configPath?: (profileHome: string) => string
   /** The profile's config.yaml (turn budgets, reasoning effort, personality, delivery context); null when unavailable. */
@@ -1867,6 +1871,8 @@ export class TurnRunner {
         // usually finds the session compacted; a follow-up turn admitted meanwhile joins it.
         void deps.service().ensureCompacted(sessionId)
         for (const frame of await this.startSteerFollowUp(sessionId, streamId, unmatched)) await put(...frame)
+        // TAL-3609: a message the user queued goes before the goal's own continuation.
+        if (!opts.ephemeral) await deps.drainQueue?.(sessionId)
         await deps.syncUsage?.(s, usedModel || null)
       } catch (error) { logAfterOutcome(error) }
       // TAL-3130: the on-send title settles first, so the post-reply pass refines what it wrote and never races it.
@@ -1955,6 +1961,7 @@ export class TurnRunner {
         await settleFailure()
         await opts.onFailed?.(failure)
       }
+      if (!opts.ephemeral) await (ownershipRefused ? deps.queueRefused?.(sessionId, str(failure.apperror?.message)) : deps.drainQueue?.(sessionId))
       // TAL-1005: a Stop or an error after the turn ran on a compaction's result left that job's estimate under a context
       // its prompt and work may have grown; the idle trigger judges the context measured again.
       if (!succeeded && !ownershipRefused && !opts.ephemeral) void deps.service().remeasureContext(sessionId).then((measured) => { if (measured) void deps.service().ensureCompacted(sessionId) })

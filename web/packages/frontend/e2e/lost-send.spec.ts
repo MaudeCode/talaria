@@ -10,11 +10,13 @@ const text = 'Restart the backup job'
 
 interface Start { message: string; request_id: string }
 /** The aborted requests are the point of these tests. */
-const forgive = (errors: string[]) => { errors.splice(0, errors.length, ...errors.filter((e) => !/api\/chat\/start|ERR_FAILED/.test(e))) }
+const forgive = (errors: string[]) => { errors.splice(0, errors.length, ...errors.filter((e) => !/api\/chat\/(start|queue)|ERR_FAILED/.test(e))) }
 
-for (const from of ['the composer', 'the queue'] as const) {
+// 'a queue' (TAL-3609): the message never reached the server's queue, so the reloaded page offers it like any lost send.
+for (const from of ['the composer', 'a queue'] as const) {
   test(`a send from ${from} that never arrived survives a reload and resends as the same request`, async ({ page, errors }, info) => {
     const starts: Start[] = []
+    const adds: string[] = []
     let messages = earlier
     let reachable = false
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: sessionFixture({ session_id: sid, title: 'Backups', messages }) } }))
@@ -27,8 +29,13 @@ for (const from of ['the composer', 'the queue'] as const) {
     })
     await page.goto(`/session/${sid}`)
     await expect(page.getByText('Earlier answer', { exact: true })).toBeVisible()
-    if (from === 'the queue') {
+    if (from === 'a queue') {
+      await page.route('**/api/chat/queue/add', (route) => { adds.push((route.request().postDataJSON() as Start).request_id); return route.abort() })
       await page.evaluate(({ id, queued }) => { localStorage.setItem(`hermes-queue:${id}`, JSON.stringify([{ id: 'queued', text: queued, attachments: [], request: { profile: 'default' } }])) }, { id: sid, queued: text })
+      // This opening moves the older queue to the server, whose answer never comes; the next one finds the message kept.
+      await page.reload()
+      await expect(page.locator('[data-notice="queue"]')).toHaveText('1 queued')
+      await expect.poll(() => adds.length).toBeGreaterThan(0)
       await page.reload()
     } else {
       await page.locator('#msg').fill(text)
@@ -47,7 +54,7 @@ for (const from of ['the composer', 'the queue'] as const) {
     await expect(prompt).toHaveCount(1)
     await expect(page.locator('#msg')).toHaveValue('')
     await page.screenshot({ path: info.outputPath('after-reload.png') })
-    expect(starts).toHaveLength(1)
+    expect(starts).toHaveLength(from === 'a queue' ? 0 : 1)
 
     reachable = true
     await chip.getByRole('button', { name: 'Retry' }).click()
@@ -55,8 +62,9 @@ for (const from of ['the composer', 'the queue'] as const) {
     await expect(prompt).toHaveCount(1)
     await expect(chip).toHaveCount(0)
     await page.screenshot({ path: info.outputPath('resent.png') })
-    expect(starts).toHaveLength(2)
-    expect(starts[1]).toEqual(starts[0])
+    if (from === 'a queue') expect([...new Set(adds)]).toEqual([starts[0]!.request_id])
+    else expect(starts[1]).toEqual(starts[0])
+    expect(starts).toHaveLength(from === 'a queue' ? 1 : 2)
     expect(starts[0]).toMatchObject({ message: text, request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) })
     forgive(errors)
   })

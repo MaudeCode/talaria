@@ -2,19 +2,16 @@ import { describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueuedTurnsSchema } from '../../schemas/persisted'
 
-vi.mock(import('../../api/endpoints'), () => ({ rollbackUpload: vi.fn((_sid: string, tokens: string[]) => Promise.resolve({ ok: true, rolled_back: tokens.length, failed: 0 })) }))
-import * as api from '../../api/endpoints'
 import { QueueCard } from './QueueCard'
-import type { QueuedTurn } from './queue'
+import { changeQueue, type QueueRow } from './queue'
 import { IME_ENTERS } from '../../test/fixtures'
 
-const turn = (id: string, text: string, attachments: QueuedTurn['attachments'] = []): QueuedTurn => ({ id, text, attachments, request: { profile: 'default' } })
+const turn = (id: string, text: string): QueueRow => ({ id, text, attachments: [] })
 
-function Harness({ initial }: { initial: QueuedTurn[] }) {
+function Harness({ initial }: { initial: QueueRow[] }) {
   const [queued, setQueued] = useState(initial)
-  return <QueueCard sessionId="s1" queued={queued} onChange={setQueued} />
+  return <QueueCard sessionId="s1" queued={queued} onChange={(change) => { setQueued((rows) => changeQueue(rows, change)) }} />
 }
 
 const row = (text: string) => screen.getAllByRole('listitem').find((li) => li.textContent.includes(text))!
@@ -76,22 +73,6 @@ describe('QueueCard (TAL-562)', () => {
     await waitFor(() => { expect(retry).toBeEnabled() })
   })
 
-  it('does not let an in-flight admission remove or roll back its queued receipt', async () => {
-    vi.mocked(api.rollbackUpload).mockClear()
-    const onChange = vi.fn()
-    render(<QueueCard sessionId="s1" queued={[turn('1', 'Sending'), turn('2', 'Waiting')]} onChange={onChange} pendingId="1" />)
-    for (const button of within(row('Sending')).getAllByRole('button')) expect(button).toBeDisabled()
-    await userEvent.click(within(row('Sending')).getByRole('button', { name: 'Cancel queued message' }))
-    expect(onChange).not.toHaveBeenCalled()
-    expect(api.rollbackUpload).not.toHaveBeenCalled()
-    expect(within(row('Waiting')).getByRole('button', { name: 'Cancel queued message' })).toBeEnabled()
-    // Its right-click menu gates the same way (TAL-1155).
-    fireEvent.contextMenu(row('Sending'))
-    for (const item of await screen.findAllByRole('menuitem')) expect(item).toHaveAttribute('aria-disabled', 'true')
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Cancel queued message' }))
-    expect(onChange).not.toHaveBeenCalled()
-  })
-
   it('offers exactly the row\'s buttons on right-click, and nothing on a read-only row (TAL-1155)', async () => {
     const action = vi.fn().mockResolvedValue(undefined)
     const base = { sequence: 1, outcome: null, authority_epoch: 2, execution_generation: null }
@@ -115,12 +96,28 @@ describe('QueueCard (TAL-562)', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
-  it('discards a removed message\'s uploaded files on the server', async () => {
-    const file = { filename: 'a.png', path: '/u/a.png', size: 1, mime: 'image/png', rollback_token: 'tok-a' }
-    render(<Harness initial={[turn('1', 'With a file', [file]), turn('2', 'Plain')]} />)
-    await userEvent.click(within(row('With a file')).getByRole('button', { name: 'Cancel queued message' }))
-    expect(api.rollbackUpload).toHaveBeenCalledWith('s1', ['tok-a'])
-    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Plain'])
+  it('sends a drag as one move when the row is dropped, and none when it lands where it was', () => {
+    const onChange = vi.fn()
+    render(<QueueCard sessionId="s1" queued={[turn('1', 'First'), turn('2', 'Second'), turn('3', 'Third')]} onChange={onChange} />)
+    const texts = () => screen.getAllByRole('listitem').map((li) => li.textContent)
+    const handle = within(row('Third')).getByRole('button', { name: 'Reorder queued message' })
+    handle.setPointerCapture = vi.fn()
+    const over = (text: string) => { document.elementFromPoint = () => row(text); fireEvent.pointerMove(handle, { pointerId: 1 }) }
+    try {
+      fireEvent.pointerDown(handle, { pointerId: 1 })
+      over('Second')
+      over('First')
+      expect(texts()).toEqual(['Third', 'First', 'Second'])
+      expect(onChange).not.toHaveBeenCalled()
+      fireEvent.pointerUp(handle, { pointerId: 1 })
+      expect(onChange).toHaveBeenCalledExactlyOnceWith({ kind: 'move', id: '3', before_id: '1' })
+      fireEvent.pointerDown(handle, { pointerId: 1 })
+      over('Second')
+      over('Second')
+      expect(texts()).toEqual(['First', 'Second', 'Third'])
+      fireEvent.pointerUp(handle, { pointerId: 1 })
+      expect(onChange).toHaveBeenCalledOnce()
+    } finally { Reflect.deleteProperty(document, 'elementFromPoint') }
   })
 
   it('saves an open edit when another row\'s Edit is clicked', async () => {
@@ -145,10 +142,5 @@ describe('QueueCard (TAL-562)', () => {
     fireEvent.keyDown(editor, { key: 'Enter' })
     expect(screen.queryByRole('textbox', { name: 'Edit queued message' })).not.toBeInTheDocument()
     expect(row('編集')).toBeDefined()
-  })
-
-  it('restores any queue the composer can build, however long', () => {
-    const many = Array.from({ length: 150 }, (_, i) => turn(String(i), i === 0 ? 'x'.repeat(250_000) : `Message ${String(i)}`))
-    expect(QueuedTurnsSchema.safeParse(JSON.parse(JSON.stringify(many))).success).toBe(true)
   })
 })

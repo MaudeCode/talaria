@@ -4,7 +4,7 @@ import { OptionalTalariaActivitySchema, PromptWithdrawalField } from './views.js
 import { z } from 'zod'
 import { SideLaunchStateSchema } from './gateway-session.js'
 import { RateLimitWaitSchema } from './run-status.js'
-import { ActivityGroupSchema, ApprovalAnswererSchema, RunStatusSchema, ApprovalPendingSchema, ToolApprovalOutcomeSchema, SessionSchema, AgentRuntimeMetadataSchema, ClarifyStepSchema, VaultPromptSchema, ContextUsageFields, PendingSteerSchema, SessionGoalSchema, SessionNoticeSchema, SteerWithdrawnSchema, ToolDisplayFields, ToolProgressSchema, ToolResultViewSchema, TodoStateSchema, TtsFailureConditionSchema, TurnTerminalStateSchema } from './views.js'
+import { ActivityGroupSchema, ApprovalAnswererSchema, MessageQueueResponseSchema, RunStatusSchema, ApprovalPendingSchema, ToolApprovalOutcomeSchema, SessionSchema, AgentRuntimeMetadataSchema, ClarifyStepSchema, VaultPromptSchema, ContextUsageFields, PendingSteerSchema, SessionGoalSchema, SessionNoticeSchema, SteerWithdrawnSchema, ToolDisplayFields, ToolProgressSchema, ToolResultViewSchema, TodoStateSchema, TtsFailureConditionSchema, TurnTerminalStateSchema } from './views.js'
 import { ConnectorOperationViewSchema } from './connector-operation.js'
 export { RateLimitWaitSchema, type RateLimitWait } from './run-status.js'
 
@@ -166,14 +166,15 @@ export type TalkCheckin = z.infer<typeof TalkCheckinSchema>
  */
 export const SpeechFailedSchema = z.object({ session_id: z.string().min(1), turn_id: z.string().min(1), condition: TtsFailureConditionSchema })
 export type SpeechFailed = z.infer<typeof SpeechFailedSchema>
-export const SESSION_STREAM_EVENT_NAMES = ['initial', 'session-updated', 'server_turn_started', 'bg_task_complete', 'process_complete', 'decision_review', 'proposal', 'talk_checkin', 'speech_failed'] as const
+export const SESSION_STREAM_EVENT_NAMES = ['initial', 'session-updated', 'server_turn_started', 'bg_task_complete', 'process_complete', 'decision_review', 'proposal', 'message_queue', 'talk_checkin', 'speech_failed'] as const
 /** Events only Talk mode connections (`talk=1`) receive, live and never replayed. */
 export const TALK_SESSION_STREAM_EVENTS: ReadonlySet<string> = new Set(['talk_checkin', 'speech_failed'])
 export const SessionStreamEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('server_turn_started'), data: ServerTurn.extend({ session_id: z.string() }) }),
+  z.object({ event: z.literal('message_queue'), data: MessageQueueResponseSchema }),
   z.object({ event: z.literal('talk_checkin'), data: TalkCheckinSchema }),
   z.object({ event: z.literal('speech_failed'), data: SpeechFailedSchema }),
-  z.object({ event: z.enum(SESSION_STREAM_EVENT_NAMES).exclude(['server_turn_started', 'talk_checkin', 'speech_failed']), data: z.looseObject({ session_id: z.string(), revision: z.string().optional().describe('TAL-3607: on a `session-updated` for a changed transcript, the `revision` its pages now carry; a client that already holds it has nothing to reread.') }) }),
+  z.object({ event: z.enum(SESSION_STREAM_EVENT_NAMES).exclude(['server_turn_started', 'message_queue', 'talk_checkin', 'speech_failed']), data: z.looseObject({ session_id: z.string(), revision: z.string().optional().describe('TAL-3607: on a `session-updated` for a changed transcript, the `revision` its pages now carry; a client that already holds it has nothing to reread.') }) }),
 ])
 export type SessionStreamEvent = z.infer<typeof SessionStreamEventSchema>
 

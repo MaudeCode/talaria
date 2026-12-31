@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { SettingsSectionId, SettingsSectionGroup } from '@maudecode/talaria-web-contracts'
+import type { MessageQueue, QueuedMessage, SettingsSectionId, SettingsSectionGroup } from '@maudecode/talaria-web-contracts'
 import { createServer, type ServerResponse } from 'node:http'
 import { test as base, expect, type ConsoleMessage, type Locator, type Page, type Route } from '@playwright/test'
 
@@ -198,6 +198,29 @@ export const test = base.extend<{ errors: string[]; shellMocks: undefined; liveS
 })
 
 export { expect }
+
+/** One chat's queue on a stand-in server (TAL-3609). `queue` is what its session reads and events carry. */
+export interface ServerQueue { readonly queue: MessageQueue; texts: () => string[]; /** The queue actions requested, in order. */ requests: string[]; replace: (entries: QueuedMessage[], refused?: MessageQueue['refused']) => MessageQueue }
+/** Answers `target`'s queue requests for `sid` from one list, which starts with a message per `texts` entry. */
+export async function serverQueue(target: Pick<Page, 'route'>, sid: string, texts: string[] = [], onChange: (queue: MessageQueue) => void = () => undefined): Promise<ServerQueue> {
+  const message = (request_id: string, text: string): QueuedMessage => ({ id: request_id, request_id, text, attachments: [], interrupt: false })
+  let queue: MessageQueue = { revision: 1, entries: texts.map((text, i) => message(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, text)), refused: null }
+  const requests: string[] = []
+  const replace = (entries: QueuedMessage[], refused: MessageQueue['refused'] = null) => { queue = { revision: queue.revision + 1, entries, refused }; onChange(queue); return queue }
+  await target.route('**/api/chat/queue/*', async (route) => {
+    const action = new URL(route.request().url()).pathname.split('/').at(-1)!
+    const body = route.request().postDataJSON() as { id: string; request_id: string; text: string; interrupt?: boolean; before_id?: string | null }
+    requests.push(action)
+    const rest = queue.entries.filter((entry) => entry.id !== body.id)
+    const moved = queue.entries.filter((entry) => entry.id === body.id)
+    if (action === 'add') replace([...queue.entries, { ...message(body.request_id, body.text), interrupt: body.interrupt === true }])
+    else if (action === 'edit') replace(queue.entries.map((entry) => entry.id === body.id ? { ...entry, text: body.text } : entry))
+    else if (action === 'remove') replace(rest)
+    else if (action === 'move') replace(rest.toSpliced(body.before_id === null ? rest.length : rest.findIndex((entry) => entry.id === body.before_id), 0, ...moved))
+    await route.fulfill({ json: { session_id: sid, queue } })
+  })
+  return { get queue() { return queue }, texts: () => queue.entries.map((entry) => entry.text), requests, replace }
+}
 
 /** TAL-2099: the titlebar shows its profile chip only with Settings > Navigation's Profile switcher shown. */
 export async function showTitlebarProfile(page: Page): Promise<void> {

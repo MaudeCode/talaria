@@ -12,7 +12,7 @@ import type { PendingFile } from '../features/composer/Attachments'
  * being asked. `undelivered` (TAL-3608): it answered without the message, so the same `request_id` may be sent again.
  */
 export interface TurnIntent {
-  send?: { text: string; attachments: Attachment[]; request: StartTurnInput['request'] & { request_id: string }; queueId: string | undefined; files?: PendingFile[]; recover?: boolean; error?: string; uncertain?: boolean; reconciling?: boolean; undelivered?: boolean } | undefined
+  send?: { text: string; attachments: Attachment[]; request: StartTurnInput['request'] & { request_id: string }; files?: PendingFile[]; recover?: boolean; error?: string; uncertain?: boolean; reconciling?: boolean; undelivered?: boolean } | undefined
   stop?: { streamId: string; failed: boolean } | undefined
 }
 const emptyIntent: TurnIntent = {}

@@ -10,7 +10,6 @@ import * as api from '../../api/endpoints'
 import { ApiError } from '../../schemas/common'
 import { dispatch, getStreamState, resetStreamStoreForTests, getTurnIntent } from '../../stream/store'
 import { isTerminal, type LiveTurn } from '../../stream/reducer'
-import type { QueuedTurn } from './queue'
 import { deferred, IME_ENTERS, testQueryClient } from '../../test/fixtures'
 import { resetConnectionsForTests } from '../../stream/connection'
 import { endFirstSend, getFirstSend } from '../chat/firstSend'
@@ -48,7 +47,7 @@ vi.mock('./ComposerNotices', async (original) => {
   return { ...notices, ComposerNotices: countRenders(notices.ComposerNotices, () => renders.notices++) }
 })
 import { Composer, type ComposerProps } from './Composer'
-import type { ExecutionModes, PathCompletions } from '@maudecode/talaria-web-contracts'
+import type { ExecutionModes, PathCompletions, QueuedMessage } from '@maudecode/talaria-web-contracts'
 import { dictateLive, NoSpeechError } from '../voice/liveDictation'
 import * as browserDictation from '../voice/dictation'
 
@@ -57,15 +56,16 @@ const noop = (): void => undefined
 const fixtureDecisions = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/command-decisions.json'), 'utf8')) as { cases: { text: string; decision: CommandDecision }[] }).cases
 const decide = (extra: Record<string, CommandDecision> = {}) => vi.mocked(api.classifyCommand).mockReset().mockImplementation((text) => Promise.resolve(extra[text] ?? fixtureDecisions.find((c) => c.text.trim() === text)?.decision ?? { kind: 'text' }))
 const client = (name: string, args = ''): CommandDecision => ({ kind: 'client', name, args })
-function renderComposer(session: Session | null, live: LiveTurn | null = null, onQueue: (entry: QueuedTurn) => void = noop, settings?: Settings, onEnsureSession: () => Promise<Session> = () => Promise.resolve(session!), onLocalCommand: ComposerProps['onLocalCommand'] = () => Promise.resolve(false), overrides: Partial<ComposerProps> = {}, bootstrap = DEFAULT_BOOTSTRAP) {
+function renderComposer(session: Session | null, live: LiveTurn | null = null, onQueue: (entry: QueuedMessage) => void = noop, settings?: Settings, onEnsureSession: () => Promise<Session> = () => Promise.resolve(session!), onLocalCommand: ComposerProps['onLocalCommand'] = () => Promise.resolve(false), overrides: Partial<ComposerProps> = {}, bootstrap = DEFAULT_BOOTSTRAP) {
   const qc = testQueryClient()
+  const accept: ComposerProps['onQueue'] = (entry) => { onQueue(entry); return Promise.resolve(true) }
   const tree = (turn: LiveTurn | null, record = session, shown = settings, chat?: string) => (
     <QueryClientProvider client={qc}>
       <BootstrapContext.Provider value={bootstrap}>
         <Composer key={chat}
           sessionId={record?.session_id ?? null} session={record} busy={!!turn && !isTerminal(turn.status)} streamId={turn?.streamId ?? null} settings={shown} onEnsureSession={onEnsureSession} onLocalCommand={onLocalCommand}
           terminalOpen={false} onToggleTerminal={noop} onModelChange={noop} onWorkspaceChange={noop} onToolsetsChange={noop} onReasoningChange={noop} reasoning={null}
-          yolo={false} onToggleYolo={noop} queued={[]} onQueue={onQueue} onQueueChange={noop} {...overrides}
+          yolo={false} onToggleYolo={noop} queued={[]} onQueue={accept} onQueueChange={noop} {...overrides}
         />
       </BootstrapContext.Provider>
     </QueryClientProvider>

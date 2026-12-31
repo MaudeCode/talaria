@@ -27,6 +27,8 @@ const formats: Record<string, Format> = {
   // Owner/profile-qualified receipts must stay out of the legacy sid-only ledger, including after a rollback.
   'owner-side-work': { directory: 'owner-side-work', secret: true },
   'prompt-queues': { directory: 'prompt-queues', secret: true },
+  // TAL-3609: one marker per chat with queued messages, keyed by its session id; the messages stay in the chat's record.
+  'message-queues': { directory: 'message-queues', secret: true },
   'connector-offers': { directory: 'connector-offers', secret: true },
   // TAL-1963: one decision review per file, keyed by its review id; it holds the user's answers.
   'decision-reviews': { directory: 'decision-reviews', secret: true },

@@ -22,7 +22,7 @@ import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, buildSidebarGroups, effectiveListSourceMode, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
 import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, nextTurn, normalizeAnchorSceneMessageRef, opensTurn, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
-import { activeRequestId, activeSubmissionId, clearPendingTurn, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, queuedInstructions, Session, setQueuedInstructions, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
+import { activeRequestId, activeSubmissionId, clearPendingTurn, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, messageQueue, messageQueueView, queuedInstructions, Session, setMessageQueue, setQueuedInstructions, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
 import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
 import { DraftDeleteFailed, SessionBusy, SessionNotFound, type SessionOwnership, type SessionStore } from './store.js'
@@ -239,6 +239,8 @@ export interface SessionServiceDeps {
     automaticTurnsHeld?: (sid: string) => Promise<boolean>
     /** TAL-3603: starts a turn with the session's queued instructions, unless a turn is there to do it. */
     sendQueuedInstructions?: (sid: string) => void
+    /** TAL-3609: sends the chat's next queued message, unless it was refused. */
+    sendQueuedMessages?: (sid: string) => void
     sessionNotices?: (sid: string) => SessionNotice[]
     sessionGoal?: (sid: string) => SessionGoal | null
     /** Drop the session's cached agent; `endSession` (delete/clear) also ends its approval grants and parked approvals. */
@@ -1211,6 +1213,20 @@ export class SessionService {
   }
 
   /**
+   * TAL-3609: one change to a chat's queued messages, saved under its lock; a refused save leaves the queue as it was.
+   * `beforeSave` runs first, and only for a change.
+   */
+  changeMessageQueue(sid: string, change: (s: Session) => void, beforeSave?: () => Promise<unknown>): Promise<Session> {
+    return this.mutateTarget(sid, 'modified', async (s) => {
+      const before = messageQueue(s)
+      change(s)
+      if (messageQueue(s).revision === before.revision) return s
+      try { await beforeSave?.(); await this.store.save(s, { touchUpdatedAt: false }) } catch (error) { setMessageQueue(s, before.entries, before.refused); throw error }
+      return s
+    })
+  }
+
+  /**
    * TAL-551: a Claude Code import is a live view of a transcript Claude Code keeps writing. Web never stores a copy,
    * which would freeze its messages and pin it to one profile.
    */
@@ -1302,6 +1318,7 @@ export class SessionService {
   /** Python `public_session_projection(s.__dict__)`: every persisted field, redacted (session export). */
   async publicSessionDocument(s: Session): Promise<Record<string, unknown>> {
     const document = s.toDocument()
+    if (document.message_queue) document.message_queue = messageQueueView(s)
     if (document.talaria_activities) document.talaria_activities = redactNestedMessageContainers(document.talaria_activities, this.deps.redactEnabled())
     return this.publicProjection(redactSessionData(document, this.deps.redactEnabled()), s.profile, { diagrams: false })
   }
@@ -1543,6 +1560,8 @@ export class SessionService {
     this.assertDetailVisible(sid, s)
     // TAL-3603: the turn that would have sent them ended with an earlier server.
     if (!s.active_stream_id && queuedInstructions(s).length) this.deps.runtime.sendQueuedInstructions?.(sid)
+    // TAL-3609: likewise a queued message whose server went before the turn it waited for settled.
+    if (!s.active_stream_id && messageQueue(s).entries.length) this.deps.runtime.sendQueuedMessages?.(sid)
     detail = await this.detailPayload(s, loadMessages, msgLimit, msgBefore, revisionBefore)
     return await this.withScreen(detail)
   }
@@ -1670,6 +1689,8 @@ export class SessionService {
     // TAL-848: lets a client whose /clear outcome is unknown tell from a reread whether the clear committed.
     raw.clear_generation = typeof s.clear_generation === 'string' ? s.clear_generation : null
     raw.pending_steers = this.pendingSteersOf(raw.active_stream_id)
+    const queue = messageQueueView(s)
+    if (queue) raw.message_queue = queue
     // TAL-1006: the compression a client shows on load: the running manual job's, else the live run's open span.
     const job = this.compressionJobs.get(s.session_id)
     raw.run_status = this.currentRunStatus(s.session_id, str(raw.active_stream_id) || null) ?? raw.run_status ?? null

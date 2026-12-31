@@ -307,10 +307,11 @@ Height motion uses the Web Animations API because
 `.msg-row` disables CSS transitions for streaming rows. Rows a turn already had
 when it mounted never replay live-turn motion; the separate switch entrance above is the only exception.
 A virtual row scrolling back and earlier steps never animate, and everything is instant under reduced motion.
-Interrupt stages its replacement in the existing queue immediately. Stop shows Stopping until the server
-confirms worker release, including after a terminal event; a failed Stop keeps the queue held and can be
-retried. Accepted queue mutations persist before their view renders, so an admission that finishes after
-navigation cannot be resent on return. Refused history commands return after any newer composer text.
+Interrupt shows its replacement in the queue immediately and stops the turn once the server holds it. Stop shows
+Stopping until the server confirms worker release, including after a terminal event; a failed Stop can be
+retried. The server holds and sends queued messages (TAL-3609), so Web shows each add, edit, move and removal
+at once, undoes a refused one, and never starts a queued message. A message the server could not send shows an
+error chip whose details name the reason and whose Retry asks the server again. Refused history commands return after any newer composer text.
 Edit, Retry, Undo and Clear show their intent in a composer status chip. An Undo whose turns changed files
 names them, from the server's `changed_files`, in a toast whose Checkpoints action opens that page (TAL-2069). After the server accepts an Edit cut,
 the composer restores the text and available attachments and reports any unavailable files in a toast.

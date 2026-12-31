@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test'
-import { expect, longPress, painted, sseFrame, test, watchNativeMenu, type StartLiveStream } from './fixtures'
+import { expect, longPress, painted, serverQueue, sseFrame, test, watchNativeMenu, type StartLiveStream } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
-/** TAL-562: queued messages can be edited, deleted and reordered, survive a reload, and drain in the shown order. */
+/** TAL-562, TAL-3609: queued messages can be edited, deleted and reordered. The server holds and sends them; no page does. */
 
 const transcript = (sid: string) => [
   { role: 'user', message_id: '1', content: `${sid} question` },
@@ -12,8 +12,9 @@ const transcript = (sid: string) => [
 
 /** A session whose run streams from a local SSE server until the test settles it; every `chat.start` body is recorded. */
 async function runningSession(page: Page, sid: string, liveStream: StartLiveStream) {
-  const state = { running: true }
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: sid, messages: transcript(sid), ...(state.running ? { active_stream_id: `${sid}-run`, is_streaming: true } : {}) } } }))
+  const state = { running: true, messages: transcript(sid) }
+  const waiting = await serverQueue(page, sid)
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: sid, messages: state.messages, message_queue: waiting.queue, ...(state.running ? { active_stream_id: `${sid}-run`, is_streaming: true } : {}) } } }))
   await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: state.running, stream_id: new URL(route.request().url()).searchParams.get('stream_id'), replay_available: false } }))
   const live = await liveStream(page, { open: (request) => sseFrame('token', { text: 'Working.' }, `${request.searchParams.get('stream_id') ?? ''}:1`) })
   const run = (request: URL) => request.searchParams.get('stream_id') === `${sid}-run`
@@ -22,11 +23,14 @@ async function runningSession(page: Page, sid: string, liveStream: StartLiveStre
   await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
   const starts: string[] = []
   await page.route('**/api/chat/start', async (route) => { starts.push((route.request().postDataJSON() as { message: string }).message); await route.fulfill({ json: { status: 'suppressed' } }) })
+  /** The run ends, and the server sends everything that waited before the page reads the chat again. */
   const settle = () => {
     state.running = false
-    live.send(sseFrame('done', { session: { session_id: sid, title: sid, messages: transcript(sid) }, terminal_state: 'completed' }, `${sid}-run:2`), run)
+    state.messages = [...state.messages, ...waiting.queue.entries.flatMap((entry, i) => [{ role: 'user', message_id: `sent-${String(i)}`, content: entry.text, request_id: entry.request_id }, { role: 'assistant', message_id: `answer-${String(i)}`, content: `Answer ${String(i)}` }])]
+    waiting.replace([])
+    live.send(sseFrame('done', { session: { session_id: sid, title: sid, messages: state.messages, message_queue: waiting.queue }, terminal_state: 'completed' }, `${sid}-run:2`), run)
   }
-  return { state, live, attached, starts, settle }
+  return { live, attached, starts, settle, waiting }
 }
 
 // TAL-1078: the queue is a count chip over the composer; its rows open in a dialog.
@@ -44,7 +48,7 @@ async function openQueue(page: Page) {
 const rows = (page: Page) => page.locator('.queue-card-list > *')
 const row = (page: Page, text: string) => rows(page).filter({ hasText: text })
 
-test('queued messages can be edited, deleted and reordered, and drain in the shown order after a reload', async ({ page, liveStream }) => {
+test('queued messages can be edited, deleted and reordered, and a page reloaded while they are sent shows each once', async ({ page, liveStream }) => {
   const sid = 'queue-edit'
   const run = await runningSession(page, sid, liveStream)
   await page.goto(`/session/${sid}`)
@@ -76,6 +80,9 @@ test('queued messages can be edited, deleted and reordered, and drain in the sho
   await expect(rows(page)).toHaveText(['First', 'Third, edited'])
   await page.keyboard.press('ArrowDown')
   await expect(rows(page)).toHaveText(['Third, edited', 'First'])
+  await expect.poll(run.waiting.texts).toEqual(['Third, edited', 'First'])
+  // The drag sent the one move it ended on.
+  expect(run.waiting.requests).toEqual(['add', 'add', 'add', 'remove', 'edit', 'move', 'move', 'move'])
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(chip(page).getByRole('button')).toBeFocused()
@@ -90,26 +97,46 @@ test('queued messages can be edited, deleted and reordered, and drain in the sho
   await expect(rows(page)).toHaveText(['Third, edited', 'First'])
   expect(run.starts).toEqual([])
 
-  // Draining empties the open dialog: it closes, the chip goes, and focus returns to the composer.
+  // The sent queue empties the open dialog: it closes, the chip goes, and focus returns to the composer.
   run.settle()
-  await expect.poll(() => run.starts).toEqual(['Third, edited', 'First'])
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(chip(page)).toHaveCount(0)
   await expect(page.locator('#msg')).toBeFocused()
+  for (const text of ['Third, edited', 'First']) await expect(page.locator('#messages').getByText(text, { exact: true })).toHaveCount(1)
+  expect(run.starts).toEqual([])
 })
 
-test('a queue restored on a session whose run ended meanwhile drains at once', async ({ page, liveStream }) => {
-  const sid = 'queue-idle'
-  const run = await runningSession(page, sid, liveStream)
-  await page.goto(`/session/${sid}`)
-  await expect.poll(() => run.attached()).toBe(true)
-  await queue(page, 'After the run', 1)
-  // The run ends while this tab is gone, so no live turn settles to start the drain.
-  await page.goto('about:blank')
-  run.state.running = false
-  await page.goto(`/session/${sid}`)
-  await expect.poll(() => run.starts).toEqual(['After the run'])
-  await expect(chip(page)).toHaveCount(0)
+test('two pages on one chat show the same queue, and neither sends it (TAL-3609)', async ({ context, page, liveStream }, info) => {
+  const sid = 'queue-shared'
+  const other = await context.newPage()
+  const events = await liveStream(context, { urls: ['**/api/session/stream?**'], open: () => sseFrame('initial', { session_id: sid }) })
+  const waiting = await serverQueue(context, sid, [], (queue) => { events.send(sseFrame('message_queue', { session_id: sid, queue })) })
+  let running = true
+  await context.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: sid, title: sid, messages: transcript(sid), message_queue: waiting.queue, ...(running ? { active_stream_id: `${sid}-run`, is_streaming: true } : {}) } } }))
+  await context.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: running, stream_id: `${sid}-run`, replay_available: false } }))
+  const live = await liveStream(context, { open: () => sseFrame('token', { text: 'Working.' }, `${sid}-run:1`) })
+  await context.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
+  let starts = 0
+  await context.route('**/api/chat/start', (route) => { starts++; return route.fulfill({ json: { status: 'suppressed' } }) })
+  for (const viewer of [page, other]) await viewer.goto(`/session/${sid}`)
+  await expect.poll(() => live.connected()).toBe(2)
+  await expect.poll(() => events.connected()).toBe(2)
+
+  await queue(page, 'From one page', 1)
+  await expect(chip(other)).toHaveText('1 queued')
+  await queue(other, 'From the other', 2)
+  await openQueue(page)
+  await openQueue(other)
+  for (const viewer of [page, other]) await expect(rows(viewer)).toHaveText(['From one page', 'From the other'])
+  await page.screenshot({ path: info.outputPath('queue.png') })
+  await row(other, 'From one page').getByRole('button', { name: 'Cancel queued message' }).click()
+  for (const viewer of [page, other]) await expect(rows(viewer)).toHaveText(['From the other'])
+
+  running = false
+  waiting.replace([])
+  live.send(sseFrame('done', { session: { session_id: sid, title: sid, messages: transcript(sid) }, terminal_state: 'completed' }, `${sid}-run:2`))
+  for (const viewer of [page, other]) await expect(chip(viewer)).toHaveCount(0)
+  expect(starts).toBe(0)
 })
 
 test('right-click on a queued message offers its buttons, and its edit field keeps the native menu (TAL-1155)', async ({ page, liveStream }, info) => {

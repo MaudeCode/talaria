@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type
 import { Mic, Square, ArrowUp, ListPlus, Layers, CornerUpRight, SkipForward, Send } from 'lucide-react'
 import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
-import type { CommandDecision, Session, Settings, TtsFailureCondition } from '@maudecode/talaria-web-contracts'
+import type { ChatStartRequest, CommandDecision, QueuedMessage, Session, Settings, TtsFailureCondition } from '@maudecode/talaria-web-contracts'
 import type { ExecutionMode, OwnerActionRequest } from '@maudecode/talaria-web-contracts'
 import { adoptTurn, cancelTurn, getStreamContext, outcomeUnknown, reconnectDelay, reloadUncertainSend, retryPendingTurn, startTurn } from '../../stream/connection'
 import { forgetOwnSteer, onReturnToComposer, rememberOwnSteer, returnToComposer } from './composerReturn'
@@ -38,7 +38,7 @@ import { REST_MS, onComposerRestRequest, requestScroll } from '../chat/sendMotio
 import { MOTION_EASE, prefersReducedMotion } from '../../lib/motion'
 import { randomHex, randomUuid } from '../../lib/randomHex'
 import { QueueCard } from './QueueCard'
-import { composerStateId, type QueuedTurn } from './queue'
+import { composerStateId, type QueueChange } from './queue'
 import { stopSpeaking } from '../voice/tts'
 import { claimTalk, endTalk, getTalkSession, sendThroughOwner, startTalk, talkSender, useTalk, type TalkDeps } from '../voice/talk'
 import { createTalkMedia } from '../voice/talkMedia'
@@ -96,10 +96,10 @@ export interface ComposerProps {
   speed?: ChatSpeed | undefined
   yolo: boolean
   onToggleYolo: () => void
-  queued: QueuedTurn[]
-  onQueue: (entry: QueuedTurn) => void
-  /** The queue after an edit, removal or move. */
-  onQueueChange: (queued: QueuedTurn[]) => void
+  queued: QueuedMessage[]
+  /** Resolves with whether the server took the message. */
+  onQueue: (entry: QueuedMessage) => Promise<boolean>
+  onQueueChange: (change: QueueChange) => void
   onOwnerAction?: (request: OwnerActionRequest) => Promise<void>
   /** Sending is disabled (e.g. while a manual compression job runs). */
   locked?: boolean | undefined
@@ -162,7 +162,7 @@ async function deliverSteer(body: Parameters<typeof api.steerChat>[0], current: 
 }
 
 /** What a turn posts besides its text: its own `request_id`, the session's model and workspace, and the active profile. */
-export function turnRequest(target: Session, profile: string): QueuedTurn['request'] {
+export function turnRequest(target: Session, profile: string): Pick<ChatStartRequest, 'model' | 'model_provider' | 'workspace'> & { profile: string; request_id: string } {
   const request_id = randomUuid()
   if (target.owner_attachment) return { profile, request_id }
   return { request_id, model: target.model ?? undefined, model_provider: target.model_provider ?? undefined, workspace: target.workspace, profile }
@@ -214,7 +214,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const props: ComposerProps = 'onEnsureSession' in input ? input : { ...input, sessionId: null, session: null, busy: false, streamId: null,
     onEnsureSession: () => Promise.reject(new Error('Discussion is not a chat')), onLocalCommand: () => Promise.resolve(false),
     terminalOpen: false, onToggleTerminal: unusedChatControl, onModelChange: unusedChatControl, onWorkspaceChange: unusedChatControl, onToolsetsChange: unusedChatControl,
-    onReasoningChange: unusedChatControl, reasoning: null, yolo: false, onToggleYolo: unusedChatControl, queued: [], onQueue: unusedChatControl, onQueueChange: unusedChatControl,
+    onReasoningChange: unusedChatControl, reasoning: null, yolo: false, onToggleYolo: unusedChatControl, queued: [], onQueue: () => Promise.resolve(false), onQueueChange: unusedChatControl,
     locked: !input.room.canSend }
   const { sessionId, session, busy, streamId, settings, onEnsureSession, onLocalCommand, terminalOpen, onToggleTerminal, onModelChange, onWorkspaceChange, onNewWorktreeChat, onRemoveWorktree, onToolsetsChange, onExecutionModeChange, onReasoningChange, reasoning, reasoningLevels, reasoningSupported = true, speed, pendingChoices, locked = false, yolo, onToggleYolo, queued, onQueue, onQueueChange, clarify, notices = EMPTY_NOTICES, liveStatusHidden = false, talkTitle, talkWorkspace, newChatKey } = props
   const bootstrap = useBootstrap()
@@ -631,8 +631,14 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     if (forgetOwnSteer(steerId)) returnToComposer(sessionId, text)
   }
 
-  // Snapshot of what a send would post right now, for the queue.
-  const queueEntry = (text: string, interrupt = false): QueuedTurn => ({ id: randomHex(), text, ...(interrupt ? { interrupt: true as const } : {}), attachments: files.flatMap((f) => (f.status === 'done' && f.upload ? [f.upload] : [])), request: session ? turnRequest(session, bootstrap.profile?.name ?? 'default') : { profile: bootstrap.profile?.name ?? 'default' } })
+  /** Queues `text` with the staged files and empties the box. */
+  const queueDraft = (text: string, interrupt = false) => {
+    const id = randomUuid()
+    const accepted = onQueue({ id, request_id: id, text, interrupt, attachments: files.flatMap((f) => (f.status === 'done' && f.upload ? [f.upload] : [])) })
+    setText('')
+    setFiles([])
+    return accepted
+  }
 
   const quoteCursor = useRef<DraftCursor | null>(null)
   const lastCursor = useRef<{ sessionId: string | null; cursor: DraftCursor } | null>(null)
@@ -810,10 +816,8 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     const submit = async () => {
       const interrupt = (replacement: string) => {
         if (!sessionId) return
-        onQueue(queueEntry(replacement, true))
-        setText('')
-        setFiles([])
-        void cancelTurn(sessionId)
+        // The server holds the replacement before the turn stops, so it is what runs next.
+        void queueDraft(replacement, true).then((accepted) => { if (accepted) void cancelTurn(sessionId, streamId ?? undefined) })
       }
       // TAL-1927: the server decides what the text does. A decision that arrives after the chat changed, or after the draft's
       // text or attachments changed, acts on nothing; the draft stays for the user to send again.
@@ -865,19 +869,17 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
           void askBtw(cmd.args)
           return
         }
-        if (cmd.name === 'queue' && busy) { requestScroll('end'); onQueue(queueEntry(cmd.args)); setText(''); setFiles([]); return }
+        if (cmd.name === 'queue' && busy) { requestScroll('end'); void queueDraft(cmd.args); return }
         if (cmd.name === 'steer' && busy && sessionId) { if (!cmd.args) { showToast(m.cmd_steer_no_msg(), 2000); return } requestScroll('end'); await trySteer(cmd.args); return }
         if (cmd.name === 'interrupt' && busy && sessionId) { requestScroll('end'); interrupt(cmd.args); return }
       }
       requestScroll('end')
       if (sessionId && getTurnIntent(sessionId).stop) {
-        onQueue(queueEntry(cmd?.name === 'interrupt' || cmd?.name === 'queue' ? cmd.args : value, cmd ? cmd.name === 'interrupt' : busy && mode === 'interrupt'))
-        setText('')
-        setFiles([])
+        void queueDraft(cmd?.name === 'interrupt' || cmd?.name === 'queue' ? cmd.args : value, cmd ? cmd.name === 'interrupt' : busy && mode === 'interrupt')
         return
       }
       if (busy && sessionId && !nativeOwner) {
-        if (mode === 'queue') { onQueue(queueEntry(value)); setText(''); setFiles([]); return }
+        if (mode === 'queue') { void queueDraft(value); return }
         if (mode === 'steer') { await trySteer(value); return }
         interrupt(value)
         return
@@ -1087,7 +1089,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
     ...(yolo ? [{ id: 'yolo', tone: 'warning' as const, content: <><span aria-hidden="true">⚡</span><span className="truncate">{m.yolo_tab_active()}</span></>, action: hide('hide_composer_yolo') ? undefined : { label: m.yolo_turn_off(), run: onToggleYolo } }] : []),
     ...(sessionId && (pinnedCount > 0 || delivery?.visible) ? [{ id: 'background', content: <><Layers size={13} className="shrink-0" aria-hidden="true" /><span className="truncate">{delivery?.visible ? delegationSummary(delivery) : m.bg_card_count({ n: pinnedCount })}</span></>, detail: { title: m.bg_card_title(), content: <BackgroundWorkCard sessionId={sessionId} tasks={backgroundTasks} delivery={delivery} /> } }] : []),
     ...(deliveries.length ? [{ id: 'bot-deliveries', content: <><Send size={13} className="shrink-0" aria-hidden="true" /><span className="truncate">{m.bot_deliveries_count({ n: deliveries.length })}</span></>, detail: { title: m.bot_deliveries_title(), content: <BotDeliveriesCard deliveries={deliveries} /> } }] : []),
-    ...(sessionId && (queued.length > 0 || ownerInputs) ? [{ id: 'queue', tone: outcomeUnknown ? 'warning' as const : undefined, content: <><ListPlus size={13} className="shrink-0" aria-hidden="true" /><span className="truncate">{outcomeUnknown ? m.owner_outcome_unknown() : m.queued_count({ n: queued.length + ownerInputs })}</span></>, detail: { title: ownerInputs ? m.owner_inputs() : m.queued_count({ n: queued.length }), content: <QueueCard sessionId={sessionId} queued={queued} onChange={onQueueChange} pendingId={intent.send?.queueId} admissions={admissions} onAdmissionAction={props.onOwnerAction} /> } }] : []),
+    ...(sessionId && (queued.length > 0 || ownerInputs) ? [{ id: 'queue', tone: outcomeUnknown ? 'warning' as const : undefined, content: <><ListPlus size={13} className="shrink-0" aria-hidden="true" /><span className="truncate">{outcomeUnknown ? m.owner_outcome_unknown() : m.queued_count({ n: queued.length + ownerInputs })}</span></>, detail: { title: ownerInputs ? m.owner_inputs() : m.queued_count({ n: queued.length }), content: <QueueCard sessionId={sessionId} queued={queued} onChange={onQueueChange} admissions={admissions} onAdmissionAction={props.onOwnerAction} /> } }] : []),
   ]
   // A `/btw` draft asks beside the turn instead of steering, queueing or interrupting it (TAL-518).
   const plainBusySend = nativeOwner || commandDecision.shownClient === 'btw'
