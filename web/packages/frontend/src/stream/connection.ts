@@ -24,7 +24,7 @@ import { endFirstSend, getFirstSend } from '../features/chat/firstSend'
 import { isApiError, isDefiniteRefusal } from '../schemas/common'
 import { KeptSendSchema } from '../schemas/persisted'
 import { randomUuid } from '../lib/randomHex'
-import { readPersistedJson, removePersisted, removePersistedByPrefix, writePersistedJson } from '../lib/persisted'
+import { persistedKeys, readPersistedJson, removePersisted, removePersistedByPrefix, writePersistedJson } from '../lib/persisted'
 
 interface Replay { afterSeq: number; afterEventId: string }
 
@@ -268,11 +268,10 @@ const RECONCILE_TIMEOUT_MS = 15_000
 export interface StartTurnInput { sessionId: string; message: string; request: Omit<ChatStartRequest, 'session_id' | 'message'> & { attachments?: Attachment[] | undefined; request_id?: string | undefined }; files?: PendingFile[]; recover?: boolean; queueId?: string }
 
 const KEPT_SEND = 'hermes-send:'
-const keptSend = (sessionId: string) => readPersistedJson(KEPT_SEND + sessionId, KeptSendSchema)
-/** The server confirmed or refused this send, so its stored copy goes; a newer send's stays. */
-function dropKeptSend(sessionId: string, requestId: string): void {
-  if (keptSend(sessionId)?.request.request_id === requestId) removePersisted(KEPT_SEND + sessionId)
-}
+/** One stored copy per message, so tabs on the same session never overwrite or settle each other's. */
+const keptSendKey = (sessionId: string, requestId: string): string => `${KEPT_SEND}${sessionId}:${requestId}`
+/** The server confirmed or refused this send, or the user took it back, so its stored copy goes. */
+const dropKeptSend = (sessionId: string, requestId: string): void => { removePersisted(keptSendKey(sessionId, requestId)) }
 /** An explicit sign-out: whoever signs in next in this browser must not see another person's unsent messages. */
 export const dropKeptSends = (): void => { removePersistedByPrefix(KEPT_SEND) }
 const setSend = (sessionId: string, send: SendIntent | undefined): void => { setTurnIntent(sessionId, { ...getTurnIntent(sessionId), send }) }
@@ -280,8 +279,9 @@ const setSend = (sessionId: string, send: SendIntent | undefined): void => { set
 // Another tab settled the send this one restored from the shared copy.
 window.addEventListener('storage', (ev) => {
   if (!ev.key?.startsWith(KEPT_SEND) || ev.newValue !== null) return
-  const sessionId = ev.key.slice(KEPT_SEND.length)
-  if (getTurnIntent(sessionId).send?.uncertain && !starts.has(sessionId)) setSend(sessionId, undefined)
+  const sessionId = ev.key.slice(KEPT_SEND.length, ev.key.lastIndexOf(':'))
+  const send = getTurnIntent(sessionId).send
+  if (send?.uncertain && !starts.has(sessionId) && ev.key === keptSendKey(sessionId, send.request.request_id)) setSend(sessionId, undefined)
 })
 
 /** TAL-3608: the session holds the message this `request_id` started, as a row or as the running turn it was admitted into. */
@@ -348,7 +348,7 @@ export function startTurn(input: StartTurnInput): Promise<ChatStartResponse> {
   const send: SendIntent = { queueId: input.queueId, text: input.message, attachments: request.attachments ?? [], request, ...(input.files ? { files: input.files } : {}), recover: input.recover ?? !!input.files }
   setSend(input.sessionId, send)
   // Kept until the server confirms or refuses it, so a reload meanwhile loses nothing.
-  writePersistedJson(KEPT_SEND + input.sessionId, { text: input.message, request, queueId: input.queueId, recover: input.recover } satisfies z.input<typeof KeptSendSchema>)
+  writePersistedJson(keptSendKey(input.sessionId, request.request_id), { text: input.message, request, queueId: input.queueId, recover: input.recover } satisfies z.input<typeof KeptSendSchema>)
   const current = () => scope === context && getTurnIntent(input.sessionId).send === send
   const shown = () => owners.get(input.sessionId) === owner
   let refused = false
@@ -414,10 +414,10 @@ export async function reloadUncertainSend(sessionId: string): Promise<void> {
   if (send?.uncertain && !send.reconciling) await reconcileSend(sessionId)
 }
 
-/** A send this browser kept across a reload shows again and is checked against the server (TAL-3608). */
+/** A send this browser kept across a reload shows again and is checked against the server (TAL-3608). Of several, one per opening. */
 export function restoreSend(sessionId: string): void {
   if (getTurnIntent(sessionId).send) return
-  const kept = keptSend(sessionId)
+  const kept = persistedKeys(keptSendKey(sessionId, '')).map((key) => readPersistedJson(key, KeptSendSchema)).find((copy) => copy !== null)
   if (!kept) return
   setSend(sessionId, { text: kept.text, attachments: kept.request.attachments ?? [], request: kept.request, queueId: kept.queueId, ...(kept.recover ? { recover: true } : {}), error: m.composer_send_unconfirmed(), uncertain: true })
   void reloadUncertainSend(sessionId).catch(() => undefined)
@@ -560,7 +560,7 @@ export function teardown(sessionId: string): void {
 
 /** Destructive lifecycle exit: a deleted session, which takes its intents with it, or an authoritative run replacement. */
 export function discardSession(sessionId: string, preserveIntent = false): void {
-  if (!preserveIntent) { starts.delete(sessionId); stops.delete(sessionId); setTurnIntent(sessionId, {}); removePersisted(KEPT_SEND + sessionId) }
+  if (!preserveIntent) { starts.delete(sessionId); stops.delete(sessionId); setTurnIntent(sessionId, {}); removePersistedByPrefix(keptSendKey(sessionId, '')) }
   suspend(sessionId)
   retained.delete(sessionId)
   dispatch({ type: 'teardown', sessionId })

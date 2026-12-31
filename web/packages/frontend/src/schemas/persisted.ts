@@ -45,7 +45,7 @@ export const QueuedTurnSchema = z.object({
 export const QueuedTurnsSchema = z.array(QueuedTurnSchema)
 
 /**
- * A started send the server has neither confirmed nor refused (`hermes-send:<sid>`, TAL-3608), so a reload keeps it. Its
+ * A started send the server has neither confirmed nor refused (`hermes-send:<sid>:<request_id>`, TAL-3608), so a reload keeps it. Its
  * `request_id` is what the server knows the message by; every resend reuses it.
  */
 export const KeptSendSchema = z.object({

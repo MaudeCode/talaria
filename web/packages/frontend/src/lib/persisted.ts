@@ -78,19 +78,19 @@ export function writePersistedJson(key: string, value: unknown): void {
   writePersisted(key, JSON.stringify(value))
 }
 
-/** Remove every key with the given prefix (used on logout to drop per-identity state). */
-export function removePersistedByPrefix(prefix: string): void {
-  for (const k of [...memory.keys()]) if (k.startsWith(prefix)) { memory.delete(k); unsaved.delete(k) }
+/** Every key with the given prefix, in storage or held in memory only. */
+export function persistedKeys(prefix: string): string[] {
+  const keys = new Set(memory.keys())
   const s = storage()
-  if (!s) return
   try {
-    const keys: string[] = []
-    for (let i = 0; i < s.length; i++) {
-      const k = s.key(i)
-      if (k?.startsWith(prefix)) keys.push(k)
-    }
-    for (const k of keys) s.removeItem(k)
+    for (let i = 0; i < (s?.length ?? 0); i++) keys.add(s?.key(i) ?? '')
   } catch {
     /* ignore */
   }
+  return [...keys].filter((k) => k.startsWith(prefix))
+}
+
+/** Remove every key with the given prefix (used on logout to drop per-identity state). */
+export function removePersistedByPrefix(prefix: string): void {
+  for (const k of persistedKeys(prefix)) removePersisted(k)
 }

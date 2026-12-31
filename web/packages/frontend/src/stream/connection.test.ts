@@ -621,7 +621,7 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
   // TAL-3608: the response never arrives; what the session holds decides what became of the message.
   const lost = (over: Partial<ConstructorParameters<typeof ApiError>[0]> = {}) => new ApiError({ kind: 'network', path: '/api/chat/start', message: 'Connection lost', ...over })
   const sentId = () => vi.mocked(api.startChat).mock.calls[0]![0].request_id!
-  const kept = () => readPersisted(`hermes-send:${SID}`)
+  const kept = () => readPersisted(`hermes-send:${SID}:${sentId()}`)
 
   it('settles a send with a lost response once the session holds its row, without a second start', async () => {
     const qc = testQueryClient()
@@ -691,10 +691,13 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     off()
   })
 
-  it('drops a restored send another tab settled', async () => {
+  it('drops an unconfirmed send another tab settled, never for another message of that tab', async () => {
     vi.mocked(api.startChat).mockRejectedValue(lost())
     await expect(startTurn({ sessionId: SID, message: 'Same', request: {} })).rejects.toThrow('Connection lost')
-    window.dispatchEvent(new StorageEvent('storage', { key: `hermes-send:${SID}`, newValue: null }))
+    const settledElsewhere = (requestId: string) => window.dispatchEvent(new StorageEvent('storage', { key: `hermes-send:${SID}:${requestId}`, newValue: null }))
+    settledElsewhere('00000000-0000-4000-8000-000000000001')
+    expect(getTurnIntent(SID).send).toMatchObject({ text: 'Same', uncertain: true })
+    settledElsewhere(sentId())
     expect(getTurnIntent(SID).send).toBeUndefined()
   })
 
