@@ -615,13 +615,6 @@ export class TurnRunner {
     this.drainOutcomes.set(streamId, outcome)
   }
 
-  /** Saves a stopped turn's settlement and reports it to a drain that stopped the stream. */
-  private async saveStopped(s: Session, streamId: string): Promise<boolean> {
-    try { await this.deps.store.save(s) } catch { this.noteDrainOutcome(streamId, 'failed'); return false }
-    this.noteDrainOutcome(streamId, 'saved')
-    return true
-  }
-
   private get registry(): StreamRegistry { return this.deps.registry }
 
   // ── admission ────────────────────────────────────────────────────────────
@@ -1157,6 +1150,8 @@ export class TurnRunner {
       ;({ previousMessages, previousContext, apiHistory } = await history())
       await put('compressed', this.compressedFrame(s))
     }
+    const cutMark = historyCutMark(s)
+    const startedWith = new Set(previousMessages.map((m) => str(m.message_id)).filter(Boolean))
     const persistentHome = deps.profileHome(s.profile)
     const persistentRead = handled(persistentStateSnapshot(persistentHome))
     // TAL-2637: the commit the turn's file changes count from, read before the Agent can commit anything. A workspace on
@@ -1584,16 +1579,13 @@ export class TurnRunner {
         await put(...(await this.stopFrame(sessionId, streamId)))
         return
       }
-      // Writeback only while this stream still owns the session (Python `_stream_writeback_is_current`).
-      let current: Session
-      try { current = (await deps.store.get(sessionId)) } catch { current = s }
-      if (current.active_stream_id !== streamId) {
-        deps.log(`[webui] Skipping stale stream writeback for session ${sessionId} stream ${streamId}; active_stream_id=${current.active_stream_id ?? ''}`)
-        // TAL-2313: without write authority the worker saves nothing, and its stream still ends on its own terminal.
+      // TAL-2313: a worker whose settlement the session's record refused saves nothing, and its stream still ends on its
+      // own terminal.
+      const refused = async (): Promise<void> => {
+        deps.log(`[webui] Skipping stale stream writeback for session ${sessionId} stream ${streamId}`)
         await put(...(await this.stopFrame(sessionId, streamId, UNSAVED_REPLY)))
-        return
       }
-      s = current
+      try { s = (await deps.store.get(sessionId)) } catch { /* the settlement below reports a deleted session */ }
       // Recover before display, context, state.db reconciliation and terminal classification read the result.
       const recoveredPrompt = pendingUserRow(msgText, opts.attachments ?? [], s.pending_started_at, opts.source ?? 'webui', streamId)
       if (typeof userMessage === 'string') recoveredPrompt.api_content = userMessage
@@ -1609,11 +1601,10 @@ export class TurnRunner {
       // sidecar reports `completed` whenever a failed run still carries messages).
       // Python's second chance: a turn that emitted no new row still counts when the merged transcript it produced
       // ends on a final answer (the current user row or trailing tool activity makes it "lacking").
-      let merged: Message[] | undefined
-      const mergedDisplay = (): Message[] => (merged ??= mergeDisplayMessagesAfterAgentResult(previousMessages, turnRows, msgText, { source: opts.source ?? 'webui', activeTurnToken, now: deps.now(), turnId: streamId, attachments: opts.attachments ?? [],
-        promptless: result.current_turn_index === undefined && result.current_turn_output_index !== undefined && turnRows[0] !== recoveredPrompt, ...(compactedRun.length ? { compacted: { events: compactedRun, calls: compactedCalls } } : {}) }))
+      const mergedRows = (before: Message[]): Message[] => mergeDisplayMessagesAfterAgentResult(before, turnRows, msgText, { source: opts.source ?? 'webui', activeTurnToken, now: deps.now(), turnId: streamId, attachments: opts.attachments ?? [],
+        promptless: result.current_turn_index === undefined && result.current_turn_output_index !== undefined && turnRows[0] !== recoveredPrompt, ...(compactedRun.length ? { compacted: { events: compactedRun, calls: compactedCalls } } : {}) })
       // TAL-512: a btw answer must be a reply this turn added: everything before it is the parent's replayed history.
-      const assistantAdded = assistantReplyAdded(turnRows) || (!opts.ephemeral && !sessionLacksFinalAssistantAnswer(mergedDisplay()))
+      const assistantAdded = assistantReplyAdded(turnRows) || (!opts.ephemeral && !sessionLacksFinalAssistantAnswer(mergedRows(previousMessages)))
       const lastErr = result.error ?? capturedTerminalError ?? ''
       // Python `_agent_result_terminal_failure`: the Agent's failed, partial, or compression-exhausted result ends the turn
       // even after text streamed; only a partial with no error text and a final answer still completes.
@@ -1626,10 +1617,12 @@ export class TurnRunner {
         // A withdraw or Send now still in flight finishes first, so the settlement sees the queue it left.
         await this.steerRewrites.get(streamId)
         const { events: steerEvents, leftovers } = this.finalizeSteers(streamId, str(result.pending_steer), 'followup')
-        followUp = leftovers
         // TAL-2057: the provider's safety filter refused the turn; the sidecar took it out of the Agent's context.
         const refusedNotice = result.failure_reason === 'content_policy_blocked' ? result.content_refused_notice ?? '' : null
-        await this.persistError(s, settlement, run, streamId, classification.label, payload, resultMessages, result.provider, refusedNotice)
+        const errored = await this.persistError(s, settlement, run, streamId, classification.label, payload, resultMessages, result.provider, refusedNotice)
+        if (!errored) { await refused(); return }
+        s = errored
+        followUp = leftovers
         // TAL-512: a btw error carries no session: its journaled frame must not keep a copy of the parent conversation.
         if (!opts.ephemeral) payload.session = (await this.publicTerminalSession(s, streamId))
         payload.session_id = s.session_id
@@ -1675,112 +1668,133 @@ export class TurnRunner {
       const { events: steerEvents, leftovers } = this.finalizeSteers(streamId, result.pending_steer, 'followup')
       for (const call of liveToolCalls) call.tid = settledCallId(call.tid)
       for (const steer of this.consumedSteers.get(streamId) ?? []) steer.after_tool_call_id &&= settledCallId(steer.after_tool_call_id)
-      s.messages = withoutToolImages(mergedDisplay())
-      s.context_messages = dedupeContext(context)
-      // The settled turn's own figures: a compaction it waited on (TAL-1005) installed an estimate its prompt now supersedes.
-      s.post_compression_context_tokens_estimate = result.compressed ? estimate : null
-      if (result.compressed) {
-        // TAL-540: the anchor is the last visible row before this turn (never its eager checkpoint); the merged transcript
-        // holds no compaction marker, so the summary is the model context's newest one.
-        const before = visibleMessagesForAnchor(previousMessages.filter((m) => m._turn_id !== streamId))
-        const after = visibleMessagesForAnchor(s.messages)
-        const anchorIdx = before.length ? before.length - 1 : after.length ? 0 : null
-        s.compression_anchor_visible_idx = anchorIdx
-        s.compression_anchor_message_key = anchorMessageKey(anchorIdx !== null && anchorIdx < after.length ? after[anchorIdx] : after.at(-1))
-        s.compression_anchor_summary = markerSummary(s.context_messages)
-        // TAL-1566: the compaction's row sits where the compaction happened: after the turn's work before it (TAL-3598),
-        // else before this turn's rows.
-        const at = s.messages.findIndex((m) => m._turn_id === streamId)
-        const worked = s.messages.findLastIndex((m) => m._turn_id === streamId && m._before_compaction)
-        if (s.compression_anchor_summary) insertCompactionRow(s, worked >= 0 ? worked : (at < 0 ? s.messages.length : at) - 1, str(s.compression_anchor_summary), deps.now(), { stored: s.context_messages.filter(isContextCompressionMarker) })
-      }
-      const now = deps.now()
-      for (const m of s.messages) m.timestamp ??= now
-      if (['Untitled', 'New Chat', ''].includes(str(s.title))) s.title = titleFrom(s.messages, s.title)
       const usage = result.usage
-      const prevInputTokens = s.input_tokens || 0
-      const prevCacheReadTokens = s.cache_read_tokens || 0
-      applyAgentUsage(s, usage)
-      if (typeof result.context.context_length === 'number') {
-        s.context_length = result.context.context_length
-        s.context_window_source = result.context.context_window_source ?? null
-      }
-      if (typeof result.context.threshold_tokens === 'number') s.threshold_tokens = result.context.threshold_tokens
-      if (typeof result.context.last_prompt_tokens === 'number') s.last_prompt_tokens = result.context.last_prompt_tokens
-      s.next_turn_threshold_tokens = result.context.next_turn_threshold_tokens ?? null
-      // TAL-978: the route that answered when the Agent's fallback chain served a turn on the conversation's own route. A
-      // route picked mid-turn, or a voice turn on its own model slot, says nothing about that route, so both stay as they are.
-      if (!opts.voiceTurn && str(s.model) === str(opts.model) && str(s.model_provider) === str(opts.modelProvider)) {
-        const fellBack = Boolean(result.requested_model && result.model && result.model !== result.requested_model)
-        s.served_model = fellBack ? result.model : null
-        s.served_model_provider = fellBack ? str(result.provider) || null : null
-      }
-      if (result.compressed) (await put('compressed', this.compressedFrame(s)))
-      // TAL-1718: rows before this turn's keep their recorded outcomes; only this turn's results are classified.
-      const turnStart = s.messages.findIndex((m) => m._turn_id === streamId)
-      s.tool_calls = extractToolCallsFromMessages(s.messages, liveToolCalls, s.tool_calls, Math.max(0, turnStart))
-      clearPendingTurn(s)
-      // TAL-576: a turn that ran means the provider has usable credentials again.
-      s.process_wakeup_pause = null
-      const attachments = opts.attachments ?? []
-      if (attachments.length) {
-        // TAL-3599: by row id; an earlier prompt or a steer can read the same.
-        const prompt = s.messages.find((m) => m.message_id === promptMessageId(streamId))
-        if (prompt) prompt.attachments = [...attachments]
-      }
-      const prevAssistants = previousMessages.filter((m) => m.role === 'assistant').length
-      const reasoning = live.reasoning
-      let asstIdx = 0
-      for (const m of s.messages) {
-        if (m.role !== 'assistant') continue
-        const turnIdx = asstIdx
-        asstIdx += 1
-        if (turnIdx < prevAssistants) continue
-        // The settled row keeps its own fields: only its prose and its inline thinking (into `reasoning`) are rewritten.
-        if (typeof m.content === 'string' && m.content) {
-          const [content, inline] = splitInlineThinking(m.content)
-          m.content = content
-          const own = reasoningFieldsText({ reasoning: m.reasoning })
-          const merged = inline ? joinReasoning([own, inline]) : own
-          // TAL-1175: inline thinking streamed as text, not as a reasoning segment; the scene keeps it a `:thinking` row.
-          if (merged !== own) { m.reasoning = merged; m._inline_thinking = joinReasoning([inline]) }
-        }
-        // A row rebuilt from the journal already has its own reasoning (TAL-3598).
-        if (turnIdx === prevAssistants && reasoning.trim() && !m.reasoning && !m._partial) m.reasoning = reasoning.trim()
-      }
-      const duration = Math.max(0, now - previousStartedAt(s, activeRun))
+      const now = deps.now()
+      const startedAt = activeRun?.started_at ?? now
+      const duration = Math.max(0, now - startedAt)
       const turnUsage = turnUsageOf(result.usage_start, usage)
       // The turn's own output: the session counter is only a fallback for a sidecar that reports no baseline.
       const turnOutput = result.usage_start ? turnUsage?.output_tokens ?? 0 : usage.completion_tokens
       const turnTps = turnOutput && duration > 0 ? Math.round((turnOutput / duration) * 10) / 10 : undefined
-      for (let i = s.messages.length - 1; i >= 0; i -= 1) {
-        const m = s.messages[i]!
-        if (m.role === 'assistant') {
-          m._turnDuration = Math.round(duration * 1000) / 1000
-          if (turnTps !== undefined) m._turnTps = turnTps
-          if (result.model) m._usedModel = result.model
-          // Only this turn's own reply carries its usage; an earlier turn's row keeps the record it settled with.
-          if (turnUsage && m._turn_id === streamId) m._turnUsage = turnUsage
-          // The live `done` frame says the tool budget ran out; the persisted row says so too, so a reload agrees.
-          if (result.tool_limit_reached && m._turn_id === streamId) m._terminal_state = 'tool_limit_reached'
-          break
+      const prevInputTokens = s.input_tokens || 0
+      const prevCacheReadTokens = s.cache_read_tokens || 0
+      const settled = await deps.store.settle(s, (s) => {
+        const owned = s.active_stream_id === streamId
+        // TAL-3600: a chat another settlement or a later turn took over still gets the completed reply, unless a Clear or
+        // Undo cut the history this turn ran on.
+        if (!owned && historyCutSince(cutMark, s)) return false
+        // The reply replaces whatever another settlement recorded for this turn; its prompt stays.
+        const rows = s.messages.filter((m) => m._turn_id !== streamId || m.message_id === promptMessageId(streamId))
+        const at = owned ? rows.length : rows.findLastIndex((m) => m.message_id === promptMessageId(streamId) || startedWith.has(str(m.message_id))) + 1
+        const before = rows.slice(0, at)
+        const after = rows.slice(at)
+        // Only the chat's latest turn sets the state the next one starts from.
+        const latest = owned || (!s.active_stream_id && !after.length)
+        s.messages = withoutToolImages(mergedRows(before))
+        if (latest) s.context_messages = dedupeContext(context)
+        // The settled turn's own figures: a compaction it waited on (TAL-1005) installed an estimate its prompt now supersedes.
+        if (latest) s.post_compression_context_tokens_estimate = result.compressed ? estimate : null
+        if (latest && result.compressed) {
+          // TAL-540: the anchor is the last visible row before this turn (never its eager checkpoint); the merged transcript
+          // holds no compaction marker, so the summary is the model context's newest one.
+          const earlier = visibleMessagesForAnchor(before.filter((m) => m._turn_id !== streamId))
+          const after = visibleMessagesForAnchor(s.messages)
+          const anchorIdx = earlier.length ? earlier.length - 1 : after.length ? 0 : null
+          s.compression_anchor_visible_idx = anchorIdx
+          s.compression_anchor_message_key = anchorMessageKey(anchorIdx !== null && anchorIdx < after.length ? after[anchorIdx] : after.at(-1))
+          s.compression_anchor_summary = markerSummary(s.context_messages)
+          // TAL-1566: the compaction's row sits where the compaction happened: after the turn's work before it (TAL-3598),
+          // else before this turn's rows.
+          const at = s.messages.findIndex((m) => m._turn_id === streamId)
+          const worked = s.messages.findLastIndex((m) => m._turn_id === streamId && m._before_compaction)
+          if (s.compression_anchor_summary) insertCompactionRow(s, worked >= 0 ? worked : (at < 0 ? s.messages.length : at) - 1, str(s.compression_anchor_summary), deps.now(), { stored: s.context_messages.filter(isContextCompressionMarker) })
         }
+        for (const m of s.messages) m.timestamp ??= now
+        if (['Untitled', 'New Chat', ''].includes(str(s.title))) s.title = titleFrom(s.messages, s.title)
+        if (latest) {
+          applyAgentUsage(s, usage)
+          if (typeof result.context.context_length === 'number') {
+            s.context_length = result.context.context_length
+            s.context_window_source = result.context.context_window_source ?? null
+          }
+          if (typeof result.context.threshold_tokens === 'number') s.threshold_tokens = result.context.threshold_tokens
+          if (typeof result.context.last_prompt_tokens === 'number') s.last_prompt_tokens = result.context.last_prompt_tokens
+          s.next_turn_threshold_tokens = result.context.next_turn_threshold_tokens ?? null
+        }
+        // TAL-978: the route that answered when the Agent's fallback chain served a turn on the conversation's own route. A
+        // route picked mid-turn, or a voice turn on its own model slot, says nothing about that route, so both stay as they are.
+        if (latest && !opts.voiceTurn && str(s.model) === str(opts.model) && str(s.model_provider) === str(opts.modelProvider)) {
+          const fellBack = Boolean(result.requested_model && result.model && result.model !== result.requested_model)
+          s.served_model = fellBack ? result.model : null
+          s.served_model_provider = fellBack ? str(result.provider) || null : null
+        }
+        if (latest) clearPendingTurn(s)
+        // TAL-576: a turn that ran means the provider has usable credentials again.
+        s.process_wakeup_pause = null
+        const attachments = opts.attachments ?? []
+        if (attachments.length) {
+          // TAL-3599: by row id; an earlier prompt or a steer can read the same.
+          const prompt = s.messages.find((m) => m.message_id === promptMessageId(streamId))
+          if (prompt) prompt.attachments = [...attachments]
+        }
+        const prevAssistants = before.filter((m) => m.role === 'assistant').length
+        const reasoning = live.reasoning
+        let asstIdx = 0
+        for (const m of s.messages) {
+          if (m.role !== 'assistant') continue
+          const turnIdx = asstIdx
+          asstIdx += 1
+          if (turnIdx < prevAssistants) continue
+          // The settled row keeps its own fields: only its prose and its inline thinking (into `reasoning`) are rewritten.
+          if (typeof m.content === 'string' && m.content) {
+            const [content, inline] = splitInlineThinking(m.content)
+            m.content = content
+            const own = reasoningFieldsText({ reasoning: m.reasoning })
+            const merged = inline ? joinReasoning([own, inline]) : own
+            // TAL-1175: inline thinking streamed as text, not as a reasoning segment; the scene keeps it a `:thinking` row.
+            if (merged !== own) { m.reasoning = merged; m._inline_thinking = joinReasoning([inline]) }
+          }
+          // A row rebuilt from the journal already has its own reasoning (TAL-3598).
+          if (turnIdx === prevAssistants && reasoning.trim() && !m.reasoning && !m._partial) m.reasoning = reasoning.trim()
+        }
+        for (let i = s.messages.length - 1; i >= 0; i -= 1) {
+          const m = s.messages[i]!
+          if (m.role === 'assistant') {
+            m._turnDuration = Math.round(duration * 1000) / 1000
+            if (turnTps !== undefined) m._turnTps = turnTps
+            if (result.model) m._usedModel = result.model
+            // Only this turn's own reply carries its usage; an earlier turn's row keeps the record it settled with.
+            if (turnUsage && m._turn_id === streamId) m._turnUsage = turnUsage
+            // The live `done` frame says the tool budget ran out; the persisted row says so too, so a reload agrees.
+            if (result.tool_limit_reached && m._turn_id === streamId) m._terminal_state = 'tool_limit_reached'
+            break
+          }
+        }
+        s.messages.push(...after)
+        // TAL-1718: rows before this turn's keep their recorded outcomes; only this turn's results are classified.
+        const turnStart = s.messages.findIndex((m) => m._turn_id === streamId)
+        s.tool_calls = extractToolCallsFromMessages(s.messages, liveToolCalls, s.tool_calls, Math.max(0, turnStart))
+        this.persistConsumedSteers(s, streamId, startedAt, now)
+        this.stampTurnFiles(s, streamId)
+        // TAL-493: the rows this turn's Agent wrote to state.db are now in the transcript, so the merge must not replay them
+        // (all of them, the dropped summary request too).
+        if (latest) this.settleStateDb(s, streamId, agentRows, { previousContext, read: settlement })
+        if (opts.voiceTurn) {
+          const replies = s.messages.filter((row) => row._turn_id === streamId && isConversationalAssistant(row) && !row._partial)
+          const spokenReply = replies.map((row) => splitDisplayText(messageText(row.content))[0].trim()).filter(Boolean).join('\n\n')
+          const anchor = replies.at(-1)
+          if (anchor && spokenReply) anchor._spoken_reply = spokenReply
+        }
+        recordBackgroundReview(s, streamId)
+        return true
+      })
+      if (!settled) { await refused(); return }
+      s = settled
+      if (result.compressed) (await put('compressed', this.compressedFrame(s)))
+      if (!s.active_stream_id) {
+        deps.pending.clearApprovals(sessionId)
+        deps.pending.clearClarifies(sessionId)
       }
-      this.persistConsumedSteers(s, streamId, previousStartedAt(s, activeRun), now)
-      this.stampTurnFiles(s, streamId)
-      // TAL-493: the rows this turn's Agent wrote to state.db are now in the transcript, so the merge must not replay them
-      // (all of them, the dropped summary request too).
-      this.settleStateDb(s, streamId, agentRows, { previousContext, read: settlement })
-      if (opts.voiceTurn) {
-        const replies = s.messages.filter((row) => row._turn_id === streamId && isConversationalAssistant(row) && !row._partial)
-        const spokenReply = replies.map((row) => splitDisplayText(messageText(row.content))[0].trim()).filter(Boolean).join('\n\n')
-        const anchor = replies.at(-1)
-        if (anchor && spokenReply) anchor._spoken_reply = spokenReply
-      }
-      recordBackgroundReview(s, streamId)
-      await deps.store.save(s)
-      deps.pending.clearApprovals(sessionId)
-      deps.pending.clearClarifies(sessionId)
       deps.events.publish('session_done', { profile: s.profile, sessionId: s.session_id })
       // Python `_persistent_state_changes`: toast memory/skill files the agent wrote during the turn.
       try {
@@ -1801,7 +1815,7 @@ export class TurnRunner {
       // TAL-299: the ring's figures match the terminal session's (and a detail reload's).
       for (const key of CONTEXT_USAGE_FIELDS) doneUsage[key] = doneSession[key]
       if (turnTps !== undefined) doneUsage.tps = turnTps
-      if (firstTokenAt !== null) doneUsage.ttft_ms = Math.max(0, Math.round((firstTokenAt - previousStartedAt(s, activeRun)) * 1000))
+      if (firstTokenAt !== null) doneUsage.ttft_ms = Math.max(0, Math.round((firstTokenAt - startedAt) * 1000))
       const usedModel = str(result.model) || str(opts.model) || str(s.model)
       if (usedModel) doneUsage.used_model = usedModel
       const terminalState = turnTerminalState(s.messages, streamId)
@@ -1866,12 +1880,13 @@ export class TurnRunner {
       if (readOnly) {
         timing?.fail({ status: 403 })
         ownershipRefused = true
-        if (this.registry.writebackOwners.get(sessionId) === streamId && s.active_stream_id === streamId) {
+        s = await deps.store.settle(s, (s) => {
+          if (this.registry.writebackOwners.get(sessionId) !== streamId || s.active_stream_id !== streamId) return false
           // Cancellation persists the prompt and a Stop row; an unstarted, refused turn must add neither.
           withdrawTurn(s, streamId)
           if (isDict(s.extra.completion_acceptances)) s.extra.completion_acceptances = Object.fromEntries(Object.entries(s.extra.completion_acceptances).filter(([, value]) => value !== streamId))
-          await deps.store.save(s, { touchUpdatedAt: false })
-        }
+          return true
+        }, { touchUpdatedAt: false }) ?? s
         await put('apperror', { type: 'error', terminal_state: 'error', message: readOnly, session_id: sessionId, session: (await this.publicTerminalSession(s, streamId)) })
         return
       }
@@ -1899,8 +1914,8 @@ export class TurnRunner {
         try { current = (await deps.store.get(sessionId)) } catch { current = s }
         if (current.active_stream_id === streamId) {
           for (const [event, data] of this.takeSteerEventsBefore(streamId, 'apperror')) (await put(event, data))
-          await this.persistError(current, settlement, run, streamId, classification.label, payload)
-          if (!opts.ephemeral) payload.session = (await this.publicTerminalSession(current, streamId))
+          const errored = await this.persistError(current, settlement, run, streamId, classification.label, payload)
+          if (errored && !opts.ephemeral) payload.session = (await this.publicTerminalSession(errored, streamId))
         }
       } catch (persistError) {
         deps.log(`[webui] WARNING: failed to persist turn error for ${sessionId}: ${(persistError as Error).message}`)
@@ -2003,7 +2018,7 @@ export class TurnRunner {
     return { session_id: sid, old_session_id: sid, new_session_id: sid, continuation_session_id: sid, message: 'Compression finished', usage }
   }
 
-  /** Python `_materialize_pending_user_turn_before_error` + error message append + save. */
+  /** Python `_materialize_pending_user_turn_before_error` + error message append + save. Null when the turn no longer owns the chat. */
   /** `runtimeProvider`: the provider the Agent resolved for the turn, when it reported one. */
   /** `read` and `run`: the settlement's one state.db read and the run's journal, taken before the caller's gates decided (TAL-1162). */
   /**
@@ -2011,7 +2026,22 @@ export class TurnRunner {
    * stays in the model context. Like the Agent's own retention, the prompt stays on screen as a `content_refused` ask
    * with this notice and leaves the context, and no error reply or partial follows it.
    */
-  private async persistError(s: Session, read: StateDbSettlementRead, run: JournalEvent[], streamId: string, label: string, payload: Record<string, unknown>, agentRows: Message[] = [], runtimeProvider = '', refusedNotice: string | null = null): Promise<void> {
+  private async persistError(s: Session, read: StateDbSettlementRead, run: JournalEvent[], streamId: string, label: string, payload: Record<string, unknown>, agentRows: Message[] = [], runtimeProvider = '', refusedNotice: string | null = null): Promise<Session | null> {
+    const settled = await this.deps.store.settle(s, (current) => {
+      if (current.active_stream_id !== streamId) return false
+      this.settleError(current, read, run, streamId, label, payload, agentRows, runtimeProvider, refusedNotice)
+      return true
+    })
+    if (!settled) return null
+    // The kept live counters are the session's usage now, so the insights row follows them (the runtime logs failures).
+    void this.deps.syncUsage?.(settled, str(settled.model) || null)
+    this.deps.pending.clearApprovals(settled.session_id)
+    this.deps.pending.clearClarifies(settled.session_id)
+    this.deps.events.publish('session_error', { profile: settled.profile, sessionId: settled.session_id })
+    return settled
+  }
+
+  private settleError(s: Session, read: StateDbSettlementRead, run: JournalEvent[], streamId: string, label: string, payload: Record<string, unknown>, agentRows: Message[], runtimeProvider: string, refusedNotice: string | null): void {
     const startedAt = s.pending_started_at
     // TAL-576: an automatic wakeup with no usable credentials pauses the next ones instead of failing each.
     if (s.pending_user_source === 'process_wakeup' && payload.type === 'credential_pool_empty') {
@@ -2041,12 +2071,6 @@ export class TurnRunner {
       if (context) s.context_messages = context
       this.settleStateDb(s, streamId, agentRows, { read })
     }
-    try { (await this.deps.store.save(s)) } catch (error) { this.deps.log(`[webui] WARNING: failed to save error turn for ${s.session_id}: ${(error as Error).message}`) }
-    // The kept live counters are the session's usage now, so the insights row follows them (the runtime logs failures).
-    void this.deps.syncUsage?.(s, str(s.model) || null)
-    this.deps.pending.clearApprovals(s.session_id)
-    this.deps.pending.clearClarifies(s.session_id)
-    this.deps.events.publish('session_error', { profile: s.profile, sessionId: s.session_id })
   }
 
   /** The turn's partial output and Web's error reply naming the failure, which `payload` (the live frame) also carries. */
@@ -2176,75 +2200,75 @@ export class TurnRunner {
     const run = !ephemeral && current.active_stream_id === streamId ? await this.runEvents(s.session_id, streamId) : []
     if (this.registry.writebackOwners.get(s.session_id) !== streamId) return false
     if (current.active_stream_id !== null && current.active_stream_id !== streamId) return false
-    const stop = this.stopContexts.get(streamId)
-    if (stop?.startReadPending) {
-      // TAL-1162: the Stop landed before the turn's starting read did, so the Agent never ran: every row this later read
-      // holds predates the turn, and the context the turn would have started from keeps them. No row is its own work.
-      const { previousContext, apiHistory } = this.turnHistory(current, streamId, read.rows)
-      Object.assign(stop, { previousContext, historyLength: apiHistory.length, startReadPending: false })
-    }
     if (ephemeral) {
       try { await this.deps.store.delete(current.session_id, { tombstone: false }) } catch { /* ignore */ }
       this.deps.store.sessions.delete(current.session_id)
       this.noteDrainOutcome(streamId, 'saved')
       return true
     }
+    const stop = this.stopContexts.get(streamId)
+    const canonical = stop !== undefined && checkpoint !== null && checkpointTurnStart(checkpoint, stop.msgText, stop.historyLength) !== null
     // TAL-460: a background turn stops quietly: its prompt and model context are kept, but no partial and no Stop row,
     // and its first settlement is final.
     const quiet = this.registry.activeRuns.get(streamId)?.origin === 'background'
-    if (quiet && current.active_stream_id === null) {
-      // TAL-493: rows its worker committed while unwinding are covered by what it reports; others are kept.
-      if (checkpoint) {
-        this.settleStateDb(current, streamId, checkpoint as Message[], { read })
-        if (!(await this.saveStopped(current, streamId))) return false
+    let checkpointed: boolean | undefined
+    let ended = false
+    const settled = await this.deps.store.settle(current, (s) => {
+      if (s.active_stream_id !== null && s.active_stream_id !== streamId) return false
+      checkpointed ??= stop?.checkpointed ?? false
+      ended = s.active_stream_id === streamId
+      if (ended) this.settleStop(s, streamId, run, read, checkpoint as Message[] | null, summaryRequest, quiet)
+      else {
+        // Already settled: a turn that completed first keeps its outcome. The worker's canonical result can arrive after
+        // cancel() settled without a checkpoint (the interrupt reply failed or timed out): it replaces this stream's
+        // context and never adds a second Stop row. A settlement that already had one keeps it, so work the Agent
+        // finished after the Stop stays out.
+        if (!checkpoint || (!quiet && !s.messages.some((m) => isCancelMarker(m) && m._turn_id === streamId))) return false
+        const late = !quiet && canonical && !checkpointed ? this.unsettledContext(streamId, checkpoint as Message[], read, summaryRequest) : null
+        if (late) s.context_messages = dedupeContext(late)
+        // TAL-493: the worker's rows committed after the first settlement are covered by what it reports; others are kept.
+        this.settleStateDb(s, streamId, checkpoint as Message[], { read })
       }
-      return true
-    }
-    const canonical = stop !== undefined && checkpoint !== null && checkpointTurnStart(checkpoint, stop.msgText, stop.historyLength) !== null
-    const settle = (): Message[] | null => {
-      if (!stop) return null
       if (canonical) stop.checkpointed = true
-      return this.unsettledContext(streamId, checkpoint as Message[] | null, read, summaryRequest)
-    }
-    if (current.messages.some((m) => isCancelMarker(m)) && current.active_stream_id === null && !current.pending_user_message) {
-      // The worker's canonical result can arrive after cancel() settled without a checkpoint (the interrupt reply failed
-      // or timed out): it replaces this stream's context and never adds a second Stop row. A settlement that already had
-      // one keeps it, so work the Agent finished after the Stop stays out.
-      const ownStop = current.messages.some((m) => isCancelMarker(m) && m._turn_id === streamId)
-      // TAL-493: the worker's rows committed after the first settlement are covered by what it reports; others are kept.
-      if (ownStop && checkpoint) {
-        const late = canonical && !stop.checkpointed ? settle() : null
-        if (late) current.context_messages = dedupeContext(late)
-        this.settleStateDb(current, streamId, checkpoint as Message[], { read })
-        if (!(await this.saveStopped(current, streamId))) return false
-      }
+      this.noteDrainOutcome(streamId, 'failed')
       return true
+    }, { onSaved: () => { this.noteDrainOutcome(streamId, 'saved') } })
+    if (!settled) return !ended
+    if (!ended) return true
+    void this.deps.syncUsage?.(settled, str(settled.model) || null)
+    this.deps.pending.clearApprovals(settled.session_id)
+    this.deps.pending.clearClarifies(settled.session_id)
+    this.deps.events.publish('session_cancel', { profile: settled.profile, sessionId: settled.session_id })
+    return true
+  }
+
+  private settleStop(s: Session, streamId: string, run: JournalEvent[], read: StateDbSettlementRead, checkpoint: Message[] | null, summaryRequest: string, quiet: boolean): void {
+    const stop = this.stopContexts.get(streamId)
+    if (stop?.startReadPending) {
+      // TAL-1162: the Stop landed before the turn's starting read did, so the Agent never ran: every row this later read
+      // holds predates the turn, and the context the turn would have started from keeps them. No row is its own work.
+      const { previousContext, apiHistory } = this.turnHistory(s, streamId, read.rows)
+      Object.assign(stop, { previousContext, historyLength: apiHistory.length, startReadPending: false })
     }
-    const startedAt = current.pending_started_at
-    this.materializePendingUserTurn(current, streamId)
-    const context = settle()
-    if (context) current.context_messages = dedupeContext(context)
-    clearPendingTurn(current)
+    const startedAt = s.pending_started_at
+    this.materializePendingUserTurn(s, streamId)
+    const context = this.unsettledContext(streamId, checkpoint, read, summaryRequest)
+    if (context) s.context_messages = dedupeContext(context)
+    clearPendingTurn(s)
     if (!quiet) {
-      this.appendPartialRows(current, run, streamId)
+      this.appendPartialRows(s, run, streamId)
       // TAL-1628: the server's shutdown ends the turn as interrupted. TAL-2270: its row shows as a Talaria activity.
       const notice = this.shutdownStops.get(streamId)
       if (notice) {
         const messageId = randomUUID()
-        recordTalariaActivity(current, `message:${messageId}`, { ...talariaActivity('web_interrupted', notice.summary), details: notice.hint })
-        current.messages.push({ role: 'assistant', message_id: messageId, content: `**Interrupted:** ${notice.summary}.`, _error: true, _terminal_state: 'interrupted', timestamp: Math.trunc(this.deps.now()), _turn_id: streamId })
-      } else current.messages.push({ role: 'assistant', content: '', _error: true, _terminal_state: 'cancelled', timestamp: Math.trunc(this.deps.now()), _turn_id: streamId })
+        recordTalariaActivity(s, `message:${messageId}`, { ...talariaActivity('web_interrupted', notice.summary), details: notice.hint })
+        s.messages.push({ role: 'assistant', message_id: messageId, content: `**Interrupted:** ${notice.summary}.`, _error: true, _terminal_state: 'interrupted', timestamp: Math.trunc(this.deps.now()), _turn_id: streamId })
+      } else s.messages.push({ role: 'assistant', content: '', _error: true, _terminal_state: 'cancelled', timestamp: Math.trunc(this.deps.now()), _turn_id: streamId })
     }
-    this.keepLiveState(current, streamId)
-    this.persistConsumedSteers(current, streamId, startedAt, this.deps.now())
-    this.stampTurnFiles(current, streamId)
-    this.settleStateDb(current, streamId, checkpoint as Message[] | null, { read })
-    if (!(await this.saveStopped(current, streamId))) return false
-    void this.deps.syncUsage?.(current, str(current.model) || null)
-    this.deps.pending.clearApprovals(current.session_id)
-    this.deps.pending.clearClarifies(current.session_id)
-    this.deps.events.publish('session_cancel', { profile: current.profile, sessionId: current.session_id })
-    return true
+    this.keepLiveState(s, streamId)
+    this.persistConsumedSteers(s, streamId, startedAt, this.deps.now())
+    this.stampTurnFiles(s, streamId)
+    this.settleStateDb(s, streamId, checkpoint, { read })
   }
 
   /** Push a frame onto the session's live chat stream from outside the turn (Python gateway notify callbacks). */
@@ -2271,6 +2295,8 @@ export class TurnRunner {
     if (writer) { try { (await writer.close()) } catch { /* ignore */ } this.writers.delete(streamId) }
     this.abortControllers.delete(streamId)
     this.interrupts.delete(streamId)
+    // ponytail: an unsaved settlement (TAL-3600) that has to be applied again after this keeps its reply and its rows from
+    // the journal, without steer rows and file counts; hold these maps until it is saved if that double fault ever shows.
     this.stopContexts.delete(streamId)
     this.steers.delete(streamId)
     this.consumedSteers.delete(streamId)
@@ -2473,14 +2499,18 @@ export class TurnRunner {
     // Runs beside the Agent's first call, so it leaves provider discovery to admission's background warm.
     const { title: next, status: llmStatus, rawPreview } = await this.llmTitle(s, userText, '', false)
     if (!next) return null
-    let current: Session
-    try { current = await this.deps.store.get(sessionId) } catch { return null }
-    const effective = str(current.title).trim()
-    if (current.manual_title || current.llm_title_generated || !unnamed(effective, current) || (await this.deps.service().isReadOnly(current))) return null
-    current.title = next
-    if (final) markSessionTitleGenerated(current)
-    else current.extra[TENTATIVE_TITLE_KEY] = next
-    await this.deps.store.save(current, { touchUpdatedAt: false })
+    const current = await this.deps.store.withLock(sessionId, async () => {
+      let current: Session
+      try { current = await this.deps.store.get(sessionId) } catch { return null }
+      const effective = str(current.title).trim()
+      if (current.manual_title || current.llm_title_generated || !unnamed(effective, current) || (await this.deps.service().isReadOnly(current))) return null
+      current.title = next
+      if (final) markSessionTitleGenerated(current)
+      else current.extra[TENTATIVE_TITLE_KEY] = next
+      await this.deps.store.save(current, { touchUpdatedAt: false })
+      return current
+    })
+    if (!current) return null
     // A tentative title is `derived` in state.db, so the refined one still replaces it there (TAL-2588, TAL-2631).
     await this.deps.syncTitle?.(current, final ? 'llm' : 'derived')
     this.deps.events.publish('title', { profile: current.profile, sessionId })
@@ -2852,13 +2882,15 @@ export class TurnRunner {
   }
 
   /** A steer is saved as it enters the stream, so a reload mid-turn already has it; the terminal save re-places it. */
-  private async saveConsumedSteers(sessionId: string, streamId: string): Promise<void> {
-    let s: Session
-    try { s = (await this.deps.store.get(sessionId)) } catch { return }
-    if (s.active_stream_id !== streamId || this.placeConsumedSteers(s, streamId, s.pending_started_at) === null) return
-    try { (await this.deps.store.save(s, { touchUpdatedAt: false })) } catch (error) {
-      this.deps.log(`[webui] WARNING: failed to save consumed steer for ${sessionId}: ${(error as Error).message}`)
-    }
+  private saveConsumedSteers(sessionId: string, streamId: string): Promise<void> {
+    return this.deps.store.withLock(sessionId, async () => {
+      let s: Session
+      try { s = (await this.deps.store.get(sessionId)) } catch { return }
+      if (s.active_stream_id !== streamId || this.placeConsumedSteers(s, streamId, s.pending_started_at) === null) return
+      try { (await this.deps.store.save(s, { touchUpdatedAt: false })) } catch (error) {
+        this.deps.log(`[webui] WARNING: failed to save consumed steer for ${sessionId}: ${(error as Error).message}`)
+      }
+    })
   }
 
   /**
@@ -2890,7 +2922,6 @@ export class TurnRunner {
   /** TAL-2637: the settling turn's reply row takes its file count, which its scene ships on `file_changes`. */
   private stampTurnFiles(s: Session, streamId: string): void {
     const record = this.turnBases.get(streamId)?.record
-    this.turnBases.delete(streamId)
     const reply = record ? turnReplyRow(s.messages, streamId) : null
     if (reply) reply._turn_files = record
   }
@@ -2898,7 +2929,6 @@ export class TurnRunner {
   /** Terminal placement: the turn's rows are final now, and its last reply carries the final phase. */
   private persistConsumedSteers(s: Session, streamId: string, startedAt: number | null, endedAt: number): void {
     const boundary = this.placeConsumedSteers(s, streamId, startedAt)
-    this.consumedSteers.delete(streamId)
     if (boundary === null) return
     const last = s.messages.findLast((m) => m.role === 'assistant' && m._turn_id === streamId)
     if (last) last._final_phase_duration = roundDuration(endedAt - boundary)
@@ -3397,8 +3427,13 @@ function lastAnswer(messages: Message[]): string {
   return ''
 }
 
-function previousStartedAt(s: Session, run: { started_at: number } | undefined): number {
-  return typeof s.pending_started_at === 'number' && s.pending_started_at > 0 ? s.pending_started_at : (run?.started_at ?? Date.now() / 1000)
+type HistoryCutMark = Pick<Session, 'clear_generation' | 'intentional_shrink_generation' | 'truncation_cut_at'>
+const historyCutMark = (s: HistoryCutMark): HistoryCutMark => ({ clear_generation: s.clear_generation, intentional_shrink_generation: s.intentional_shrink_generation, truncation_cut_at: s.truncation_cut_at })
+
+/** Whether a Clear, Undo or Edit cut the history since `mark`. A compaction is no cut, and only ends the last cut's time. */
+function historyCutSince(mark: HistoryCutMark, s: Session): boolean {
+  return s.clear_generation !== mark.clear_generation || s.intentional_shrink_generation !== mark.intentional_shrink_generation
+    || (s.truncation_cut_at !== null && s.truncation_cut_at !== mark.truncation_cut_at)
 }
 
 /** A persisted Stop row: TAL-364 marks its outcome; older rows carry only their English copy. */
