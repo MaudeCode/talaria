@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
-import { afterEach, expect, vi } from 'vitest'
+import { afterAll, afterEach, expect, vi } from 'vitest'
 import { cleanup, configure } from '@testing-library/react'
+import { resetLoadedFeedback } from './feedback'
 import { resetToastsForTests } from '../features/toast/toast'
 
 // Allow slow CI workers longer than the libraries' 1 s default. Stay below the 20 s
@@ -11,6 +12,13 @@ const viWaitFor = vi.waitFor
 vi.waitFor = (callback, options) => viWaitFor(callback, typeof options === 'number' ? options : { timeout: waitTimeout, ...options })
 const poll = expect.poll
 expect.poll = (callback, options) => poll(callback, { timeout: waitTimeout, ...options })
+// Setup runs for every file, even when Vitest reuses the worker and its module cache.
+afterAll(() => {
+  vi.waitFor = viWaitFor
+  expect.poll = poll
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 // Component tests own synthetic session data. Feed behavior is exercised by the
 // transcript hook's explicit transport mock and the browser's real SSE tests.
@@ -31,6 +39,7 @@ afterEach(() => {
   cleanup()
   // A dismissed toast stays in the module-global store until a real timer removes it; the next test must not read it (TAL-2602).
   resetToastsForTests()
+  resetLoadedFeedback()
   window.localStorage.clear()
   window.sessionStorage.clear()
 })

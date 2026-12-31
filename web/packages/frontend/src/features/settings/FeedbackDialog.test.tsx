@@ -1,7 +1,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FeedbackSubmitSchema } from '@maudecode/talaria-web-contracts'
+import * as api from '../../api/endpoints'
+import { resetIdentityCache } from '../../api/queryClient'
+import { keys } from '../../api/queryKeys'
+import { BootstrapContext } from '../../app/bootstrap'
+import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
+import { ApiError } from '../../schemas/common'
+import * as toasts from '../toast/toast'
+import { AboutSection } from './AboutSection'
+import { FeedbackDialog, resetFeedbackForTests } from './FeedbackDialog'
+import * as media from './feedbackMedia'
 import { deferred, IME_ENTERS, testQueryClient } from '../../test/fixtures'
 
 vi.mock(import('../../api/endpoints'), () => ({ fetchSettings: vi.fn(() => Promise.resolve({})), fetchWhatsNew: vi.fn(() => Promise.resolve({ announcement: null, presentation: null, eligible: false, observation: null, acknowledgement: null })), submitFeedback: vi.fn(), fetchFeedbackDiagnostics: vi.fn(), fetchFeedbackOptions: vi.fn(), uploadFeedbackAttachment: vi.fn() }))
@@ -13,24 +23,15 @@ const ALL_TYPES = ['image/png', 'image/jpeg', 'image/heic', 'image/webp', 'video
 const OPTIONS = { attachments: { enabled: true, videoAllowed: true, maxCount: 5, maxVideoCount: 1, maxImageBytes: 10_000_000, maxVideoBytes: 20_000_000, maxVideoSeconds: 120, acceptedTypes: [...ALL_TYPES] } }
 type Options = typeof OPTIONS
 
-// The component's ApiError class comes from the same fresh module graph.
-let ApiError: typeof import('../../schemas/common').ApiError
-// The draft and open state live at module scope (a send outlives the section), so each case loads fresh modules.
-async function setup(options: Options = OPTIONS) {
-  const api = await import('../../api/endpoints')
-  const toasts = await import('../toast/toast')
-  const media = await import('./feedbackMedia')
-  vi.mocked(api.fetchFeedbackOptions).mockResolvedValue(options)
+function setup(options?: Options) {
+  const qc = testQueryClient()
+  // Seed explicit limits before render so absence checks see the server decision, never the loading state.
+  if (options) qc.setQueryData(keys.feedbackOptions, options)
+  else vi.mocked(api.fetchFeedbackOptions).mockResolvedValue(OPTIONS)
   // Compression is identity here: a picked file is "compressed" to itself.
   vi.mocked(media.compressImage).mockImplementation((file) => Promise.resolve({ ok: true, file, contentType: file.type as (typeof ALL_TYPES)[number] }))
   vi.mocked(media.compressVideo).mockImplementation((file) => Promise.resolve({ ok: true, file, contentType: file.type as (typeof ALL_TYPES)[number] }))
-  const { AboutSection } = await import('./AboutSection')
   // The shell owns the single dialog mount (TAL-1588); Help only opens it.
-  const { FeedbackDialog } = await import('./FeedbackDialog')
-  ;({ ApiError } = await import('../../schemas/common'))
-  const { BootstrapContext } = await import('../../app/bootstrap')
-  const { DEFAULT_BOOTSTRAP } = await import('../../schemas/adapters/memory')
-  const qc = testQueryClient()
   const view = render(<QueryClientProvider client={qc}><BootstrapContext.Provider value={DEFAULT_BOOTSTRAP}><AboutSection /><FeedbackDialog /></BootstrapContext.Provider></QueryClientProvider>)
   return { upload: vi.mocked(api.uploadFeedbackAttachment), compressImage: vi.mocked(media.compressImage), submit: vi.mocked(api.submitFeedback), diagnostics: vi.mocked(api.fetchFeedbackDiagnostics), toast: vi.mocked(toasts.showToast), sentToast: vi.mocked(toasts.showRichToast), dismiss: vi.mocked(toasts.dismissToast), ...view }
 }
@@ -54,19 +55,14 @@ const unreachable = () => new ApiError({ kind: 'http', status: 502, body: { erro
 const invalid = () => new ApiError({ kind: 'http', status: 400, body: { error: 'invalid' }, path: 'api/feedback/submit', message: 'invalid' })
 const lost = () => new ApiError({ kind: 'network', path: 'api/feedback/submit', message: 'Failed to fetch' })
 
-// Transform the module graph once; every case then re-evaluates it cheaply.
-beforeAll(async () => { await import('./AboutSection') }, 60_000)
-
 beforeEach(() => {
-  vi.resetModules()
-  vi.clearAllMocks()
-  localStorage.clear()
+  vi.resetAllMocks()
   vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: (file: Blob) => `blob:synthetic/${(file as File).name}`, revokeObjectURL: vi.fn() }))
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
 it.each(['Bug', 'Feature request', 'Other'])('sends %s with details and an optional title', async (kind) => {
-  const { submit } = await setup()
+  const { submit } = setup()
   submit.mockResolvedValue({ status: 'sent', reportId: 'synthetic-report-1', attachments: [] })
   open()
   expect(screen.getByRole('dialog', { name: 'Send feedback' })).toBeVisible()
@@ -94,7 +90,7 @@ it.each(['Bug', 'Feature request', 'Other'])('sends %s with details and an optio
 })
 
 it('fetches the diagnostics only when the disclosure opens and shows the server text verbatim', async () => {
-  const { diagnostics } = await setup()
+  const { diagnostics } = setup()
   diagnostics.mockResolvedValue({ text: 'Web: 1.4.0\nRelay registered: no', bytes: 31 })
   open()
   expect(diagnostics).not.toHaveBeenCalled()
@@ -106,7 +102,7 @@ it('fetches the diagnostics only when the disclosure opens and shows the server 
 })
 
 it.each(['ctrlKey', 'metaKey'] as const)('submits once with %s+Enter and no title from any feedback form control', async (modifier) => {
-  const { submit, sentToast } = await setup()
+  const { submit, sentToast } = setup()
   submit.mockReturnValue(new Promise(() => undefined))
   for (const control of [title, details, () => screen.getByRole('checkbox', { name: 'Include diagnostics' }), () => screen.getByRole('button', { name: 'Cancel' })]) {
     open()
@@ -122,8 +118,8 @@ it.each(['ctrlKey', 'metaKey'] as const)('submits once with %s+Enter and no titl
   }
 })
 
-it.each(['ctrlKey', 'metaKey'] as const)('does not submit with %s+Enter when details are blank', async (modifier) => {
-  const { submit } = await setup()
+it.each(['ctrlKey', 'metaKey'] as const)('does not submit with %s+Enter when details are blank', (modifier) => {
+  const { submit } = setup()
   open()
   fill()
   for (const value of ['', ' \n ']) {
@@ -136,8 +132,8 @@ it.each(['ctrlKey', 'metaKey'] as const)('does not submit with %s+Enter when det
   }
 })
 
-it('leaves plain Enter in details to the browser and ignores IME Enter with either modifier', async () => {
-  const { submit } = await setup()
+it('leaves plain Enter in details to the browser and ignores IME Enter with either modifier', () => {
+  const { submit } = setup()
   open()
   fill()
   expect(fireEvent.keyDown(details(), { key: 'Enter' })).toBe(true)
@@ -151,7 +147,7 @@ it('leaves plain Enter in details to the browser and ignores IME Enter with eith
 })
 
 it('closes and confirms before the response, then clears the draft once the server accepts it', async () => {
-  const { submit, sentToast, dismiss } = await setup()
+  const { submit, sentToast, dismiss } = setup()
   const held = deferred<{ status: 'sent'; reportId: string; attachments: [] }>()
   submit.mockReturnValue(held.promise)
   open()
@@ -171,7 +167,7 @@ it('closes and confirms before the response, then clears the draft once the serv
 })
 
 it('reopens with the same draft and the error when a held send is rate limited; a retry reuses its requestId', async () => {
-  const { submit, toast, dismiss } = await setup()
+  const { submit, toast, dismiss } = setup()
   const held = deferred<never>()
   submit.mockReturnValueOnce(held.promise)
   open()
@@ -194,7 +190,7 @@ it('reopens with the same draft and the error when a held send is rate limited; 
 })
 
 it.each([['a lost connection', lost], ['Relay unreachable', unreachable]])('retries %s once with the same requestId, then rolls back', async (_name, failure) => {
-  const { submit, toast } = await setup()
+  const { submit, toast } = setup()
   submit.mockRejectedValue(failure())
   open()
   fill()
@@ -207,13 +203,13 @@ it.each([['a lost connection', lost], ['Relay unreachable', unreachable]])('retr
 })
 
 it('sends includeDiagnostics false when unchecked and keeps the draft across a reload', async () => {
-  const first = await setup()
+  const first = setup()
   open()
   fill('Bug')
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include diagnostics' }))
   first.unmount()
-  vi.resetModules()
-  const { submit } = await setup()
+  resetFeedbackForTests()
+  const { submit } = setup()
   submit.mockResolvedValue({ status: 'sent', reportId: 'synthetic-report-1', attachments: [] })
   open()
   expect(title()).toHaveValue('Composer loses text')
@@ -223,23 +219,22 @@ it('sends includeDiagnostics false when unchecked and keeps the draft across a r
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'bug', includeDiagnostics: false }))
 })
 
-it('drops an unsent draft when the signed-in identity changes', async () => {
-  const first = await setup()
+it('drops an unsent draft when the signed-in identity changes', () => {
+  const first = setup()
   open()
   fill()
   first.unmount()
-  // Login, logout and an expired session reset the identity, then navigate (a fresh module graph).
-  const { resetIdentityCache } = await import('../../api/queryClient')
+  // Login, logout and an expired session reset the identity, then navigate.
   resetIdentityCache()
-  vi.resetModules()
-  await setup()
+  resetFeedbackForTests()
+  setup()
   open()
   expect(title()).toHaveValue('')
   expect(details()).toHaveValue('')
 })
 
 it('keeps a report written while another is in flight when the first is refused', async () => {
-  const { submit } = await setup()
+  const { submit } = setup()
   const held = deferred<never>()
   submit.mockReturnValueOnce(held.promise)
   open()
@@ -266,7 +261,7 @@ it('keeps a report written while another is in flight when the first is refused'
 
 // TAL-1596: attachments, bounded by the server's feedback.options.
 it('reports an empty clipboard image inline without compressing or staging it', async () => {
-  const { upload, compressImage } = await setup()
+  const { upload, compressImage } = setup()
   open()
   await attach()
   const image = new File([], 'empty.png', { type: 'image/png' })
@@ -282,7 +277,7 @@ it('reports an empty clipboard image inline without compressing or staging it', 
 })
 
 it('offers Attach with the accept list from feedback.options', async () => {
-  await setup()
+  setup()
   open()
   await attach()
   expect(picker()).toHaveAttribute('accept', ALL_TYPES.join(','))
@@ -290,7 +285,7 @@ it('offers Attach with the accept list from feedback.options', async () => {
 })
 
 it('offers only images at the video limit and offers videos again after removal', async () => {
-  const { upload } = await setup()
+  const { upload } = setup()
   upload.mockResolvedValue({ ...staged(1), contentType: 'video/mp4' })
   open()
   await attach()
@@ -303,18 +298,16 @@ it('offers only images at the video limit and offers videos again after removal'
   expect(picker()).toHaveAttribute('accept', ALL_TYPES.join(','))
 })
 
-it('hides Attach when the server disables attachments', async () => {
-  const { diagnostics } = await setup({ attachments: { ...OPTIONS.attachments, enabled: false, videoAllowed: false, maxCount: 0, maxVideoCount: 0, acceptedTypes: [] } })
-  diagnostics.mockResolvedValue({ text: '', bytes: 0 })
+it('hides Attach when the server disables attachments', () => {
+  setup({ attachments: { ...OPTIONS.attachments, enabled: false, videoAllowed: false, maxCount: 0, maxVideoCount: 0, acceptedTypes: [] } })
   open()
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeVisible())
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(send()).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Attach' })).toBeNull()
   expect(picker()).toBeNull()
 })
 
 it('offers no video types when videoAllowed is false and refuses a dropped video', async () => {
-  const { upload } = await setup({ attachments: { ...OPTIONS.attachments, videoAllowed: false, maxVideoCount: 0 } })
+  const { upload } = setup({ attachments: { ...OPTIONS.attachments, videoAllowed: false, maxVideoCount: 0 } })
   open()
   await attach()
   expect(picker()).toHaveAttribute('accept', 'image/png,image/jpeg,image/heic,image/webp')
@@ -324,7 +317,7 @@ it('offers no video types when videoAllowed is false and refuses a dropped video
 })
 
 it('enforces maxCount and one video per report', async () => {
-  const { upload } = await setup({ attachments: { ...OPTIONS.attachments, maxCount: 2 } })
+  const { upload } = setup({ attachments: { ...OPTIONS.attachments, maxCount: 2 } })
   upload.mockImplementation(() => new Promise(() => undefined))
   open()
   await attach()
@@ -342,7 +335,7 @@ it('enforces maxCount and one video per report', async () => {
 })
 
 it('removes a chip, and its file stays out of the report', async () => {
-  const { upload, submit } = await setup()
+  const { upload, submit } = setup()
   upload.mockResolvedValue(staged(1))
   submit.mockResolvedValue({ status: 'sent', reportId: 'synthetic-report-1', attachments: [] })
   open()
@@ -359,7 +352,7 @@ it('removes a chip, and its file stays out of the report', async () => {
 })
 
 it('shows the server limit inline and uploads nothing when a file is still over it after compression', async () => {
-  const { upload, compressImage } = await setup()
+  const { upload, compressImage } = setup()
   open()
   await attach()
   compressImage.mockResolvedValueOnce({ ok: false, reason: 'too_large' })
@@ -370,7 +363,7 @@ it('shows the server limit inline and uploads nothing when a file is still over 
 })
 
 it('closes at once, sends once the upload finishes with its attachmentIds, and says when Relay refused them', async () => {
-  const { upload, submit, sentToast } = await setup()
+  const { upload, submit, sentToast } = setup()
   const held = deferred<ReturnType<typeof staged>>()
   upload.mockReturnValue(held.promise)
   submit.mockResolvedValue({ status: 'sent', reportId: 'synthetic-report-1', attachments: [{ attachmentId: staged(1).attachmentId, status: 'refused', reason: 'quota' }] })
@@ -391,7 +384,7 @@ it('closes at once, sends once the upload finishes with its attachmentIds, and s
 })
 
 it('rolls back to the draft with its attachments when the send is refused; the retry reuses requestId and attachmentIds', async () => {
-  const { upload, submit, toast } = await setup()
+  const { upload, submit, toast } = setup()
   upload.mockResolvedValue(staged(1))
   submit.mockRejectedValueOnce(limited())
   open()
@@ -412,7 +405,7 @@ it('rolls back to the draft with its attachments when the send is refused; the r
 })
 
 it('rolls back without sending when an attachment fails to upload, and Send waits for its retry', async () => {
-  const { upload, submit, toast } = await setup()
+  const { upload, submit, toast } = setup()
   const held = deferred<never>()
   upload.mockReturnValueOnce(held.promise)
   open()
@@ -440,7 +433,7 @@ it('rolls back without sending when an attachment fails to upload, and Send wait
 })
 
 it('stages the attachments again when a refused report is edited, since its old request may still hold them', async () => {
-  const { upload, submit } = await setup()
+  const { upload, submit } = setup()
   upload.mockResolvedValueOnce(staged(1)).mockResolvedValueOnce(staged(2))
   submit.mockRejectedValueOnce(unreachable()).mockRejectedValueOnce(unreachable())
   open()
@@ -463,7 +456,7 @@ it('stages the attachments again when a refused report is edited, since its old 
 })
 
 it('keeps the attachmentIds a send carried across a reload, so the retry repeats the same envelope', async () => {
-  const first = await setup()
+  const first = setup()
   first.upload.mockResolvedValue(staged(1))
   first.submit.mockReturnValue(new Promise(() => undefined))
   open()
@@ -475,21 +468,21 @@ it('keeps the attachmentIds a send carried across a reload, so the retry repeats
   await waitFor(() => expect(first.submit).toHaveBeenCalledTimes(1))
   const before = first.submit.mock.calls[0]![0]
   first.unmount()
-  vi.resetModules()
-  const { submit } = await setup()
+  resetFeedbackForTests()
+  const { submit } = setup()
   submit.mockResolvedValue({ status: 'sent', reportId: 'synthetic-report-1', attachments: [] })
   open()
   expect(title()).toHaveValue('Composer loses text')
   fireEvent.click(send())
   await closed()
-  // The endpoint mock outlives the module reset, so the retry is its second call.
+  // The endpoint mock outlives the reload, so the retry is its second call.
   await waitFor(() => expect(submit).toHaveBeenCalledTimes(2))
   expect(submit.mock.calls[1]![0]).toEqual(before)
   expect(before.attachmentIds).toEqual([staged(1).attachmentId])
 })
 
 it('stages the files again and sends a new request when staged attachments were refused as invalid (expired)', async () => {
-  const { upload, submit } = await setup()
+  const { upload, submit } = setup()
   upload.mockResolvedValueOnce(staged(1)).mockResolvedValueOnce(staged(2))
   submit.mockRejectedValueOnce(invalid()).mockResolvedValueOnce({ status: 'sent', reportId: 'synthetic-report-1', attachments: [] })
   open()
