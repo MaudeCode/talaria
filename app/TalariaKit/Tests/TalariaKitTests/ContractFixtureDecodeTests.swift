@@ -128,6 +128,8 @@ final class ContractFixtureDecodeTests: XCTestCase {
         row("gateway-owner", "voice_stop_response", as: ChatStartResponse.self),
         row("git-branch-status", as: GitStatusResponse.self),
         row("git-diff", as: GitDiffResponse.self),
+        errorBody("history-target-refusals", "message_not_found"),
+        errorBody("history-target-refusals", "message_position_mismatch"),
         row("insights-range", "custom.body", as: InsightsResponse.self),
         row("insights-range", "fallback.body", as: InsightsResponse.self),
         row("kanban-board-view", "boards.view", as: KanbanBoardsResponse.self),

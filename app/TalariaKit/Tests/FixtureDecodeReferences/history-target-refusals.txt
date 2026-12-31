@@ -1,0 +1,10 @@
+## message_not_found
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: "message_not_found"
+  message: "This message is no longer in the chat. Reload the chat and try again."
+  reason: nil
+## message_position_mismatch
+(code: Optional<String>, message: Optional<String>, reason: Optional<String>)
+  code: "message_position_mismatch"
+  message: "The chat changed since it was loaded. Reload the chat and try again."
+  reason: nil
