@@ -458,7 +458,7 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
 
   const onBranch = async (row: VisibleMessage) => {
     if (!sessionId) return
-    const r = await api.branchSession(sessionId, row.index + 1)
+    const r = await api.branchSession(sessionId, row.message.message_id)
     void invalidateSessionQueries(qc, r.session_id)
     await navigate({ to: '/session/$sessionId', params: { sessionId: r.session_id } })
   }

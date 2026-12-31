@@ -44206,6 +44206,11 @@
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
                   },
+                  "message_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "TAL-3602: the last row to copy. Without it and `keep_count`, the whole chat is copied."
+                  },
                   "keep_count": {
                     "anyOf": [
                       {
@@ -44216,7 +44221,8 @@
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "The position after that row, for clients that send no `message_id`; sent with one, both must name the same row."
                   },
                   "title": {
                     "anyOf": [
@@ -44262,6 +44268,33 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The row could not be settled on. Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "message_not_found",
+                        "message_position_mismatch"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
         }
       }
@@ -44269,7 +44302,7 @@
     "/api/session/truncate": {
       "post": {
         "operationId": "session.truncate",
-        "description": "TAL-929: a cut that discards more than one user turn changes nothing and answers `confirm_required` with the counts to confirm, until resent with `confirm_deep_truncate` and the `confirm_token` of those same rows. A body without `confirm_deep_truncate` (a released App, which asks on the device) cuts at once; 503 when the profile's state.db cannot be read.",
+        "description": "Edit and Regenerate: removes the row `message_id` names and every row after it. TAL-929: a cut that discards more than one user turn changes nothing and answers `confirm_required` with the counts to confirm, until resent with `confirm_deep_truncate` and the `confirm_token` of those same rows. A body without `confirm_deep_truncate` (a released App, which asks on the device) cuts at once; 503 when the profile's state.db cannot be read.",
         "tags": [
           "sessions"
         ],
@@ -44284,7 +44317,14 @@
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
                   },
-                  "keep_count": {},
+                  "message_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "TAL-3602: the first row to remove, by its `message_id`."
+                  },
+                  "keep_count": {
+                    "description": "The position of that row, for clients that send no `message_id`; sent with one, both must name the same row."
+                  },
                   "confirm_deep_truncate": {
                     "type": "boolean"
                   },
@@ -45914,6 +45954,33 @@
                       ]
                     }
                   ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The row could not be settled on. Nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "message_not_found",
+                        "message_position_mismatch"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }

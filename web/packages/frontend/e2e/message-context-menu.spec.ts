@@ -96,6 +96,6 @@ test('long-press on a user message opens its actions, and Edit works from there'
   expect(await menuLabels(menu)).toEqual(['Copy', 'Edit message', 'Branch from here'])
   await page.screenshot({ path: info.outputPath('message-context-menu-mobile.png') })
   await menu.getByRole('menuitem', { name: 'Edit message' }).click()
-  await expect.poll(() => truncates.map((body) => body.keep_count)).toEqual([0])
+  await expect.poll(() => truncates.map((body) => body.message_id)).toEqual(['1'])
   await expect(page.locator('#msg')).toHaveValue('Plan the release')
 })

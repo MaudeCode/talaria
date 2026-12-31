@@ -36,7 +36,7 @@ export interface VisibleMessage {
  * Project raw messages into the rows the server marks `_display: 'row'` (TAL-600); a row without the mark shows. A
  * settled turn's tools, results and steers arrive in its server scene.
  * `base` is the absolute index of `messages[0]` in the session (non-zero when only a window is loaded), so
- * `row.index` is always the position the truncate/branch `keep_count` contract expects.
+ * `row.index` is always the row's position in the whole session, which an optimistic cut hides from.
  */
 export function projectMessages(messages: Message[], base = 0): VisibleMessage[] {
   const rows: VisibleMessage[] = []

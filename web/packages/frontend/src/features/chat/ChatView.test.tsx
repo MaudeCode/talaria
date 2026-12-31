@@ -226,7 +226,7 @@ it('updates row controls when the server changes read-only and branching capabil
   expect(screen.getByRole('button', { name: 'Edit message' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Regenerate response' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Branch from here' }))
-  await waitFor(() => expect(api.branchSession).toHaveBeenCalledWith('memo-chat', 1))
+  await waitFor(() => expect(api.branchSession).toHaveBeenCalledWith('memo-chat', '1'))
   act(() => { qc.setQueryData(keys.sessions.detail(session.session_id), { session: { ...session, read_only: true, can_branch: false } }) })
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit message' })).not.toBeInTheDocument())
   expect(screen.queryByRole('button', { name: 'Regenerate response' })).not.toBeInTheDocument()

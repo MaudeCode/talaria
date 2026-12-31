@@ -34,7 +34,7 @@ import type { CliLoadOptions } from './cli-sessions.js'
 import { completionIncomplete, fallbackHandoffSummary, HANDOFF_SYSTEM_PROMPT, handoffMarker, handoffPayload, handoffTranscript, messageHandoffPayload, sameHandoff } from './handoff.js'
 import { sessionOutline } from './outline.js'
 import { sessionFindMatches } from './find.js'
-import { ensureMessageIds, promptMessageId, unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
+import { ensureMessageIds, promptMessageId, transcriptRowKey, unreadAfter, viewedRow, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
 import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
@@ -2889,15 +2889,17 @@ export class SessionService {
    * TAL-929: under a `hold`, a cut that discards more than one user turn changes nothing and answers with its counts,
    * unless `confirmToken` is the token of the rows it would remove now: a transcript that changed since asks again.
    * Without one (a released App, which asked on the device) the cut proceeds as before.
+   * TAL-3602: `messageId` names the first row to remove; `keepRaw`, its position, is the older form.
    */
-  async truncate(sid: string, keepRaw: unknown, hold: { confirmToken: string | null } | null = null): Promise<Record<string, unknown>> {
+  async truncate(sid: string, keepRaw: unknown, hold: { confirmToken: string | null } | null = null, messageId: string | null = null): Promise<Record<string, unknown>> {
     await this.rejectViewOnly(sid, 'modified')
-    if (keepRaw === null || keepRaw === undefined) throw new HttpFailure(400, 'Missing required field(s): keep_count')
+    const positioned = keepRaw !== null && keepRaw !== undefined
+    if (!positioned && !messageId) throw new HttpFailure(400, 'Missing required field(s): message_id')
     // Python `int(body["keep_count"])`: a float truncates, a non-integer string is rejected.
-    let keep: number
+    let keep = 0
     if (typeof keepRaw === 'number') keep = Number.isFinite(keepRaw) ? Math.trunc(keepRaw) : Number.NaN
     else if (typeof keepRaw === 'boolean') keep = keepRaw ? 1 : 0
-    else keep = /^[+-]?\d+$/.test(str(keepRaw).trim()) ? Number.parseInt(str(keepRaw).trim(), 10) : Number.NaN
+    else if (positioned) keep = /^[+-]?\d+$/.test(str(keepRaw).trim()) ? Number.parseInt(str(keepRaw).trim(), 10) : Number.NaN
     if (!Number.isInteger(keep)) throw new HttpFailure(400, 'keep_count must be an integer')
     if (keep < 0) throw new HttpFailure(400, 'keep_count must be non-negative')
     let s!: Session
@@ -2905,6 +2907,8 @@ export class SessionService {
       s = current
       // One state.db read decides and marks the boundary, so a row committed meanwhile is neither counted nor hidden.
       const read = await this.stateDbRead(s)
+      const merged = this.mergedTranscript(s, s.messages, read.rows)
+      if (messageId) keep = this.keepCountOf(merged, messageId, positioned ? keep : null, read)
       if (hold) {
         // A failed read cannot say whether a CLI continuation would go too: fail closed. The Agent keeps a state.db for every
         // profile it has run in, so a missing one is never evidence of a session without state.db rows.
@@ -2914,7 +2918,7 @@ export class SessionService {
       }
       // A cut inside the state.db continuation keeps the continuation's rows before it: the boundary below hides every
       // row this read saw, so those rows join the stored transcript and model history first.
-      const transcript = keep >= s.messages.length ? this.mergedTranscript(s, s.messages, read.rows) : s.messages
+      const transcript = keep >= s.messages.length ? merged : s.messages
       const row = transcript[keep]
       // TAL-2952: the prompt of the turn the cut lands in, which Regenerate resends.
       const cutUser = findLastUserIndex(transcript.slice(0, keep + 1))
@@ -2935,6 +2939,20 @@ export class SessionService {
     if (!result.ok) return result
     await this.deps.runtime.evictAgent(sid)
     return { ...result, session: (await this.publicSession(s)) }
+  }
+
+  /**
+   * TAL-3602: how many of `rows` come before the one `messageId` names, counting it too when `through`. Refuses an id the
+   * transcript does not hold and a client's `keepCount` for another row, so a cut never lands on a row nobody chose.
+   */
+  private keepCountOf(rows: readonly Message[], messageId: string, keepCount: number | null, read: StateDbRead, opts: { through?: boolean } = {}): number {
+    const at = rows.findIndex((m) => transcriptRowKey(m) === messageId)
+    // The row can be one the unreadable state.db holds.
+    if (at < 0 && read.reason !== null) throw new HttpFailure(503, read.reason)
+    if (at < 0) throw new HttpFailure(409, 'This message is no longer in the chat. Reload the chat and try again.', { code: 'message_not_found' })
+    const keep = opts.through ? at + 1 : at
+    if (keepCount !== null && keepCount !== keep) throw new HttpFailure(409, 'The chat changed since it was loaded. Reload the chat and try again.', { code: 'message_position_mismatch' })
+    return keep
   }
 
   /**
@@ -3621,7 +3639,7 @@ export class SessionService {
       if (keepCount < 0) throw new HttpFailure(400, 'keep_count must be non-negative')
     }
     const customTitle = body.title ? str(body.title).trim().slice(0, 80) || null : null
-    const branch = await this.withMutationLock(sid, async () => this.forkOf(await branchSource(), keepCount, customTitle), { allowReadOnly: true })
+    const branch = await this.withMutationLock(sid, async () => this.forkOf(await branchSource(), keepCount, str(body.message_id) || null, customTitle), { allowReadOnly: true })
     await this.store.touch(branch)
     if (branch.messages.length) {
       await this.store.save(branch)
@@ -3631,11 +3649,13 @@ export class SessionService {
   }
 
   /** The unsaved branch of `source`. Runs under the source's lock, so its rows and its copied fields are one state. */
-  private async forkOf(source: Session, keepCount: number | null, customTitle: string | null): Promise<Session> {
+  private async forkOf(source: Session, keepCount: number | null, messageId: string | null, customTitle: string | null): Promise<Session> {
     if (!source.branchSourceReadonly) { try { (await this.store.save(source)) } catch { /* ignore */ } }
-    const stateRows = await this.stateDbRows(source)
+    const read = await this.stateDbRead(source)
+    const stateRows = read.rows
     // Python: `keep_count` indexes the merged display transcript, never the raw sidecar array.
     const sourceMessages = this.mergedTranscript(source, source.messages, stateRows)
+    if (messageId) keepCount = this.keepCountOf(sourceMessages, messageId, keepCount, read, { through: true })
     // TAL-3263: a whole-session branch of a running chat stops before the running turn's prompt; the rows its tool rounds
     // flushed to state.db have not settled, and an unanswered tool call would poison the branch's model context.
     const turn = activeTurn(source)

@@ -1716,6 +1716,52 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     }
   })
 
+  /** The transcript rows as the detail ships them, whose ids clients send back. */
+  const detailRows = async (sid: string): Promise<Json[]> => ((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]
+  const idOf = async (sid: string, content: string): Promise<string> => String((await detailRows(sid)).find((m) => m.content === content)!.message_id)
+  /** The session as stored, read without the server's cache. */
+  const reopened = (sid: string): Promise<unknown[]> => { s.deps.sessionStore.sessions.delete(sid); return served(sid) }
+
+  // TAL-3602: Edit names the user row it reopens, Regenerate the reply it replaces.
+  it.each([['Edit', 'u2', ['inserted', 'u1', 'a1']], ['Regenerate', 'a2', ['inserted', 'u1', 'a1', 'u2']]] as const)('%s cuts at the row its message_id names after a row was inserted before it', async (_action, content, kept) => {
+    const sid = await seeded(FOUR)
+    const message_id = await idOf(sid, content)
+    const session = await s.deps.sessionStore.get(sid)
+    session.messages = [{ role: 'assistant', content: 'inserted', timestamp: 99 }, ...session.messages]
+    await s.deps.sessionStore.save(session)
+    const res = await post(s, '/api/session/truncate', { session_id: sid, message_id, confirm_deep_truncate: false })
+    expect(res.status).toBe(200)
+    expect(await json(res)).toMatchObject({ ok: true, last_user_text: 'u2' })
+    expect(await reopened(sid)).toEqual(kept)
+  })
+
+  it('cuts and branches at a CLI row by its message_id', async () => {
+    const sid = await seeded(FOUR)
+    commit(sid, [['user', 'u3', 104], ['assistant', 'a3', 105]])
+    const branch = await json(await post(s, '/api/session/branch', { session_id: sid, message_id: await idOf(sid, 'u3') }))
+    expect(await served(String(branch.session_id))).toEqual(['u1', 'a1', 'u2', 'a2', 'u3'])
+    expect((await post(s, '/api/session/truncate', { session_id: sid, message_id: await idOf(sid, 'a3') })).status).toBe(200)
+    expect(await reopened(sid)).toEqual(['u1', 'a1', 'u2', 'a2', 'u3'])
+  })
+
+  it.each([
+    ['an id the chat does not hold', () => ({ message_id: 'gone' }), 'message_not_found'],
+    ['a keep_count that disagrees with the id', (id: string) => ({ message_id: id, keep_count: 1 }), 'message_position_mismatch'],
+  ] as const)('refuses %s and changes nothing', async (_name, target, code) => {
+    const sid = await seeded(FOUR)
+    const body = { session_id: sid, ...target(await idOf(sid, 'u2')) }
+    const refusals = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/history-target-refusals.json', import.meta.url), 'utf8')) as Record<string, unknown>
+    for (const path of ['truncate', 'branch']) {
+      const res = await post(s, `/api/session/${path}`, body)
+      expect(res.status, path).toBe(409)
+      expect(await json(res), path).toEqual(refusals[code])
+    }
+    expect(await reopened(sid)).toEqual(['u1', 'a1', 'u2', 'a2'])
+    // Both naming one row is the same cut.
+    expect((await post(s, '/api/session/truncate', { session_id: sid, message_id: await idOf(sid, 'u2'), keep_count: 2 })).status).toBe(200)
+    expect(await reopened(sid)).toEqual(['u1', 'a1'])
+  })
+
   it('a clear covers every row it read; a row committed after it appears', async () => {
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/clear', { session_id: sid })).status).toBe(200)
