@@ -1724,16 +1724,9 @@ export class TurnRunner {
       s.process_wakeup_pause = null
       const attachments = opts.attachments ?? []
       if (attachments.length) {
-        for (let i = s.messages.length - 1; i >= 0; i -= 1) {
-          const m = s.messages[i]!
-          if (m.role === 'user') {
-            const content = messageText(m.content)
-            const base = msgText.includes('\n\n[Attached files:') ? (msgText.split('\n\n[Attached files:')[0] ?? '').trim() : msgText
-            // An attachment-only prompt has no text to match: only this turn's own row takes its files.
-            if (msgText ? content.includes(base.slice(0, 60)) || msgText.includes(content.slice(0, 60)) : m._turn_id === streamId) m.attachments = [...attachments]
-            break
-          }
-        }
+        // TAL-3599: by row id; an earlier prompt or a steer can read the same.
+        const prompt = s.messages.find((m) => m.message_id === promptMessageId(streamId))
+        if (prompt) prompt.attachments = [...attachments]
       }
       const prevAssistants = previousMessages.filter((m) => m.role === 'assistant').length
       const reasoning = live.reasoning

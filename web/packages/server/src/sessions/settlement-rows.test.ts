@@ -160,6 +160,21 @@ describe('settling a turn by row id', () => {
     expect(all.slice(1, 3)).toEqual(['assistant:Checking the log. [c1=pending]', 'assistant:The cause is'])
   })
 
+  it('attaches a turn\'s files to the prompt that sent them, not to an earlier prompt or a steer with the same text (TAL-3599)', async () => {
+    const text = 'Compare the attached report with the numbers from last week'
+    const sid = await chat([{ role: 'user', content: text }, { role: 'assistant', content: 'Which report?' }])
+    sidecar.respond('chat.steer', () => ({ accepted: true, fallback: null }))
+    sidecar.respond('chat.start', async (params, emit) => {
+      work(emit, 'c1')
+      await post(s, '/api/chat/steer', { session_id: sid, text, steer_id: 'steer-files' })
+      emit({ event: 'steer_pending', data: { text: '' } })
+      return chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, call('c1'), result('c1'), { role: 'user', content: text, display_kind: 'steer' }, { role: 'assistant', content: 'They match.' }], { current_turn_index: params.conversation_history.length })
+    })
+    await runTurn(s, sid, text, { body: { attachments: [{ name: 'report.txt', path: `${s.workspace}/report.txt`, mime: 'text/plain', size: 1, is_image: false }] } })
+    const { messages } = await saved(sid)
+    expect(messages.filter((m) => m.role === 'user').map((m) => [m.content, Boolean(m._steer), (m.attachments as Row[] | undefined)?.map((a) => a.name)])).toEqual([[text, false, undefined], [text, false, ['report.txt']], [text, true, undefined]])
+  })
+
   describe('compacted mid-turn (TAL-3598)', () => {
     const history: Row[] = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello.' }]
     const marker: Row = { role: 'user', content: '[CONTEXT COMPACTION] earlier work' }
