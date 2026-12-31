@@ -75,6 +75,16 @@ describe('the last-viewed position (TAL-2676)', () => {
     expect(await unread(s, sid)).toBeNull()
   })
 
+  it('finds a viewed hidden row on the page before the window', async () => {
+    const sid = 'viewed_hidden'
+    await s.deps.sessionStore.save(new Session({ session_id: sid, messages: [...seen, { role: 'user', content: 'scaffold', display_kind: 'hidden', timestamp: 1 }].map((m) => ({ ...m })) }, { workspace: s.state, model: null }))
+    expect((await viewed(s, sid)).status).toBe(200)
+    const session = await s.deps.sessionStore.get(sid)
+    session.messages.push({ role: 'user', content: 'new', timestamp: 2, message_id: 'new-row' })
+    await s.deps.sessionStore.save(session)
+    expect(((await (await s.get(`/api/session?session_id=${sid}&msg_limit=1`)).json()) as { session: Row }).session.unread_from_message_id).toBe('new-row')
+  })
+
   it('finds the viewed row on the page before a full chat-open window', async () => {
     const sid = await seeded('viewed_paged')
     expect((await viewed(s, sid)).status).toBe(200)

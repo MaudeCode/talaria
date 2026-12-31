@@ -874,7 +874,11 @@ export const SessionSchema = z.looseObject({
   worktree_restore_command: z.string().optional().describe('TAL-2677: the Agent CLI command that brings a retained worktree back (`hermes worktree restore <tree name>`), run from its repository. Present only with `worktree_retained`.'),
   share_token: NullableString.optional(), share_url: NullableString.optional(), share_created_at: NullableNumber.optional(), manual_title: z.boolean().optional(),
   compression_anchor_summary: NullableString.optional(), compression_recovery: z.record(z.string(), Json).optional(), recommended_recovery_action: NullableString.optional(), compression_recovery_action: NullableString.optional(),
-  compression_recovery_source_session_id: NullableString.optional(), gateway_routing: Json.optional(), _messages_offset: z.number().optional(), _messages_truncated: z.boolean().optional(), _msg_limit_max: z.number().optional(), _load_revision: z.string().optional(),
+  compression_recovery_source_session_id: NullableString.optional(), gateway_routing: Json.optional(), first_id: NullableString.optional().describe('TAL-3605: the `message_id` of the first row of `messages`, the `before_id` of the next older page; null when the page is empty. Set, with `last_id`, `has_older` and `revision`, on replies that page a transcript; older servers omit all four.'),
+  last_id: NullableString.optional().describe('TAL-3605: the `message_id` of the last row of `messages`; null when the page is empty.'),
+  has_older: z.boolean().optional().describe('TAL-3605: rows precede `first_id`; false exactly when the page starts at the transcript\'s first row.'),
+  revision: z.string().optional().describe('TAL-3605: opaque identity of the whole transcript this reply was read from, equal on every page of it. It changes when a row is added, removed, moved or rewritten.'),
+  _messages_offset: z.number().optional(), _messages_truncated: z.boolean().optional(), _msg_limit_max: z.number().optional(), _load_revision: z.string().optional(),
   /**
    * Where `messages` end in the run journal of `stream_id`: they hold nothing that journal delivers after `seq`, so a client
    * resumes that stream with `after_seq = seq` and renders the replay as-is. Null (no active run, or no journal to replay):

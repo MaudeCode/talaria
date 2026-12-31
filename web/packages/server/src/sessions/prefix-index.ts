@@ -6,8 +6,9 @@ import { isConversationalAssistant, agentRowKind, markerKind, finalAnswerOf, age
 import { isEmptyPartialActivityMessage, messageTimestamp, type Message } from './session.js'
 import { messageTodoSnapshot, tsFloat } from './todo.js'
 import { stateDbIdentityKeys, stateDbMessageKey } from './state-db-identity.js'
+import { EMPTY_REVISION, nextRevision } from './transcript-row.js'
 
-interface Snapshot { maxTimestamp: number; maxTodoTimestamp: number; todo: Record<string, unknown> | null; userCount: number; lastTimestamp: number | null }
+interface Snapshot { maxTimestamp: number; maxTodoTimestamp: number; todo: Record<string, unknown> | null; userCount: number; lastTimestamp: number | null; revision: string }
 const upperBound = (rows: number[], value: number): number => {
   let lo = 0, hi = rows.length
   while (lo < hi) { const mid = (lo + hi) >>> 1; if (rows[mid]! <= value) lo = mid + 1; else hi = mid }
@@ -24,10 +25,11 @@ export class SessionPrefixIndex {
   private latestActivityTurnId: string | null = null
   readonly prompts = new Map<string, number>()
   readonly refCounts = new Map<string, number>()
-  readonly messageIds = new Set<string>()
+  /** Each row's position by its `message_id`. */
+  readonly messageIds = new Map<string, number>()
   readonly identities = [new Set<string>(), new Set<string>()] as const
   readonly unidentified = [new Map<string, number>(), new Map<string, number>()] as const
-  private readonly snapshots: Snapshot[] = [{ maxTimestamp: 0, maxTodoTimestamp: 0, todo: null, userCount: 0, lastTimestamp: null }]
+  private readonly snapshots: Snapshot[] = [{ maxTimestamp: 0, maxTodoTimestamp: 0, todo: null, userCount: 0, lastTimestamp: null, revision: EMPTY_REVISION }]
   private readonly rowHashes: string[] = []
   private toolCallsHash = ''
   private readonly ids: string[] = []
@@ -41,12 +43,13 @@ export class SessionPrefixIndex {
 
   readonly baseIndex: number
   private readonly parent: { index: SessionPrefixIndex; end: number } | undefined
-  constructor(public rows: Message[], public revision: string | null, readonly generation: string | null, opts: { baseIndex?: number; initialTurn?: TurnCursor; toolCalls?: unknown[]; timestampFloor?: number; todoFloor?: number; parent?: { index: SessionPrefixIndex; end: number } } = {}) {
+  constructor(public rows: Message[], public revision: string | null, readonly generation: string | null, opts: { baseIndex?: number; initialTurn?: TurnCursor; toolCalls?: unknown[]; timestampFloor?: number; todoFloor?: number; revisionFloor?: string; parent?: { index: SessionPrefixIndex; end: number } } = {}) {
     this.baseIndex = opts.baseIndex ?? 0
     this.parent = opts.parent
     this.setToolCalls(opts.toolCalls ?? [])
     this.snapshots[0]!.maxTimestamp = opts.timestampFloor ?? 0
     this.snapshots[0]!.maxTodoTimestamp = opts.todoFloor ?? 0
+    this.snapshots[0]!.revision = opts.revisionFloor ?? EMPTY_REVISION
     this.current = opts.initialTurn ?? TURN_START
     this.extend()
   }
@@ -69,7 +72,7 @@ export class SessionPrefixIndex {
       const index = this.baseIndex + local
       const raw = this.rows[local]!
       this.rowHashes.push(this.hash(raw))
-      this.messageIds.add(str(raw.message_id))
+      this.messageIds.set(str(raw.message_id), index)
       this.model.add(raw)
       const cursor = nextTurn(raw, index, this.current), id = cursor.id
       if (!local || id !== this.current.id) this.turnStarts.push(index)
@@ -112,7 +115,7 @@ export class SessionPrefixIndex {
       const maxTodoTimestamp = Math.max(previous.maxTodoTimestamp, tsFloat(raw.timestamp))
       const todo = messageTodoSnapshot(raw, maxTodoTimestamp) ?? previous.todo
       const lastTimestamp = raw.role !== 'tool' && !isEmptyPartialActivityMessage(raw) ? messageTimestamp(raw) || previous.lastTimestamp : previous.lastTimestamp
-      this.snapshots.push({ maxTimestamp, maxTodoTimestamp, todo, userCount: previous.userCount + (raw.role === 'user' ? 1 : 0), lastTimestamp })
+      this.snapshots.push({ maxTimestamp, maxTodoTimestamp, todo, userCount: previous.userCount + (raw.role === 'user' ? 1 : 0), lastTimestamp, revision: nextRevision(previous.revision, raw) })
       const steer = agentSteerText(raw)
       const projected = steer === null ? raw : { ...raw, content: steer }
       const display = normalizeUserDisplay(normalizeAssistantDisplay(withAttachmentObjects([projected])[0]!))

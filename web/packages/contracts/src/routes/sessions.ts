@@ -31,7 +31,11 @@ export const TruncateConfirmRequiredSchema = z.object({ ok: z.literal(false), co
  */
 export const MessageTargetErrorSchema = z.object({ error: z.string(), code: z.enum(['message_not_found', 'message_position_mismatch']) })
 export type MessageTargetError = z.infer<typeof MessageTargetErrorSchema>
-const messageTargetSpec = (op: OpenAPI.OperationObject): OpenAPI.OperationObject => ({ ...op, responses: { ...op.responses, 409: { description: 'The row could not be settled on. Nothing changed.', content: { 'application/json': { schema: z.toJSONSchema(MessageTargetErrorSchema, { target: 'openapi-3.0' }) as Record<string, unknown> } } } } })
+/** HTTP 409 of `GET /api/session`. `stale_cursor` (TAL-3605): no row has this `before_id`, because an undo, edit or clear removed it; the client reloads the tail. */
+export const SessionReadErrorSchema = z.object({ error: z.string(), code: z.enum(['stale_cursor', 'session_profile_mismatch']), session_id: z.string().optional(), profile: z.string().optional() })
+export type SessionReadError = z.infer<typeof SessionReadErrorSchema>
+const conflictSpec = (description: string, schema: z.ZodType) => (op: OpenAPI.OperationObject): OpenAPI.OperationObject => ({ ...op, responses: { ...op.responses, 409: { description, content: { 'application/json': { schema: z.toJSONSchema(schema, { target: 'openapi-3.0' }) as Record<string, unknown> } } } } })
+const messageTargetSpec = conflictSpec('The row could not be settled on. Nothing changed.', MessageTargetErrorSchema)
 
 /**
  * The sidebar selection (TAL-2478): `project_id` (a project id, or `none` for rows without one) and `sidebar_source` narrow
@@ -58,7 +62,7 @@ export const SessionsSearchQuerySchema = SessionsListQuerySchema.omit({ archived
   q: z.string().optional(), content: z.string().optional(), depth: z.string().optional(),
 })
 
-export const SessionDetailQuerySchema = z.object({ session_id: z.string(), messages: z.string().optional(), msg_limit: z.string().optional(), msg_before: z.string().optional(), resolve_model: z.string().optional(), expand_renderable: z.string().optional() })
+export const SessionDetailQuerySchema = z.object({ session_id: z.string(), messages: z.string().optional(), msg_limit: z.string().optional(), msg_before: z.string().optional().describe('The position the page ends before, for clients that send no `before_id`.'), before_id: z.string().min(1).optional().describe('TAL-3605: the `message_id` of the oldest row the client holds (`first_id`): the page holds the rows before it. Without it and `msg_before`, the page is the tail. A row the transcript no longer has answers 409 `stale_cursor`.'), resolve_model: z.string().optional(), expand_renderable: z.string().optional() })
 
 
 
@@ -171,7 +175,7 @@ export const sessionsContract = {
     cleanupZeroMessage: oc.route({ method: 'POST', path: '/api/sessions/cleanup_zero_message', tags }).input(z.object({}).catchall(Json)).output(z.object({ ok: z.literal(true), cleaned: z.number().int() })),
   },
   session: {
-    get: oc.route({ method: 'GET', path: '/api/session', tags, summary: 'One session with a bounded message window.' }).input(SessionDetailQuerySchema).output(SessionEnvelopeSchema),
+    get: oc.route({ method: 'GET', path: '/api/session', tags, summary: 'One session with a bounded message window.', spec: conflictSpec('The page\'s cursor is stale, or the session belongs to another profile.', SessionReadErrorSchema) }).input(SessionDetailQuerySchema).output(SessionEnvelopeSchema),
     status: oc.route({ method: 'GET', path: '/api/session/status', tags }).input(SessionQuery).output(SessionStatusSchema),
     contextDetail: oc.route({ method: 'GET', path: '/api/session/context-detail', tags, summary: 'Read bounded, safe allocation estimates and context-file metadata from the existing Agent or the session\'s stored prompt and tools, never building an Agent.' }).input(SessionQuery.extend({ context_detail_key: z.string().min(1).max(128) })).output(ContextDetailSchema),
     usage: oc.route({ method: 'GET', path: '/api/session/usage', tags }).input(SessionQuery).output(SessionUsageSchema),

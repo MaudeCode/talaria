@@ -14,7 +14,7 @@ import type { SidecarResult } from '@maudecode/talaria-web-contracts/sidecar'
 import { QUICK_COMMAND_CATEGORY, QUICK_COMMAND_OWNER_MESSAGE } from '../tools/commands.js'
 import { redactNestedMessageContainers, publicToolFrame, redactString } from '../redact.js'
 import { isDict, keepRecent, str } from '../util.js'
-import { agentMessageId, ensureMessageIds } from './transcript-row.js'
+import { agentMessageId, ensureMessageIds, transcriptRevision } from './transcript-row.js'
 import { CHILD_CANCELLED, CHILD_QUEUED, taskView, taskTitle, isTerminal, startsBackgroundWork, type BackgroundTaskStore, type Receipt } from './background-tasks.js'
 import type { BackgroundTask, BackgroundTaskResult, PathCompletions, SideLaunch } from '@maudecode/talaria-web-contracts'
 import { PendingPrompts } from './pending.js'
@@ -22,12 +22,12 @@ import { OWNER_IMAGE_MIMES, ownerImages } from './owner-images.js'
 import { wrapExportHtml, renderSessionHtml, renderSessionMarkdown } from './export.js'
 import { approvalAllows, approvalInclude, clarifyReply } from './pending.js'
 import type { SessionGateReads, SessionService } from './service.js'
-import { HttpFailure, refuseClosedClient } from './service.js'
+import { HttpFailure, refuseClosedClient, staleCursor } from './service.js'
 import type { SessionChannels, StreamRegistry } from './streams.js'
 import { SessionNotices } from './notices.js'
 import type { RunJournal, RunJournalWriter } from './journal.js'
 import { SessionEventBus } from './events.js'
-import { messageCountsAsRenderable, messageWindowForDisplay, messagesForLimitedPayload } from './window.js'
+import { callStarts, messageCountsAsRenderable, messagesForLimitedPayload, pageEnd, transcriptPage, withPageCursor, type PageBefore } from './window.js'
 import { compactionRow, isCompactionRow, messageText, pendingUserRow, withDisplayText, withUserImageNotes } from './merge.js'
 import { withTurnIds } from './anchor.js'
 import { TalariaActivitySchema, type TalariaActivity } from '@maudecode/talaria-web-contracts'
@@ -258,14 +258,16 @@ const keepToolCall = (operation: ConnectorOperationSnapshot, held: GatewaySnapsh
   ({ ...operation, tool_call_id: operation.tool_call_id ?? (held?.op_id === operation.op_id ? held.tool_call_id : null) })
 
 /**
- * TAL-1723: `messageWindowForDisplay(project(0), limit, before)` without projecting rows that window cannot reach.
- * `project(start)` projects `rows` from `start` on, one output per row, reading whole turns only; so it starts at a turn
- * boundary: where `limit` renderable rows before `before` reach, widened until no turn straddles the cut. The reach
+ * TAL-1723: `transcriptPage` over `project(0)` without projecting rows that page cannot reach. `project(start)` projects
+ * `rows` from `start` on, one output per row, reading whole turns only; so it starts at a turn boundary: where `limit`
+ * renderable rows before `before` reach, widened until no turn, and no call and its result, straddle the cut. The reach
  * doubles until the projected tail holds `limit` renderable rows there, which makes its window the full one.
  */
-function projectedWindow(rows: Row[], project: (start: number) => unknown[], limit: number | null, before: number | null): [unknown[], number] {
-  if (!limit) return messageWindowForDisplay(project(0), limit, before)
-  const end = before === null ? rows.length : Math.max(0, Math.min(before, rows.length))
+function projectedWindow(rows: Row[], project: (start: number) => unknown[], limit: number | null, before: PageBefore): [unknown[], number] {
+  const end = pageEnd(rows, before)
+  if (end === undefined) throw staleCursor()
+  if (!limit) return transcriptPage(project(0), limit, before, end)
+  const calls = callStarts(rows)
   const turns = withTurnIds(rows).map((row, index) => str(row._turn_id) || `row:${String(index)}`)
   const first = new Map<string, number>()
   turns.forEach((turn, index) => { if (!first.has(turn)) first.set(turn, index) })
@@ -274,10 +276,10 @@ function projectedWindow(rows: Row[], project: (start: number) => unknown[], lim
   for (let reach = limit; ; reach *= 2) {
     let start = end
     for (let seen = 0; start > 0 && seen < reach;) if (messageCountsAsRenderable(rows[--start])) seen++
-    for (let index = rows.length - 1; index >= start; index--) start = Math.min(start, first.get(turns[index]!)!)
+    for (let index = rows.length - 1; index >= start; index--) start = Math.min(start, first.get(turns[index]!)!, calls[index]!)
     if (compaction >= 0 && compaction < start) start = 0
     const projected = project(start)
-    const [window, offset] = messageWindowForDisplay(projected, limit, before === null ? null : before - start)
+    const [window, offset] = transcriptPage(projected, limit, before, end - start)
     if (start === 0 || projected.slice(0, end - start).filter(messageCountsAsRenderable).length >= limit) return [window, offset + start]
   }
 }
@@ -1137,7 +1139,7 @@ export class GatewaySessions {
       ? [...ReactionEmojiSchema.options, ...(selected ? [null] : [])].map((emoji) => ({ emoji, result: state(emoji === selected ? null : emoji) })) : [] }
   }
 
-  private async view(base: Row, result: GatewaySessionResult, stream: string | null, target: Target, limit: number | null = 120, before: number | null = null, withMessages = true): Promise<Row> {
+  private async view(base: Row, result: GatewaySessionResult, stream: string | null, target: Target, limit: number | null = 120, before: PageBefore = null, withMessages = true): Promise<Row> {
     if (withMessages && result.snapshot?.messages_omitted) {
       // TAL-2817: a control's observation carries no rows; the chat's rows come from a snapshot read.
       const read = await this.call(target, { action: 'snapshot' })
@@ -1197,7 +1199,7 @@ export class GatewaySessions {
       // TAL-2682: the owner's photo notes as typed text and attachments, served under this chat's media access.
       const photos = withMessages ? (await this.deps.service.mediaProjector({ session_id: str(base.session_id), profile: str(base.profile) || null, workspace: str(snapshot.info.cwd) || str(base.workspace), messages: nativeRows, sidecarLoadedSignature: null })).localMedia : null
       const page = withDisplayText(limit === null ? rows : messagesForLimitedPayload(rows))
-      Object.assign(fields, { messages: photos ? withUserImageNotes(page, photos) : page, message_count: Math.max(snapshot.message_count, nativeRows.length), _messages_offset: offset, _messages_truncated: offset > 0,
+      Object.assign(fields, { messages: photos ? withUserImageNotes(page, photos) : page, message_count: Math.max(snapshot.message_count, nativeRows.length), _messages_offset: offset, _messages_truncated: offset > 0, ...(withMessages ? { revision: transcriptRevision(nativeRows) } : {}),
         title: str(snapshot.info.title) || base.title, model: str(snapshot.info.model) || base.model,
         model_provider: provider, model_option_id: this.deps.service.deps.modelOptionFor?.(model, provider) ?? null,
         // TAL-978: the owner runs this session's turns; a route the Web copy recorded says nothing about them.
@@ -1209,10 +1211,11 @@ export class GatewaySessions {
       })
       fields.workspace_name = (await this.deps.service.workspaceNames([fields]))(fields)
     }
-    return keepConnection(redactNestedMessageContainers(fields, this.deps.redactEnabled()) as Row, fields)
+    const shown = keepConnection(redactNestedMessageContainers(fields, this.deps.redactEnabled()) as Row, fields)
+    return snapshot && withMessages ? withPageCursor(shown) : shown
   }
 
-  async project(base: Row, limit: number | null = 120, before: number | null = null, withMessages = true): Promise<Row> {
+  async project(base: Row, limit: number | null = 120, before: PageBefore = null, withMessages = true): Promise<Row> {
     // The wire's existing owner lock already classified ordinary sessions, including cached pages.
     if (base.read_only_reason !== CANONICAL_READ_ONLY_REASON) return base
     const target = await this.target(str(base.session_id), str(base.profile) || this.deps.activeProfile())

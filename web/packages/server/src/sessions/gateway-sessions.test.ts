@@ -10,7 +10,7 @@ import { FakeSidecar } from '../sidecar/fake.js'
 import { CANONICAL_READ_ONLY_REASON, type StateDbWorkerRequest } from './state-db.js'
 import { GatewaySessions } from './gateway-sessions.js'
 import { ReasoningTitleTracker } from './reasoning-titles.js'
-import { messageWindowForDisplay, messagesForLimitedPayload } from './window.js'
+import { messagesForLimitedPayload, transcriptPage } from './window.js'
 import type { GatewaySubscriber, GatewayWatcher } from './gateway-watcher.js'
 import { TerminalSession } from '../tools/terminal.js'
 import { admission, attached, bootOwnerAttachment, fixture, ownerHelpers, sid, snapshot } from '../test/gateway-owner.js'
@@ -939,7 +939,7 @@ describe('owner stream and projection cost (TAL-1723)', () => {
     it.each([[120, null], [120, 500], [121, null]])('projects only the turns a %s-row page reaches, identically to the full projection (before=%s)', async (limit, before) => {
       sidecar.respond('gateway.session', () => attached(snapshot({ messages: rows, message_count: rows.length, reactions_supported: true })))
       const full = await detail('')
-      const [expected, offset] = messageWindowForDisplay(full.messages ?? [], limit, before)
+      const [expected, offset] = transcriptPage(full.messages ?? [], limit, before, before ?? rows.length)
       const projected = vi.spyOn(s.deps.sessions, 'foreignMessages')
       const reactions = vi.spyOn(GatewaySessions.prototype as unknown as { reactionView: () => unknown }, 'reactionView')
       const page = await detail(`&msg_limit=${String(limit)}${before === null ? '' : `&msg_before=${String(before)}`}`)

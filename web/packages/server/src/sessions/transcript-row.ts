@@ -1,5 +1,5 @@
 /** What the transcript makes of one stored row, shared by the public projection, the outline and content search (TAL-1922). */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { str } from '../util.js'
 
 type Row = Record<string, unknown>
@@ -35,7 +35,7 @@ export const promptMessageId = (turnId: string): string => `prompt:${turnId}`
  * its own identity, so every read agrees; any other gets a random UUID (`mint` replaces it where the row cannot be saved
  * first). An id already `taken`, or used by an earlier row, gets a suffix. Returns whether any row changed.
  */
-export function ensureMessageIds(rows: readonly unknown[], opts: { taken?: ReadonlySet<string>; mint?: (index: number) => string } = {}): boolean {
+export function ensureMessageIds(rows: readonly unknown[], opts: { taken?: Pick<ReadonlySet<string>, 'has'>; mint?: (index: number) => string } = {}): boolean {
   const seen = new Set<string>()
   const copies = new Map<string, number>()
   const used = (id: string): boolean => seen.has(id) || opts.taken?.has(id) === true
@@ -53,6 +53,16 @@ export function ensureMessageIds(rows: readonly unknown[], opts: { taken?: Reado
   })
   return changed
 }
+
+/** The revision of an empty transcript. */
+export const EMPTY_REVISION = '0'
+
+/** TAL-3605: the transcript's revision once `row` follows the rows of `revision`: it changes with any row's id, order, text or calls. */
+export const nextRevision = (revision: string, row: Row): string =>
+  createHash('sha256').update(revision).update(JSON.stringify([row.message_id, row.role, row.content, row.tool_calls])).digest('hex')
+
+/** The revision of a whole transcript, the same for every page read from it. */
+export const transcriptRevision = (rows: readonly Row[]): string => rows.reduce(nextRevision, EMPTY_REVISION)
 
 /** TAL-3602: `rows` for a copy of their chat, each under a new `message_id`, and the new id of each old one. */
 export function withNewMessageIds<T extends Row>(rows: readonly T[]): { rows: T[]; renamed: Map<string, string> } {

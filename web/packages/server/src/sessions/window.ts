@@ -20,34 +20,74 @@ export function messageCountsAsRenderable(message: unknown): boolean {
   return Boolean(role) && role !== 'tool'
 }
 
-function toolCallIdsInMessages(messages: unknown[]): Set<string> {
-  const ids = new Set<string>()
-  for (const msg of messages) {
-    if (!isDict(msg)) continue
-    for (const key of ['tool_calls', '_partial_tool_calls']) {
-      const calls = msg[key]
-      if (!Array.isArray(calls)) continue
-      for (const call of calls) {
-        if (!isDict(call)) continue
-        const cid = call.id ?? call.tool_call_id
-        if (cid) ids.add(str(cid))
-      }
+/** The tool calls a row makes. */
+function toolCallIds(msg: unknown): string[] {
+  if (!isDict(msg)) return []
+  const ids: string[] = []
+  for (const key of ['tool_calls', '_partial_tool_calls']) {
+    const calls = msg[key]
+    if (!Array.isArray(calls)) continue
+    for (const call of calls) {
+      if (!isDict(call)) continue
+      const cid = call.id ?? call.tool_call_id
+      if (cid) ids.push(str(cid))
     }
-    if (Array.isArray(msg.content)) for (const part of msg.content) if (isDict(part) && part.type === 'tool_use' && part.id) ids.add(str(part.id))
   }
+  if (Array.isArray(msg.content)) for (const part of msg.content) if (isDict(part) && part.type === 'tool_use' && part.id) ids.push(str(part.id))
   return ids
 }
 
-function toolResultMatchesCallIds(message: unknown, callIds: Set<string>): boolean {
-  if (!callIds.size || !isDict(message)) return false
-  if (str(message.role).toLowerCase() !== 'tool') return false
-  const tid = message.tool_call_id ?? message.tool_use_id ?? ''
-  return Boolean(tid) && callIds.has(str(tid))
+/** The tool calls a row answers. */
+function toolResultIds(message: unknown): string[] {
+  if (!isDict(message)) return []
+  if (str(message.role).toLowerCase() === 'tool') return [str(message.tool_call_id ?? message.tool_use_id)].filter(Boolean)
+  return Array.isArray(message.content) ? message.content.flatMap((part) => isDict(part) && part.type === 'tool_result' && part.tool_use_id ? [str(part.tool_use_id)] : []) : []
 }
 
-/** Visible-row-bounded window and its full-transcript offset. */
-export function messageWindowForDisplay(messages: unknown[], msgLimit: number | null, msgBefore: number | null): [unknown[], number] {
-  const beforeIdx = msgBefore === null ? messages.length : Math.max(0, Math.min(msgBefore, messages.length))
+/** For each row, the index of the earliest call it answers, or its own: a page that holds the row starts no later. */
+export function callStarts(messages: readonly unknown[]): number[] {
+  const calls = new Map<string, number>()
+  return messages.map((message, index) => {
+    for (const id of toolCallIds(message)) calls.set(id, index)
+    return Math.min(index, ...toolResultIds(message).map((id) => calls.get(id) ?? index))
+  })
+}
+
+/** Where a page ends: before the row with this `message_id` (TAL-3605), or before this position for a client that counts rows. Null: the tail. */
+export type PageBefore = string | number | null
+
+/** The position `before` names; undefined when no row has that id. */
+export function pageEnd(messages: readonly unknown[], before: PageBefore): number | undefined {
+  if (typeof before !== 'string') return before === null ? messages.length : Math.max(0, Math.min(before, messages.length))
+  const at = messages.findIndex((message) => isDict(message) && message.message_id === before)
+  return at < 0 ? undefined : at
+}
+
+/**
+ * The rows of one page that ends before `end`, and the position of its first row. A page ends exactly there, so pages
+ * meet without a gap, and starts early enough to hold `limit` renderable rows, the call of every result it holds and,
+ * when given, row `from`.
+ */
+export function transcriptPage(messages: unknown[], limit: number | null, before: PageBefore, end: number, from = end): [unknown[], number] {
+  if (typeof before === 'number') return messageWindowForDisplay(messages, limit, end)
+  if (!limit) return [messages.slice(0, end), 0]
+  let start = end
+  for (let renderable = 0; start > 0 && renderable < limit;) if (messageCountsAsRenderable(messages[--start])) renderable += 1
+  start = Math.min(start, from)
+  const calls = callStarts(messages)
+  for (let index = end - 1; index >= start; index -= 1) start = Math.min(start, calls[index]!)
+  return [messages.slice(start, end), start]
+}
+
+/** TAL-3605: what a client pages by, from the rows the reply shows. `revision` is set where the whole transcript is read. */
+export function withPageCursor<T extends Record<string, unknown>>(session: T): T & { first_id: string | null; last_id: string | null; has_older: boolean } {
+  const rows: unknown[] = Array.isArray(session.messages) ? session.messages : []
+  const idOf = (row: unknown): string | null => isDict(row) ? str(row.message_id) || null : null
+  return { ...session, first_id: idOf(rows[0]), last_id: idOf(rows.at(-1)), has_older: Number(session._messages_offset) > 0 }
+}
+
+/** The window of a client that pages by position (`msg_before`): it ends at the last renderable row, so it can end early. */
+export function messageWindowForDisplay(messages: unknown[], msgLimit: number | null, beforeIdx: number): [unknown[], number] {
   const source = messages
   if (!beforeIdx) return [[], 0]
   if (!msgLimit) return [source.slice(0, beforeIdx), 0]
@@ -69,9 +109,9 @@ export function messageWindowForDisplay(messages: unknown[], msgLimit: number | 
     renderable += 1
     if (renderable >= limit) { startIdx = idx; break }
   }
-  const windowIds = toolCallIdsInMessages(source.slice(startIdx, lastRenderable + 1))
+  const windowIds = new Set(source.slice(startIdx, lastRenderable + 1).flatMap(toolCallIds))
   while (endIdx < beforeIdx && !messageCountsAsRenderable(source[endIdx])) {
-    if (toolResultMatchesCallIds(source[endIdx], windowIds)) endIdx += 1
+    if (toolResultIds(source[endIdx]).some((id) => windowIds.has(id))) endIdx += 1
     else break
   }
   return [source.slice(startIdx, endIdx), startIdx]

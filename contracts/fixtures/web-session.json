@@ -5786,6 +5786,10 @@
     "session": {
       "session_id": "contract-compaction-row",
       "_messages_offset": 3,
+      "first_id": "reference-anchor",
+      "last_id": "reference-last",
+      "has_older": true,
+      "revision": "transcript-revision",
       "messages": [
         {
           "_copy_button": true,
