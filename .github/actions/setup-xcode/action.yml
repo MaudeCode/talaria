@@ -7,7 +7,7 @@
 # and exports IOS_SIMULATOR_OS: the newest runtime up to the SDK's major version with the iPhone 17 used by CI and
 # contract jobs, and IOS_SIMULATOR_DUO_OS: the newest SDK-compatible runtime that supports the iPhone Duo, or empty.
 # It also puts bash 5 first on PATH (setup-bash), which the App's scripts need.
-# Before anything else it turns Spotlight indexing off on the runner (TAL-3310).
+# Spotlight indexing and the bash install run alongside Xcode selection and verification (TAL-3310, TAL-3630).
 # The image can ship a newer runtime with only a different device, so build and test select the same usable runtime.
 name: Set up Xcode
 description: Select an exact Xcode major.minor on a hosted macOS runner and fail if the image lacks it.
@@ -23,26 +23,48 @@ runs:
     # 40 minutes had it among their top processes, the 11 to 13 minute shards never did (runs 50598254320,
     # 50612857403, 50656178142), and one such shard ran visual references 3 to 16 times slower until a test passed its
     # allowance. The runner is discarded after the job.
-    - shell: bash
-      run: sudo -n mdutil -a -i off || echo "::warning title=Spotlight::Could not turn Spotlight indexing off."
-    - uses: ./.github/actions/setup-bash
-    - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+    - name: Start Spotlight and bash setup
+      shell: bash
+      run: |
+        set -euo pipefail
+        start() {
+          # Measure the command itself, excluding the time before the collecting step runs.
+          app/ci/background start "$1" bash -c 'TIMEFORMAT="$0 took %Rs"; time "$@"' "$@"
+        }
+        start Spotlight sudo -n mdutil -a -i off
+        # GitHub reads a step's PATH file when the step ends. Publish from the join below.
+        start setup-bash env GITHUB_PATH="$RUNNER_TEMP/bash.path" bash .github/actions/setup-bash/install
+        date +%s > "$RUNNER_TEMP/xcode-start"
+    - name: Select Xcode
+      id: select
+      uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
       with:
         xcode-version: ${{ inputs.xcode-version }}
-    - shell: bash
+    - name: Verify Xcode and select simulator runtimes
+      if: always()
+      shell: bash
       env:
+        SELECTED: ${{ steps.select.outcome }}
         XCODE_VERSION: ${{ inputs.xcode-version }}
       run: |
         set -euo pipefail
+        echo "Xcode selection: $SELECTED in $(( $(date +%s) - $(cat "$RUNNER_TEMP/xcode-start") ))s"
+        [[ "$SELECTED" == success ]] || { echo "::error::Xcode selection failed"; exit 1; }
+        part="Xcode and SDK versions"
+        trap 'echo "$part: exit $? after ${SECONDS}s"' EXIT
         # Read all output: `| head -n 1` closes the pipe early and xcodebuild aborts on the broken pipe.
         actual=$(xcodebuild -version)
         actual=${actual%%$'\n'*}
         [[ "$actual" == "Xcode ${XCODE_VERSION}" || "$actual" == "Xcode ${XCODE_VERSION}."* ]] \
           || { echo "::error::Requested Xcode ${XCODE_VERSION} but xcodebuild reports '${actual}'"; exit 1; }
-        echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+        developer_dir=$(xcode-select -p)
+        echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
         xcodebuild -version
         sdk=$(xcrun --sdk iphoneos --show-sdk-version)
         echo "iOS SDK ${sdk}"
+        echo "$part: success in ${SECONDS}s"
+        part="Simulator lists"
+        SECONDS=0
         xcrun simctl list runtimes
         simulator_devices=$(xcrun simctl list devices available --json)
         # A newer minor runtime than the SDK's runs the build too, and image 20261216.0451 needs it: a booted iOS 27.0
@@ -65,3 +87,15 @@ runs:
            | .version | select(version <= ($sdk | version))] | max_by(version) // empty | version | map(tostring) | join(".")')
         echo "iPhone Duo runtime ${duo_os:-none}"
         echo "IOS_SIMULATOR_DUO_OS=${duo_os}" >> "$GITHUB_ENV"
+    - name: Collect Spotlight and bash setup
+      if: always()
+      shell: bash
+      run: |
+        set -euo pipefail
+        if app/ci/background wait Spotlight; then
+          echo "Spotlight indexing off"
+        else
+          echo "::warning title=Spotlight::Could not turn Spotlight indexing off."
+        fi
+        app/ci/background wait setup-bash || { echo "::error::bash 5 setup failed"; exit 1; }
+        cat "$RUNNER_TEMP/bash.path" >> "$GITHUB_PATH"

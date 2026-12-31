@@ -1,0 +1,3 @@
+{
+  "skip": "Only macOS CI runner setup and simulator cleanup changed."
+}
