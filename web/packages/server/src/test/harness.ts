@@ -20,7 +20,12 @@ import { dropTestSchema } from './postgres.js'
 export const WEB_ROOT = resolve(import.meta.dirname, '../../../..')
 
 /** A test's own handle on an Agent state.db. A booted server's state.db worker reads the same file, so writes wait out its lock instead of failing with "database is locked". */
-export function openStateDb(path: string): DatabaseSync { return new DatabaseSync(path, { timeout: 5000 }) }
+export function openStateDb(path: string): DatabaseSync {
+  const db = new DatabaseSync(path, { timeout: 5000 })
+  // A throwaway file needs no disk sync: each blocks the event loop, and a stalled runner disk timed boots out.
+  db.exec('PRAGMA synchronous = OFF')
+  return db
+}
 
 export interface TestServer {
   deps: AppDeps
