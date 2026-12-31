@@ -2174,25 +2174,6 @@ describe('durable parent admission for delivered delegation notifications (TAL-1
     } finally { await s.close() }
   })
 
-  it('recognizes a proven legacy Web turn and keeps identical result text scoped to its owning session', async () => {
-    const sidecar = new FakeSidecar()
-    const s = await bootTestServer({ sidecar })
-    try {
-      const prompt = '[Result deleg_legacy]'
-      sidecar.respond('process.format_notification', () => ({ text: prompt }))
-      sidecar.respond('process.claim_delivery', () => ({ claim_id: '' }))
-      let starts = 0
-      sidecar.respond('chat.start', (params) => { starts += 1; return { ...completed('Handled'), messages: [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Handled' }] } })
-      for (const accepted of [true, false]) {
-        const session = (await s.deps.sessionStore.newSession())
-        session.messages = [{ role: 'user', content: prompt, ...(accepted ? { _source: 'process_wakeup', _turn_id: 'legacy-admission' } : { display_kind: 'async_delegation_complete', display_metadata: { delegation_id: 'deleg_legacy' } }) }]
-        await s.deps.sessionStore.save(session)
-        await s.deps.completions.processOne({ type: 'async_delegation', process_id: 'deleg_legacy', delegation_id: 'deleg_legacy', origin_ui_session_id: session.session_id, consumed: false, reconciliation_profile_home: s.state })
-        if (session.active_stream_id) await s.deps.turns.finished(session.active_stream_id)
-        expect(starts).toBe(accepted ? 0 : 1)
-      }
-    } finally { await s.close() }
-  })
   it.each(['held file', 'session save'] as const)('retries a live delegation automatically after a failed %s', async (failure) => {
     const sidecar = new FakeSidecar()
     const s = await bootTestServer({ sidecar })

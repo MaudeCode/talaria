@@ -44,7 +44,7 @@ const lastId = (frames: SseFrame[]): string => {
   expect(id, 'the stream writes a cursor').toBeTruthy()
   return id!
 }
-const sessionUrl = (sid: string, known?: number): string => `/api/session/stream?session_id=${sid}${known === undefined ? '' : `&known_count=${String(known)}`}`
+const sessionUrl = (sid: string): string => `/api/session/stream?session_id=${sid}`
 const untilLease = (s: TestServer, path: string, headers: Record<string, string> = {}): Promise<SseFrame[]> => s.sse(path, () => false, { headers, timeoutMs: 1_500 })
 
 describe('every feed with no natural end stops at its lease', () => {
@@ -234,11 +234,11 @@ describe('the session stream bridges a rotation', () => {
     return lastId(seen)
   }
 
-  it.each(staleCursors)('stale cursor ($kind) replays nothing and still gets known_count recovery', async ({ cursor }) => {
+  it.each(staleCursors)('stale cursor ($kind) replays nothing and still learns of a changed transcript', async ({ cursor }) => {
     const held = await staleChannel()
-    const frames = await untilLease(s, sessionUrl(sid, 0), { 'last-event-id': cursor(held) })
+    const frames = await untilLease(s, `${sessionUrl(sid)}&known_revision=none`, { 'last-event-id': cursor(held) })
     expect(frames.map((frame) => frame.event)).toEqual(['initial', 'session-updated'])
-    expect(frames[1]?.data).toMatchObject({ source: 'subscribe_recovery', known_count: 0, message_count: 1 })
+    expect(frames[1]?.data).toMatchObject({ source: 'transcript' })
   })
 
   it.each(staleCursors)('stale cursor ($kind) replays nothing and still gets active-run recovery', async ({ cursor }) => {

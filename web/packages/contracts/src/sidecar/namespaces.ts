@@ -880,9 +880,10 @@ export const CHAT_METHODS = {
     params: z.object({ stream_id: z.string().optional(), session_id: z.string().optional() }),
     /**
      * `checkpoint`: the Agent's canonical transcript for the stopped turn, captured before the interrupt (absent until it has one).
+     * `current_turn_index`: its row that is the turn's prompt, absent when none is.
      * `max_iterations_summary_request`: as `chat.start`'s, so a Stop during that summary drops the row (TAL-739).
      */
-    result: z.object({ ok: z.boolean(), reason: z.string().optional(), pending_steer: z.string().optional(), checkpoint: z.array(Loose).optional(), max_iterations_summary_request: z.string().optional() }),
+    result: z.object({ ok: z.boolean(), reason: z.string().optional(), pending_steer: z.string().optional(), checkpoint: z.array(Loose).optional(), current_turn_index: z.number().int().nonnegative().optional(), max_iterations_summary_request: z.string().optional() }),
   },
   /** TAL-3604: every `turn_rows` id of a running turn so far, read after any write it was making: a state.db row read before this call is the turn's only if named. */
   'chat.turn_rows': { params: z.object({ stream_id: z.string() }), result: TurnRowsSchema },
@@ -894,12 +895,12 @@ export const CHAT_METHODS = {
   'chat.steer_withdraw': { params: z.object({ stream_id: z.string().optional(), session_id: z.string().optional(), pending: z.array(z.string().min(1)).min(1), index: z.number().int().nonnegative() }), result: z.object({ withdrawn: z.boolean() }) },
   /**
    * TAL-424: deliver `pending[index]` now with the Agent's `redirect`: `delivery: redirect` restarts the model request with
-   * it, `delivery: steer` puts it last on the slot while tools yield. Not redirected: it stays pending, `requeued` in its
+   * it (`joined` when one Agent row carries it and the correction before it), `delivery: steer` puts it last on the slot while tools yield. Not redirected: it stays pending, `requeued` in its
    * place (`kept`) or last (`last`); `withdrawn: false` when the Agent already took it, or `reason: not_running` when the run or Agent is absent.
    */
   'chat.steer_now': {
     params: z.object({ stream_id: z.string().optional(), session_id: z.string().optional(), pending: z.array(z.string().min(1)).min(1), index: z.number().int().nonnegative() }),
-    result: z.object({ redirected: z.boolean(), withdrawn: z.boolean(), delivery: z.enum(['redirect', 'steer']).optional(), requeued: z.enum(['kept', 'last']).optional(), reason: z.enum(['not_running']).optional() }),
+    result: z.object({ redirected: z.boolean(), withdrawn: z.boolean(), delivery: z.enum(['redirect', 'steer']).optional(), joined: z.boolean().optional(), requeued: z.enum(['kept', 'last']).optional(), reason: z.enum(['not_running']).optional() }),
   },
   /**
    * TAL-255: manual `/compress` of `conversation_history` through the Agent's `compress_now` on a throwaway agent. Nothing is

@@ -285,8 +285,7 @@ sequence, starting at 1. Payloads are unchanged. The cursor is opaque to clients
   starts a new incarnation.
 - An unknown, malformed, evicted, future or foreign-incarnation cursor replays
   nothing and falls back to the existing recovery: `server_turn_started` for an
-  active run, otherwise `session-updated` from `known_revision`, or from an older
-  client's `known_count`. A connection with no
+  active run, otherwise `session-updated` from `known_revision`. A connection with no
   cursor receives no old frames.
 - Recovery frames carry no `id:` line, so they do not move a client's cursor.
 

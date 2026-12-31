@@ -3444,7 +3444,7 @@ describe('chat turns through the sidecar', () => {
     it('sends a pending steer now: a redirect lands it as the turn\'s own steer row, once', async () => {
       const sid = await newSession(s)
       // The Agent records a redirect as a plain user row in the turn.
-      const run = await running(sid, [{ role: 'assistant', content: '' , display_kind: 'hidden' }, { role: 'user', content: 'go now' }])
+      const run = await running(sid, [{ role: 'assistant', content: '' , display_kind: 'hidden' }, { role: 'user', content: 'go now', api_content: '[Context from the interrupted assistant response]\ngo now' }])
       const calls: Json[] = []
       sidecar.respond('chat.steer_now', (params) => { calls.push(params); return { redirected: true, withdrawn: true, delivery: 'redirect' } })
       await post(s, '/api/chat/steer', { session_id: sid, text: 'go now', display_text: 'Go now', steer_id: 'steer-n1' })
@@ -3928,9 +3928,7 @@ describe('chat turns through the sidecar', () => {
       f.event === 'session-updated')
     try {
       await vi.waitFor(() => { expect(opens()).toHaveLength(2) })
-      for (const query of ['', '&known_count=0']) {
-        expect((await s.get(`/api/session?session_id=${sid}${query}`)).status).toBe(200)
-      }
+      expect((await s.get(`/api/session?session_id=${sid}`)).status).toBe(200)
       expect(opens().map(({ params }) => (params as Json).reason)).toEqual(['create', 'resume'])
     } finally {
       s.deps.channels.emit(sid, 'session-updated', {})
@@ -3947,7 +3945,7 @@ describe('chat turns through the sidecar', () => {
     const gateway = await s.sse('/api/sessions/events?gateway=1', (f) => f.event === 'gateway_status')
     expect(gateway[0]).toMatchObject({ event: 'initial', data: { stream: 'sessions' } })
     expect(gateway[1]?.data).toMatchObject({ ok: true, watcher_running: true, scope: 'gateway_sessions', session_stream_path: '/api/session/stream' })
-    const session = await s.sse(`/api/session/stream?session_id=${sid}&known_count=0`, (f) => f.event === 'initial')
+    const session = await s.sse(`/api/session/stream?session_id=${sid}`, (f) => f.event === 'initial')
     expect(session[0]).toMatchObject({ event: 'initial', data: { session_id: sid } })
     const approvals = await s.sse(`/api/approval/stream?session_id=${sid}`, (f) => f.event === 'initial')
     expect(approvals[0]?.data).toEqual({ pending: null, pending_count: 0, withdrawn: null })
@@ -5604,19 +5602,20 @@ describe('reasoning replay across turns (TAL-927)', () => {
     const items = [{ type: 'reasoning', id: 'rs_1', encrypted_content: 'enc-blob' }]
     const now = (): number => Date.now() / 1000
     const db = openStateDb(join(s.state, 'state.db'))
-    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL, title TEXT, model TEXT, parent_session_id TEXT, ended_at REAL, end_reason TEXT, model_config TEXT, user_id TEXT, chat_id TEXT); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, reasoning TEXT, reasoning_content TEXT, reasoning_details TEXT, codex_reasoning_items TEXT, codex_message_items TEXT)')
+    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL, title TEXT, model TEXT, parent_session_id TEXT, ended_at REAL, end_reason TEXT, model_config TEXT, user_id TEXT, chat_id TEXT); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, reasoning TEXT, reasoning_content TEXT, reasoning_details TEXT, codex_reasoning_items TEXT, codex_message_items TEXT, message_uid TEXT)')
     db.prepare('INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', now())
     db.close()
     const histories: Json[][] = []
-    sidecar.respond('chat.start', (params) => {
+    sidecar.respond('chat.start', (params, emit) => {
       histories.push(params.conversation_history)
-      const user = { role: 'user', content: str(params.user_message), timestamp: now() }
-      const assistant = { role: 'assistant', content: `answer ${String(histories.length)}`, timestamp: now() }
+      const user = { role: 'user', content: str(params.user_message), timestamp: now(), message_uid: `u${String(histories.length)}` }
+      const assistant = { role: 'assistant', content: `answer ${String(histories.length)}`, timestamp: now(), message_uid: `a${String(histories.length)}` }
       // The Agent persists its turn, reasoning carriers included, before it returns.
       const agentDb = openStateDb(join(s.state, 'state.db'))
-      agentDb.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, user.role, user.content, user.timestamp)
-      agentDb.prepare('INSERT INTO messages (session_id, role, content, timestamp, reasoning, reasoning_details, codex_reasoning_items) VALUES (?, ?, ?, ?, ?, ?, ?)').run(sid, assistant.role, assistant.content, assistant.timestamp, 'thought', JSON.stringify(details), JSON.stringify(items))
+      agentDb.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid) VALUES (?, ?, ?, ?, ?)').run(sid, user.role, user.content, user.timestamp, user.message_uid)
+      agentDb.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid, reasoning, reasoning_details, codex_reasoning_items) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(sid, assistant.role, assistant.content, assistant.timestamp, assistant.message_uid, 'thought', JSON.stringify(details), JSON.stringify(items))
       agentDb.close()
+      emit({ event: 'turn_rows', data: { message_uids: [user.message_uid, assistant.message_uid] } })
       return completed([...params.conversation_history, user, { ...assistant, reasoning: 'thought', reasoning_details: details, codex_reasoning_items: items }])
     })
     const turn = async (message: string): Promise<void> => {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { sessionDirectory, sessionIndexPath, sessionPath, useJsonStorage, useSelectedStorage } from '../test/storage.js'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { readMetadataJsonPrefixWithSignature, statSignature } from './storage/json-files.js'
@@ -1607,13 +1608,25 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
 
   type Row = [string, string, number, string?]
   const rows = (list: Row[]): Json[] => list.map(([role, content, timestamp]) => ({ role, content, timestamp }))
-  /** Commits rows to the Agent's state.db for `sid`, as a CLI or gateway writer would. */
-  function commit(sid: string, list: Row[]): void {
+  /** Commits rows to the Agent's state.db for `sid`, as a CLI or gateway writer would, and returns their uids. */
+  function commit(sid: string, list: Row[]): string[] {
     const db = openStateDb(join(s.state, 'state.db'))
-    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, reasoning TEXT)')
+    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, reasoning TEXT, message_uid TEXT)')
     db.prepare('INSERT OR IGNORE INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'cli', 100)
-    for (const [role, content, ts, reasoning] of list) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, reasoning) VALUES (?, ?, ?, ?, ?)').run(sid, role, content, ts, reasoning ?? null)
+    const uids = list.map(([role, content, ts, reasoning]) => {
+      const uid = randomUUID()
+      db.prepare('INSERT INTO messages (session_id, role, content, timestamp, reasoning, message_uid) VALUES (?, ?, ?, ?, ?, ?)').run(sid, role, content, ts, reasoning ?? null, uid)
+      return uid
+    })
     db.close()
+    return uids
+  }
+  type Emit = (frame: { event: string; data: Json }) => void
+  /** Commits rows of the running turn as its Agent does: it names them in a `turn_rows` frame and returns them with their uids. */
+  function own(sid: string, emit: Emit, list: Row[]): Json[] {
+    const uids = commit(sid, list)
+    emit({ event: 'turn_rows', data: { message_uids: uids } })
+    return list.map(([role, content], i) => ({ role, content, message_uid: uids[i] }))
   }
   function maxId(sid: string): number {
     const db = openStateDb(join(s.state, 'state.db'))
@@ -1625,8 +1638,8 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   const sent = async (sid: string): Promise<unknown[]> => (await s.deps.sessions.readModelContext((await s.deps.sessionStore.get(sid)))).map((m) => m.content)
   async function seeded(list: Row[]): Promise<string> {
     const sid = String((await newSession(s)).session_id)
-    await writeMessages(s, sid, rows(list))
-    commit(sid, list)
+    const uids = commit(sid, list)
+    await writeMessages(s, sid, rows(list).map((m, i) => ({ ...m, message_uid: uids[i] })))
     return sid
   }
   const FOUR: Row[] = [['user', 'u1', 100], ['assistant', 'a1', 101], ['user', 'u2', 102], ['assistant', 'a2', 103]]
@@ -1656,7 +1669,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
           if (mode === 'failed-replaced') throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' })
         }
         return { ...completedTurn([
-          { role: 'user', content: 'continue', timestamp: 100, _absorbed_row_ids: [id] },
+          { role: 'user', content: 'continue', timestamp: 100, message_uid: 'agent-only', _absorbed_row_ids: [id] },
           { role: 'assistant', content: 'Verified the result.', timestamp: 201 },
         ]), agent_session_id: sid }
       })
@@ -1866,10 +1879,11 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   /** A Web turn whose Agent writes its own rows to state.db, stamped by the Agent rather than the server. */
   async function turn(sid: string, message: string, result: 'completed' | 'failed' = 'completed', concurrent: Row[] = []): Promise<unknown[]> {
     let history: Json[] = []
-    sidecar.respond('chat.start', (params) => {
+    sidecar.respond('chat.start', (params, emit) => {
       history = params.conversation_history
-      commit(sid, [['user', message, 200], ...concurrent, ['assistant', `${message} answered`, 201]])
-      const done = completedTurn([...history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: `${message} answered` }])
+      const prompt = own(sid, emit, [['user', message, 200]])
+      commit(sid, concurrent)
+      const done = completedTurn([...history, ...prompt, ...own(sid, emit, [['assistant', `${message} answered`, 201]])])
       return result === 'completed' ? done : { ...done, failed: true, error: 'provider down' }
     })
     await runTurn(s, sid, message)
@@ -1905,8 +1919,8 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
       emit({ event: 'token', data: { text: 'Looking at the backup' } })
       opts.signal?.addEventListener('abort', () => {
-        commit(sid, [['assistant', 'background work after stop', 300]])
-        resolve({ ...completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'background work after stop' }]), status: 'cancelled' })
+        const work = own(sid, emit, [['assistant', 'background work after stop', 300]])
+        resolve({ ...completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, ...work]), status: 'cancelled' })
       })
     }))
     await s.deps.completions.processOne({ process_id: 'proc_bg493', session_id: 'proc_bg493', type: 'completion', command: 'backup', exit_code: 0, output: 'ok', origin_ui_session_id: sid, consumed: false })
@@ -1961,15 +1975,15 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
 
   /**
    * The Agent's in-place compaction: archive every live row (`compacted = 1`; the carried tail, here the tool results,
-   * `compacted = 0`) and re-insert each as a copy that keeps its role, timestamp and tool call.
+   * `compacted = 0`) and re-insert each as a copy that keeps its uid, role, timestamp and tool call.
    */
   function compactInPlace(sid: string, rewrite: (content: string) => string, carried: (row: { role: string; tool_call_id: string | null }) => boolean = (row) => row.tool_call_id !== null, { archive = true } = {}): void {
     const db = openStateDb(join(s.state, 'state.db'))
     try {
       ensureAgentColumns(db)
-      const live = db.prepare('SELECT id, role, content, timestamp, tool_call_id FROM messages WHERE session_id = ? AND (active IS NULL OR active != 0) ORDER BY id').all(sid) as { id: number; role: string; content: string; timestamp: number; tool_call_id: string | null }[]
+      const live = db.prepare('SELECT id, role, content, timestamp, tool_call_id, message_uid FROM messages WHERE session_id = ? AND (active IS NULL OR active != 0) ORDER BY id').all(sid) as { id: number; role: string; content: string; timestamp: number; tool_call_id: string | null; message_uid: string | null }[]
       if (archive) for (const row of live) db.prepare('UPDATE messages SET active = 0, compacted = ? WHERE id = ?').run(carried(row) ? 0 : 1, row.id)
-      for (const row of live) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_call_id) VALUES (?, ?, ?, ?, ?)').run(sid, row.role, rewrite(row.content), row.timestamp, row.tool_call_id)
+      for (const row of live) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_call_id, message_uid) VALUES (?, ?, ?, ?, ?, ?)').run(sid, row.role, rewrite(row.content), row.timestamp, row.tool_call_id, row.message_uid)
     } finally { db.close() }
   }
 
@@ -1982,13 +1996,13 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     } finally { db.close() }
     await turn(sid, 'status')
     const before = await served(sid)
-    sidecar.respond('chat.start', (params) => {
+    sidecar.respond('chat.start', (params, emit) => {
       // A CLI row lands mid-turn, before the compaction copies it.
-      commit(sid, [['user', 'status', 300], ['user', 'CLI meanwhile', 300.5]])
+      const prompt = own(sid, emit, [['user', 'status', 300]])
+      commit(sid, [['user', 'CLI meanwhile', 300.5]])
       // The Agent prunes bulky output and re-inserts this turn's prompt with the bytes it sent.
       compactInPlace(sid, (content) => (content === 'a1 bulky tool output' || content === 'bulky tool result' ? '[Duplicate tool output — same content as a more recent call]' : content === 'status' ? '[Workspace::v1: /w]\nstatus' : content))
-      commit(sid, [['assistant', 'status again answered', 301]])
-      return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'status again answered' }])
+      return completedTurn([...params.conversation_history, ...prompt, ...own(sid, emit, [['assistant', 'status again answered', 301]])])
     })
     const { frames } = await runTurn(s, sid, 'status')
     const settled = await served(sid)
@@ -2012,27 +2026,24 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     const db = openStateDb(join(s.state, 'state.db'))
     try {
       ensureAgentColumns(db)
-      db.exec("ALTER TABLE messages ADD COLUMN message_uid TEXT; UPDATE messages SET message_uid = 'uid-' || content")
+      db.prepare("UPDATE messages SET message_uid = 'uid-' || content WHERE session_id = ?").run(sid)
     } finally { db.close() }
     await turn(sid, 'status')
     const before = await served(sid)
-    sidecar.respond('chat.start', () => {
+    sidecar.respond('chat.start', (_params, emit) => {
       // The compaction carries the live rows forward unchanged, each as a copy with a new uid.
       compactInPlace(sid, (content) => content, () => true)
-      commit(sid, [['user', 'again', 300], ['assistant', 'again answered', 301]])
       const copies = openStateDb(join(s.state, 'state.db'))
       try {
-        copies.exec("UPDATE messages SET message_uid = 'copy-' || id WHERE message_uid IS NULL")
+        copies.prepare("UPDATE messages SET message_uid = 'copy-' || id WHERE session_id = ? AND active = 1").run(sid)
+        own(sid, emit, [['user', 'again', 300], ['assistant', 'again answered', 301]])
         // The Agent's result is its compacted history: the copies and this turn's rows, each with its uid.
         return completedTurn(copies.prepare('SELECT role, content, timestamp, message_uid FROM messages WHERE session_id = ? AND active = 1 ORDER BY id').all(sid))
       } finally { copies.close() }
     })
     await runTurn(s, sid, 'again')
     // The next turn starts from the compacted context, which holds the copies.
-    sidecar.respond('chat.start', (params) => {
-      commit(sid, [['user', 'next', 400], ['assistant', 'next answered', 401]])
-      return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'next answered' }])
-    })
+    sidecar.respond('chat.start', (params, emit) => completedTurn([...params.conversation_history, ...own(sid, emit, [['user', 'next', 400], ['assistant', 'next answered', 401]])]))
     await runTurn(s, sid, 'next')
     expect(await served(sid)).toEqual([...before, 'again', 'again answered', 'next', 'next answered'])
   })
@@ -2046,11 +2057,12 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     } finally { db.close() }
     await turn(sid, 'status')
     const before = await served(sid)
-    sidecar.respond('chat.start', (params) => {
-      // The Agent cannot name the history rows it was sent, so it re-inserts the pruned history and archives nothing.
+    sidecar.respond('chat.start', (params, emit) => {
+      // The Agent re-inserts the pruned history and archives nothing.
       compactInPlace(sid, (content) => (content === 'bulky tool result' ? '[Duplicate tool output — same content as a more recent call]' : content), undefined, { archive: false })
-      commit(sid, [['user', 'again', 300], ['user', 'CLI meanwhile', 300.5], ['assistant', 'again answered', 301]])
-      return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'again answered' }])
+      const prompt = own(sid, emit, [['user', 'again', 300]])
+      commit(sid, [['user', 'CLI meanwhile', 300.5]])
+      return completedTurn([...params.conversation_history, ...prompt, ...own(sid, emit, [['assistant', 'again answered', 301]])])
     })
     await runTurn(s, sid, 'again')
     expect(await served(sid)).toEqual([...before, 'again', 'CLI meanwhile', 'again answered'])
@@ -2060,20 +2072,20 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   it('a compaction that carries an attachment prompt forward with its attached-files line and a steer emptied appends neither (TAL-2619)', async () => {
     const sid = String((await newSession(s)).session_id)
     const attachment = { name: 'shot.jpg', path: '/w/shot.jpg', mime: 'image/jpeg' }
+    const uids = commit(sid, [['user', 'look at this', 100], ['user', 'and the whole list', 101], ['assistant', 'a1', 102]])
     await writeMessages(s, sid, [
-      { role: 'user', content: 'look at this', timestamp: 100, attachments: [attachment] },
-      { role: 'user', content: 'and the whole list', timestamp: 101 },
-      { role: 'assistant', content: 'a1', timestamp: 102 },
+      { role: 'user', content: 'look at this', timestamp: 100, message_uid: uids[0], attachments: [attachment] },
+      { role: 'user', content: 'and the whole list', timestamp: 101, message_uid: uids[1] },
+      { role: 'assistant', content: 'a1', timestamp: 102, message_uid: uids[2] },
     ])
-    commit(sid, [['user', 'look at this', 100], ['user', 'and the whole list', 101], ['assistant', 'a1', 102]])
     await turn(sid, 'status')
     const before = await served(sid)
-    sidecar.respond('chat.start', (params) => {
-      commit(sid, [['user', 'redo', 300], ['user', 'CLI meanwhile', 300.5]])
+    sidecar.respond('chat.start', (params, emit) => {
+      const prompt = own(sid, emit, [['user', 'redo', 300]])
+      commit(sid, [['user', 'CLI meanwhile', 300.5]])
       // The carried tail (`active = 0, compacted = 0`): the prompt comes back in its model form, the steer comes back empty.
       compactInPlace(sid, (content) => (content === 'look at this' ? 'look at this\n\n[Attached files: /w/shot.jpg]' : content === 'and the whole list' ? '' : content), (row) => row.role === 'user')
-      commit(sid, [['assistant', 'redone', 301]])
-      return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'redone' }])
+      return completedTurn([...params.conversation_history, ...prompt, ...own(sid, emit, [['assistant', 'redone', 301]])])
     })
     const { frames } = await runTurn(s, sid, 'redo')
     const settled = await served(sid)
@@ -2163,7 +2175,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   it('a turn that fails without a result covers the rows its Agent wrote instead of showing them', async () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
-    sidecar.respond('chat.start', () => { commit(sid, [['user', 'crashing', 200], ['assistant', 'crashed work', 201]]); throw new Error('worker crashed') })
+    sidecar.respond('chat.start', (_params, emit) => { own(sid, emit, [['user', 'crashing', 200], ['assistant', 'crashed work', 201]]); throw new Error('worker crashed') })
     await runTurn(s, sid, 'crashing')
     expect((await served(sid)).filter((c) => c === 'crashed work')).toEqual([])
     // TAL-921: the next prompt remembers the work, once.
@@ -2193,9 +2205,8 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   it('the Agent\'s max-iterations summary request in state.db stays out of the transcript and the next turn (TAL-537)', async () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     const request = 'Summarize; no more tools.'
-    sidecar.respond('chat.start', (params) => {
-      commit(sid, [['user', 'loop', 200], ['user', request, 201], ['assistant', 'summary', 202]])
-      const done = completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'user', content: request }, { role: 'assistant', content: 'summary' }])
+    sidecar.respond('chat.start', (params, emit) => {
+      const done = completedTurn([...params.conversation_history, ...own(sid, emit, [['user', 'loop', 200], ['user', request, 201], ['assistant', 'summary', 202]])])
       return { ...done, tool_limit_reached: true, max_iterations_summary_request: request }
     })
     await runTurn(s, sid, 'loop')
@@ -2211,10 +2222,9 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     let checkpoint: Json[] = []
     sidecar.respond('chat.interrupt', () => ({ ok: true, checkpoint, max_iterations_summary_request: request }))
     sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
-      checkpoint = [...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Checked the pods.' }, { role: 'user', content: request }]
+      checkpoint = [...params.conversation_history, ...own(sid, emit, [['user', 'loop', 300], ['assistant', 'Checked the pods.', 301], ['user', request, 302]])]
       emit({ event: 'token', data: { text: 'Checked the pods.' } })
       opts.signal?.addEventListener('abort', () => {
-        commit(sid, [['user', 'loop', 300], ['assistant', 'Checked the pods.', 301], ['user', request, 302]])
         resolve({ ...completedTurn(checkpoint), status: 'cancelled', max_iterations_summary_request: request })
       })
     }))
@@ -2232,10 +2242,10 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   it('a concurrent row that repeats a row of the current turn stays when the turn\'s own row is already local', async () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
-    // The Agent's result keeps its rows' timestamps, so its own state.db row matches the settled local row exactly.
-    sidecar.respond('chat.start', (params) => {
-      commit(sid, [['user', 'same', 200], ['assistant', 'done', 201], ['assistant', 'done', 150]])
-      return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message), timestamp: 200 }, { role: 'assistant', content: 'done', timestamp: 201 }])
+    sidecar.respond('chat.start', (params, emit) => {
+      const rows = own(sid, emit, [['user', 'same', 200], ['assistant', 'done', 201]])
+      commit(sid, [['assistant', 'done', 150]])
+      return completedTurn([...params.conversation_history, ...rows])
     })
     await runTurn(s, sid, 'same')
     expect((await served(sid)).filter((c) => c === 'done')).toHaveLength(2)
@@ -2265,10 +2275,9 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect((await sent(sid)).filter((c) => c === 'CLI before')).toEqual(['CLI before'])
   })
 
-  it('a row with no text identity committed while a Web turn runs stays in the transcript', async () => {
+  it('a reasoning-only row committed while a Web turn runs stays in the transcript', async () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
-    // A reasoning-only row has no text for `messageIdentity`.
     await turn(sid, 'second', 'completed', [['assistant', '', 150, 'CLI plan only']])
     const shown = ((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]
     expect(shown.filter((m) => m.reasoning === 'CLI plan only')).toHaveLength(1)
@@ -2281,8 +2290,9 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
       emit({ event: 'token', data: { text: 'partial' } })
       opts.signal?.addEventListener('abort', () => {
-        commit(sid, [['assistant', 'after stop', 300], ['user', 'CLI during stop', 301]])
-        resolve({ ...completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'after stop' }]), status: 'cancelled' })
+        const work = own(sid, emit, [['assistant', 'after stop', 300]])
+        commit(sid, [['user', 'CLI during stop', 301]])
+        resolve({ ...completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, ...work]), status: 'cancelled' })
       })
     }))
     const streamId = String((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'halt' }))).stream_id)
@@ -2324,7 +2334,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     await turn(sid, 'first')
     sidecar.respond('chat.interrupt', () => ({ ok: true }))
     sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
-      commit(sid, [['user', 'stopped', 200], ['assistant', 'partial', 201]])
+      own(sid, emit, [['user', 'stopped', 200], ['assistant', 'partial', 201]])
       emit({ event: 'token', data: { text: 'partial' } })
       opts.signal?.addEventListener('abort', () => { resolve({ ...completedTurn([{ role: 'user', content: str(params.user_message) }]), status: 'cancelled' }) })
     }))
@@ -2336,15 +2346,18 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect((await s.deps.sessionStore.get(sid)).state_db_seen_id).toBe(maxId(sid))
   })
 
-  /** TAL-921: commits Agent rows that carry tool calls, tool results, or a steer's display kind to state.db for `sid`. */
-  function commitAgentRows(sid: string, list: Json[]): void {
+  /** TAL-921: the running turn's Agent commits rows that carry tool calls, tool results, or a steer's display kind. */
+  function commitAgentRows(sid: string, emit: Emit, list: Json[]): Json[] {
     commit(sid, [])
+    const rows: Json[] = list.map((m) => ({ ...m, message_uid: randomUUID() }))
     const db = openStateDb(join(s.state, 'state.db'))
     try {
       const cols = new Set((db.prepare('PRAGMA table_info(messages)').all() as { name: string }[]).map((c) => c.name))
       for (const col of ['tool_calls', 'tool_call_id', 'display_kind']) if (!cols.has(col)) db.exec(`ALTER TABLE messages ADD COLUMN ${col} TEXT`)
-      for (const m of list) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_calls, tool_call_id, display_kind) VALUES (?, ?, ?, ?, ?, ?, ?)').run(sid, str(m.role), str(m.content), Number(m.timestamp), m.tool_calls ? JSON.stringify(m.tool_calls) : null, str(m.tool_call_id) || null, str(m.display_kind) || null)
+      for (const m of rows) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_calls, tool_call_id, display_kind, message_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(sid, str(m.role), str(m.content), Number(m.timestamp), m.tool_calls ? JSON.stringify(m.tool_calls) : null, str(m.tool_call_id) || null, str(m.display_kind) || null, str(m.message_uid))
     } finally { db.close() }
+    emit({ event: 'turn_rows', data: { message_uids: rows.map((m) => m.message_uid) } })
+    return rows
   }
   const call = { id: 'call_921', type: 'function', function: { name: 'terminal', arguments: '{}' } }
   /** A turn's prompt and one tool round, as the Agent commits them. */
@@ -2362,10 +2375,10 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   }
   const FIRST_SENT: Json[] = [{ role: 'user', content: 'u1' }, { role: 'assistant', content: 'a1' }, { role: 'user', content: 'first' }, { role: 'assistant', content: 'first answered' }]
 
-  it('a turn the sidecar dies under leaves its committed tool work in the next turn\'s history, closed by an assistant row (TAL-921)', async () => {
+  it.each(['after', 'before'])('a turn the sidecar dies under %s it named its rows leaves its committed tool work in the next turn\'s history, closed by an assistant row (TAL-921)', async (when) => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
-    sidecar.respond('chat.start', () => { commitAgentRows(sid, toolRound('inspect')); throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
+    sidecar.respond('chat.start', (_params, emit) => { commitAgentRows(sid, when === 'after' ? emit : () => undefined, toolRound('inspect')); throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
     await runTurn(s, sid, 'inspect')
     // The transcript still shows the recovered prompt and the error, never the covered rows.
     const shown = await served(sid)
@@ -2377,7 +2390,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
 
   it('a turn the sidecar dies under on a fresh session leaves its work in the next turn\'s history (TAL-921)', async () => {
     const sid = String((await newSession(s)).session_id)
-    sidecar.respond('chat.start', () => { commitAgentRows(sid, toolRound('inspect')); throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
+    sidecar.respond('chat.start', (_params, emit) => { commitAgentRows(sid, emit, toolRound('inspect')); throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
     await runTurn(s, sid, 'inspect')
     expect(await nextHistory(sid)).toEqual([...toolRoundSent('inspect'), { role: 'assistant', content: 'Operation interrupted.' }])
     expect(await served(sid)).not.toContain('tool output')
@@ -2386,9 +2399,8 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   it('an Agent-reported failure leaves the rows its result carries in the next turn\'s history (TAL-921)', async () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
-    sidecar.respond('chat.start', (params) => {
-      commitAgentRows(sid, toolRound('inspect'))
-      const rows = toolRound(str(params.user_message)).map((m) => ({ ...m, timestamp: undefined }))
+    sidecar.respond('chat.start', (params, emit) => {
+      const rows = commitAgentRows(sid, emit, toolRound('inspect'))
       return { ...completedTurn([...params.conversation_history, ...rows]), failed: true, error: 'provider down' }
     })
     await runTurn(s, sid, 'inspect')
@@ -2402,7 +2414,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     await turn(sid, 'first')
     sidecar.respond('chat.interrupt', () => ({ ok: true }))
     sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
-      commitAgentRows(sid, toolRound('halt'))
+      commitAgentRows(sid, emit, toolRound('halt'))
       emit({ event: 'token', data: { text: 'looking' } })
       opts.signal?.addEventListener('abort', () => { resolve({ ...completedTurn([{ role: 'user', content: str(params.user_message) }]), status: 'cancelled' }) })
     }))
@@ -2428,7 +2440,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       return rows
     })
     try {
-      sidecar.respond('chat.start', () => { commitAgentRows(sid, toolRound('inspect')); armed = true; throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
+      sidecar.respond('chat.start', (_params, emit) => { commitAgentRows(sid, emit, toolRound('inspect')); armed = true; throw new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }) })
       await runTurn(s, sid, 'inspect')
     } finally { spy.mockRestore() }
     expect((await served(sid)).filter((c) => c === 'CLI meanwhile')).toEqual(['CLI meanwhile'])
@@ -2438,7 +2450,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   it('a compression-exhausted failure leaves the next turn\'s history as it was (TAL-921)', async () => {
     const sid = await seeded([['user', 'u1', 100], ['assistant', 'a1', 101]])
     await turn(sid, 'first')
-    sidecar.respond('chat.start', () => { commitAgentRows(sid, toolRound('overflow')); throw new SidecarError('compression_exhausted: context length exceeded and cannot compress further', { condition: 'sidecar_error' }) })
+    sidecar.respond('chat.start', (_params, emit) => { commitAgentRows(sid, emit, toolRound('overflow')); throw new SidecarError('compression_exhausted: context length exceeded and cannot compress further', { condition: 'sidecar_error' }) })
     await runTurn(s, sid, 'overflow')
     // The recovered prompt stays display-only: the next request never replays it.
     expect((await sent(sid))).toEqual(['u1', 'a1', 'first', 'first answered', 'overflow'])
@@ -2453,7 +2465,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     sidecar.respond('chat.start', (_params, emit) => new Promise((_resolve, reject) => {
       emitLive = emit
       die = () => {
-        commitAgentRows(sid, [...toolRound('inspect'), { role: 'user', content: 'then stop', display_kind: 'steer', timestamp: 203 }])
+        commitAgentRows(sid, emit, [...toolRound('inspect'), { role: 'user', content: 'then stop', display_kind: 'steer', timestamp: 203 }])
         reject(new SidecarError('sidecar exited', { condition: 'sidecar_unavailable' }))
       }
       emit({ event: 'tool', data: { event_type: 'tool.started', name: 'terminal', args: {}, tid: 'call_921' } })
@@ -2565,12 +2577,13 @@ describe('a compressed Web session follows its state.db lineage (TAL-529)', () =
   function db<T>(fn: (conn: DatabaseSync) => T): T {
     const conn = openStateDb(join(s.state, 'state.db'))
     try {
-      conn.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL, parent_session_id TEXT, ended_at REAL, end_reason TEXT); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL)')
+      conn.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL, parent_session_id TEXT, ended_at REAL, end_reason TEXT); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, message_uid TEXT)')
       return fn(conn)
     } finally { conn.close() }
   }
+  /** Commits rows, each under its text as its uid. */
   const insert = (conn: DatabaseSync, sid: string, list: [string, string, number][]): void => {
-    for (const [role, content, ts] of list) conn.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, role, content, ts)
+    for (const [role, content, ts] of list) conn.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid) VALUES (?, ?, ?, ?, ?)').run(sid, role, content, ts, content)
   }
   async function served(sid: string): Promise<unknown[]> {
     return (((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]).map((m) => m.content)
@@ -2579,20 +2592,22 @@ describe('a compressed Web session follows its state.db lineage (TAL-529)', () =
   /** A Web session whose next turn the Agent compresses: it ends the Web id and continues on `<sid>-tip`. */
   async function compressedSession(concurrent: [string, string, number][] = []): Promise<string> {
     const sid = String((await newSession(s)).session_id)
-    await writeMessages(s, sid, [{ role: 'user', content: 'u1', timestamp: 100 }, { role: 'assistant', content: 'a1', timestamp: 101 }])
+    await writeMessages(s, sid, [{ role: 'user', content: 'u1', timestamp: 100, message_uid: 'u1' }, { role: 'assistant', content: 'a1', timestamp: 101, message_uid: 'a1' }])
     db((conn) => {
       conn.prepare('INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', 100)
       insert(conn, sid, [['user', 'u1', 100], ['assistant', 'a1', 101]])
     })
-    sidecar.respond('chat.start', (params) => {
-      const context = [{ role: 'user', content: '[summary] u1/a1' }, { role: 'assistant', content: 'a1' }]
+    sidecar.respond('chat.start', (params, emit) => {
+      const own = [{ role: 'user', content: str(params.user_message), message_uid: str(params.user_message) }, { role: 'assistant', content: 'next answered', message_uid: 'next answered' }]
+      const context = [{ role: 'user', content: '[summary] u1/a1', message_uid: '[summary] u1/a1' }, { role: 'assistant', content: 'a1', message_uid: 'a1' }]
       db((conn) => {
         conn.prepare("UPDATE sessions SET ended_at = 200, end_reason = 'compression' WHERE id = ?").run(sid)
         conn.prepare('INSERT INTO sessions (id, source, started_at, parent_session_id) VALUES (?, ?, ?, ?)').run(`${sid}-tip`, 'webui', 200, sid)
         // The continuation restates the compressed context, then takes the turn's own rows.
         insert(conn, `${sid}-tip`, [['user', '[summary] u1/a1', 200], ['assistant', 'a1', 200], ['user', str(params.user_message), 201], ...concurrent, ['assistant', 'next answered', 202]])
       })
-      return { ...completedTurn([...context, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'next answered' }]), compressed: true, agent_session_id: `${sid}-tip` }
+      emit({ event: 'turn_rows', data: { message_uids: own.map((m) => m.message_uid) } })
+      return { ...completedTurn([...context, ...own]), compressed: true, agent_session_id: `${sid}-tip` }
     })
     await runTurn(s, sid, 'next')
     return sid
@@ -3359,8 +3374,12 @@ describe('another writer\'s state.db rows while a Web turn runs (TAL-3604)', () 
       send('turn_rows', { message_uids: [commit(sid, 'user', 'prompt', now)] })
       send('turn_rows', { message_uids: [commit(sid, 'assistant', 'Reading.', now)] })
       send('token', { text: 'Reading.' })
-      const turn = [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Reading.' }, { role: 'assistant', content: 'Done' }]
-      release = () => { commit(sid, 'assistant', 'Done', Date.now() / 1000); resolve(completedTurn([...params.conversation_history, ...turn])) }
+      const turn = [{ role: 'user', content: str(params.user_message), message_uid: `${sid}:prompt` }, { role: 'assistant', content: 'Reading.', message_uid: `${sid}:Reading.` }]
+      release = () => {
+        const done = { role: 'assistant', content: 'Done', message_uid: commit(sid, 'assistant', 'Done', Date.now() / 1000) }
+        send('turn_rows', { message_uids: [done.message_uid] })
+        resolve(completedTurn([...params.conversation_history, ...turn, done]))
+      }
       opts.signal?.addEventListener('abort', () => { void stopped.then((messages) => { resolve({ ...completedTurn(messages), status: 'cancelled' }) }) })
     }))
     const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'prompt' }))
@@ -3420,7 +3439,7 @@ describe('another writer\'s state.db rows while a Web turn runs (TAL-3604)', () 
     const { sid, streamId, finish } = await runningTurn()
     await finish()
     const journaled = (await s.deps.journal.readRunEvents(sid, streamId)).filter((e) => e.event === 'turn_rows').flatMap((e) => (e.payload as { message_uids: string[] }).message_uids)
-    expect(journaled).toEqual([`${sid}:prompt`, `${sid}:Reading.`])
+    expect(journaled).toEqual([`${sid}:prompt`, `${sid}:Reading.`, `${sid}:Done`])
     const frames = await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end')
     expect(frames.map((f) => f.event)).toContain('token')
     expect(frames.map((f) => f.event)).not.toContain('turn_rows')

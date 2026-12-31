@@ -90,13 +90,13 @@ export function viewedRow(rows: readonly unknown[]): ViewedRow {
 /**
  * TAL-2676: the key of the first standalone row (`_display: 'row'`, the projection's own decision) after `viewed` among
  * public detail rows starting at absolute `offset`; null when none follows. `undefined`: the page does not reach the
- * viewed row. A row is the viewed one only with the same key and timestamp.
+ * viewed row.
  */
 export function unreadAfter(rows: readonly unknown[], offset: number, viewed: ViewedRow | null): string | null | undefined {
   let start = 0
   if (viewed?.message_id === null && offset > 0) return undefined
   if (viewed && viewed.message_id !== null) {
-    start = rows.findLastIndex((row) => isRow(row) && transcriptRowKey(row) === viewed.message_id && rowTimestamp(row) === viewed.timestamp) + 1
+    start = rows.findLastIndex((row) => isRow(row) && transcriptRowKey(row) === viewed.message_id) + 1
     if (!start) return undefined
   }
   for (let index = start; index < rows.length; index += 1) {

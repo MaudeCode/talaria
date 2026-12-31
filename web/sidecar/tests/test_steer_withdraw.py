@@ -66,6 +66,11 @@ SCENARIOS = textwrap.dedent(
     agent._model_request_active.set()
     out["now_model_request"] = [steer_now(agent, ["a", "b", "c"], 1), agent._drain_pending_steer(), agent._drain_pending_redirect()]
     agent = queued("a", "b", "c")
+    agent._model_request_active.set()
+    out["now_joined"] = [steer_now(agent, ["a", "b", "c"], 0), steer_now(agent, ["b", "c"], 0)]
+    joined = agent._drain_pending_redirect()
+    out["now_joined"] += ["a" in joined and "b" in joined, agent.clear_interrupt(), steer_now(agent, ["c"], 0)]
+    agent = queued("a", "b", "c")
     agent._executing_tools = True
     out["now_tools"] = [steer_now(agent, ["a", "b", "c"], 0), agent._drain_pending_steer()]
     agent = queued("c")
@@ -93,6 +98,10 @@ def test_withdraw_and_send_now_against_the_pinned_agent():
     assert out["now_idle"] == [{"redirected": False, "withdrawn": True, "requeued": "kept"}, "a\nb\nc"]
     # During a model request it becomes the redirect correction and leaves the slot.
     assert out["now_model_request"] == [{"redirected": True, "withdrawn": True, "delivery": "redirect"}, "a\nc", "b"]
+    # A correction sent before the Agent took the last one shares its row; one sent after has its own.
+    alone = {"redirected": True, "withdrawn": True, "delivery": "redirect"}
+    assert out["now_joined"][:3] == [alone, {**alone, "joined": True}, True]
+    assert out["now_joined"][4] == alone
     # During tools the Agent's redirect degrades to a steer: back on the slot, delivered after the tool batch.
     assert out["now_tools"] == [{"redirected": True, "withdrawn": True, "delivery": "steer"}, "b\nc\na"]
     assert out["now_consumed"] == [{"redirected": False, "withdrawn": False}, "c", None]

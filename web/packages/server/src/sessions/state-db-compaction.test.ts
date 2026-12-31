@@ -9,7 +9,7 @@ import steerSidecar from '../test/fixtures/steer-sidecar.json' with { type: 'jso
 import { WEB_ROOT, bootTestServer, openStateDb } from '../test/harness.js'
 import { supportedAgents } from '../release.js'
 import { Session } from './session.js'
-import { markerKind, mergeSessionMessagesAppendOnly, stateDbSeenId } from './merge.js'
+import { compactionRow, markerKind, mergeSessionMessagesAppendOnly, stateDbSeenId } from './merge.js'
 import { stateDbSessionRead, stateDbSessionTailRead } from './state-db.js'
 import { stripPublicInternalFields } from '../redact.js'
 import { truncateContextForDisplayKeep } from './service.js'
@@ -231,6 +231,18 @@ describe('released Agent kept-message compaction carrier', () => {
     expect(rows.filter((m) => markerKind(m))).toHaveLength(mode === 'unflagged' || mode === 'unknown-wrapper' ? 0 : 1)
   })
 
+  it('shows a compaction once when the chat holds the row of Web v1.27.0 or older, which names no Agent marker', async () => {
+    const server = await bootTestServer()
+    const store = openStateDb(join(server.state, 'state.db'))
+    try {
+      store.exec([...carrier.schema, ...carrier.snapshots.compacted].join('\n'))
+      const messages = [...carrier.before, compactionRow(carrier.summary, 1, 'old')]
+      await server.deps.sessionStore.save(new Session({ session_id: carrier.sessionId, messages, context_messages: carrier.before }, { workspace: server.state, model: null }))
+      const detail = await server.deps.sessions.detail(carrier.sessionId, {})
+      expect((detail.messages as Record<string, unknown>[]).filter((m) => m._marker_kind).map((m) => m.message_id)).toEqual(['compaction:old'])
+    } finally { store.close(); await server.close() }
+  })
+
   it('exposes one marked summary on full and paginated detail after a durable seen boundary', async () => {
     const server = await bootTestServer()
     const store = openStateDb(join(server.state, 'state.db'))
@@ -327,13 +339,11 @@ describe('micro-compacted user turns read as the originals the Agent displays (T
   it.each([[1, ['q0']], [2, ['q0\n\nq1']], [3, ['q0\n\nq1', 'answer']]] as const)('cuts the model context inside a merged prompt when keeping %i display rows', (keep, expected) => {
     seed(db)
     const display = stateDbSessionRead(path, sid, { display: true })
-    for (const failClosed of [false, true]) {
-      const context = truncateContextForDisplayKeep(display.model, display.rows, keep, { failClosed })
-      expect(contents(context)).toEqual(expected)
-      // The rebuilt prompt keeps the live row's identity, so the next state.db merge does not restore the cut text.
-      expect(context[0]?._state_db_row_id).toBe(4)
-      expect(context[0]?._absorbed_message_uids ?? []).toEqual(keep === 1 ? [] : ['uid-q1'])
-    }
+    const context = truncateContextForDisplayKeep(display.model, display.rows, keep)
+    expect(contents(context)).toEqual(expected)
+    // The rebuilt prompt keeps the live row's identity, so the next state.db merge does not restore the cut text.
+    expect(context[0]?._state_db_row_id).toBe(4)
+    expect(context[0]?._absorbed_message_uids ?? []).toEqual(keep === 1 ? [] : ['uid-q1'])
   })
 
   it('serves the originals for a CLI session without a sidecar and keeps the claim on the model rows', async () => {

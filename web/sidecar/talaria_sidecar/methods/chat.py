@@ -769,7 +769,8 @@ def withdraw_steer(agent, pending: list[str], index: int) -> bool:
 def steer_now(agent, pending: list[str], index: int) -> dict:
     """TAL-424: deliver a pending steer now with the Agent's ``redirect``. During a model request that request restarts
     with it (``delivery: redirect``); during tools it goes back on the slot and the tools yield (``delivery: steer``).
-    With no live request the steer stays pending: back in its place, or last when the slot changed meanwhile."""
+    With no live request the steer stays pending: back in its place, or last when the slot changed meanwhile.
+    ``joined`` says the Agent still held an earlier correction, so one transcript row carries both (TAL-3610)."""
     text = pending[index]
     with _steer_slot_lock(agent):
         before = _steer_slot(agent)
@@ -777,6 +778,7 @@ def steer_now(agent, pending: list[str], index: int) -> dict:
         if rest is None:
             return {"redirected": False, "withdrawn": False}
         agent._pending_steer = rest or None
+    joined = bool(getattr(agent, "_pending_redirect", None))
     try:
         redirected = bool(agent.redirect(text))
     except Exception as exc:  # noqa: BLE001
@@ -791,8 +793,9 @@ def steer_now(agent, pending: list[str], index: int) -> dict:
         return {"redirected": False, "withdrawn": True, "requeued": "last"}
     with _steer_slot_lock(agent):
         slot = _steer_slot(agent)
-    delivery = "steer" if slot == text or slot.endswith("\n" + text) else "redirect"
-    return {"redirected": True, "withdrawn": True, "delivery": delivery}
+    if slot == text or slot.endswith("\n" + text):
+        return {"redirected": True, "withdrawn": True, "delivery": "steer"}
+    return {"redirected": True, "withdrawn": True, "delivery": "redirect", **({"joined": True} if joined else {})}
 
 
 def _steer_queue_params(params: dict) -> tuple[list[str], int]:
@@ -812,19 +815,23 @@ def _transcript_rows(messages: list) -> list[dict]:
     return without_live_turn_keys([m for m in messages if isinstance(m, dict)])
 
 
-def _cancel_checkpoint(run: _Run) -> list | None:
+def _cancel_checkpoint(run: _Run) -> dict:
     """The Agent's canonical transcript at the stop boundary (the turn's prompt, completed tool calls and results),
-    which the live frames only project. The Agent republishes ``_session_messages`` after every tool round; until it
-    does, it still holds the previous turn's list and there is no checkpoint."""
+    which the live frames only project, and where that prompt sits in it. The Agent republishes ``_session_messages``
+    after every tool round; until it does, it still holds the previous turn's list and there is no checkpoint."""
     agent = run.agent
     messages = getattr(agent, "_session_messages", None) if agent is not None else None
     if not isinstance(messages, list) or messages is run.prior_messages:
-        return None
+        return {}
     try:
-        return json.loads(json.dumps(_transcript_rows(list(messages)), default=str))
+        from session_rules.turns import turn_row_index
+
+        rows = json.loads(json.dumps(_transcript_rows(list(messages)), default=str))
+        index = turn_row_index(rows, getattr(agent, "_current_turn_message_uid", None))
+        return {"checkpoint": rows, **({"current_turn_index": index} if index >= 0 else {})}
     except Exception:  # noqa: BLE001 - a row the Agent is still mutating; Stop must not fail on it
         log.debug("cancel checkpoint snapshot failed", exc_info=True)
-        return None
+        return {}
 
 
 def _resolve_runtime(provider: str | None, model: str) -> dict:
@@ -3021,10 +3028,7 @@ def register(registry) -> None:
                 pending = str(drain() or "") if callable(drain) else _agent_pending_steer_text(agent)
             except Exception:  # noqa: BLE001
                 pending = _agent_pending_steer_text(agent)
-        result = {"ok": True, "pending_steer": pending, "max_iterations_summary_request": _max_iterations_summary_request()}
-        if checkpoint is not None:
-            result["checkpoint"] = checkpoint
-        return result
+        return {"ok": True, "pending_steer": pending, "max_iterations_summary_request": _max_iterations_summary_request(), **checkpoint}
 
     @registry.method("chat.turn_rows", requires_agent=False)
     def turn_rows_(ctx: CallContext, params: dict) -> dict:

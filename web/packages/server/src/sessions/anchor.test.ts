@@ -2,18 +2,13 @@ import { sessionPath, useJsonStorage } from '../test/storage.js'
 /** Anchor activity scenes: one normalized row shape for both clients, identical in the detail preview and the paged rows. */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
-import { anchorActivitySceneTransportPreview, assistantAnchorSceneMessageRef, buildTurnScene, hydrateAnchorActivityScenes, normalizeSceneRows, turnsOf, turnTerminalState, withTurnIds } from './anchor.js'
+import { anchorActivitySceneTransportPreview, assistantAnchorSceneMessageRef, buildTurnScene, hydrateAnchorActivityScenes, nameSceneRecords, normalizeSceneRows, turnsOf, turnTerminalState, withTurnIds } from './anchor.js'
 import { splitDisplayText, withDisplayText, withToolCallOutcomes } from './merge.js'
 import { str } from '../util.js'
 
-// Pass-through spies: hydration cost is counted in SHA-256 digests (message refs) and prose-row splits (row normalization).
-vi.mock('node:crypto', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:crypto')>()
-  return { ...actual, createHash: vi.fn(actual.createHash) }
-})
+// Pass-through spies: hydration cost is counted in prose-row splits (row normalization).
 vi.mock('./merge.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./merge.js')>()
   return { ...actual, splitDisplayText: vi.fn(actual.splitDisplayText), withToolCallOutcomes: vi.fn(actual.withToolCallOutcomes) }
@@ -481,43 +476,21 @@ describe('turnTerminalState (TAL-1718)', () => {
 })
 
 describe('hydration cost (TAL-1741)', () => {
-  // Two settled turns of two assistant rows each: counting refs over every row costs twice what one ref per turn does.
   const transcript = withTurnIds<Json>([
     { role: 'user', content: 'First', _turn_id: 'run-1' },
     { role: 'assistant', content: 'Step one.', tool_calls: [{ id: 't1', name: 'read_file' }], _turn_id: 'run-1' },
     { role: 'tool', tool_call_id: 't1', content: 'A', _turn_id: 'run-1' },
-    { role: 'assistant', content: 'First answer.', _turn_id: 'run-1' },
+    { role: 'assistant', message_id: 'answer-1', content: 'First answer.', _turn_id: 'run-1' },
     { role: 'user', content: 'Second', _turn_id: 'run-2' },
     { role: 'assistant', content: 'Step two.', tool_calls: [{ id: 't2', name: 'read_file' }], _turn_id: 'run-2' },
     { role: 'tool', tool_call_id: 't2', content: 'B', _turn_id: 'run-2' },
     { role: 'assistant', content: 'Second answer.', _turn_id: 'run-2' },
   ])
-  const refs = transcript.flatMap((m) => (m.role === 'assistant' ? [assistantAnchorSceneMessageRef(m)] : []))
-  const refCounts = new Map(refs.map((ref) => [ref, 1]))
   /** The first turn's scene as a browser stored it: no final answer, so completing it reads the rows too. */
-  const storedRecords = (): Json => ({ [refs[1]!]: { version: 'anchor_activity_scene_record_v1', message_index: 3, message_ref: refs[1], scene: { version: 'activity_scene_v1', activity_rows: [{ row_id: 'p', role: 'prose', text: 'Stored prose row.' }], terminal_state: 'completed' } } })
-  const sha256Digests = () => vi.mocked(createHash).mock.calls.filter(([algorithm]) => algorithm === 'sha256').length
+  const storedRecords = (): Json => ({ first: { version: 'anchor_activity_scene_record_v1', message_id: 'answer-1', scene: { version: 'activity_scene_v1', activity_rows: [{ row_id: 'p', role: 'prose', text: 'Stored prose row.' }], terminal_state: 'completed' } } })
   const proseSplits = () => vi.mocked(splitDisplayText).mock.calls.filter(([text]) => text === 'Stored prose row.').length
   const scenes = (hydrated: unknown[]) => (hydrated as Json[]).map((m) => m._anchor_activity_scene)
-  beforeEach(() => { vi.mocked(createHash).mockClear(); vi.mocked(splitDisplayText).mockClear() })
-
-  it('hashes no row for ref counting when the window supplies the counts, and ships the same scenes', () => {
-    const expected = scenes(hydrateAnchorActivityScenes(transcript, storedRecords()))
-    vi.mocked(createHash).mockClear()
-    const windowed = scenes(hydrateAnchorActivityScenes(transcript, storedRecords(), { refCounts }))
-    expect(windowed).toEqual(expected)
-    expect(windowed[3]).toMatchObject({ activity_rows: [{ role: 'prose', text: 'Stored prose row.' }] })
-    expect(windowed[7]).toMatchObject({ final_answer: 'Second answer.' })
-    // One ref per settled turn: its record lookup key, reused as the built scene's ref.
-    expect(sha256Digests(), 'ref counting over every assistant row must not run when counts are supplied').toBe(2)
-  })
-
-  it('hashes each settled turn once for its scene ref and nothing for record lookup when no scene is stored', () => {
-    const hydrated = scenes(hydrateAnchorActivityScenes(transcript, {}))
-    expect(hydrated[3]).toMatchObject({ final_answer: 'First answer.', activity_scene_ref: refs[1] })
-    expect(hydrated[7]).toMatchObject({ final_answer: 'Second answer.', activity_scene_ref: refs[3] })
-    expect(sha256Digests(), 'no ref counting and no record lookup without stored records').toBe(2)
-  })
+  beforeEach(() => { vi.mocked(splitDisplayText).mockClear() })
 
   it('normalizes a stored scene\'s rows once across repeated hydrations of the same record', () => {
     const records = storedRecords()
@@ -533,6 +506,18 @@ describe('anchor scenes over HTTP', () => {
   let s: TestServer
   beforeAll(async () => { s = await bootTestServer() })
   afterAll(() => s.close())
+  /** Gives the session's message at `index` a stored scene, as one saved before rows had ids. */
+  const storeScene = async (sid: string, index: number, scene: Json) => {
+    const session = await s.deps.sessionStore.get(sid)
+    const messageId = str(session.messages[index]!.message_id)
+    session.anchor_activity_scenes = { ...session.anchor_activity_scenes, [messageId]: { version: 'anchor_activity_scene_record_v1', message_id: messageId, scene: { version: 'activity_scene_v1', ...scene } } }
+    await s.deps.sessionStore.save(session)
+  }
+  /** A page of the scene the detail put on the message at `index` (its last by default). */
+  const scenePage = async (sid: string, index = -1, query = '') => {
+    const messages = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
+    return await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_ref=${String((messages.at(index)?._anchor_activity_scene as Json).activity_scene_ref)}${query}`))
+  }
 
   it('serves the shared running-scene example exactly: a run with no journal ships its persisted rows open (TAL-374)', async () => {
     const fixture = (JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../contracts/fixtures/web-session.json'), 'utf8')) as Json).running_scene_session as Json
@@ -557,7 +542,7 @@ describe('anchor scenes over HTTP', () => {
     session.messages = [{ role: 'user', content: 'Check' }, { role: 'assistant', content: 'Done.' }]
     await s.deps.sessionStore.save(session)
     const rows = Array.from({ length: 90 }, (_, i) => ({ row_id: `r${String(i)}`, order_index: 89 - i, role: 'thinking', text: `step ${String(89 - i)}` }))
-    expect((await post(s, '/api/session/anchor-scene', { session_id: sid, message_index: 1, scene: { version: 'activity_scene_v1', final_answer: 'Done.', activity_rows: [...rows, ...legacyRows] } })).status).toBe(200)
+    await storeScene(sid, 1, { final_answer: 'Done.', activity_rows: [...rows, ...legacyRows] })
     const stored = readFileSync(sessionPath(s.deps.sessionStore, sid), 'utf8')
 
     const detail = (await json(await s.get(`/api/session?session_id=${sid}`))).session as Json
@@ -574,7 +559,7 @@ describe('anchor scenes over HTTP', () => {
     // TAL-1175: reasoning rows are numbered over the whole scene, so the preview and every page agree on each key.
     expect((scene.activity_rows as Json[]).at(-1)).toMatchObject({ row_id: 'r0', disclosure_key: 'legacy:0:reasoning:90' })
 
-    const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_index=1&before=17&limit=80`))
+    const page = await scenePage(sid, 1, '&before=17&limit=80')
     expect(page).toMatchObject({ start: 0, end: 17, total: 97, complete: true })
     expect(idsAndRoles(page.rows)).toEqual(expected.slice(0, 17))
     const paged = page.rows as Json[]
@@ -596,7 +581,7 @@ describe('anchor scenes over HTTP', () => {
     await s.deps.sessionStore.save(session)
     const detail = (await json(await s.get(`/api/session?session_id=${sid}`))).session as Json
     const scene = (detail.messages as Json[]).at(-1)?._anchor_activity_scene as Json
-    const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_index=${String((detail.messages as Json[]).length - 1)}&before=${String(scene.activity_rows_offset)}&limit=80`))
+    const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_ref=${String(scene.activity_scene_ref)}&before=${String(scene.activity_rows_offset)}&limit=80`))
     const first = (page.rows as Json[])[0]?.tool as Json
     expect(first.id).toBe('t0')
     expect(JSON.stringify(page)).not.toContain(secret)
@@ -642,7 +627,7 @@ describe('anchor scenes over HTTP', () => {
     expect(full.at(-1)?._anchor_activity_scene).toMatchObject({ terminal_state: 'running', final_answer: '', expanded_by_default: true, activity_rows: [{ role: 'prose', text: 'Streaming…' }] })
     const windowed = await load('&msg_limit=3')
     expect(windowed.find((m) => m.content === 'All done.')?._anchor_activity_scene).toEqual(scene)
-    const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_ref=${String(scene.activity_scene_ref)}&message_index=${String(doneIndex)}&before=10`))
+    const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_ref=${String(scene.activity_scene_ref)}&before=10`))
     expect(page).toMatchObject({ start: 0, end: 10, total: 90, complete: true })
     expect((page.rows as Json[]).map((r) => r.row_id)).toEqual(['step-0:prose', 'tool:c0', 'step-1:prose', 'tool:c1', 'step-2:prose', 'tool:c2', 'step-3:prose', 'tool:c3', 'step-4:prose', 'tool:c4'])
     expect(readFileSync(sessionPath(s.deps.sessionStore, sid), 'utf8')).toBe(stored)
@@ -672,15 +657,25 @@ describe('anchor scenes over HTTP', () => {
       { role: 'user', content: 'Again' }, { role: 'assistant', content: 'Stopping as asked.' },
     ]
     await s.deps.sessionStore.save(session)
-    const save = (index: number, rows: Json[]) => post(s, '/api/session/anchor-scene', { session_id: sid, message_index: index, scene: { version: 'activity_scene_v1', activity_rows: rows } })
-    expect((await save(1, [{ row_id: 'p', role: 'prose', text: 'Progress' }, { role: 'tool', tool_call_id: 't', status: 'completed', tool: { name: 'read_file' } }, { row_id: 'f', role: 'prose', text: ' Done. ' }])).status).toBe(200)
-    expect((await save(3, [{ row_id: 'p2', role: 'prose', text: 'Working' }, { role: 'steering', status: 'consumed', text: 'Stop now', payload: { steer_id: 's' } }])).status).toBe(200)
+    const save = (index: number, rows: Json[]) => storeScene(sid, index, { activity_rows: rows })
+    await save(1, [{ row_id: 'p', role: 'prose', text: 'Progress' }, { role: 'tool', tool_call_id: 't', status: 'completed', tool: { name: 'read_file' } }, { row_id: 'f', role: 'prose', text: ' Done. ' }])
+    await save(3, [{ row_id: 'p2', role: 'prose', text: 'Working' }, { role: 'steering', status: 'consumed', text: 'Stop now', payload: { steer_id: 's' } }])
     const messages = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
     expect(messages[1]?._anchor_activity_scene).toMatchObject({ final_answer: 'Done.', terminal_state: 'completed', expanded_by_default: false, activity_rows_total: 2 })
     expect(((messages[1]?._anchor_activity_scene as Json).activity_rows as Json[]).map((r) => r.row_id)).toEqual(['p', 'tool:t'])
     expect(messages[3]?._anchor_activity_scene).toMatchObject({ terminal_state: 'no_response', expanded_by_default: true, activity_rows_total: 2 })
     // Present and empty, so every client reads the same "no answer" instead of an older server's fallback.
     expect((messages[3]?._anchor_activity_scene as Json).final_answer).toBe('')
+  })
+
+  it('names a scene record from before row ids by its row, telling equal replies apart by index (TAL-3610)', () => {
+    const reply = { role: 'assistant', content: 'Done.', timestamp: 5 }
+    const rows = [{ ...reply, message_id: 'agent:first' }, { role: 'user', content: 'Again' }, { ...reply, message_id: 'agent:second' }]
+    const message_ref = assistantAnchorSceneMessageRef(reply)
+    const records = { a: { message_ref, message_index: 2 }, b: { message_ref, message_index: 1 }, c: { message_ref: 'gone', message_index: 0 } }
+    expect(nameSceneRecords(rows, records)).toBe(true)
+    // An index that names no such reply, or a reply that is gone, leaves the record alone rather than guessing.
+    expect(records).toEqual({ a: { message_ref, message_index: 2, message_id: 'agent:second' }, b: { message_ref, message_index: 1 }, c: { message_ref: 'gone', message_index: 0 } })
   })
 
   it('lists and counts only successful file changes from each turn, never from a stored scene', async () => {
@@ -710,7 +705,7 @@ describe('anchor scenes over HTTP', () => {
     ]
     await s.deps.sessionStore.save(session)
     // A client-posted scene cannot claim changes its turn never made.
-    expect((await post(s, '/api/session/anchor-scene', { session_id: sid, message_index: 6, scene: { version: 'activity_scene_v1', activity_rows: [], file_changes: [{ path: 'forged', action: 'added' }], base_revision: 'a'.repeat(40), turn_summary: [{ key: 'messages_sent', count: 9 }] } })).status).toBe(200)
+    await storeScene(sid, 6, { activity_rows: [], file_changes: [{ path: 'forged', action: 'added' }], base_revision: 'a'.repeat(40), turn_summary: [{ key: 'messages_sent', count: 9 }] })
     const messages = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
     expect(messages.map((m) => m._anchor_activity_scene)).toMatchObject([
       undefined, undefined, undefined, undefined,
@@ -744,7 +739,7 @@ describe('anchor scenes over HTTP', () => {
     const limited = await toolResult('&msg_limit=10')
     expect(limited.length).toBeLessThan(big.length)
     expect(limited).toContain('Tool output truncated')
-    const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_index=3`))
+    const page = await scenePage(sid)
     expect(((page.rows as Json[]).find((r) => r.role === 'tool')?.tool as Json).result).toBe(big)
   })
 
@@ -802,17 +797,17 @@ describe('anchor scenes over HTTP', () => {
     // An older client's stored scene: whole results, no flags.
     const old = (id: string, result: string, order_index: number) => ({ row_id: `tool:${id}`, order_index, role: 'tool', tool: { id, name: 'read_file', result, done: true } })
     const filler = Array.from({ length: 85 }, (_, i) => ({ row_id: `r${String(i)}`, order_index: 2 + i, role: 'reasoning', text: `step ${String(i)}` }))
-    expect((await post(s, '/api/session/anchor-scene', { session_id: sid, message_index: 4, scene: { version: 'activity_scene_v1', final_answer: 'Done.', activity_rows: [old('big', full, 0), old('small', 'ok', 1), ...filler] } })).status).toBe(200)
+    await storeScene(sid, 4, { final_answer: 'Done.', activity_rows: [old('big', full, 0), old('small', 'ok', 1), ...filler] })
     const detail = (await json(await s.get(`/api/session?session_id=${sid}`))).session as Json
     const scene = (detail.messages as Json[]).at(-1)?._anchor_activity_scene as Json
     expect(scene.activity_rows_offset).toBe(7)
     // The two tool rows are paged out of the 80-row preview; the paged rows carry the rebuilt turn's flag.
-    const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_index=4&before=7`))
+    const page = await scenePage(sid, 4, '&before=7')
     const tool = (id: string) => (page.rows as Json[]).find((r) => r.row_id === `tool:${id}`)?.tool as Json
     expect(tool('big')).toMatchObject({ result_truncated: true, result_chars: 6000 })
     expect(tool('small').result_truncated).toBeUndefined()
     // The same rows in a short scene sit in the preview itself.
-    expect((await post(s, '/api/session/anchor-scene', { session_id: sid, message_index: 4, scene: { version: 'activity_scene_v1', final_answer: 'Done.', activity_rows: [old('big', full, 0), old('small', 'ok', 1)] } })).status).toBe(200)
+    await storeScene(sid, 4, { final_answer: 'Done.', activity_rows: [old('big', full, 0), old('small', 'ok', 1)] })
     const short = ((await json(await s.get(`/api/session?session_id=${sid}&msg_limit=10`))).session as Json).messages as Json[]
     const rows = (short.at(-1)?._anchor_activity_scene as Json).activity_rows as Json[]
     expect(rows.find((r) => r.row_id === 'tool:big')?.tool).toMatchObject({ result_truncated: true, result_chars: 6000 })
@@ -856,8 +851,9 @@ describe('anchor scenes over HTTP', () => {
   it('projects only the requested turn\'s rows for its anchor scene', async () => {
     const messages = toolTurns(100, (n) => `result ${String(n)}`)
     const sid = await sessionWith(messages)
+    const messageId = str((await s.deps.sessionStore.get(sid)).messages[50 * 4 + 3]!.message_id)
     vi.mocked(withToolCallOutcomes).mockClear()
-    const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_index=${String(50 * 4 + 3)}`))
+    const page = await json(await s.get(`/api/session/anchor-scene?session_id=${sid}&message_ref=${messageId}`))
     expect(vi.mocked(withToolCallOutcomes).mock.calls.map(([rows]) => rows.length)).toEqual([4])
     expect((page.rows as Json[]).find((row) => row.role === 'tool')?.tool).toMatchObject({ id: 'c50', result: 'result 50', done: true })
   })

@@ -88911,19 +88911,10 @@
           {
             "name": "message_ref",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
-              "type": "string"
-            },
-            "allowEmptyValue": true,
-            "allowReserved": true
-          },
-          {
-            "name": "message_index",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
+              "type": "string",
+              "description": "The preview's `activity_scene_ref`, its message's `message_id`."
             },
             "allowEmptyValue": true,
             "allowReserved": true
@@ -90567,70 +90558,6 @@
                     "end",
                     "total",
                     "complete"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "session.anchorSceneSave",
-        "tags": [
-          "sessions"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "session_id": {
-                    "type": "string"
-                  },
-                  "scene": {},
-                  "message_ref": {
-                    "type": "string"
-                  },
-                  "message_index": {},
-                  "message_offset": {},
-                  "message_window_index": {},
-                  "stream_id": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "session_id"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "const": true
-                    },
-                    "message_index": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "message_ref": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "ok",
-                    "message_index",
-                    "message_ref"
                   ]
                 }
               }
@@ -205353,15 +205280,6 @@
             "in": "query",
             "required": false,
             "description": "The `revision` of the transcript the client shows (TAL-3607). `session-updated` follows with the new `revision` whenever the chat's differs, at connect and while the stream is open: a message added outside Web, a clear, an undo or an edit. A client that shows no transcript yet sends `none` and receives the current one. Without the parameter the stream reports only changes made after it opened. A running turn's own stream reports its rows.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "known_count",
-            "in": "query",
-            "required": false,
-            "description": "Older clients: the last message count the tab rendered; a higher persisted count triggers `session-updated` at connect. Ignored beside `known_revision`.",
             "schema": {
               "type": "string"
             }

@@ -623,7 +623,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "f9928a710235ec20fd940085c6f26e7b37d1f1b0d3d52aba0664371eefd9fb8f"
+        activitySceneRef: "contract-run-a-2"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -681,7 +681,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "12bef384f788f810bccc2f1750a8a6cfd29aea0184d0bfb135420e7ed6e0aabc"
+        activitySceneRef: "contract-run-b-1"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -976,7 +976,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "e47b99c9f7978ea6c1dbce5894c55d1724a6b10e70874ac245908af12a982075"
+        activitySceneRef: "contract-run-c-2"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -1247,7 +1247,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "tool_limit_reached"
         activityRowsOffset: 0
-        activitySceneRef: "9d328184a056a90fee315a9711c8f475bee7b3b9cf2e075576e67c283b7b8aeb"
+        activitySceneRef: "contract-run-d-2"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -1442,7 +1442,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "no_response"
         activityRowsOffset: 0
-        activitySceneRef: "a9c678a881acc3f427bdd7fcf546980c993682b3412aee746d19dcf1d298c43a"
+        activitySceneRef: "contract-run-e-1"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -2076,7 +2076,7 @@ SessionDetail
         finalPhaseDuration: 3.0
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "d17054d885c35cd26205697b2c00128d79ea43ef67f732a08a06e55043265ad7"
+        activitySceneRef: "contract-run-g-3"
         serverHasConsumedSteering: true
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -3262,7 +3262,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "c3fcd1d20b6bc3e357a08300f6083b8edb3e14964428a5fe73101fcb6405ae22"
+        activitySceneRef: "tool-openai-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -3590,7 +3590,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "125b3c9393e18c980353cd67b774b4272b18a35d947a6243f743be6ed2ccf8f6"
+        activitySceneRef: "tool-anthropic-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -3872,7 +3872,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "23134fbc4afa32ca0a29c3f00951f08af005beefcb792b2429beeabb4ef3525b"
+        activitySceneRef: "tool-session-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -4070,7 +4070,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "running"
         activityRowsOffset: 0
-        activitySceneRef: "36332fda38ec5646428dd5e35a70de2cc90dc9b8291acc0273037ff8343f23ab"
+        activitySceneRef: "tool-live-calls"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -4274,7 +4274,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "080b21d067f38ffc14c572711348c88b96ea73d6bdc1c8263be4eec5ebfdc42a"
+        activitySceneRef: "long-body-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -4362,7 +4362,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "69136d435ef9cd7d0dfade1866b7092a962c8d2650c42dae4dcbc160500d1cb2"
+        activitySceneRef: "short-body-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -4450,7 +4450,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "2c051a4d5f211497d8905647163ccc3c9126ff0f399255f8e79f1cc0056293d7"
+        activitySceneRef: "newest-body-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -4614,7 +4614,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "35adb76679f1bef805c4ffc861566c752887aadf278fabf7b73773d45193f656"
+        activitySceneRef: "typed-marker-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -4724,7 +4724,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "b3db2f3cb57acae4a6faf19f0dde1c7b5f6cbd665f3b31efba522388961c41f9"
+        activitySceneRef: "wakeup-mixed-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -4828,7 +4828,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "204102a5062ace423c9cf6ce25c757318f56e00b76181cb4e69baef967868857"
+        activitySceneRef: "wakeup-legacy-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -4932,7 +4932,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "5da3a61e1cdfe54f9ae068de5d09c0490c389d4bdc85bebca8f5d8bcf02cab14"
+        activitySceneRef: "wakeup-silent-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -5036,7 +5036,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "42dc140e5804552088503bdcc94709828bc74389acf85be731d73f4614387329"
+        activitySceneRef: "continuation-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -5124,7 +5124,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "b3438d7ef679e5d59aa403c94d03d28e170727e32d4b9206bc57c7257370120c"
+        activitySceneRef: "user-no-reply-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -5612,7 +5612,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "7162b01e41ec7d4e052a24330d74295ceaaa6e7e066519d080d07cf34c137e6e"
+        activitySceneRef: "marker-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -5772,7 +5772,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "37f0ec046ba08a1aaf805c66b1fa7e485e00464e03b0d5cc93f744000e054f7f"
+        activitySceneRef: "marker-prose"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -5964,7 +5964,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "2271294fb4472d1ea620b9381fa038c0ff8c4c574c36498f928120ca2c304141"
+        activitySceneRef: "media-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -6143,7 +6143,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "a8aa29b2fd9e93af93f9e8acc30be5fa89e09c95278b2d61997dd4cc4390b1a3"
+        activitySceneRef: "contract-run-r0-1"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -6467,7 +6467,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "running"
         activityRowsOffset: 0
-        activitySceneRef: "b0cea88295f24ceabb949c4de61b263ce24512304832d2bcf46064d3f1e790d6"
+        activitySceneRef: "contract-run-r-2"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -6817,7 +6817,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "no_response"
         activityRowsOffset: 0
-        activitySceneRef: "3d4187eb8109b8422d0e63039df40a851f5d604a4a68f46eb39c134d3029fc5c"
+        activitySceneRef: "notice-call"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -7197,7 +7197,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "905cc5afb6a03e587013d3f59789da550c77e3b07b5c0e033270cc05a24dbb40"
+        activitySceneRef: "refused-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -7481,7 +7481,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "54ea70e22dc263983471fb8334919572b3c3bce318d1dd85bce3f0fd41ee9d55"
+        activitySceneRef: "canonical-2"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -7569,7 +7569,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "abdaf1566e56dcf1ceac0e1fa5369b77037eae95065c57e302ed7d258441714a"
+        activitySceneRef: "canonical-4"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -7737,7 +7737,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "6479744bed134ebe2e3ba285f0b176dff35d96568ebb9fb620ef71b7f438cb85"
+        activitySceneRef: "scheduled-reply"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -8553,7 +8553,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "9864e85142b590b8ac94eaf71ed1e755af59bbeed18623aba529548febade674"
+        activitySceneRef: "view-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -9275,7 +9275,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "bf09e287ec6d6c164a72756617d81100e9aa4b4ea9acdf2d98cbae38cda5faf5"
+        activitySceneRef: "edit-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (2)
           [0]: AssistantTurnFileChange
@@ -9415,7 +9415,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "3161398959e089c3f46f848bd0d02f61706f17e834ef508e0744b4043008d563"
+        activitySceneRef: "reference-anchor"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -9539,7 +9539,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "1c4812a172d364e25bb516167cf271da2599fb33b7101cbacecd4861dd1edc16"
+        activitySceneRef: "reference-last"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -10405,7 +10405,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "177921a07b3152b28c822ef0608f8bf43b3ddf65520ed0f3cda50a4127604238"
+        activitySceneRef: "meta-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (1)
           [0]: AssistantTurnFileChange
@@ -11706,7 +11706,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "1b685c12f6b4ebb5017914ca59e9cb2ad902de129a917e2b3fea63fba5fe217f"
+        activitySceneRef: "file-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -12476,7 +12476,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "c2931ec77f08b2b44c83eda98e92791a4307d6aa59ecb6f530d885b649f1dce6"
+        activitySceneRef: "web-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -14092,7 +14092,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "af171865c433990af0bd40f4e3d1961a400f38c0a0cf60eb2dd154a0d59d27be"
+        activitySceneRef: "media-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -15782,7 +15782,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "7b0b0466add55cdf409a40ed305787f721be86a846c92fb04b6fbdccf76e5d60"
+        activitySceneRef: "rows-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (2)
@@ -16786,7 +16786,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "7dbb745ff9bd3c5657823e2f162c25ea5ca137ebdf2f891f9df0f4d2dcc66409"
+        activitySceneRef: "kanban-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (1)
@@ -18368,7 +18368,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "bca37b152cd9cbe419ec1ff1b1dff9bb90715a068d63e7694afe0a197d56c0e8"
+        activitySceneRef: "browser-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -19156,7 +19156,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "9a4e6f66dd1de9caf2f8e1fecbbcf7372a9c281c252216d934a79cd6317f1f5b"
+        activitySceneRef: "app-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -19834,7 +19834,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "a80d1022621c7c267b14db1b26855d7338433fc5ab2bca18bef9f8392edf2771"
+        activitySceneRef: "lookup-answer"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (0)
@@ -21300,7 +21300,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "fe87ff14b39acdb560e39c84cfd2e43aee320445a9b044b0c5166c24a8a1a285"
+        activitySceneRef: "outcome-answer-1"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (3)
@@ -22494,7 +22494,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "bfe4e97c7626393e94953ce07bcfe60839e6e39fe343036646dc52673f09046b"
+        activitySceneRef: "outcome-answer-2"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (1)
           [0]: AssistantTurnFileChange
@@ -23979,7 +23979,7 @@ SessionDetail
         finalPhaseDuration: nil
         terminalState: "completed"
         activityRowsOffset: 0
-        activitySceneRef: "f9580b5fdfb53345f802fd5b831522ca9aa9b35654e41586e308921c98da892b"
+        activitySceneRef: "outcome-answer-3"
         serverHasConsumedSteering: false
         fileChanges: Array<AssistantTurnFileChange> (0)
         turnSummary: Array<TurnSummaryPart> (1)
@@ -24084,7 +24084,7 @@ Array<ChatMessage> (4)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "cb5db9e31114abaaeb2b0d43da2548aaa8c72c82043dfa48f2f0b6774fa30f3a"
+      activitySceneRef: "collapsible-reply"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -24172,7 +24172,7 @@ Array<ChatMessage> (4)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "f712ef733cad586909c2a5904f792ac5e855995fd635e4b3b3c5c1e6884d8285"
+      activitySceneRef: "short-prompt-reply"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -24284,7 +24284,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "c82a3c21523c81fbd5e75c36d2701eaf2d95bd25d681aea833ff83ad7daa385d"
+      activitySceneRef: "think-start"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -24394,7 +24394,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "a69ba2650a040b382eafd702c38fa7c53b097c2da4b431f55c68aaaad2c5cf2b"
+      activitySceneRef: "think-middle"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -24504,7 +24504,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "89bb03801f7ab8ca2abfb1d02c62c6e7cafe85a33730aadd5948a07254152919"
+      activitySceneRef: "think-unterminated"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -24614,7 +24614,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "b4cceb63793578d97a2453254294932f93cf0111a9c4a4bba1ed50a2498b5d6a"
+      activitySceneRef: "thinking-start"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -24724,7 +24724,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "f63dd22df8e632e15a1b03898006eba550912e9f29aa0ba93052c1b477d90562"
+      activitySceneRef: "thinking-middle"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -24834,7 +24834,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "dc30d34853a7818f0a3b0a5dce20868f324e994c36be7735f765af1c54f2e058"
+      activitySceneRef: "thinking-unterminated"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -24944,7 +24944,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "862ab91624a1d62da0f03b0b123f3c7526a4557c3cf620fd4a0b7cac92054dfd"
+      activitySceneRef: "channel-start"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25054,7 +25054,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "c9ba90eab5c8e80e2dcf24c08d1f21f728a4ae3414c7198e5b93583ccc8b9a04"
+      activitySceneRef: "channel-middle"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25164,7 +25164,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "8d1d3a5bcfed6aab95f581aa7d97ab9e23bc0cb454856d4cc00f20b5ed802da6"
+      activitySceneRef: "channel-unterminated"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25274,7 +25274,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "9da46706066c5c68165eb9b2ad5511f42b574c1d5fdff5bf7ae693ee20a5b7ad"
+      activitySceneRef: "turn-start"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25384,7 +25384,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "ee7b733cd793d1b0a26a86369400899626b22eb3c1db359c76f74a9aa3e3b47c"
+      activitySceneRef: "turn-middle"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25494,7 +25494,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "df9087368ad93530dd835479db28af3299ccc17ffd4ee3671010444ae5b57895"
+      activitySceneRef: "turn-unterminated"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25582,7 +25582,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "2303399cd47bcae15ff06f33df0c1bdf23f85a7cd59f016b38d0b254d46f9760"
+      activitySceneRef: "xml-closed"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25670,7 +25670,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "1375df68369408819ffa8e67e8c9273164ed7b6e381cf06b712e09bb21bb8c56"
+      activitySceneRef: "xml-unterminated"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25758,7 +25758,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "8797e1b9d7f1bf88439e579c9652cb7866e2952bfae5130d92d54c62206b9ef1"
+      activitySceneRef: "xml-dsml"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25874,7 +25874,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "57bb1e547902436777a4a1271126bb7b8fc38c5de824fed3e5da8312e6200ad0"
+      activitySceneRef: "typed-parts"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -25984,7 +25984,7 @@ Array<ChatMessage> (34)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "40d6fc4e80a96243a2da667dc50632247811db14a866947640728060b6e2fe97"
+      activitySceneRef: "reasoning-fields"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -26074,7 +26074,7 @@ Array<ChatMessage> (6)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "1ba4eb14f6dd95d7556f3c7c2967af89a0877cec51a6e4a5ecca40a1f739de8d"
+      activitySceneRef: "delivery-answer"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)
@@ -26240,7 +26240,7 @@ Array<ChatMessage> (6)
       finalPhaseDuration: nil
       terminalState: "completed"
       activityRowsOffset: 0
-      activitySceneRef: "d49c428c04f712e206313b41f633224f4252350a15c173ac6a5f6d3210dacb77"
+      activitySceneRef: "delivery-reply"
       serverHasConsumedSteering: false
       fileChanges: Array<AssistantTurnFileChange> (0)
       turnSummary: Array<TurnSummaryPart> (0)

@@ -22,7 +22,7 @@ import type { SessionStore } from './store.js'
 import type { TalkCheckins } from './talk-checkins.js'
 import type { SessionGateReads, SessionService, TitleProvenance } from './service.js'
 import type { StateDbRead, StateDbSettlementRead } from './state-db.js'
-import { HttpFailure, markSessionTitleGenerated, refuseClosedClient, TENTATIVE_TITLE_KEY, UNSAVED_REPLY } from './service.js'
+import { HttpFailure, markSessionTitleGenerated, ownRunRows, refuseClosedClient, TENTATIVE_TITLE_KEY, UNSAVED_REPLY } from './service.js'
 import type { SessionEventBus } from './events.js'
 import { CONTENT_EVENTS, StreamRegistry, SessionChannels, type StreamChannel, type StreamItem } from './streams.js'
 import { TRANSCRIPT_WINDOW, ChatUsageSchema, type TurnUsage, ConnectorOperationSnapshotSchema, ProviderPhaseSchema, type ProviderPhase, type RateLimitWait, type RunStatus, type ApprovalAnswerer, type ApprovalInstructionOutcome, type ClarifyAnswers, type VaultPrompt, type PendingSteer, type SessionGoal, type SessionNotice, type SidecarResult, type SteerResponse, type SteerWithdrawn, type SteerWithdrawRequest, type SteerSendNowResponse, type AutoTitleTiming } from '@maudecode/talaria-web-contracts'
@@ -48,7 +48,7 @@ import { turnReplyRow, turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { turnFileChanges, type TurnFilesRecord } from './file-changes.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, insertSteerRow, isLaterStateDbRow, isOwnStateDbRow, journalOutput, type JournalOutputReader, type RunningTurn, TOOL_PLACE, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
+import { agentSteerText, isAgentRedirectRow, insertSteerRow, isLaterStateDbRow, journalOutput, type JournalOutputReader, type RunningTurn, TOOL_PLACE, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, promptedTurn, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
@@ -192,7 +192,7 @@ interface FollowUpMessage { text: string; steers: { steer_id: string | null; tex
  * finished, else the last row shown. `after_tool_call_id` names that call alone.
  * `redirected`: delivered by Send now as the Agent's own correction row, which becomes this steer's row.
  */
-interface ConsumedSteer { steer_id: string; text: string; agent_text: string; submitted_at: number; consumed_at: number; after_message_id: string; after_tool_call_id: string | null; redirected?: boolean }
+interface ConsumedSteer { steer_id: string; text: string; submitted_at: number; consumed_at: number; after_message_id: string; after_tool_call_id: string | null; redirected?: boolean; joined?: boolean }
 export type SteerWithdrawReason = SteerWithdrawRequest['reason']
 
 export interface StartTurnOptions {
@@ -260,6 +260,25 @@ export interface StartTurnResponse {
   effective_model?: string
   effective_model_provider?: string
 }
+
+/**
+ * The Agent's own row of each steer it recorded, at the exact place it delivered it: that row becomes the steer, not a copy.
+ * The Agent names no steer, so the rows and the steers of a kind pair in delivery order. The first of the steers it
+ * `joined` takes their one row, and a compaction drops the oldest rows, so the newest pair first.
+ */
+function recordedSteers(turnRows: Message[], steers: ConsumedSteer[]): Map<ConsumedSteer, Message> {
+  const pairs = new Map<ConsumedSteer, Message>()
+  for (const [recorded, kind] of [[isAgentRedirectRow, steers.filter((c) => c.redirected)], [(m: Message) => agentSteerText(m) !== null, steers.filter((c) => !c.redirected)]] as const) {
+    const rows = turnRows.filter(recorded)
+    const own = kind.filter((c) => !c.joined)
+    const lost = Math.max(0, own.length - rows.length)
+    own.slice(lost).forEach((steer, i) => { pairs.set(steer, rows[i]!) })
+  }
+  return pairs
+}
+
+/** The Agent's transcript of a turn, and the index it proved for the turn's prompt. */
+interface AgentRows { rows: Message[]; index?: number | undefined }
 
 interface ErrorClassification { label: string; type: string; hint: string }
 
@@ -459,8 +478,8 @@ export class TurnRunner {
    * TAL-1162: `startReadPending` while the turn's starting state.db read is still in flight.
    */
   /** TAL-364: a Stop's in-flight `chat.interrupt` reply (null when it failed), so a worker that settles first can use its checkpoint. */
-  private readonly interrupts = new Map<string, Promise<{ pending_steer?: string | undefined; checkpoint?: Record<string, unknown>[] | undefined; max_iterations_summary_request?: string | undefined } | null>>()
-  private readonly stopContexts = new Map<string, { previousContext: Message[]; historyLength: number; prompt: string | Record<string, unknown>[]; msgText: string; checkpointed: boolean; stateDbStartId: number | null; stateDbStartGeneration: string | null; startReadPending: boolean }>()
+  private readonly interrupts = new Map<string, Promise<{ pending_steer?: string | undefined; checkpoint?: Record<string, unknown>[] | undefined; current_turn_index?: number | undefined; max_iterations_summary_request?: string | undefined } | null>>()
+  private readonly stopContexts = new Map<string, { previousContext: Message[]; historyLength: number; prompt: string | Record<string, unknown>[]; checkpointed: boolean; stateDbStartId: number | null; stateDbStartGeneration: string | null; startReadPending: boolean }>()
   /** Each turn's worker, so a stopped background turn can be awaited before the user's turn takes the session. */
   private readonly workers = new Map<string, Promise<void>>()
   /** TAL-899: sessions whose user pressed Stop; no automatic turn starts in them until the user's next turn is admitted. */
@@ -1141,12 +1160,12 @@ export class TurnRunner {
       // TAL-1162: the read runs on the state.db worker. Until it lands, a Stop settles from the local history with no
       // starting id, as a turn whose starting read failed does.
       const local = this.turnHistory(s, streamId, [])
-      this.stopContexts.set(streamId, { previousContext: local.previousContext, historyLength: local.apiHistory.length, prompt: msgText, msgText, checkpointed: false, stateDbStartId: null, stateDbStartGeneration: null, startReadPending: true })
+      this.stopContexts.set(streamId, { previousContext: local.previousContext, historyLength: local.apiHistory.length, prompt: msgText, checkpointed: false, stateDbStartId: null, stateDbStartGeneration: null, startReadPending: true })
       const startRead = await reading
       const previousMessages = structuredClone(s.messages)
       const { previousContext, apiHistory } = this.turnHistory(s, streamId, startRead.rows)
       // A Stop that landed during the read already took the local entry.
-      if (!this.registry.cancelled.has(streamId)) this.stopContexts.set(streamId, { previousContext, historyLength: apiHistory.length, prompt: msgText, msgText, checkpointed: false, stateDbStartId: startRead.ok ? stateDbSeenId(startRead.rows) ?? 0 : null, stateDbStartGeneration: startRead.generation, startReadPending: false })
+      if (!this.registry.cancelled.has(streamId)) this.stopContexts.set(streamId, { previousContext, historyLength: apiHistory.length, prompt: msgText, checkpointed: false, stateDbStartId: startRead.ok ? stateDbSeenId(startRead.rows) ?? 0 : null, stateDbStartGeneration: startRead.generation, startReadPending: false })
       return { previousMessages, previousContext, apiHistory }
     }
     // TAL-3140: setup reads that depend on neither the history nor compaction start beside them; each is awaited where
@@ -1597,7 +1616,7 @@ export class TurnRunner {
         const interrupted = await this.interrupts.get(streamId)
         applyAgentUsage(liveUsage, result.usage)
         this.liveUsage.set(streamId, liveUsage)
-        await this.finalizeCancelled(s, streamId, opts.ephemeral, interrupted?.checkpoint ? withImages(interrupted.checkpoint) : result.messages, interrupted?.max_iterations_summary_request || result.max_iterations_summary_request)
+        await this.finalizeCancelled(s, streamId, opts.ephemeral, interrupted?.checkpoint ? { rows: withImages(interrupted.checkpoint), index: interrupted.current_turn_index } : { rows: result.messages, index: result.current_turn_index }, interrupted?.max_iterations_summary_request || result.max_iterations_summary_request)
         await put(...(await this.stopFrame(sessionId, streamId)))
         return
       }
@@ -1615,7 +1634,8 @@ export class TurnRunner {
       const agentStart = turnRowsStart(result.messages, { index: result.current_turn_index, output: result.current_turn_output_index, sent: conversationHistory.length, compressed: result.compressed })
       const withFallback = (rows: Message[], finalResponse = result.final_response): { rows: Message[]; turnStart: number } => (recoverAnswer || result.tool_limit_reached
         ? withFinalAssistantAnswer(rows, finalResponse, { turnStart: agentStart, previousContext, prompt: recoveredPrompt, streamedText: recoverAnswer && !opts.ephemeral ? finalStreamedText : '', toolLimitReached: result.tool_limit_reached }) : { rows, turnStart: agentStart })
-      const withoutRequest = (rows: Message[]): Message[] => (result.tool_limit_reached ? withoutMaxIterationSummaryRequest(rows, result.max_iterations_summary_request, msgText) : rows)
+      const promptRow = result.current_turn_index === undefined && result.current_turn_output_index !== undefined ? recoveredPrompt : result.messages[agentStart]
+      const withoutRequest = (rows: Message[]): Message[] => (result.tool_limit_reached ? withoutMaxIterationSummaryRequest(rows, result.max_iterations_summary_request, promptRow) : rows)
       const { rows: agentRows, turnStart: resultStart } = withFallback(result.messages)
       const resultMessages = withoutRequest(agentRows)
       const turnRows = resultMessages.slice(resultStart)
@@ -1642,7 +1662,7 @@ export class TurnRunner {
         const { events: steerEvents, unmatched } = this.finalizeSteers(streamId, str(result.pending_steer), 'followup')
         // TAL-2057: the provider's safety filter refused the turn; the sidecar took it out of the Agent's context.
         const refusedNotice = result.failure_reason === 'content_policy_blocked' ? result.content_refused_notice ?? '' : null
-        const errored = await this.persistError(s, settlement, run, streamId, classification.label, payload, resultMessages, result.provider, refusedNotice)
+        const errored = await this.persistError(s, settlement, run, streamId, classification.label, payload, { rows: resultMessages, index: resultStart }, result.provider, refusedNotice)
         if (!errored) { await refused(); return }
         s = errored
         // TAL-512: a btw error carries no session: its journaled frame must not keep a copy of the parent conversation.
@@ -2057,10 +2077,10 @@ export class TurnRunner {
    * stays in the model context. Like the Agent's own retention, the prompt stays on screen as a `content_refused` ask
    * with this notice and leaves the context, and no error reply or partial follows it.
    */
-  private async persistError(s: Session, read: StateDbSettlementRead, run: JournalEvent[], streamId: string, label: string, payload: Record<string, unknown>, agentRows: Message[] = [], runtimeProvider = '', refusedNotice: string | null = null): Promise<Session | null> {
+  private async persistError(s: Session, read: StateDbSettlementRead, run: JournalEvent[], streamId: string, label: string, payload: Record<string, unknown>, agent: AgentRows = { rows: [] }, runtimeProvider = '', refusedNotice: string | null = null): Promise<Session | null> {
     const settled = await this.deps.store.settle(s, (current) => {
       if (current.active_stream_id !== streamId) return false
-      this.settleError(current, read, run, streamId, label, payload, agentRows, runtimeProvider, refusedNotice)
+      this.settleError(current, read, run, streamId, label, payload, agent, runtimeProvider, refusedNotice)
       return true
     })
     if (!settled) return null
@@ -2072,7 +2092,7 @@ export class TurnRunner {
     return settled
   }
 
-  private settleError(s: Session, read: StateDbSettlementRead, run: JournalEvent[], streamId: string, label: string, payload: Record<string, unknown>, agentRows: Message[], runtimeProvider: string, refusedNotice: string | null): void {
+  private settleError(s: Session, read: StateDbSettlementRead, run: JournalEvent[], streamId: string, label: string, payload: Record<string, unknown>, agent: AgentRows, runtimeProvider: string, refusedNotice: string | null): void {
     const startedAt = s.pending_started_at
     // TAL-576: an automatic wakeup with no usable credentials pauses the next ones instead of failing each.
     if (s.pending_user_source === 'process_wakeup' && payload.type === 'credential_pool_empty') {
@@ -2098,9 +2118,9 @@ export class TurnRunner {
     } else {
       // TAL-921: the next prompt remembers the turn's work; an exhausted compression's work would only overflow again. One
       // read builds the context and settles, so a row committed in between is never covered without reaching either.
-      const context = payload.type === 'compression_exhausted' ? null : this.unsettledContext(streamId, agentRows, read)
+      const context = payload.type === 'compression_exhausted' ? null : this.unsettledContext(streamId, agent, read)
       if (context) s.context_messages = context
-      this.settleStateDb(s, streamId, agentRows, { read })
+      this.settleStateDb(s, streamId, agent.rows, { read })
     }
   }
 
@@ -2145,13 +2165,13 @@ export class TurnRunner {
    * TAL-921: the model context a turn that ends without its settled result leaves: the work its Agent reported, else the
    * rows it committed past its starting read in `read`, the read its settlement uses.
    */
-  private unsettledContext(streamId: string, agentRows: Message[] | null, read: StateDbRead, summaryRequest = ''): Message[] | null {
+  private unsettledContext(streamId: string, agent: AgentRows | null, read: StateDbRead, summaryRequest = ''): Message[] | null {
     const stop = this.stopContexts.get(streamId)
     if (!stop) return null
     const after = stop.stateDbStartGeneration !== null && read.generation !== null && stop.stateDbStartGeneration !== read.generation ? -1 : stop.stateDbStartId
     const own = { ...this.turnRows(streamId), startId: after }
-    const stateRows = read.rows.filter((m) => isLaterStateDbRow(m, own) && (!own.ownUids.size || isOwnStateDbRow(m, own)))
-    return this.deps.service().unsettledTurnContext({ ...stop, streamedText: this.registry.liveText.get(streamId)?.text ?? '', agentRows, stateRows, summaryRequest })
+    const ownRows = ownRunRows(read.rows.filter((m) => isLaterStateDbRow(m, own)), own, messageText(stop.prompt))
+    return this.deps.service().unsettledTurnContext({ ...stop, turnId: streamId, streamedText: this.registry.liveText.get(streamId)?.text ?? '', reported: agent && promptedTurn(agent.rows, stop.historyLength, agent.index), ownRows, summaryRequest })
   }
 
   private materializePendingUserTurn(s: Session, turnId: string): boolean {
@@ -2221,7 +2241,7 @@ export class TurnRunner {
    * streamed, so the next request continues from it; the terminal row carries the outcome and no copy. TAL-739: never the
    * Agent's max-iterations `summaryRequest`.
    */
-  private async finalizeCancelled(s: Session, streamId: string, ephemeral: boolean | undefined, checkpoint: unknown[] | null = null, summaryRequest = ''): Promise<boolean> {
+  private async finalizeCancelled(s: Session, streamId: string, ephemeral: boolean | undefined, checkpoint: AgentRows | null = null, summaryRequest = ''): Promise<boolean> {
     if (this.registry.writebackOwners.get(s.session_id) !== streamId) return false
     let current: Session = s
     try { current = (await this.deps.store.get(s.session_id)) } catch { return false }
@@ -2239,7 +2259,7 @@ export class TurnRunner {
       return true
     }
     const stop = this.stopContexts.get(streamId)
-    const canonical = stop !== undefined && checkpoint !== null && checkpointTurnStart(checkpoint, stop.msgText, stop.historyLength) !== null
+    const canonical = stop !== undefined && checkpoint !== null && promptedTurn(checkpoint.rows, stop.historyLength, checkpoint.index) !== null
     // TAL-460: a background turn stops quietly: its prompt and model context are kept, but no partial and no Stop row,
     // and its first settlement is final.
     const quiet = this.registry.activeRuns.get(streamId)?.origin === 'background'
@@ -2249,17 +2269,17 @@ export class TurnRunner {
       if (s.active_stream_id !== null && s.active_stream_id !== streamId) return false
       checkpointed ??= stop?.checkpointed ?? false
       ended = s.active_stream_id === streamId
-      if (ended) this.settleStop(s, streamId, run, read, checkpoint as Message[] | null, summaryRequest, quiet)
+      if (ended) this.settleStop(s, streamId, run, read, checkpoint, summaryRequest, quiet)
       else {
         // Already settled: a turn that completed first keeps its outcome. The worker's canonical result can arrive after
         // cancel() settled without a checkpoint (the interrupt reply failed or timed out): it replaces this stream's
         // context and never adds a second Stop row. A settlement that already had one keeps it, so work the Agent
         // finished after the Stop stays out.
         if (!checkpoint || (!quiet && !s.messages.some((m) => isCancelMarker(m) && m._turn_id === streamId))) return false
-        const late = !quiet && canonical && !checkpointed ? this.unsettledContext(streamId, checkpoint as Message[], read, summaryRequest) : null
+        const late = !quiet && canonical && !checkpointed ? this.unsettledContext(streamId, checkpoint, read, summaryRequest) : null
         if (late) s.context_messages = dedupeContext(late)
         // TAL-493: the worker's rows committed after the first settlement are covered by what it reports; others are kept.
-        this.settleStateDb(s, streamId, checkpoint as Message[], { read })
+        this.settleStateDb(s, streamId, checkpoint.rows, { read })
       }
       if (canonical) stop.checkpointed = true
       this.noteDrainOutcome(streamId, 'failed')
@@ -2274,7 +2294,7 @@ export class TurnRunner {
     return true
   }
 
-  private settleStop(s: Session, streamId: string, run: JournalEvent[], read: StateDbSettlementRead, checkpoint: Message[] | null, summaryRequest: string, quiet: boolean): void {
+  private settleStop(s: Session, streamId: string, run: JournalEvent[], read: StateDbSettlementRead, checkpoint: AgentRows | null, summaryRequest: string, quiet: boolean): void {
     const stop = this.stopContexts.get(streamId)
     if (stop?.startReadPending) {
       // TAL-1162: the Stop landed before the turn's starting read did, so the Agent never ran: every row this later read
@@ -2300,7 +2320,7 @@ export class TurnRunner {
     this.keepLiveState(s, streamId)
     this.persistConsumedSteers(s, streamId, startedAt, this.deps.now())
     this.stampTurnFiles(s, streamId)
-    this.settleStateDb(s, streamId, checkpoint, { read })
+    this.settleStateDb(s, streamId, checkpoint?.rows ?? null, { read })
   }
 
   /** Push a frame onto the session's live chat stream from outside the turn (Python gateway notify callbacks). */
@@ -2717,7 +2737,7 @@ export class TurnRunner {
     const reply = await interrupt
     await this.countTurnFiles(streamId)
     const leftover = str(reply?.pending_steer)
-    const checkpoint = reply?.checkpoint ?? null
+    const checkpoint = reply?.checkpoint ? { rows: reply.checkpoint, index: reply.current_turn_index } : null
     // Settle the steers first so the persisted cancel carries every consumed one.
     // TAL-424: a Stop withdraws the steers the Agent never took, with their text, and starts nothing after.
     await this.steerRewrites.get(streamId)
@@ -2872,7 +2892,8 @@ export class TurnRunner {
     return null
   }
 
-  private consumedSteerPayload(record: SteerRecord, opts: { redirected?: boolean } = {}): Record<string, unknown> {
+  /** `joined`: the Agent took it with the steer before it, as one row. */
+  private consumedSteerPayload(record: SteerRecord, opts: { redirected?: boolean; joined?: boolean | undefined } = {}): Record<string, unknown> {
     const consumedAt = this.deps.now()
     const afterToolCallId = this.lastCompletedTool.get(record.stream_id) ?? null
     const consumed = this.consumedSteers.get(record.stream_id) ?? []
@@ -2880,7 +2901,7 @@ export class TurnRunner {
     // Steers taken at one point follow each other.
     for (const c of consumed) if (c.after_message_id === after) after = `steer:${c.steer_id}`
     if (!consumed.some((c) => c.steer_id === record.steer_id)) {
-      consumed.push({ steer_id: record.steer_id, text: record.display_text || record.text, agent_text: record.text, submitted_at: record.created_at, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId, ...(opts.redirected ? { redirected: true } : {}) })
+      consumed.push({ steer_id: record.steer_id, text: record.display_text || record.text, submitted_at: record.created_at, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId, ...(opts.redirected ? { redirected: true } : {}), ...(opts.joined ? { joined: true } : {}) })
       this.consumedSteers.set(record.stream_id, consumed)
     }
     return { steer_id: record.steer_id, session_id: record.session_id, stream_id: record.stream_id, display_text: record.display_text, created_at: record.created_at, ...(record.talariaActivity ? { talaria_activity: record.talariaActivity } : { agent_text: record.text }), text: record.display_text || record.text, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId }
@@ -2895,23 +2916,15 @@ export class TurnRunner {
     const steers = this.consumedSteers.get(streamId) ?? []
     if (!steers.length) return null
     s.messages = s.messages.filter((m) => !(m._steer && m._turn_id === streamId))
+    const recorded = recordedSteers(s.messages.filter((m) => m._turn_id === streamId), steers)
     let boundary = typeof startedAt === 'number' && startedAt > 0 ? startedAt : steers[0]!.submitted_at
     for (const steer of steers) {
       const row: Message = {
         role: 'user', content: steer.text, message_id: `steer:${steer.steer_id}`, timestamp: steer.consumed_at, _turn_id: streamId,
         _steer: { steer_id: steer.steer_id, submitted_at: steer.submitted_at, consumed_at: steer.consumed_at, after_message_id: steer.after_message_id, phase_duration: roundDuration(steer.consumed_at - boundary) },
       }
-      // An Agent that records the steer it delivered does so at its exact place: that row becomes the steer, not a copy.
-      const agentRows = s.messages.flatMap((m, i) => (m._turn_id === streamId && agentSteerText(m) !== null ? [i] : []))
-      let agentRow = agentRows.find((i) => agentSteerText(s.messages[i]!) === steer.agent_text.trim()) ?? agentRows[0]
-      // A Send now redirect is recorded as a plain user row of the turn: that row becomes the steer too.
-      if (steer.redirected) {
-        const prompt = s.messages.findIndex((m) => m._turn_id === streamId && m.role === 'user' && !m._steer)
-        const own = s.messages.findIndex((m, i) => i > prompt && m._turn_id === streamId && m.role === 'user' && !m._steer && messageText(m.content).trim() === steer.agent_text.trim())
-        // Never another steer's row: without its own correction row (the Agent joins two redirects) it gets a new one.
-        agentRow = own >= 0 ? own : undefined
-      }
-      if (agentRow === undefined) insertSteerRow(s.messages, row, steer.after_tool_call_id)
+      const agentRow = s.messages.indexOf(recorded.get(steer)!)
+      if (agentRow < 0) insertSteerRow(s.messages, row, steer.after_tool_call_id)
       else s.messages[agentRow] = row
       boundary = steer.consumed_at
     }
@@ -2981,11 +2994,11 @@ export class TurnRunner {
     if (opts.keepLeftovers) {
       if (start === null || start <= 0) return []
       const consumed = records.splice(0, start)
-      return consumed.map((r) => this.consumedSteerPayload(r))
+      return consumed.map((r, i) => this.consumedSteerPayload(r, { joined: i > 0 }))
     }
     this.steers.delete(streamId)
     if (start === null) return []
-    return records.slice(0, start).map((r) => this.consumedSteerPayload(r))
+    return records.slice(0, start).map((r, i) => this.consumedSteerPayload(r, { joined: i > 0 }))
   }
 
   /**
@@ -3002,7 +3015,7 @@ export class TurnRunner {
     const left = records.slice(start)
     const matched = left.map((r) => r.text).join('\n')
     const unmatched = matched ? leftoverText.slice(0, leftoverText.length - matched.length).replace(/\n+$/, '') : leftoverText
-    const events: SteerFrame[] = records.slice(0, start).map((r) => ['steer_consumed', this.consumedSteerPayload(r)])
+    const events: SteerFrame[] = records.slice(0, start).map((r, i) => ['steer_consumed', this.consumedSteerPayload(r, { joined: i > 0 })])
     if (mode === 'followup') {
       for (const r of left) r.untaken = true
       if (left.length) this.steers.set(streamId, left)
@@ -3321,7 +3334,7 @@ export class TurnRunner {
         records.push(record)
         await this.emitToSession(sessionId, 'steer_pending', this.pendingSteerView(record))
       } else {
-        await this.emitToSession(sessionId, 'steer_consumed', this.consumedSteerPayload(record, { redirected: true }))
+        await this.emitToSession(sessionId, 'steer_consumed', this.consumedSteerPayload(record, { redirected: true, joined: reply.joined }))
         await this.saveConsumedSteers(sessionId, streamId)
       }
       return { result: { redirected: true, outcome: 'delivered' }, changed: true }

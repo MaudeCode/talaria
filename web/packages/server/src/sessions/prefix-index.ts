@@ -1,11 +1,11 @@
 /** Revision-owned transcript summaries and coordinates. No derived transcript is retained. */
 import { createHash } from 'node:crypto'
 import { str } from '../util.js'
-import { assistantAnchorSceneMessageRef, nextTurn, terminalStateOf, TURN_START, type TurnCursor } from './anchor.js'
+import { nextTurn, terminalStateOf, TURN_START, type TurnCursor } from './anchor.js'
 import { isConversationalAssistant, agentRowKind, markerKind, finalAnswerOf, agentSteerText, ApiMessageSummary, normalizeAssistantDisplay, normalizeUserDisplay, withAttachmentObjects } from './merge.js'
 import { isEmptyPartialActivityMessage, messageTimestamp, type Message } from './session.js'
 import { messageTodoSnapshot, tsFloat } from './todo.js'
-import { stateDbIdentityKeys, stateDbMessageKey } from './state-db-identity.js'
+import { stateDbIdentityKeys } from './state-db-identity.js'
 import { EMPTY_REVISION, nextRevision } from './transcript-row.js'
 
 interface Snapshot { maxTimestamp: number; maxTodoTimestamp: number; todo: Record<string, unknown> | null; userCount: number; lastTimestamp: number | null; revision: string }
@@ -24,17 +24,14 @@ export class SessionPrefixIndex {
   readonly turns = new Map<string, { first: number; last: number; terminalState?: string; activityTimestamp?: number }>()
   private latestActivityTurnId: string | null = null
   readonly prompts = new Map<string, number>()
-  readonly refCounts = new Map<string, number>()
   /** Each row's position by its `message_id`. */
   readonly messageIds = new Map<string, number>()
   readonly identities = [new Set<string>(), new Set<string>()] as const
-  readonly unidentified = [new Map<string, number>(), new Map<string, number>()] as const
   private readonly snapshots: Snapshot[] = [{ maxTimestamp: 0, maxTodoTimestamp: 0, todo: null, userCount: 0, lastTimestamp: null, revision: EMPTY_REVISION }]
   private readonly rowHashes: string[] = []
   private toolCallsHash = ''
   private readonly ids: string[] = []
   private readonly stops: boolean[] = []
-  private readonly refs = new Map<string, number[]>()
   private callIndices: number[] = []
   private readonly calls = new Map<number, Record<string, unknown>[]>()
   private current: TurnCursor
@@ -102,12 +99,8 @@ export class SessionPrefixIndex {
       this.turns.set(id, { first: span?.first ?? index, last: index, ...(terminalState ? { terminalState } : {}), ...(activityTimestamp !== undefined ? { activityTimestamp } : {}) })
       if (raw._turn_id) this.latestActivityTurnId = str(raw._turn_id)
       if (raw.role === 'user' && typeof raw._active_turn_token === 'string' && !this.prompts.has(raw._active_turn_token)) this.prompts.set(raw._active_turn_token, index)
-      const ref = raw.role === 'assistant' ? assistantAnchorSceneMessageRef(raw) : ''
-      if (ref) { this.refCounts.set(ref, (this.refCounts.get(ref) ?? 0) + 1); const positions = this.refs.get(ref) ?? []; positions.push(index); this.refs.set(ref, positions) }
       for (const [mode, includeUids] of [false, true].entries()) {
-        const keys = stateDbIdentityKeys(raw, includeUids, this.generation)
-        for (const key of keys) this.identities[mode]!.add(key)
-        if (!keys.length) { const key = stateDbMessageKey(raw); this.unidentified[mode]!.set(key, (this.unidentified[mode]!.get(key) ?? 0) + 1) }
+        for (const key of stateDbIdentityKeys(raw, includeUids, this.generation)) this.identities[mode]!.add(key)
       }
       const previous = this.snapshots.at(-1)!
       const timestamp = Number(raw.timestamp ?? 0) || 0
@@ -143,7 +136,6 @@ export class SessionPrefixIndex {
     const entries = this.declarations.get(call) ?? []
     return entries[upperBound(entries, end - 1) - 1]
   }
-  refCountBefore(ref: string, end: number): number { return upperBound(this.refs.get(ref) ?? [], end - 1) }
   toolCalls(start: number, count: number, rebase = false): Record<string, unknown>[] {
     const calls: Record<string, unknown>[] = []
     for (let i = upperBound(this.callIndices, start - 1); i < this.callIndices.length && this.callIndices[i]! < start + count; i += 1) {

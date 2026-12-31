@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { JournalEvent } from './journal.js'
-import { BODY_EXCERPT_LIMIT, truncateToolArgs, assistantReplyAdded, extractToolCallsFromMessages, markerKind, mergeDisplayMessagesAfterAgentResult, mergeSessionMessagesAppendOnly, messageIdentity, normalizeAssistantDisplay, sanitizeMessagesForApi, sessionLacksFinalAssistantAnswer, splitDisplayText, toolOutcome, turnRowsStart, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withToolCallOutcomes, withFinalAssistantAnswer, withPendingUserTurn, withoutRunningTurnOutput, withRunningTurnPlaced } from './merge.js'
+import { BODY_EXCERPT_LIMIT, truncateToolArgs, assistantReplyAdded, extractToolCallsFromMessages, markerKind, mergeDisplayMessagesAfterAgentResult, mergeSessionMessagesAppendOnly, normalizeAssistantDisplay, sanitizeMessagesForApi, sessionLacksFinalAssistantAnswer, splitDisplayText, toolOutcome, turnRowsStart, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withToolCallOutcomes, withFinalAssistantAnswer, withPendingUserTurn, withoutRunningTurnOutput, withRunningTurnPlaced } from './merge.js'
 import cronPrompts from '../test/fixtures/cron-prompts.json' with { type: 'json' }
 import agentSupport from '../../../../sidecar/agent_support.json' with { type: 'json' }
 
@@ -707,12 +707,6 @@ describe('absorbed durable identity (TAL-1019)', () => {
     expect(mergeSessionMessagesAppendOnly(local, [changed], { stateDbSeenId: 42 })).toEqual([...local, changed])
   })
 
-  it('retains exact-copy matching when an older database cannot supply UIDs', () => {
-    const prompt = { role: 'user', content: 'continue', timestamp: 100, message_uid: 'agent-only' }
-    const copy = { role: 'user', content: 'continue', timestamp: 100, _state_db_row_id: 43 }
-    expect(mergeSessionMessagesAppendOnly([prompt], [copy], { stateDbSeenId: 42 })).toEqual([prompt])
-  })
-
   it('scopes numeric absorption to a generation while UIDs survive database replacement', () => {
     const prompt = { role: 'user', content: 'merged', timestamp: 100, _absorbed_row_ids: [1], _absorbed_message_uids: ['absorbed'], _state_db_generation: 'old' }
     const newRow = { role: 'user', content: 'new CLI', timestamp: 200, _state_db_row_id: 1, _state_db_generation: 'new' }
@@ -747,21 +741,10 @@ describe('mergeSessionMessagesAppendOnly by state.db row id (TAL-493)', () => {
     expect(contents(mergeSessionMessagesAppendOnly([], state, { stateDbSeenId: 4 }))).toEqual([])
   })
 
-  it('skips a new row the sidecar already holds', () => {
-    expect(contents(mergeSessionMessagesAppendOnly(sidecar, [row(7, 'user', 'web', 300), row(8, 'assistant', 'CLI', 302)], { stateDbSeenId: 6 }))).toEqual(['u1', 'a1', 'web', 'web reply', 'CLI'])
-  })
-
-  it('keeps every distinct new row, matching each local row at most once', () => {
+  it('appends every new row but the one the sidecar holds by its id, whatever its text (TAL-3610)', () => {
     const twins = [row(7, 'user', 'ok', 400), row(8, 'user', 'ok', 400)]
-    expect(contents(mergeSessionMessagesAppendOnly(sidecar, twins, { stateDbSeenId: 6 }))).toEqual(['u1', 'a1', 'web', 'web reply', 'ok', 'ok'])
-    // One local copy stands for one state row: by its id when it carries one, else by its key.
-    expect(contents(mergeSessionMessagesAppendOnly([...sidecar, { role: 'user', content: 'ok', timestamp: 400 }], twins, { stateDbSeenId: 6 }))).toEqual(['u1', 'a1', 'web', 'web reply', 'ok', 'ok'])
+    expect(contents(mergeSessionMessagesAppendOnly([...sidecar, { role: 'user', content: 'ok', timestamp: 400 }], twins, { stateDbSeenId: 6 }))).toEqual(['u1', 'a1', 'web', 'web reply', 'ok', 'ok', 'ok'])
     expect(contents(mergeSessionMessagesAppendOnly([...sidecar, row(8, 'user', 'ok', 400)], twins, { stateDbSeenId: 6 }))).toEqual(['u1', 'a1', 'web', 'web reply', 'ok', 'ok'])
-  })
-
-  it('lets a covered row match its local copy before a newer duplicate does', () => {
-    const local = [...sidecar, { role: 'user', content: 'ok', timestamp: 400 }]
-    expect(contents(mergeSessionMessagesAppendOnly(local, [row(3, 'user', 'ok', 400), row(7, 'user', 'ok', 400)], { stateDbSeenId: 6 }))).toEqual(['u1', 'a1', 'web', 'web reply', 'ok', 'ok'])
   })
 
   // TAL-3604
@@ -789,23 +772,6 @@ describe('mergeSessionMessagesAppendOnly by state.db row id (TAL-493)', () => {
     const local = [row(11, 'user', 'u1', 100), row(12, 'tool', 'output', 101), row(13, 'assistant', 'a1', 102)].map((m) => ({ ...m, _state_db_generation: 'old' }))
     const state = [row(1, 'user', 'u1', 100), row(2, 'tool', 'output', 101), row(3, 'assistant', 'a1', 102), row(4, 'user', 'late CLI', 50)].map((m) => ({ ...m, _state_db_generation: 'new' }))
     expect(contents(mergeSessionMessagesAppendOnly(local, state, { stateDbGeneration: 'old' }))).toEqual(['u1', 'output', 'a1', 'late CLI'])
-  })
-})
-
-describe('row identity text (TAL-1688)', () => {
-  it.each<[string, number]>([
-    ['  leading and trailing  ', 500],
-    ['tabs\t\nand\u00a0unicode\u2003spaces\ufeffhere', 500],
-    ['abc  def', 4],
-    ['abc   ', 4],
-    ['abc def', 3],
-    ['abcdefgh ij', 3],
-    ['   ', 500],
-    ['a'.repeat(600), 500],
-    ['a  b\n c', Infinity],
-  ])('collapses %j to %d characters like splitting the whole text', (text, limit) => {
-    const collapsed = text.split(/\s+/).join(' ').trim().slice(0, limit)
-    expect(messageIdentity({ role: 'assistant', content: text }, limit)).toBe(JSON.stringify(['assistant', collapsed, '', '[]']))
   })
 })
 

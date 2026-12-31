@@ -236,6 +236,17 @@ describe('settling a turn by row id', () => {
       })
     })
 
+    it.each<Reply>([{ failed: true, error: 'provider down' }, { status: 'cancelled' }])('keeps the summary and the work after it for the model when its prompt is on the summary and the turn ends with %o (TAL-3610)', async (end) => {
+      const sid = await chat(history)
+      const rows = [{ ...marker, content: `${str(marker.content)}\n\nfix it` }, call('c2'), result('c2')]
+      compacted(rows, { current_turn_index: 0, ...end }, (emit) => { work(emit, 'c1'); compact(emit); work(emit, 'c2') })
+      await runTurn(s, sid, 'fix it')
+      expect((await saved(sid)).context).toEqual([...shown(rows), 'assistant:Operation interrupted.'])
+      // The summary holds the earlier turns too, so an undo of this one never cuts the model's history at it.
+      expect((await post(s, '/api/session/undo', { session_id: sid })).status).toBe(200)
+      expect(shown(await s.deps.sessions.readModelContext(await s.deps.sessionStore.get(sid)))).toEqual(shown(history))
+    })
+
     it('shows each call and the compaction once through the next turn when the Agent stored them', async () => {
       const db = openStateDb(join(s.state, 'state.db'))
       onTestFinished(() => { db.close() })
@@ -290,7 +301,8 @@ describe('settling a turn by row id', () => {
         await post(s, '/api/chat/steer', { session_id: sid, text, steer_id: text })
         emit({ event: 'steer_pending', data: { text: '' } })
       }
-      const rows = [marker, { role: 'user', content: 'fix it' }, call('c1'), result('c1', 'second'), answer]
+      // The compaction summarized the first steer's own row and kept the second's.
+      const rows = [marker, { role: 'user', content: 'fix it' }, call('c1'), result('c1', 'second'), { role: 'user', display_kind: 'steer', content: '[OUT-OF-BAND USER MESSAGE]\nafter\n[/OUT-OF-BAND USER MESSAGE]' }, answer]
       compacted(rows, { current_turn_index: 1 }, async (emit) => {
         work(emit, 'c1', 'first')
         await steer(emit, 'before')
