@@ -339,15 +339,17 @@ describe('ApprovalCard deny with an instruction (TAL-1912)', () => {
     expect(api.respondApproval).toHaveBeenCalledTimes(1)
   })
 
-  it('owns the instruction, so its text comes back here when no turn takes it (TAL-3603)', async () => {
-    vi.mocked(api.respondApproval).mockResolvedValueOnce({ ok: true, choice: 'deny', instruction_outcome: 'queued', steer_id: 'steer-told' })
+  it('owns the instruction, so its text comes back here even before the deny is answered (TAL-3603)', async () => {
+    vi.mocked(api.respondApproval).mockImplementationOnce(({ steer_id }) => {
+      returnStoppedSteer('s1', steer_id ?? null, 'use staging')
+      return Promise.resolve({ ok: true, choice: 'deny', instruction_outcome: 'queued' as const })
+    })
     const onResolved = vi.fn(), returned = vi.fn()
     onTestFinished(onReturnToComposer('s1', returned))
     render(<ApprovalCard sessionId="s1" pending={pending} onResolved={onResolved} />)
     await userEvent.type(await openBox(), 'use staging{Enter}')
     await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(1))
-    returnStoppedSteer('s1', 'steer-told', 'use staging')
-    expect(returned).toHaveBeenCalledWith('use staging', 'return', undefined)
+    expect(returned).toHaveBeenCalledExactlyOnceWith('use staging', 'return', undefined)
   })
 
   it('says so when the server cannot confirm the instruction arrived', async () => {

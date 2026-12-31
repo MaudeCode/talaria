@@ -2992,6 +2992,28 @@ describe('chat turns through the sidecar', () => {
     } finally { refusal.mockRestore() }
   })
 
+  it('neither gives back nor sends again a steer that may have reached the turn it was forwarded to (TAL-3603)', async () => {
+    const sid = await newSession(s)
+    sidecar.respond('chat.steer', () => ({ accepted: true, fallback: null }))
+    let release: () => void = () => undefined
+    sidecar.respond('chat.start', (params, emit) => new Promise((resolve) => {
+      release = () => { resolve(completed([{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'done' }], { pending_steer: 'left' })) }
+      emit({ event: 'token', data: { text: 'working' } })
+    }))
+    const streamId = str((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'task' }))).stream_id)
+    await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'token')
+    await post(s, '/api/chat/steer', { session_id: sid, text: 'left', steer_id: 'steer-a' })
+    const start = vi.spyOn(s.deps.turns, 'startServerTurn').mockResolvedValue({ _status: 409, active_stream_id: 'another-turn' })
+    const forward = vi.spyOn(s.deps.turns, 'steer').mockResolvedValue({ accepted: false, fallback: 'steer_error', outcome_unknown: true })
+    try {
+      release()
+      const frames = await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end')
+      expect(frames.filter((f) => f.event === 'steer_withdrawn').map((f) => f.data)).toEqual([{ steer_id: 'steer-a', reason: 'followup', text: 'left' }])
+      await s.deps.turns.finished(streamId)
+      expect(forward).toHaveBeenCalledTimes(1)
+    } finally { start.mockRestore(); forward.mockRestore() }
+  })
+
   it('a message sent during a background turn starts its own turn; the background turn stops without a trace (TAL-460)', async () => {
     const sid = await newSession(s)
     sidecar.respond('process.mark_consumed', () => ({ ok: true }))

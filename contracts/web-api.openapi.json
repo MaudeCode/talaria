@@ -132260,10 +132260,6 @@
                       ],
                       "type": "string",
                       "description": "Where a deny's instruction went: into the running turn, queued next in this session, or unknown because the steer lost its acknowledgment (it may have landed, so it is not sent again). An instruction nothing took or stored fails the request instead."
-                    },
-                    "steer_id": {
-                      "type": "string",
-                      "description": "TAL-3603: the id of a direct chat's instruction. `steer_withdrawn` names it when its text comes back."
                     }
                   },
                   "required": [
