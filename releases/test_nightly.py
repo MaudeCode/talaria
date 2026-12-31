@@ -59,6 +59,13 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(select(self.root, [previous]), {"changed": "false", "source": previous})
         self.assertEqual(select(self.root, []), {"changed": "false", "source": previous})
 
+    def test_a_green_source_with_different_workflows_is_refused_before_upload(self):
+        self.git("tag", TAG)
+        source = self.commit("app/Talaria/View.swift")
+        self.commit(".github/workflows/ci.yml")
+        with self.assertRaisesRegex(ValueError, "workflows"):
+            select(self.root, [source])
+
     def test_a_forced_run_takes_head_before_its_ci_passes(self):
         self.git("tag", TAG)
         previous = self.git("rev-parse", "HEAD")

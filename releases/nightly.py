@@ -14,7 +14,7 @@ from pathlib import Path
 from build import next_patch
 from cli import REPOSITORY, ROOT
 from experimental import newest_published
-from plan import tag_commit
+from plan import git, tag_commit
 from publish import testflight_notes, verify_ipa
 
 TAG = "nightly"
@@ -38,7 +38,7 @@ def cutover_running():
                for workflow in ("production-cutover.yml", "recover-cutover.yml") for status in ("queued", "in_progress", "waiting"))
 
 
-def select(root, green, force=False):
+def select(root, green, force=False, main_ref="main"):
     """The newest green commit on HEAD's history after the last Nightly; whether the App changed since then; its version.
 
     An unchanged run still names the last source, so Web's `nightly` tag picks up an Experimental build that was
@@ -46,10 +46,13 @@ def select(root, green, force=False):
     CI finishes (TAL-2918)."""
     previous = last_nightly(root)
     if force:
-        green = [*green, subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()]
+        green = [*green, git(root, "rev-parse", "HEAD")]
     source = newest_published(root, previous, green, "HEAD")
     if source is None or source == previous:
         return {"changed": "false", "source": previous or ""}
+    # GITHUB_TOKEN cannot move the tag across a workflow change. Refuse before Web or TestFlight publishes.
+    if git(root, "diff", "--name-only", source, main_ref, "--", ".github/workflows"):
+        raise ValueError(f"Nightly source {source} has different workflows from main. Wait for a newer green commit.")
     # An unknown base (the first run) selects every suite, so the App uploads.
     suites = subprocess.check_output([sys.executable, str(ROOT / "scripts/changed-components.py"), f"--base={previous or ''}", f"--head={source}"],
                                      cwd=root, text=True).split()
@@ -88,7 +91,10 @@ def main():
     commands.add_parser("record", help="Move the nightly tag to a completed source.").add_argument("source")
     args = parser.parse_args()
     if args.action == "select":
-        selection = {"changed": "false", "source": ""} if cutover_running() else select(ROOT, green_commits(), args.force)
+        selection = {"changed": "false", "source": ""}
+        if not cutover_running():
+            git(ROOT, "fetch", "--no-tags", "origin", "main:refs/remotes/origin/main")
+            selection = select(ROOT, green_commits(), args.force, main_ref="origin/main")
         print(json.dumps(selection), file=sys.stderr)
         print("\n".join(f"{key}={value}" for key, value in selection.items()))
     elif args.action == "require-no-cutover":

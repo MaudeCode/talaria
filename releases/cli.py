@@ -137,20 +137,22 @@ def prepare(args):
     require_component_versions(request["tags"], previous, published)
     # No wait for main CI and no test suite here (TAL-2396, TAL-2828): CI owns verification.
     git(ROOT, "merge-base", "--is-ancestor", source, "origin/main")
+    previous_components = previous["components"] if previous else {}
     for name in COMPONENTS:
-        if previous is None or request["tags"][name] != previous["components"][name]["tag"]:
+        if name not in previous_components or request["tags"][name] != previous_components[name]["tag"]:
             unused_release(request["tags"][name])
     # Tags last (TAL-2342): the release is authorized by its dispatch on main, and no tag of this version exists yet.
     plan = resolve(ROOT, request, previous)
     plan["releaseTag"] = release_tag(args.release_tag, plan) if args.release_tag else None
     plan["dryRun"] = args.dry_run
-    # require_latest_predecessor refuses an empty previous once any release set is published.
-    plan["previousAppSource"] = previous["components"]["app"]["sourceRevision"]
+    plan["previousAppSource"] = previous_components["app"]["sourceRevision"] if previous else None
+    # Before the first release set there are no component tags to infer a notes baseline from.
+    initial_base = git(ROOT, "rev-list", "--first-parent", "--max-parents=0", source) if not previous else None
     for name, component in plan["components"].items():
         notes = args.output / "notes" / name
         notes.mkdir(parents=True, exist_ok=True)
         if plan["changed"][name]:
-            base = previous["components"][name]["sourceRevision"]
+            base = previous_components[name]["sourceRevision"] if previous else initial_base
             subprocess.run([
                 "python3", str(ROOT / "app/ci/release_notes.py"), "generate", "--component", name,
                 "--previous", base, "--target", component["sourceRevision"], "--version", component["version"],

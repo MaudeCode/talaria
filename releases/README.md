@@ -241,7 +241,10 @@ service (`MaudeCode/pipeline`) dispatches it daily on `main`, and that service h
 manual dispatch on `main` works the same way.
 
 For each run, `nightly.py select` picks the newest `main` commit whose push CI passed after the `nightly` git tag, and does
-nothing new when there is none, or while a production cutover is queued or running. `experimental.py advance SOURCE
+nothing new when there is none, or while a production cutover is queued or running. Before any new publication,
+it compares the selected commit's `.github/workflows` tree with a fresh fetch of `main`. If they differ, selection
+fails before the Web promotion or TestFlight upload because the workflow token may be unable to move the tag.
+`experimental.py advance SOURCE
 --tag nightly` then moves the forward-only `nightly` GHCR tag to the newest Experimental build on that commit's history,
 so Nightly reuses the Experimental artifact; it runs even when no new commit was selected, so a build published after
 its source was recorded still reaches Nightly. The App build rechecks for a cutover once it holds the
@@ -298,8 +301,10 @@ manifest and tagged. The run, titled `Release v1.10.1`:
    commit. It also reports which named main CI jobs already passed on the
    commit (`checks`), without waiting for any;
 2. reads the latest published release set and plans `<component>-vX.Y.Z` for the
-   components whose `app/`, `web/` or `relay/` sources changed since their
-   released source (`releases/autorelease.py`); unchanged ones keep their tags.
+   components whose inputs changed since their released source (`releases/autorelease.py`).
+   Each component tracks its own directory and its entries in `changelog.d/` (App by default).
+   App and Relay also track `contracts/versions.json`, and App and Web track
+   `contracts/whats-new.schema.json`. Unchanged components keep their tags.
    It does not wait for main CI and writes no ref;
 3. runs `release-set.yml` with the plan: every gate and build, then publication;
    `prepare` refuses a source that is not after the last release set;
@@ -357,7 +362,9 @@ The plan's request has this shape; `release-set.yml` dry runs take the same:
 
 `previous_release_set` is the last completed set's SHA. Preparation checks all
 published root releases and rejects a missing or stale predecessor once a
-release set exists.
+release set exists. Before the first set, omit the predecessor. Preparation
+builds all three components, records a null `previousAppSource`, and generates
+notes from the root commit on the selected source's first-parent history.
 
 The cutover builds every changed component, then deploys Relay, publishes Web,
 the feedback bridge image and uploads the App at once, and publishes the manifest last. Nothing publishes

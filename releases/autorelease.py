@@ -8,13 +8,27 @@ creates the changed components' tags and then the root tag, once everything publ
 
 import argparse
 import json
-import subprocess
 from pathlib import Path
 
-from plan import ROOT_TAG, SHA
+from plan import ROOT_TAG, SHA, git, read_at
 from release_set import COMPONENTS
 
-PATHS = {"app": "app/", "web": "web/", "relay": "relay/"}
+CONSUMERS = {"contracts/versions.json": ("app", "relay"), "contracts/whats-new.schema.json": ("app", "web")}
+
+
+def component_changed(root, name, base, source):
+    """Compare this component's released source with the dispatch, even when main has since advanced."""
+    paths = [f"{name}/", *(path for path, names in CONSUMERS.items() if name in names)]
+    if git(root, "diff", "--name-only", base, source, "--", *paths):
+        return True
+    fragments = git(root, "diff", "--name-status", "--no-renames", base, source, "--", ":(glob)changelog.d/*.json")
+    for line in fragments.splitlines():
+        status, path = line.split("\t", 1)
+        # As in release_notes.component_entries, historical entries without components belong to the App.
+        fragment = read_at(root, base if status == "D" else source, path)
+        if any(name in entry.get("components", ["app"]) for entry in fragment.get("entries", [])):
+            return True
+    return False
 
 
 def request_for(root, tag, source, previous):
@@ -29,9 +43,7 @@ def request_for(root, tag, source, previous):
     tags, changed = {}, []
     for name in COMPONENTS:
         prior = previous["components"][name]
-        unchanged = subprocess.run(["git", "-C", str(root), "diff", "--quiet", prior["sourceRevision"], source,
-                                    "--", PATHS[name]]).returncode == 0
-        if unchanged:
+        if not component_changed(root, name, prior["sourceRevision"], source):
             tags[name] = prior["tag"]
         else:
             tags[name] = f"{name}-v{version}"

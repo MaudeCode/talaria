@@ -14,6 +14,26 @@ import cli
 
 
 class WorkflowCommandTests(unittest.TestCase):
+    def test_prepare_bootstraps_notes_without_a_previous_manifest(self):
+        from test_release_set import candidate
+
+        base, source = "a" * 40, "b" * 40
+        plan = candidate(source)
+        plan["changed"] = dict.fromkeys(plan["components"], True)
+        request = {"sourceRevision": source, "tags": {n: c["tag"] for n, c in plan["components"].items()},
+                   "relayDeploymentId": "synthetic-relay"}
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "out"
+            with patch.object(cli, "load", return_value=request), patch.dict(os.environ, {}, clear=True), \
+                    patch("builtins.print"), patch.object(cli, "run_url"), patch.object(cli, "unused_release"), \
+                    patch.object(cli, "require_latest_predecessor", return_value=[]), patch.object(cli, "resolve", return_value=plan), \
+                    patch.object(cli, "git", return_value=base), patch.object(cli.subprocess, "run") as calls:
+                cli.prepare(SimpleNamespace(request="request", previous=None, dry_run=True, release_tag=None, output=output))
+            self.assertIsNone(json.loads((output / "plan.json").read_text())["previousAppSource"])
+            self.assertFalse((output / "previous.json").exists())
+            self.assertEqual([call.args[0][3:9] for call in calls.call_args_list],
+                             [["--component", name, "--previous", base, "--target", source] for name in cli.COMPONENTS])
+
     def test_prepare_writes_the_plan_and_notes_only_for_changed_components(self):
         # prepare writes the plan beside the previous set, generates notes only for a changed component from the
         # previous set's source, reports each component to the workflow, and records no receipt (TAL-2396).
