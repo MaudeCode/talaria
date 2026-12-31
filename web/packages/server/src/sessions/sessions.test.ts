@@ -1750,12 +1750,15 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
   ] as const)('refuses %s and changes nothing', async (_name, target, code) => {
     const sid = await seeded(FOUR)
     const body = { session_id: sid, ...target(await idOf(sid, 'u2')) }
+    const updatedAt = (await s.deps.sessionStore.get(sid)).updated_at
     const refusals = JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/history-target-refusals.json', import.meta.url), 'utf8')) as Record<string, unknown>
     for (const path of ['truncate', 'branch']) {
       const res = await post(s, `/api/session/${path}`, body)
       expect(res.status, path).toBe(409)
       expect(await json(res), path).toEqual(refusals[code])
     }
+    // Not even the time of its last change, which orders the chat list.
+    expect((await s.deps.sessionStore.get(sid)).updated_at).toBe(updatedAt)
     expect(await reopened(sid)).toEqual(['u1', 'a1', 'u2', 'a2'])
     // Both naming one row is the same cut.
     expect((await post(s, '/api/session/truncate', { session_id: sid, message_id: await idOf(sid, 'u2'), keep_count: 2 })).status).toBe(200)
@@ -3241,6 +3244,25 @@ describe('session detail transcript cursor (TAL-316)', () => {
       findRunSummary?.mockRestore()
       release()
     }
+  })
+
+  it.each([['the Agent has saved', true], ['only the turn holds', false]])('branches and edits at a running prompt %s, by the id the chat shows (TAL-3602)', async (_label, saved) => {
+    const { sid, release } = await runningTurn()
+    try {
+      if (!saved) {
+        const db = openStateDb(join(s.state, 'state.db'))
+        db.prepare("DELETE FROM messages WHERE session_id = ? AND content NOT LIKE 'earlier%'").run(sid)
+        db.close()
+      }
+      const session = await s.deps.sessionStore.get(sid)
+      session.context_messages = structuredClone(session.messages)
+      const message_id = ((await detail(sid)).messages as Json[]).find((m) => m.content === 'read it')?.message_id
+      const branch = await json(await post(s, '/api/session/branch', { session_id: sid, message_id }))
+      const child = await s.deps.sessionStore.get(String(branch.session_id))
+      for (const rows of [child.messages, child.context_messages]) expect(rows.map((m) => m.content)).toEqual(['earlier', 'earlier reply', 'read it'])
+      expect((await post(s, '/api/session/truncate', { session_id: sid, message_id })).status).toBe(200)
+      expect((await s.deps.sessionStore.get(sid)).messages.map((m) => m.content)).toEqual(['earlier', 'earlier reply'])
+    } finally { release() }
   })
 
   it('ships a running turn without a journal as an open running scene of its persisted rows, in every window (TAL-374)', async () => {

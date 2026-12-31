@@ -458,9 +458,15 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
 
   const onBranch = async (row: VisibleMessage) => {
     if (!sessionId) return
-    const r = await api.branchSession(sessionId, row.message.message_id)
-    void invalidateSessionQueries(qc, r.session_id)
-    await navigate({ to: '/session/$sessionId', params: { sessionId: r.session_id } })
+    try {
+      const r = await api.branchSession(sessionId, row.message.message_id)
+      void invalidateSessionQueries(qc, r.session_id)
+      await navigate({ to: '/session/$sessionId', params: { sessionId: r.session_id } })
+    } catch (error) {
+      showErrorToast(error)
+      // The row can be gone from the chat: read it again so the next choice is a current row.
+      void invalidateSessionQueries(qc, sessionId, { list: false })
+    }
   }
 
   // A canonical owner's open operation restores from the session view; its stream's frames take over once attached.

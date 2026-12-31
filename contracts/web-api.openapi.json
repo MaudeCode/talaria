@@ -44209,7 +44209,7 @@
                   "message_id": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "TAL-3602: the last row to copy. Without it and `keep_count`, the whole chat is copied."
+                    "description": "TAL-3602: the last row to copy. Without it and `keep_count`, the whole chat is copied, up to a running turn's prompt."
                   },
                   "keep_count": {
                     "anyOf": [

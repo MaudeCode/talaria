@@ -2908,7 +2908,12 @@ export class SessionService {
       // One state.db read decides and marks the boundary, so a row committed meanwhile is neither counted nor hidden.
       const read = await this.stateDbRead(s)
       const merged = this.mergedTranscript(s, s.messages, read.rows)
-      if (messageId) keep = this.keepCountOf(merged, messageId, positioned ? keep : null, read)
+      if (messageId) {
+        const shown = this.withRunningPrompt(s, merged)
+        keep = this.keepCountOf(shown, messageId, positioned ? keep : null, read)
+        // A prompt only the running turn holds is a row of the chat but not of `merged`.
+        if (shown.length > merged.length && shown.findIndex((row, i) => row !== merged[i]) < keep) keep -= 1
+      }
       if (hold) {
         // A failed read cannot say whether a CLI continuation would go too: fail closed. The Agent keeps a state.db for every
         // profile it has run in, so a missing one is never evidence of a session without state.db rows.
@@ -2934,6 +2939,12 @@ export class SessionService {
     if (!result.ok) return result
     await this.deps.runtime.evictAgent(sid)
     return { ...result, session: (await this.publicSession(s)) }
+  }
+
+  /** TAL-3602: `rows` as the chat names them: a running turn's prompt under its pending identity (TAL-368), saved yet or not. */
+  private withRunningPrompt(s: Session, rows: Message[], localCount = s.messages.length): Message[] {
+    const pending = this.pendingTurn(s)
+    return pending ? withPendingUserTurn(rows, { ...pending, localCount }) : rows
   }
 
   /** TAL-3602: the rows the chat shows, state.db continuation included. An unreadable state.db is no evidence there is none. */
@@ -3677,19 +3688,22 @@ export class SessionService {
 
   /** The unsaved branch of `source`. Runs under the source's lock, so its rows and its copied fields are one state. */
   private async forkOf(source: Session, keepCount: number | null, messageId: string | null, customTitle: string | null): Promise<Session> {
-    if (!source.branchSourceReadonly) { try { (await this.store.save(source)) } catch { /* ignore */ } }
     const read = await this.stateDbRead(source)
     const stateRows = read.rows
     // Python: `keep_count` indexes the merged display transcript, never the raw sidecar array.
-    const sourceMessages = this.mergedTranscript(source, source.messages, stateRows)
+    const sourceMessages = this.withRunningPrompt(source, this.mergedTranscript(source, source.messages, stateRows))
     if (messageId) keepCount = this.keepCountOf(sourceMessages, messageId, keepCount, read, { through: true })
+    // After the refusals: a save moves the chat in the list.
+    if (!source.branchSourceReadonly) { try { (await this.store.save(source)) } catch { /* ignore */ } }
     const forkKeep = keepCount ?? settledCount(source, sourceMessages)
     const forked = sourceMessages.slice(0, forkKeep)
     const title = customTitle ?? `${source.title || 'Untitled'} (fork)`
     // The branch's model context must carry the retained state.db rows too: the new id has no state.db rows of its
     // own, and the runner prefers a non-empty context over the displayed messages.
     const sourceContext = stateRows.length ? this.mergedTranscript(source, source.context_messages.length ? source.context_messages : source.messages.map(withheldRowForModel), stateRows) : source.context_messages
-    const forkedContext = copyJson(truncateContextForDisplayKeep(sourceContext, sourceMessages, forkKeep))
+    // An empty context stands for the branch's own messages, which hold the prompt already.
+    const shownContext = sourceContext.length ? this.withRunningPrompt(source, sourceContext, source.context_messages.length || source.messages.length) : sourceContext
+    const forkedContext = copyJson(truncateContextForDisplayKeep(shownContext, sourceMessages, forkKeep))
     return new Session(
       {
         owner_person_id: this.store.newSessionOwner(),
