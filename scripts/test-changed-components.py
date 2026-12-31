@@ -53,6 +53,7 @@ class RoutingTests(unittest.TestCase):
             ([".github/actions/docker-plugins/action.yml"], {"docker", "tooling"}),
             # Every script is mapped; an unmapped one would select the full suite.
             (["scripts/check"], {"tooling"}),
+            (["scripts/test-check-relay-local.py"], {"tooling"}),
             (["scripts/check-ui-rules.mjs"], {"app_tooling", "web_frontend", "tooling"}),
             (["app/ci/ui-rules.json"], {"app_tooling", "web_frontend", "tooling"}),
             (["app/ci/ui-rules-baseline.json"], {"app_tooling", "tooling"}),

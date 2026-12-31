@@ -93,6 +93,7 @@ SCRIPTS = {
     "check-web-browser": {"web_frontend", "tooling"},
     "check-docker.py": {"docker", "tooling"},
     "check-relay-local.py": {"relay", "tooling"},
+    "test-check-relay-local.py": {"tooling"},
     "stamp-release.py": {"tooling"},
     "test-stamp-release.py": {"tooling"},
     "check-agent-compatibility.py": {"web_server", "web_sidecar", "web_agent_image", "docker", "tooling"},
