@@ -22,7 +22,7 @@ STARTED = time.monotonic()
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 SIDECAR = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
-from peer_phases import POLL_SECONDS, SURFACE_NOTE, Phases, held_request, report_modes
+from peer_phases import POLL_SECONDS, SURFACE_NOTE, Phases, held_request, report_modes, setup_owner_env
 
 # A watch's injected idle reaction poll: the production 10 s interval is pinned by the fast watch tests.
 REACTION_POLL_S = .5
@@ -1857,7 +1857,8 @@ def run_alone(mode, home, peer, env, alpha):
         elif mode in PROFILE_MODES:
             successor = PHASES.successor(agent, home, env) if mode == "profiles-restart" else nullcontext()
             with closing(SidecarProcess(home)) as sidecar, successor as restart:
-                with daemon(agent, home, env, barrier=False, warm_sidecar=sidecar) as (proc, desc):
+                first_env = setup_owner_env(env) if restart else env
+                with daemon(agent, home, first_env, barrier=False, warm_sidecar=sidecar) as (proc, desc):
                     asyncio.run(probe_profiles(home, peer, desc, proc, sidecar, restart))
         elif mode == "restart":
             with closing(SidecarProcess(home)) as sidecar, closing(SidecarProcess(home)) as viewer:

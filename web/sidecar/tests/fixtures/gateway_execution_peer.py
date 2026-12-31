@@ -20,7 +20,7 @@ import time
 STARTED = time.monotonic()
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
-from peer_phases import POLL_SECONDS, Phases, held_request, report_modes
+from peer_phases import POLL_SECONDS, Phases, held_request, report_modes, setup_owner_env
 
 SCENARIOS = ["controls", "restart-config", "restart-safe", "safe", "safe-sibling", "safe-error"]
 # The MCP sentinel witnesses a safe worker's launches. Every owner boot waits out its connect timeout, so only the
@@ -258,6 +258,9 @@ def probe_restart(home: Path, workspace: Path, witness: Path, peer, env, mode: s
     # Controls and safe prove Web creation. Seed the frozen policy on the first
     # owner directly while the sidecar and replacement import their gateway code.
     safe, ids = mode == "safe", {}
+    # The first owner only creates the session. The successor delegates its
+    # first and only turn to a fresh managed worker with its own imports.
+    env = setup_owner_env(env)
     owner, audit = Owner(home, workspace, peer), Witness(witness / "audit.jsonl")
     call = owner.call
     try:

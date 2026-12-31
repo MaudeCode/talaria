@@ -15,6 +15,14 @@ PEER_DAEMON = str(Path(__file__).with_name("gateway_peer_daemon.py"))
 SURFACE_NOTE = "\n\n[System: This conversation is now being answered on a different interface: "
 
 
+def setup_owner_env(env):
+    """An owner that never runs inference itself needs no first-turn tool and SDK warmup.
+
+    Platform recovery and plugin catalog loading still run on every boot.
+    """
+    return dict(env, HERMES_STARTUP_WARMUP_TIMEOUT="0")
+
+
 def held_request(handler):
     """A held provider's request body with the surface note cut from its newest user turn, so the provider matches that
     turn's text. The note goes to ``server.surface_notes``; the handler's stream replays the cut body."""
