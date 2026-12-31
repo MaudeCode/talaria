@@ -116,7 +116,8 @@ and the per-session relay. The chat-turn events:
 Tool call identity: the server gives every `tool` / `tool_complete` frame one
 `id`. It is the Agent's tool-call id; when the Agent supplied none, the server
 mints `tool-<stream_id>-<n>` at `tool` and gives it to the completion that pairs
-with that call (newest unfinished call of the same name). Clients settle a card
+with that call (newest unfinished call of the same name). It also mints one for a
+call whose Agent id an earlier call of the run already has (TAL-3616). Clients settle a card
 by `id` only. `steer_consumed.after_tool_call_id` names the same `id`. Public
 frames never carry the sidecar-internal `tid`; journal rows written before this
 field replay with `tid` mapped to `id`.

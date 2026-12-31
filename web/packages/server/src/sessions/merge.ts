@@ -1302,8 +1302,10 @@ export function journalOutputRows(events: JournalEvent[], turnId: string): { row
     const p = isDict(e.payload) ? e.payload : {}
     // Prose that never streamed; a copy of streamed text or reasoning adds nothing.
     const said = e.event === 'interim_assistant' && p.already_streamed !== true && p.reasoning_echo !== true ? str(p.text).trim() : ''
-    // A steer sits right after the call it followed, so that call ends its row.
-    if (tools.length && (said || ['token', 'reasoning', 'steer_consumed'].includes(e.event))) flush()
+    const streamed = e.event === 'token' || e.event === 'reasoning'
+    // A steer sits right after the call it followed, so that call ends its row. What streams after interim prose is not part
+    // of it (TAL-3616).
+    if ((interim && streamed) || (tools.length && (said || streamed || e.event === 'steer_consumed'))) flush()
     if (e.event === 'token') text += str(p.text)
     else if (said) { text = [text.trim(), said].filter(Boolean).join('\n\n'); interim = true }
     else if (e.event === 'reasoning') reasoning += str(p.text)

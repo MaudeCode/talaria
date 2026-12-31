@@ -122,9 +122,9 @@ describe('settling a turn by row id', () => {
     const call = (tid: string): Row => ({ role: 'assistant', content: '', tool_calls: [{ id: tid, type: 'function', function: { name: 'read_file', arguments: '{"path":"log"}' } }] })
     const result = (tid: string, content = 'pending'): Row => ({ role: 'tool', tool_call_id: tid, content })
     type Emit = Parameters<NonNullable<ReturnType<typeof sidecar.responderFor<'chat.start'>>>>[1]
-    const work = (emit: Emit, tid: string) => {
+    const work = (emit: Emit, tid: string, output = 'pending') => {
       emit({ event: 'tool', data: { event_type: 'tool.started', name: 'read_file', preview: 'log', args: { path: 'log' }, tid } })
-      emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name: 'read_file', preview: 'pending', raw_result: 'pending', args: { path: 'log' }, tid, is_error: false } })
+      emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name: 'read_file', preview: output, raw_result: output, args: { path: 'log' }, tid, is_error: false } })
     }
     const compact = (emit: Emit) => {
       emit({ event: 'compressing', data: { session_id: 'x', message: 'Compressing context' } })
@@ -216,6 +216,53 @@ describe('settling a turn by row id', () => {
       await runTurn(s, sid, 'fix it')
       await saved(sid)
       expect((await displayed(sid)).all).toEqual([...opening, 'assistant: [c1=pending]', 'user:check again', 'assistant: [c2=pending]', 'marker:[CONTEXT COMPACTION] earlier work', 'assistant:Fixed.'])
+    })
+
+    // TAL-3616: the Agent hands an id out again once a compaction dropped the call that had it.
+    it('keeps both calls that share an id, and the steers between them', async () => {
+      const sid = await chat(history)
+      sidecar.respond('chat.steer', () => ({ accepted: true, fallback: null }))
+      const steer = async (emit: Emit, text: string) => {
+        await post(s, '/api/chat/steer', { session_id: sid, text, steer_id: text })
+        emit({ event: 'steer_pending', data: { text: '' } })
+      }
+      const rows = [marker, { role: 'user', content: 'fix it' }, call('c1'), result('c1', 'second'), answer]
+      compacted(rows, { current_turn_index: 1 }, async (emit) => {
+        work(emit, 'c1', 'first')
+        await steer(emit, 'before')
+        compact(emit)
+        work(emit, 'c1', 'second')
+        await steer(emit, 'after')
+      })
+      const { frames } = await runTurn(s, sid, 'fix it')
+      const { messages, context } = await saved(sid)
+      expect(context).toEqual(shown(rows))
+      expect(messages.flatMap((m) => ((m.tool_calls ?? []) as Row[]).map((tc) => tc.id))).toEqual(['c1'])
+      expect((await displayed(sid)).all.map((row) => row.replace(/\[[^=\]]+=/, '['))).toEqual([...opening, 'assistant: [first]', 'user:before', 'marker:[CONTEXT COMPACTION] earlier work', 'assistant: [second]', 'user:after', 'assistant:Fixed.'])
+      // The reply's activity lists both, each with its own result.
+      const { messages: rowsShown } = (await json(await s.get(`/api/session?session_id=${sid}`))).session as { messages: Row[] }
+      const scene = rowsShown.at(-1)!._anchor_activity_scene as { activity_rows: { role: string; tool: Row }[] }
+      expect(scene.activity_rows.filter((row) => row.role === 'tool').map((row) => row.tool.result)).toEqual(['first', 'second'])
+      // So does the live stream: a client keys its cards by these ids.
+      const live = (event: string) => frames.filter((f) => f.event === event).map((f) => str((f.data as Row).id))
+      expect(new Set(live('tool')).size).toBe(2)
+      expect(live('tool_complete')).toEqual(live('tool'))
+    })
+
+    it('settles from the Agent\'s rows when the journal lost a call (TAL-3616)', async () => {
+      const { journal } = s.deps
+      const open = journal.writer.bind(journal)
+      vi.spyOn(journal, 'writer').mockImplementation(async (...args) => {
+        const writer = await open(...args)
+        const append = writer.appendSseEvent.bind(writer)
+        vi.spyOn(writer, 'appendSseEvent').mockImplementation((event, data, meta) => (event === 'tool' && (data as Row).id === 'c1' ? Promise.reject(new Error('disk full')) : append(event, data, meta)))
+        return writer
+      })
+      const sid = await chat(history)
+      compacted([marker, { role: 'user', content: 'fix it' }, call('c1'), result('c1'), call('c2'), result('c2'), answer], { current_turn_index: 1 }, twoCalls)
+      await runTurn(s, sid, 'fix it')
+      await saved(sid)
+      expect((await displayed(sid)).all).toEqual([...opening.slice(0, 2), 'marker:[CONTEXT COMPACTION] earlier work', 'user:fix it', 'assistant: [c1=pending]', 'assistant: [c2=pending]', 'assistant:Fixed.'])
     })
   })
 })

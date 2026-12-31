@@ -71,6 +71,14 @@ describe('stale-stream cleanup with a run journal', () => {
     ])
   })
 
+  it('prose that never streamed is its own row before the answer that streamed after it (TAL-3616)', async () => {
+    const sid = await deadRun('deadrun3616interim', [
+      ['interim_assistant', { text: 'Working.' }], ['token', { text: 'Done.' }], ['done', { terminal_state: 'completed', session: { messages: [] } }],
+    ])
+    const { messages } = (await recovered(sid))
+    expect(messages.map((m) => m.content)).toEqual(['summarize the repo', 'Working.', 'Done.'])
+  })
+
   it('a journal ending mid-stream yields the partial output plus one marker', async () => {
     const sid = await deadRun('deadrun536mid', [...work, ['token', { text: 'It is a mono' }]])
     const { messages } = (await recovered(sid))

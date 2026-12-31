@@ -2191,10 +2191,13 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
 
         def on_tool_start(tool_call_id, name, args):
             tid = str(tool_call_id or "")
-            if tid and tid in started_ids:
+            if tid and tid in started_ids and tid not in completed_ids:
                 return
             if tid:
+                # TAL-3616: a completed call's id starting again is a new call. After a compaction the Agent can hand out
+                # the id of a call it no longer holds.
                 started_ids.add(tid)
+                completed_ids.discard(tid)
                 snapshot = _edit_snapshot(name, args, session_id)
                 if snapshot is not None:
                     edit_snapshots[tid] = snapshot

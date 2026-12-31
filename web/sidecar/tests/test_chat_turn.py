@@ -753,6 +753,28 @@ def test_tool_complete_ships_the_raw_result_and_no_error_decision(monkeypatch) -
     assert frames[3]["raw_result"] == ""
 
 
+def test_a_reused_call_id_is_announced_as_a_new_call_once_the_first_completed(monkeypatch) -> None:
+    """TAL-3616: the Agent hands out ``c1`` again once a compaction dropped the call that had it; a repeated start or
+    completion of one call stays one frame."""
+    _patch(monkeypatch)
+
+    class ReusingAgent(FakeAgent):
+        def run_conversation(self, **kwargs):
+            for path in ("first", "second"):
+                for _ in range(2):
+                    self.kwargs["tool_start_callback"]("c1", "read_file", {"path": path})
+                for _ in range(2):
+                    self.kwargs["tool_complete_callback"]("c1", "read_file", {"path": path}, path)
+            return super().run_conversation(**kwargs)
+
+    monkeypatch.setattr(chat, "_agent_class", lambda: ReusingAgent)
+    ctx = Ctx()
+    assert chat.start(ctx, _params("st-reused"))["status"] == "completed"
+    assert [(event, data["tid"], data["args"]["path"]) for event, data in ctx.frames if event in ("tool", "tool_complete")] == [
+        ("tool", "c1", "first"), ("tool_complete", "c1", "first"), ("tool", "c1", "second"), ("tool_complete", "c1", "second"),
+    ]
+
+
 def test_raw_result_keeps_the_fields_the_shape_rule_reads(monkeypatch) -> None:
     """TAL-1261: a ``results`` batch stays a list of bounded items and ``status`` is kept past the field cap, so the server's
     live outcome matches the settled one (an all-interrupted ``delegate_task`` fails)."""
