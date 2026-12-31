@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SidecarParams } from '@maudecode/talaria-web-contracts'
 import { SidecarError } from '../sidecar/client.js'
+import type { JournalEvent } from './journal.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, chatResult, json, openStateDb, post, type TestServer } from '../test/harness.js'
 import { runTurn } from '../test/turns.js'
@@ -162,13 +163,19 @@ describe('settling a turn by row id', () => {
     expect(all.slice(1, 3)).toEqual(['assistant:Checking the log. [c1=pending]', `assistant:${last}`])
   })
 
-  it('keeps all of a stopped turn\'s text when its journal holds a damaged row (TAL-3599)', async () => {
+  it.each([
+    ['a middle row', (rows: JournalEvent[]) => rows.filter((e) => (e.payload as Row).text !== 'Middle. ')],
+    ['its last rows', (rows: JournalEvent[]) => rows.slice(0, rows.findIndex((e) => e.event === 'reasoning'))],
+  ])('keeps all a stopped turn streamed when its journal lost %s (TAL-3599)', async (_lost, damage) => {
     const { journal } = s.deps
     const read = journal.readRunEvents.bind(journal)
-    vi.spyOn(journal, 'readRunEvents').mockImplementation(async (...args) => (await read(...args)).filter((e) => (e.payload as Row).text !== 'Middle. '))
+    vi.spyOn(journal, 'readRunEvents').mockImplementation(async (...args) => damage(await read(...args)))
     const sid = await chat()
-    await stopTurn(sid, 'explain', 'Last.', (emit) => { for (const text of ['First. ', 'Middle. ']) emit({ event: 'token', data: { text } }) })
-    expect((await displayed(sid)).all[1]).toBe('assistant:First. Middle. Last.')
+    await stopTurn(sid, 'explain', 'Last.', (emit) => {
+      for (const text of ['First. ', 'Middle. ']) emit({ event: 'token', data: { text } })
+      emit({ event: 'reasoning', data: { text: 'Why.' } })
+    })
+    expect((await saved(sid)).messages.filter((m) => m._partial).map((m) => [m.content, m.reasoning])).toEqual([['First. Middle. Last.', 'Why.']])
   })
 
   it('attaches a turn\'s files to the prompt that sent them, not to an earlier prompt or a steer with the same text (TAL-3599)', async () => {

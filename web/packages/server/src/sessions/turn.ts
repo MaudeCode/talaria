@@ -2134,7 +2134,7 @@ export class TurnRunner {
     if (s.messages.some((m) => m._partial && m._turn_id === streamId)) return
     const { text, reasoning } = this.registry.liveText.get(streamId) ?? { text: '', reasoning: '' }
     const calls = this.registry.liveToolCalls.get(streamId) ?? []
-    const { rows } = journalOutputRows(run, streamId, { text, calls })
+    const { rows } = journalOutputRows(run, streamId, { text, reasoning, calls })
     if (rows.length) { s.messages.push(...rows); return }
     const partial = buildPartialMessage(text, reasoning, calls, this.deps.now())
     if (partial) s.messages.push({ ...partial, _turn_id: streamId })
