@@ -479,6 +479,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       liveTodoState: (streamId: string) => turns.liveTodoState(streamId),
       compressionStartedAt: (streamId: string): number | null => turns.compressionStartedAt(streamId),
       automaticTurnsHeld: async (sid: string): Promise<boolean> => (await turns.automaticTurnsHeld(sid)),
+      sendQueuedInstructions: (sid: string): void => { turns.sendQueuedInstructions(sid) },
       sessionNotices: (sid: string): SessionNotice[] => turns.sessionNotices(sid),
       sessionGoal: (sid: string): SessionGoal | null => turns.sessionGoal(sid),
       evictAgent: async (sid, endSession) => {

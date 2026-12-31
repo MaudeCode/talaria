@@ -22,7 +22,7 @@ import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, buildSidebarGroups, effectiveListSourceMode, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
 import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, nextTurn, normalizeAnchorSceneMessageRef, opensTurn, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
-import { activeRequestId, activeSubmissionId, clearPendingTurn, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, Session, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
+import { activeRequestId, activeSubmissionId, clearPendingTurn, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, queuedInstructions, Session, setQueuedInstructions, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
 import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
 import { DraftDeleteFailed, SessionBusy, SessionNotFound, type SessionOwnership, type SessionStore } from './store.js'
@@ -230,6 +230,8 @@ export interface SessionServiceDeps {
     compressionStartedAt?: (streamId: string) => number | null
     /** TAL-899: whether a Stop holds the session's automatic turns until the user's next turn. */
     automaticTurnsHeld?: (sid: string) => Promise<boolean>
+    /** TAL-3603: starts a turn with the session's queued instructions, unless a turn is there to do it. */
+    sendQueuedInstructions?: (sid: string) => void
     sessionNotices?: (sid: string) => SessionNotice[]
     sessionGoal?: (sid: string) => SessionGoal | null
     /** Drop the session's cached agent; `endSession` (delete/clear) also ends its approval grants and parked approvals. */
@@ -1448,6 +1450,8 @@ export class SessionService {
     this.assertDetailVisible(sid, s)
     s = await this.clearStaleStreamState(s)
     this.assertDetailVisible(sid, s)
+    // TAL-3603: the turn that would have sent them ended with an earlier server.
+    if (!s.active_stream_id && queuedInstructions(s).length) this.deps.runtime.sendQueuedInstructions?.(sid)
     detail = await this.detailPayload(s, loadMessages, msgLimit, msgBefore, revisionBefore)
     return await this.withScreen(detail)
   }
@@ -3486,6 +3490,7 @@ export class SessionService {
       s.clear_generation = hadMessages ? randomUUID().replace(/-/g, '') : null
       // TAL-2303: the cleared conversation's terminal starts where it is configured.
       Reflect.deleteProperty(s.extra, TERMINAL_CWD_KEY)
+      setQueuedInstructions(s, [])
       resetSkillUses(s)
       applySessionTitleRename(s, 'Untitled')
       this.markStateDbSeen(s, read, { boundary: true })

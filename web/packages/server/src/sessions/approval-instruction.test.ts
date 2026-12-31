@@ -65,6 +65,51 @@ describe('deny with an instruction in a direct chat', () => {
     expect(sent('chat.start').some((p) => p.session_id === other)).toBe(false)
   })
 
+  it('refuses the deny and keeps the approval when a refused steer cannot be stored (TAL-3603)', async () => {
+    await park()
+    sidecar.respond('chat.steer', () => ({ accepted: false, fallback: 'not_running' }))
+    vi.spyOn(s.deps.sessionStore, 'save').mockRejectedValueOnce(new Error('synthetic full disk'))
+    const res = await tell()
+    expect(res.status).toBe(503)
+    expect(await res.json()).not.toHaveProperty('instruction_outcome')
+    expect(sent('approval.respond')).toEqual([])
+    // Nothing took the text, so the approval still takes any answer.
+    expect(await (await tell()).json()).toMatchObject({ ok: true, instruction_outcome: 'queued' })
+  })
+
+  it('delivers an instruction queued before a restart once, when its chat is next read (TAL-3603)', async () => {
+    await park()
+    sidecar.respond('chat.steer', () => ({ accepted: false, fallback: 'not_running' }))
+    expect(await (await tell()).json()).toMatchObject({ instruction_outcome: 'queued' })
+    // A minute on, so the lost run is past its start guard.
+    const after = await bootTestServer({ sidecar, now: () => Date.now() / 1000 + 60, env: { HERMES_HOME: s.state, TALARIA_WEB_STATE_DIR: s.state, TALARIA_WEB_DEFAULT_WORKSPACE: s.workspace } })
+    try {
+      const read = async () => ((await (await after.get(`/api/session?session_id=${sid}`)).json()) as { session: { active_stream_id: unknown; messages: Json[] } }).session
+      await vi.waitFor(async () => {
+        const session = await read()
+        expect(session.active_stream_id).toBeNull()
+        expect(session.messages.filter((m) => m.role === 'user').map((m) => m.content)).toEqual(['dangerous', INSTRUCTION])
+      })
+      expect(sent('chat.start').map((p) => p.user_message)).toEqual(['dangerous', INSTRUCTION])
+    } finally { await after.close() }
+  })
+
+  it('a Stop gives a queued instruction back with the id its answer named (TAL-3603)', async () => {
+    await park()
+    sidecar.respond('chat.steer', () => ({ accepted: false, fallback: 'not_running' }))
+    sidecar.respond('chat.interrupt', () => ({ ok: true }))
+    const { steer_id } = await (await tell()).json() as Json
+    expect(steer_id).toEqual(expect.any(String))
+    const stream = str((await s.deps.sessionStore.get(sid)).active_stream_id)
+    expect(await (await s.get(`/api/chat/cancel?stream_id=${stream}`)).json()).toMatchObject({ withdrawn_steers: [{ steer_id, reason: 'stopped', text: INSTRUCTION }] })
+    finishTurn()
+    await s.deps.turns.finished(stream)
+    // The user has the text again, so no later turn sends it.
+    const next = str(((await (await post('/api/chat/start', { session_id: sid, message: 'next' })).json()) as Json).stream_id)
+    await s.deps.turns.finished(next)
+    expect(sent('chat.start').map((p) => p.user_message)).toEqual(['dangerous', 'next'])
+  })
+
   it('refuses a repeat and an allow while the steer is in flight, and steers once', async () => {
     await park()
     let release!: () => void

@@ -161,6 +161,21 @@ export function recordAdmittedIds(s: Pick<Session, 'extra'>, ids: readonly strin
   const kept = s.extra[ADMITTED_IDS_KEY]
   if (ids.length) s.extra[ADMITTED_IDS_KEY] = Object.fromEntries([...Object.entries(isDict(kept) ? kept : {}), ...ids.map((id) => [id, turnId])].slice(-ADMITTED_IDS_KEPT))
 }
+/**
+ * TAL-3603: an `extra` key: the instructions of denied approvals whose steer the running Agent refused, oldest first. A
+ * turn takes each one, or it goes back to the user.
+ */
+const QUEUED_INSTRUCTIONS_KEY = 'queued_instructions'
+export interface QueuedInstruction { steer_id: string; text: string }
+/** The instructions no turn has taken: an admission is saved before its instruction leaves the list. */
+export function queuedInstructions(s: Pick<Session, 'extra'>): QueuedInstruction[] {
+  const kept = s.extra[QUEUED_INSTRUCTIONS_KEY]
+  return (Array.isArray(kept) ? kept : []).flatMap((item: unknown) => (isDict(item) && !admittedTurn(s, str(item.steer_id)) ? [{ steer_id: str(item.steer_id), text: str(item.text) }] : []))
+}
+export function setQueuedInstructions(s: Pick<Session, 'extra'>, queued: readonly QueuedInstruction[]): void {
+  if (queued.length) s.extra[QUEUED_INSTRUCTIONS_KEY] = queued
+  else Reflect.deleteProperty(s.extra, QUEUED_INSTRUCTIONS_KEY)
+}
 /** A turn that was refused before it ran leaves nothing: no prompt row, no pending state, and its ids may be sent again. */
 export function withdrawTurn(s: Session, turnId: string): void {
   s.messages = s.messages.filter((m) => !(m.role === 'user' && m._turn_id === turnId))

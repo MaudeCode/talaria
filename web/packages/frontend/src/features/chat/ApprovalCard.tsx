@@ -7,6 +7,7 @@ import { Menu, MenuItem } from '../../ui/Menu'
 import { IconButton } from '../../ui/Button'
 import { keys } from '../../api/queryKeys'
 import { usePromptAnswer } from './usePromptAnswer'
+import { rememberOwnSteer } from '../composer/composerReturn'
 import { DockedCard } from './DockedCard'
 import { cn } from '../../ui/cn'
 import { isImeEnter } from '../../lib/isImeEnter'
@@ -88,6 +89,7 @@ export function ApprovalCard({ sessionId, pending, onResolved, onLeaving, onDism
     send: async ({ choice, yolo, instruction: told }: { choice: 'once' | 'session' | 'always' | 'deny'; yolo: boolean; instruction?: string }) => {
       if (transport) return transport.send(choice)
       const result = await api.respondApproval({ session_id: sessionId, choice, ...(pending.approval_id ? { approval_id: pending.approval_id } : {}), ...(told ? { instruction: told } : {}), ...(include && choice !== 'deny' ? { include } : {}), ...(pending.run_id ? { run_id: pending.run_id } : {}), ...(pending.mirror_token ? { mirror_token: pending.mirror_token } : {}), ...(yolo ? { yolo: true } : {}) })
+      if (result.steer_id) rememberOwnSteer(result.steer_id)
       if (result.instruction_outcome === 'unconfirmed') showToast(m.approval_tell_unconfirmed(), 4000, 'error')
       return result
     },
