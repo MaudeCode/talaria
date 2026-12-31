@@ -417,6 +417,9 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
   if (!(await ctx.deps.sessions.sessionIdVisible(sid))) { (await ctx.json({ error: 'Session not found' }, { status: 404 })); return }
   const knownRaw = ctx.query.get('known_count') ?? ''
   const knownCount = knownRaw !== '' && /^-?\d+$/.test(knownRaw) ? Number.parseInt(knownRaw, 10) : null
+  // TAL-3607: the transcript this viewer shows. A client that names none is taken to hold what the first look finds.
+  let shown = ctx.query.get('known_revision') || null
+  let looked: Awaited<ReturnType<typeof ctx.deps.sessions.viewedRevision>> = null
   const sse = (await claimOrReject(ctx, false))
   if (!sse) return
   const profile = ctx.deps.activeProfile()
@@ -429,6 +432,19 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
   let releaseObservation: () => void = () => undefined
   let nativeEnded = false
   const observationEnded = () => { nativeEnded = true; sub.wake?.() }
+  let looking = false
+  /** Reports the transcript once its revision differs from the one this viewer shows. The feed goes on while a look waits for state.db. */
+  const look = async (): Promise<void> => {
+    if (looking) return
+    looking = true
+    // A chat that cannot be read now is looked at again on the next idle tick.
+    const next = await ctx.deps.sessions.viewedRevision(sid, looked).catch(() => null)
+    looking = false
+    if (!next) return
+    looked = next
+    if (shown !== null && shown !== next.revision) sse.event('session-updated', { session_id: sid, revision: next.revision, source: 'transcript' })
+    shown = next.revision
+  }
   try {
     sse.start()
     const openProvenance = checkSameOriginBrowserRequest({
@@ -451,7 +467,7 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
       try { pendingStartedAt = (await ctx.deps.sessionStore.get(sid, { metadataOnly: true })).pending_started_at } catch { pendingStartedAt = null }
       const run = ctx.deps.registry.activeRuns.get(recover)
       sse.event('server_turn_started', { session_id: sid, stream_id: recover, turn_id: recover, pending_started_at: pendingStartedAt, source: 'subscribe_recovery', recovered: true, ...(run?.origin === 'background' && run.voiceTurn ? { voice_turn: true } : {}) })
-    } else if (knownCount !== null) {
+    } else if (shown === null && knownCount !== null) {
       let persisted: number | null = null
       try {
         const s = (await ctx.deps.sessionStore.get(sid, { metadataOnly: true }))
@@ -459,12 +475,13 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
       } catch { persisted = null }
       if (persisted !== null && persisted > knownCount) sse.event('session-updated', { session_id: sid, message_count: persisted, known_count: knownCount, source: 'subscribe_recovery' })
     }
+    void look()
     for (;;) {
       if (!(await sse.ready())) return
       if (nativeEnded) return
-      const item = await nextItem(sub, sse.waitMs())
+      const item = await nextItem(sub, sse.waitMs(ctx.deps.sessionCheckMs))
       if (sse.isClosed || nativeEnded || controller.signal.aborted) return
-      if (!item) { sse.comment('keepalive'); continue }
+      if (!item) { void look(); sse.comment('keepalive'); continue }
       sse.event(item[0], item[1], item[2])
     }
   } finally {

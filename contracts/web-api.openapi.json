@@ -202670,10 +202670,19 @@
             }
           },
           {
+            "name": "known_revision",
+            "in": "query",
+            "required": false,
+            "description": "The `revision` of the transcript the client shows (TAL-3607). `session-updated` follows with the new `revision` whenever the chat's differs, at connect and while the stream is open: a message added outside Web, a clear, an undo or an edit. Without it the stream reports only changes made after it opened. A running turn's own stream reports its rows.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "known_count",
             "in": "query",
             "required": false,
-            "description": "Last message count the tab rendered; a higher persisted count triggers `session-updated`.",
+            "description": "Older clients: the last message count the tab rendered; a higher persisted count triggers `session-updated` at connect. Ignored beside `known_revision`.",
             "schema": {
               "type": "string"
             }

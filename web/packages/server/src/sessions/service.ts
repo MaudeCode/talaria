@@ -1349,7 +1349,8 @@ export class SessionService {
     return (await this.backgroundLinked(s, hydrateAnchorActivityScenes(withToolCallOutcomes((await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(withAttachmentObjects(rows), baseIndex, initialTurn), s), reviewRows)), calls, s.active_stream_id, baseIndex), s.anchor_activity_scenes, { activeTurnId: s.active_stream_id, ...(await this.sceneDisplay(s.profile)), runningScene: !journaled, clipToolResults: true, baseIndex, refCounts: refs }))) as Message[]
   }
 
-  private async limitedDetail(s: Session, index: SessionPrefixIndex, limit: number, before: PageBefore, pending: ReturnType<SessionService['pendingTurn']>, journaled: Awaited<ReturnType<SessionService['journaledActiveTurn']>>, retried = false) {
+  /** The rows after the settled local prefix, with what the whole transcript sums to; null when the session changed during the read. */
+  private async pageTail(s: Session, index: SessionPrefixIndex, pending: ReturnType<SessionService['pendingTurn']>, journaled: Awaited<ReturnType<SessionService['journaledActiveTurn']>>, retried = false) {
     let prefixEnd = s.messages.length
     const turn = pending ?? journaled ?? this.runningTurn(s)
     if (turn) prefixEnd = Math.min(prefixEnd, index.turns.get(turn.turnId)?.first ?? prefixEnd)
@@ -1421,6 +1422,37 @@ export class SessionService {
         summary: { total: prefixEnd + tail.length, last: Math.max(index.summary(prefixEnd).maxTimestamp, tailIndex.summary().maxTimestamp), todo: tailIndex.summary().todo ?? index.summary(prefixEnd).todo, revision: tailIndex.summary().revision } }
       if (cacheable) this.pageTails.set(index, cached)
     }
+    return { prefixEnd, cached }
+  }
+
+  /**
+   * TAL-3607: the `revision` a page of this chat carries now, for its viewers' session streams. `stored` identifies what
+   * was read: an unchanged one answers `known` without another read. Null while a run or the Agent's owner publishes the
+   * chat, whose own frames report it, and when the chat changed during the read.
+   */
+  async viewedRevision(sid: string, known: { stored: string; revision: string } | null): Promise<{ stored: string; revision: string } | null> {
+    sid = await this.resolveSessionId(sid)
+    let header: Session | null = null
+    try { header = await this.store.get(sid, { metadataOnly: true }) } catch (error) { if (!(error instanceof SessionNotFound)) throw error }
+    const dbPath = this.stateDbPath(header?.profile)
+    const local = await this.store.backend.revision(sid)
+    const stored = JSON.stringify([sid, local, statSignature(dbPath), statSignature(`${dbPath}-wal`)])
+    if (header?.active_stream_id) return null
+    if (known?.stored === stored) return known
+    if (await this.readOnlyReason(header ?? sid) === CANONICAL_READ_ONLY_REASON) return null
+    if (!header) {
+      const read = await (await this.foreignSession(sid, false)).reads.transcript()
+      return read.ok ? { stored, revision: transcriptRevision(read.rows) } : null
+    }
+    const s = await this.store.get(sid)
+    const tail = s.active_stream_id ? null : await this.pageTail(s, this.prefixIndex(s, local), null, null)
+    return tail && { stored, revision: tail.cached.summary.revision }
+  }
+
+  private async limitedDetail(s: Session, index: SessionPrefixIndex, limit: number, before: PageBefore, pending: ReturnType<SessionService['pendingTurn']>, journaled: Awaited<ReturnType<SessionService['journaledActiveTurn']>>, retried = false) {
+    const read = await this.pageTail(s, index, pending, journaled, retried)
+    if (!read) return null
+    const { prefixEnd, cached } = read
     const { tail, index: tailIndex } = cached
     const total = prefixEnd + tail.length
     const held = typeof before === 'string' ? index.messageIds.get(before) : undefined

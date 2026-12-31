@@ -233,7 +233,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     let backgroundCompletion: string | null = null
     const scope = streamContext
     let initialized = false
-    const cached = qc.getQueryData<{ session: Session }>(keys.sessions.detail(sessionId))
+    const cached = () => qc.getQueryData<{ session: Session }>(keys.sessions.detail(sessionId))?.session
     const stream = openSessionStream(sessionId, { onEvent: ({ event, data }) => {
       if (retired || scope !== getStreamContext() || data.session_id !== sessionId) return
       if (event === 'talk_checkin') { if (talkPresent) getTalkSession()?.receiveCheckin(data); return }
@@ -251,6 +251,8 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
       if (event === 'decision_review' && typeof data.review_id === 'string') void qc.invalidateQueries({ queryKey: keys.decisionReview(data.review_id) })
       // TAL-1967: a proposal's card follows its status and outcome.
       if (event === 'proposal' && typeof data.proposal_id === 'string') void qc.invalidateQueries({ queryKey: keys.proposal(data.proposal_id) })
+      // This tab's own write, or the turn it followed, already brought these rows.
+      if (event === 'session-updated' && data.revision && data.revision === cached()?.revision) return
       const completion = JSON.stringify(data)
       const twin = event === 'process_complete' && completion === backgroundCompletion
       // The server emits the same completion under the current and legacy names, in that order.
@@ -263,7 +265,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
           if (!retired && scope === getStreamContext()) return qc.invalidateQueries(filter)
         })
       }
-    } }, cached?.session.message_count, talkPresent)
+    } }, cached()?.revision, talkPresent)
     return () => { retired = true; stream.close() }
   }, [qc, sessionId, streamContext, talkPresent])
 

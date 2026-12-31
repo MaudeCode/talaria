@@ -2,7 +2,7 @@
 
 - **Status:** Implemented
 - **Created:** 2026-07-04
-- **Updated:** 2026-10-23
+- **Updated:** 2026-12-31
 
 ## Endpoints
 
@@ -16,8 +16,8 @@
 Web's transcript hook and App's existing session-event transport keep the viewed
 session's stream open. `session-updated`, `server_turn_started`,
 `bg_task_complete`, and `process_complete` invalidate authoritative session detail.
-Web sends the cached server-owned `message_count` as `known_count` when available,
-including zero, so subscribe recovery can signal missed persisted messages. Its
+Web sends the `revision` of its cached page as `known_revision`, so the stream can
+report any transcript that differs from it; `known_count` stays for older clients. Its
 first `initial` leaves the ordinary mount fetch/cache policy in charge; subsequent
 `initial` frames resync once per reconnect. Window focus does not refetch the open
 transcript. Cancelled detail, list and search queries abort their HTTP transport

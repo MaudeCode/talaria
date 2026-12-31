@@ -148,7 +148,7 @@ test.describe('viewed-session cache', () => {
     await page.route('**/api/session?**', (route) => {
       const sid = new URL(route.request().url()).searchParams.get('session_id') ?? ''
       detailCalls.push(sid)
-      return route.fulfill({ json: { session: { session_id: sid, title: 'Cached conversation', message_count: 2, messages: transcript(sid) } } })
+      return route.fulfill({ json: { session: { session_id: sid, title: 'Cached conversation', message_count: 2, revision: `${sid}-r1`, messages: transcript(sid) } } })
     })
     const live = await liveStream(page, { urls: ['**/api/session/stream?**'], open: () => 'retry: 50\n\n: connected\n\n' })
     const feeds = live.requests
@@ -172,7 +172,7 @@ test.describe('viewed-session cache', () => {
       await page.screenshot({ path })
       await testInfo.attach('Cached entry', { path, contentType: 'image/png' })
       expect(detailCalls.filter((sid) => sid === 'cache-a')).toHaveLength(beforeReturn)
-      expect(feeds[2]!.searchParams.get('known_count')).toBe('2')
+      expect(feeds[2]!.searchParams.get('known_revision')).toBe('cache-a-r1')
       // Make the detail stale, then exercise the browser event TanStack uses for window focus; it listens on window, so
       // the event bubbles there as a real one does.
       await page.clock.runFor(5_100)
