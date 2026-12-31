@@ -222,7 +222,7 @@ def path_suites(path):
             return {"tooling"}  # Phone test server scenarios; its test seeds the example (TAL-2622).
         return SCRIPTS.get(local, SUITES)
     if component == "app":
-        if ((local.startswith("ci/ui-rules") and local.endswith(".json"))
+        if ((local.startswith("ci/ui-rules") and local.endswith((".json", ".test.mjs")))
                 or local.startswith(("ci/check-string-catalogs", "scripts/benchmark-display-phases"))
                 or local in ("ci/check_string_catalogs_test.py", "ci/release_notes.py", "scripts/test-benchmark-display-phases")):
             return {"app_checks", "tooling"}

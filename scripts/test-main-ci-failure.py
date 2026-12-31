@@ -161,7 +161,7 @@ class ReportTests(unittest.TestCase):
     def test_app_check_failures_reproduce_only_the_failed_job(self):
         for name, command in (
             ("App static checks", "node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json && cd app && "
-             "ci/check-string-catalogs && python3 ci/check_string_catalogs_test.py && scripts/test-benchmark-display-phases"),
+             "node --test ci/ui-rules.test.mjs && ci/check-string-catalogs && python3 ci/check_string_catalogs_test.py && scripts/test-benchmark-display-phases"),
             ("App simulator tooling", "cd app && scripts/test-test-ios 20 && scripts/test-ios-simulator-pool && "
              "scripts/test-ios-simulator-doctor"),
         ):

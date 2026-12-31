@@ -544,7 +544,8 @@ REPRODUCE = [
     (r"web / Sidecar pytest against Agent ([\w.-]+) \((\d+)/(\d+)\)", None,
      "python3 scripts/check-agent-compatibility.py --skip-docker --release {0} --shard {1}/{2}", None),
     (r"App static checks", None, "node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json && cd app && "
-     "ci/check-string-catalogs && python3 ci/check_string_catalogs_test.py && scripts/test-benchmark-display-phases", None),
+     "node --test ci/ui-rules.test.mjs && ci/check-string-catalogs && python3 ci/check_string_catalogs_test.py && "
+     "scripts/test-benchmark-display-phases", None),
     (r"App simulator tooling", None, "cd app && scripts/test-test-ios 20 && scripts/test-ios-simulator-pool && "
      "scripts/test-ios-simulator-doctor", None),
     # A repair can still refer to a run from before the split.

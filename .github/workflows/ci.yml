@@ -159,6 +159,8 @@ jobs:
       - name: Check App UI rules
         working-directory: .
         run: node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json
+      - name: Test App UI rules on synthetic Swift files
+        run: node --test ci/ui-rules.test.mjs
       - name: Check string catalogs and test their checker
         run: |
           ci/check-string-catalogs
