@@ -8,6 +8,13 @@ export function stateDbRowId(message: Message): number | null {
   return typeof id === 'number' && Number.isFinite(id) ? id : null
 }
 
+/** A row's durable message uids, its own and the absorbed ones. A reused uid does not vouch for an authored edit. */
+export function stateDbUids(message: Message, includeAbsorbed = true): string[] {
+  const own = message._state_db_authored_change === true ? [] : [message.message_uid, message._state_db_message_uid]
+  const absorbed: unknown[] = includeAbsorbed && Array.isArray(message._absorbed_message_uids) ? message._absorbed_message_uids : []
+  return [...own, ...absorbed].filter((uid): uid is string => typeof uid === 'string' && uid.length > 0)
+}
+
 /** Direct and absorbed durable identities; text and timestamps are never absorption witnesses. */
 export function stateDbIdentityKeys(message: Message, includeUids = true, fallbackGeneration: string | null = null, includeAbsorbed = true): string[] {
   const keys: string[] = []
@@ -18,14 +25,8 @@ export function stateDbIdentityKeys(message: Message, includeUids = true, fallba
   for (const absorbed of includeAbsorbed && Array.isArray(message._absorbed_row_ids) ? message._absorbed_row_ids : []) {
     if (typeof absorbed === 'number' && Number.isFinite(absorbed)) keys.push(numericKey(absorbed))
   }
-  // A reused UID does not vouch for an authored edit: the archive reader gives that generation its own row id.
-  if (includeUids && message.role !== 'tool') {
-    const own = message._state_db_authored_change === true ? [] : [message.message_uid, message._state_db_message_uid]
-    const absorbed: unknown[] = includeAbsorbed && Array.isArray(message._absorbed_message_uids) ? message._absorbed_message_uids : []
-    for (const uid of [...own, ...absorbed]) {
-      if (typeof uid === 'string' && uid.length) keys.push(`uid:${uid}`)
-    }
-  }
+  // The archive reader gives an authored edit's generation its own row id.
+  if (includeUids && message.role !== 'tool') keys.push(...stateDbUids(message, includeAbsorbed).map((uid) => `uid:${uid}`))
   return keys
 }
 

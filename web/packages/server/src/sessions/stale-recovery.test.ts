@@ -56,6 +56,21 @@ describe('stale-stream cleanup with a run journal', () => {
     expect(detail.session.messages.at(-1)?._anchor_activity_scene).toMatchObject({ final_answer: 'It is a monorepo.' })
   })
 
+  it('prose that never streamed and a steer keep their place among the calls', async () => {
+    const call = (id: string): [string, Json][] => [['tool', { name: 'terminal', args: { command: 'ls' }, id }], ['tool_complete', { name: 'terminal', id, preview: 'README.md' }]]
+    const sid = await deadRun('deadrun3598interim', [
+      ['reasoning', { text: 'Look first.' }], ['interim_assistant', { text: 'Look first.', reasoning_echo: true }],
+      ['token', { text: 'Listing.' }], ['interim_assistant', { text: 'Listing.', already_streamed: true }], ...call('call-1'),
+      ['steer_consumed', { steer_id: 's1' }], ...call('call-2'),
+      ['interim_assistant', { text: 'Once more.' }], ...call('call-3'),
+      ['interim_assistant', { text: 'Wrapping up.' }], ['done', { terminal_state: 'completed', session: { messages: [] } }],
+    ])
+    const { messages } = (await recovered(sid))
+    expect(messages.map((m) => [m.content, ((m._partial_tool_calls ?? []) as Json[]).map((tc) => tc.tid)])).toEqual([
+      ['summarize the repo', []], ['Listing.', ['call-1']], ['', ['call-2']], ['Once more.', ['call-3']], ['Wrapping up.', []], [MARKER, []],
+    ])
+  })
+
   it('a journal ending mid-stream yields the partial output plus one marker', async () => {
     const sid = await deadRun('deadrun536mid', [...work, ['token', { text: 'It is a mono' }]])
     const { messages } = (await recovered(sid))

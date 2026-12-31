@@ -273,6 +273,13 @@ row, so rebuilt rows do not carry it; nothing in Talaria reads that key. A compr
 turn, or a transcript that does not start with the history, returns whole without the
 field. `context_messages` exists only on compressed turns, so it is always whole.
 
+RPC v127 adds `current_turn_output_index` to the `chat.start` result (TAL-3598). A compaction
+can summarize the turn's own prompt, which leaves no `current_turn_index`; the field then holds
+the index of the turn's first remaining row, counted the same way, from the message ids the
+Agent issued for the turn (`session_rules.results.result_turn_start`). Settlement takes the
+rows from there on as the turn's and keeps the prompt it already shows. The work the Agent
+summarized comes from the run journal, not from the result.
+
 RPC v126 adds `current_turn_index` to the `chat.start` result (TAL-3597): the index of the
 turn's prompt in the whole transcript, counting the rows `history_prefix_len` dropped. It
 is the Agent's own `current_turn_user_idx`, which the Agent proves by the row's identity

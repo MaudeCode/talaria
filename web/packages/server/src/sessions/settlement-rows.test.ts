@@ -1,8 +1,9 @@
-/** TAL-3597: a settled, stopped or repeated turn keeps every row of its own, however much the rows look alike. */
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+/** TAL-3597: a settled, stopped, repeated or compacted turn keeps every row of its own, however much the rows look alike. */
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SidecarParams } from '@maudecode/talaria-web-contracts'
 import { FakeSidecar } from '../sidecar/fake.js'
-import { bootTestServer, chatResult, json, post, type TestServer } from '../test/harness.js'
+import { bootTestServer, chatResult, json, openStateDb, post, type TestServer } from '../test/harness.js'
 import { runTurn } from '../test/turns.js'
 import { str } from '../util.js'
 
@@ -112,5 +113,109 @@ describe('settling a turn by row id', () => {
     expect(messages.slice(0, stopped.messages.length)).toEqual(stopped.messages)
     expect(shown(messages.slice(stopped.messages.length))).toEqual(['user:continue', 'assistant:Finished.'])
     expect(context).toEqual([...stopped.context, 'user:continue', 'assistant:Finished.'])
+  })
+
+  describe('compacted mid-turn (TAL-3598)', () => {
+    const history: Row[] = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello.' }]
+    const marker: Row = { role: 'user', content: '[CONTEXT COMPACTION] earlier work' }
+    const answer: Row = { role: 'assistant', content: 'Fixed.' }
+    const call = (tid: string): Row => ({ role: 'assistant', content: '', tool_calls: [{ id: tid, type: 'function', function: { name: 'read_file', arguments: '{"path":"log"}' } }] })
+    const result = (tid: string, content = 'pending'): Row => ({ role: 'tool', tool_call_id: tid, content })
+    type Emit = Parameters<NonNullable<ReturnType<typeof sidecar.responderFor<'chat.start'>>>>[1]
+    const work = (emit: Emit, tid: string) => {
+      emit({ event: 'tool', data: { event_type: 'tool.started', name: 'read_file', preview: 'log', args: { path: 'log' }, tid } })
+      emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name: 'read_file', preview: 'pending', raw_result: 'pending', args: { path: 'log' }, tid, is_error: false } })
+    }
+    const compact = (emit: Emit) => {
+      emit({ event: 'compressing', data: { session_id: 'x', message: 'Compressing context' } })
+      emit({ event: 'compression_finished', data: { session_id: 'x' } })
+    }
+    /** A turn that streams `stream` and hands back `rows`, the Agent's compacted list. */
+    const compacted = (rows: Row[], turn: Reply, stream: (emit: Emit) => void | Promise<void>) => {
+      sidecar.respond('chat.start', async (_params, emit) => { await stream(emit); return chatResult(rows, { compressed: true, context_messages: structuredClone(rows), ...turn }) })
+    }
+    /** What a client shows, as `role:content` with each call's result, and which rows it shows on their own. */
+    const displayed = async (sid: string) => {
+      const { messages } = (await json(await s.get(`/api/session?session_id=${sid}`))).session as { messages: Row[] }
+      const calls = (m: Row) => ((m.tool_calls ?? []) as Row[]).map((tc) => ` [${str(tc.id)}=${str(tc.result)}]`).join('')
+      const shownRows = messages.filter((m) => m.role !== 'tool')
+      return { all: shownRows.map((m) => `${str(m.role)}:${str(m.content)}${calls(m)}`), own: shownRows.filter((m) => m._display === 'row').map((m) => str(m.role)) }
+    }
+    const opening = ['user:hi', 'assistant:Hello.', 'user:fix it']
+    const twoCalls = (emit: Emit) => {
+      emit({ event: 'token', data: { text: 'Checking.' } })
+      work(emit, 'c1')
+      emit({ event: 'interim_assistant', data: { text: 'Checking.' } })
+      work(emit, 'c2')
+      compact(emit)
+      emit({ event: 'token', data: { text: 'Fixed.' } })
+    }
+
+    // Two identical checks: only their call ids tell them apart.
+    it.each<[string, Row[], Reply]>([
+      ['summarized the whole turn but its prompt', [marker, { role: 'user', content: 'fix it' }, answer], { current_turn_index: 1 }],
+      ['kept the last call with its output cut', [marker, { role: 'user', content: 'fix it' }, call('c2'), result('c2', '[output cut]'), answer], { current_turn_index: 1 }],
+      ['no longer holds the prompt', [...history, marker, call('c2'), result('c2'), answer], { current_turn_output_index: 3 }],
+      ['holds only its own follow-up request and the answer', [...history, marker, { role: 'user', content: 'Go on.' }, answer], { current_turn_output_index: 3 }],
+    ])('keeps the prompt and both calls when the Agent %s', async (_name, rows, turn) => {
+      const sid = await chat(history)
+      compacted(rows, turn, twoCalls)
+      const { streamId } = await runTurn(s, sid, 'fix it')
+      const { messages, context } = await saved(sid)
+      expect(messages.filter((m) => m.message_id === `prompt:${streamId}`)).toHaveLength(1)
+      expect(context).toEqual(shown(rows))
+      // The work before the compaction belongs to the reply's activity, never to a second reply.
+      const followUp = rows.some((m) => m.content === 'Go on.')
+      expect(await displayed(sid)).toEqual({
+        all: [...opening, 'assistant:Checking. [c1=pending]', 'assistant:Checking. [c2=pending]', 'marker:[CONTEXT COMPACTION] earlier work', ...(followUp ? ['user:Go on.'] : []), 'assistant:Fixed.'],
+        own: ['user', 'assistant', 'user', 'marker', ...(followUp ? ['user'] : []), 'assistant'],
+      })
+    })
+
+    it('shows each call and the compaction once through the next turn when the Agent stored them', async () => {
+      const db = openStateDb(join(s.state, 'state.db'))
+      onTestFinished(() => { db.close() })
+      db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL);
+        CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, message_uid TEXT, tool_calls TEXT, tool_call_id TEXT, _compressed_summary INTEGER, active INTEGER DEFAULT 1, compacted INTEGER DEFAULT 0)`)
+      const sid = await chat()
+      db.prepare("INSERT INTO sessions VALUES (?, 'webui', 1)").run(sid)
+      /** `rows` as the Agent returns them, each with the uid it is stored under. */
+      const stored = (turn: string, rows: Row[]): Row[] => rows.map((row, i) => {
+        const m = { ...row, message_uid: `${turn}-${String(i)}` }
+        db.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid, tool_calls, tool_call_id, _compressed_summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(sid, str(row.role), str(row.content), Date.now() / 1000, m.message_uid, row.tool_calls ? JSON.stringify(row.tool_calls) : null, str(row.tool_call_id) || null, row === marker ? 1 : null)
+        return m
+      })
+      sidecar.respond('chat.start', (_params, emit) => {
+        work(emit, 'c1')
+        work(emit, 'c2')
+        compact(emit)
+        work(emit, 'c3')
+        // A second attempt the Agent gave up on: it announces no end.
+        emit({ event: 'compressing', data: { session_id: 'x', message: 'Compressing context' } })
+        const rows = stored('one', [marker, { role: 'user', content: 'fix it' }, call('c2'), result('c2'), call('c3'), result('c3'), answer])
+        return chatResult(rows, { compressed: true, current_turn_index: 1, context_messages: structuredClone(rows) })
+      })
+      await runTurn(s, sid, 'fix it')
+      sidecar.respond('chat.start', (params) => chatResult([...params.conversation_history, ...stored('two', [{ role: 'user', content: params.user_message }, { role: 'assistant', content: 'Welcome.' }])], { current_turn_index: params.conversation_history.length }))
+      await runTurn(s, sid, 'thanks')
+      await saved(sid)
+      expect((await displayed(sid)).all).toEqual(['user:fix it', 'assistant: [c1=pending] [c2=pending]', 'marker:[CONTEXT COMPACTION] earlier work', 'assistant: [c3=pending]', 'assistant:Fixed.', 'user:thanks', 'assistant:Welcome.'])
+    })
+
+    it('keeps a steer between the summarized calls it came between', async () => {
+      const sid = await chat(history)
+      sidecar.respond('chat.steer', () => ({ accepted: true, fallback: null }))
+      compacted([marker, { role: 'user', content: 'fix it' }, answer], { current_turn_index: 1 }, async (emit) => {
+        work(emit, 'c1')
+        await post(s, '/api/chat/steer', { session_id: sid, text: 'check again', steer_id: 'steer-1' })
+        emit({ event: 'steer_pending', data: { text: '' } })
+        work(emit, 'c2')
+        compact(emit)
+      })
+      await runTurn(s, sid, 'fix it')
+      await saved(sid)
+      expect((await displayed(sid)).all).toEqual([...opening, 'assistant: [c1=pending]', 'user:check again', 'assistant: [c2=pending]', 'marker:[CONTEXT COMPACTION] earlier work', 'assistant:Fixed.'])
+    })
   })
 })

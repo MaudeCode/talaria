@@ -793,7 +793,7 @@ export function collapseAdjacentDuplicatePartials(messages: unknown): [unknown, 
   if (!Array.isArray(messages)) return [messages, false]
   const signature = (message: Record<string, unknown>): string => {
     const tools = Array.isArray(message._partial_tool_calls) ? message._partial_tool_calls : []
-    const toolSig = tools.filter(isDict).map((t) => [str(t.name), JSON.stringify(sortKeys(t.args ?? {})), Boolean(t.done), Boolean(t.is_error), str(t.preview || t.snippet)])
+    const toolSig = tools.filter(isDict).map((t) => [str(t.tid), str(t.name), JSON.stringify(sortKeys(t.args ?? {})), Boolean(t.done), Boolean(t.is_error), str(t.preview || t.snippet)])
     return JSON.stringify([str(message._turn_id), str(message.content).trim(), str(message.reasoning).trim(), toolSig])
   }
   const collapsed: unknown[] = []

@@ -2602,7 +2602,7 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
         return {
             "status": status,
             **({"messages": messages} if compressed else _after_history(messages, sent_rows)),
-            **_current_turn_index(result),
+            **_turn_start(result),
             "context_messages": context_messages,
             "post_compression_context_tokens_estimate": context_estimate,
             "final_response": str(result.get("final_response") or ""),
@@ -2685,13 +2685,21 @@ def _after_history(messages: list, sent: list[str]) -> dict:
     return {"messages": messages[len(sent):], "history_prefix_len": len(sent)} if unchanged else {"messages": messages}
 
 
-def _current_turn_index(result: dict) -> dict:
+def _turn_start(result: dict) -> dict:
     """TAL-3597: where the turn's prompt sits among ``_transcript_rows``. The Agent proves the index by the row's identity
-    against the exact ``messages`` it returns, and leaves it out when no row is the prompt."""
+    against the exact ``messages`` it returns, and leaves it out when no row is the prompt. TAL-3598: a compaction can
+    summarize the prompt; the Agent then tells where the turn's other rows start by the ids it issued for the turn."""
     index, messages = result.get("current_turn_user_idx"), result.get("messages")
-    if not isinstance(index, int) or not isinstance(messages, list) or not 0 <= index < len(messages):
+    if not isinstance(messages, list):
         return {}
-    return {"current_turn_index": sum(isinstance(row, dict) for row in messages[:index])}
+    key = "current_turn_index"
+    if not isinstance(index, int) or not 0 <= index < len(messages):
+        if not result.get("current_turn_message_uid"):
+            return {}
+        from session_rules.results import result_turn_start
+
+        key, index = "current_turn_output_index", result_turn_start(result, None)[0]
+    return {key: sum(isinstance(row, dict) for row in messages[:index])}
 
 
 def _checkpoint_required() -> bool:

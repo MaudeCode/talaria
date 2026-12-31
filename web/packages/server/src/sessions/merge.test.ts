@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { JournalEvent } from './journal.js'
 import { BODY_EXCERPT_LIMIT, truncateToolArgs, assistantReplyAdded, extractToolCallsFromMessages, markerKind, mergeDisplayMessagesAfterAgentResult, mergeSessionMessagesAppendOnly, messageIdentity, normalizeAssistantDisplay, sanitizeMessagesForApi, sessionLacksFinalAssistantAnswer, splitDisplayText, toolOutcome, turnRowsStart, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withToolCallOutcomes, withFinalAssistantAnswer, withPendingUserTurn, withoutRunningTurnOutput } from './merge.js'
 import cronPrompts from '../test/fixtures/cron-prompts.json' with { type: 'json' }
 import agentSupport from '../../../../sidecar/agent_support.json' with { type: 'json' }
@@ -41,6 +42,24 @@ describe('turnRowsStart (TAL-3597)', () => {
     ['no row of a compacted transcript that could hold earlier ones', [marker, old, answer], { sent: 9, compressed: true }, 3],
     ['the start of a reply without the history', [answer], { sent: 9, compressed: false }, 0],
   ])('is %s', (_name, rows, turn, start) => { expect(turnRowsStart(rows, turn)).toBe(start) })
+})
+
+describe('a compacted turn\'s rows (TAL-3598)', () => {
+  const event = (name: string, payload: Record<string, unknown> = {}): JournalEvent => ({ version: 1, event_id: 't:0', seq: 0, run_id: 't', session_id: 's', event: name, type: name, created_at: 1, terminal: false, terminal_state: null, payload })
+  const work = (id: string) => [event('tool', { id, name: 'read_file', args: {} }), event('tool_complete', { id, name: 'read_file', preview: 'ok' })]
+  const [prompt, answer] = [{ role: 'user', content: 'go' }, { role: 'assistant', content: 'Done.' }]
+  const call = (id: string) => [{ role: 'assistant', content: '', tool_calls: [{ id, function: { name: 'read_file', arguments: '{}' } }] }, { role: 'tool', tool_call_id: id, content: 'ok' }]
+  const events = [...work('c1'), ...work('c2'), ...work('c3')]
+  // `calls`: how many calls had started when the last compaction finished. The rows before it are the partial ones.
+  it.each<[string, JournalEvent[], number, Record<string, unknown>[], string[]]>([
+    ['the last compaction that finished', events, 1, [...call('c2'), ...call('c3'), answer], ['user', 'before:c1', 'assistant', 'tool', 'assistant', 'tool', 'assistant']],
+    ['a compaction that announced nothing', events, 0, [...call('c3'), answer], ['user', 'before:c1,c2', 'assistant', 'tool', 'assistant']],
+    ['a compaction that cut off a reply the Agent then discarded', [...work('c1'), event('token', { text: 'Half a' })], 1, [answer], ['user', 'before:c1', 'assistant']],
+    ['a compaction before the turn did anything', work('c3'), 0, [...call('c3'), answer], ['user', 'assistant', 'tool', 'assistant']],
+  ])('split at %s', (_name, journal, calls, rows, shown) => {
+    const merged = mergeDisplayMessagesAfterAgentResult([], [prompt, ...rows], 'go', { turnId: 't', compacted: { events: journal, calls } })
+    expect(merged.map((m) => (m._before_compaction ? `before:${(m._partial_tool_calls as { tid: string }[]).map((tc) => tc.tid).join(',')}${String(m.content)}` : m.role))).toEqual(shown)
+  })
 })
 
 describe('settlement tool outcomes (TAL-1718)', () => {

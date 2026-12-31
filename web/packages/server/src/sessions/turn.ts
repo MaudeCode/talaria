@@ -47,7 +47,7 @@ import { turnReplyRow, turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { turnFileChanges, type TurnFilesRecord } from './file-changes.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
+import { agentSteerText, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, rowAnsweredIds, rowCallIds, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
@@ -1172,6 +1172,8 @@ export class TurnRunner {
     let reasoningSegment = -1
     let reasoningOpen = false
     const liveToolCalls = this.registry.liveToolCalls.get(streamId) ?? []
+    // TAL-3598: the calls started before the last compaction the Agent finished; an aborted one sends no end.
+    let compactedCalls = 0
     // TAL-2332: the turn's activity groups, numbered as its settled scene numbers them.
     const groups = new LiveActivityGroups()
     this.liveGroups.set(streamId, groups)
@@ -1503,6 +1505,7 @@ export class TurnRunner {
                 await emitFrame('compressing', data)
                 return
               case 'compression_finished':
+                compactedCalls = liveToolCalls.length
                 await closeCompression(receivedAt)
                 return
               case 'status':
@@ -1552,8 +1555,13 @@ export class TurnRunner {
         catch (error) { deps.log(`[webui] persistent state change detection failed for ${sessionId}: ${(error as Error).message}`) }
       }
       // TAL-1162: the settlement's one state.db read runs on the worker before the gates below decide, so a Stop that
-      // lands during it takes the cancel path instead of racing this writeback.
+      // lands during it takes the cancel path instead of racing this writeback. TAL-3598: so does the read of a compacted
+      // turn's journal, which holds the work the Agent summarized.
       const settlement = await deps.service().settlementRead(s)
+      const compactedRun = result.compressed && !opts.ephemeral ? await deps.journal.readRunEvents(sessionId, streamId).catch((error: unknown) => {
+        deps.log(`[webui] WARNING: run journal read failed for compacted turn ${streamId}: ${(error as Error).message}`)
+        return []
+      }) : undefined
       await this.countTurnFiles(streamId)
       if (this.registry.cancelled.has(streamId) || result.status === 'cancelled') {
         // The Stop's pre-interrupt snapshot is the boundary, even when its reply lands after this result (the sidecar
@@ -1580,7 +1588,7 @@ export class TurnRunner {
       const recoveredPrompt = pendingUserRow(msgText, opts.attachments ?? [], s.pending_started_at, opts.source ?? 'webui', streamId)
       if (typeof userMessage === 'string') recoveredPrompt.api_content = userMessage
       else recoveredPrompt.content = userMessage
-      const agentStart = turnRowsStart(result.messages, { index: result.current_turn_index, sent: conversationHistory.length, compressed: result.compressed })
+      const agentStart = turnRowsStart(result.messages, { index: result.current_turn_index, output: result.current_turn_output_index, sent: conversationHistory.length, compressed: result.compressed })
       const withFallback = (rows: Message[], finalResponse = result.final_response): { rows: Message[]; turnStart: number } => (recoverAnswer || result.tool_limit_reached
         ? withFinalAssistantAnswer(rows, finalResponse, { turnStart: agentStart, previousContext, prompt: recoveredPrompt, streamedText: recoverAnswer && !opts.ephemeral ? finalStreamedText : '', toolLimitReached: result.tool_limit_reached }) : { rows, turnStart: agentStart })
       const withoutRequest = (rows: Message[]): Message[] => (result.tool_limit_reached ? withoutMaxIterationSummaryRequest(rows, result.max_iterations_summary_request, msgText) : rows)
@@ -1592,7 +1600,8 @@ export class TurnRunner {
       // Python's second chance: a turn that emitted no new row still counts when the merged transcript it produced
       // ends on a final answer (the current user row or trailing tool activity makes it "lacking").
       let merged: Message[] | undefined
-      const mergedDisplay = (): Message[] => (merged ??= mergeDisplayMessagesAfterAgentResult(previousMessages, turnRows, msgText, { source: opts.source ?? 'webui', activeTurnToken, now: deps.now(), turnId: streamId, attachments: opts.attachments ?? [] }))
+      const mergedDisplay = (): Message[] => (merged ??= mergeDisplayMessagesAfterAgentResult(previousMessages, turnRows, msgText, { source: opts.source ?? 'webui', activeTurnToken, now: deps.now(), turnId: streamId, attachments: opts.attachments ?? [],
+        promptless: result.current_turn_index === undefined && result.current_turn_output_index !== undefined && turnRows[0] !== recoveredPrompt, ...(compactedRun ? { compacted: { events: compactedRun, calls: compactedCalls } } : {}) }))
       // TAL-512: a btw answer must be a reply this turn added: everything before it is the parent's replayed history.
       const assistantAdded = assistantReplyAdded(turnRows) || (!opts.ephemeral && !sessionLacksFinalAssistantAnswer(mergedDisplay()))
       const lastErr = result.error ?? capturedTerminalError ?? ''
@@ -1667,9 +1676,11 @@ export class TurnRunner {
         s.compression_anchor_visible_idx = anchorIdx
         s.compression_anchor_message_key = anchorMessageKey(anchorIdx !== null && anchorIdx < after.length ? after[anchorIdx] : after.at(-1))
         s.compression_anchor_summary = markerSummary(s.context_messages)
-        // TAL-1566: the compaction's row sits where the compaction happened: before this turn's rows.
+        // TAL-1566: the compaction's row sits where the compaction happened: after the turn's work before it (TAL-3598),
+        // else before this turn's rows.
         const at = s.messages.findIndex((m) => m._turn_id === streamId)
-        if (s.compression_anchor_summary) insertCompactionRow(s, (at < 0 ? s.messages.length : at) - 1, str(s.compression_anchor_summary), deps.now())
+        const worked = s.messages.findLastIndex((m) => m._turn_id === streamId && m._before_compaction)
+        if (s.compression_anchor_summary) insertCompactionRow(s, worked >= 0 ? worked : (at < 0 ? s.messages.length : at) - 1, str(s.compression_anchor_summary), deps.now(), { stored: s.context_messages.filter(isContextCompressionMarker) })
       }
       const now = deps.now()
       for (const m of s.messages) m.timestamp ??= now
@@ -1729,7 +1740,8 @@ export class TurnRunner {
           // TAL-1175: inline thinking streamed as text, not as a reasoning segment; the scene keeps it a `:thinking` row.
           if (merged !== own) { m.reasoning = merged; m._inline_thinking = joinReasoning([inline]) }
         }
-        if (turnIdx === prevAssistants && reasoning.trim() && !m.reasoning) m.reasoning = reasoning.trim()
+        // A row rebuilt from the journal already has its own reasoning (TAL-3598).
+        if (turnIdx === prevAssistants && reasoning.trim() && !m.reasoning && !m._partial) m.reasoning = reasoning.trim()
       }
       const duration = Math.max(0, now - previousStartedAt(s, activeRun))
       const turnUsage = turnUsageOf(result.usage_start, usage)
@@ -3379,22 +3391,15 @@ function roundDuration(seconds: number): number {
 }
 
 function steerInsertIndex(messages: Message[], turnId: string, afterToolCallId: string | null): number {
-  // OpenAI-style `tool_calls` and Anthropic-style `tool_use` content blocks both name the call a steer followed.
-  const callIds = (m: Message) => [
-    ...(Array.isArray(m.tool_calls) ? m.tool_calls : []).map((tc) => str((tc as Record<string, unknown>).id) || str((tc as Record<string, unknown>).call_id) || str((tc as Record<string, unknown>).tool_call_id)),
-    ...(Array.isArray(m.content) ? m.content : []).flatMap((part) => (isDict(part) && part.type === 'tool_use' ? [str(part.id)] : [])),
-  ]
   // The steer followed that call's result: right after its row (a `tool` row, or a user row of `tool_result` blocks), even
   // when the same assistant message made later calls; steers already placed there keep their consumption order.
-  const answers = (m: Message) => (m.role === 'tool' && (str(m.tool_call_id) || str(m.tool_use_id)) === afterToolCallId)
-    || (m.role === 'user' && Array.isArray(m.content) && m.content.some((part) => isDict(part) && part.type === 'tool_result' && str(part.tool_use_id) === afterToolCallId))
-  const result = afterToolCallId ? messages.findIndex((m) => m._turn_id === turnId && answers(m)) : -1
+  const result = afterToolCallId ? messages.findIndex((m) => m._turn_id === turnId && rowAnsweredIds(m).includes(afterToolCallId)) : -1
   if (result !== -1) {
     let i = result + 1
     while (i < messages.length && messages[i]!._turn_id === turnId && messages[i]!._steer) i += 1
     return i
   }
-  let at = afterToolCallId ? messages.findIndex((m) => m._turn_id === turnId && m.role === 'assistant' && callIds(m).includes(afterToolCallId)) : -1
+  let at = afterToolCallId ? messages.findIndex((m) => m._turn_id === turnId && m.role === 'assistant' && rowCallIds(m).includes(afterToolCallId)) : -1
   if (at === -1) at = messages.findIndex((m) => m._turn_id === turnId && m.role === 'user' && !m._steer)
   if (at === -1) return messages.length
   let i = at + 1

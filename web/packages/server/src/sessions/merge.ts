@@ -9,7 +9,7 @@ import { buildActiveTurnToken, completedToolIndex } from '../redact.js'
 import { selectAuthoritativeTerminalEvent, type JournalEvent } from './journal.js'
 import { isDict, oneLine, sortKeys, str } from '../util.js'
 import { agentMessageId, promptMessageId } from './transcript-row.js'
-import { stateDbMessageBucket, stateDbMessageKey, stateDbKeyFingerprint, stateDbRowId, stateDbIdentityKeys, stateDbMessageRepresented } from './state-db-identity.js'
+import { stateDbMessageBucket, stateDbMessageKey, stateDbKeyFingerprint, stateDbRowId, stateDbIdentityKeys, stateDbMessageRepresented, stateDbUids } from './state-db-identity.js'
 import type { Message } from './session.js'
 import { escapeWorkspacePrefixPath, splitImageNotes, stripWorkspacePrefix, userPromptText } from './prompt-text.js'
 
@@ -402,7 +402,16 @@ export function findCurrentUserTurn(messages: unknown[], msgText: string): numbe
 }
 
 /** `attachments`: the turn's files, which let an attachment-only prompt (no text) open its own user row (TAL-276). */
-export interface MergeOptions { turnId: string; source?: string; activeTurnToken?: string | null; now?: number; attachments?: unknown[] }
+export interface MergeOptions {
+  turnId: string; source?: string; activeTurnToken?: string | null; now?: number; attachments?: unknown[]
+  /** TAL-3598: the turn's rows hold no prompt row, so a user row that opens them is one of its own. */
+  promptless?: boolean
+  /** TAL-3598: given when the Agent compacted during the turn: the source of the rows it summarized. */
+  compacted?: CompactedRun
+}
+
+/** TAL-3598: a compacted turn's journal, and how many calls it had started when its last announced compaction finished. */
+export interface CompactedRun { events: JournalEvent[]; calls: number }
 
 /** Python `_assistant_message_has_final_visible_text`: a non-error assistant row carrying visible answer text. */
 function assistantHasFinalVisibleText(msg: Message): boolean {
@@ -414,11 +423,14 @@ function assistantHasFinalVisibleText(msg: Message): boolean {
 /**
  * TAL-3597: where a turn's own rows start in the transcript the Agent returned: at the turn's prompt when the Agent proved
  * its `index`, else past the `sent` history rows. Row text never decides: an identical prompt or reply is a row of its own.
- * Without an index, a transcript that no longer starts with that history (compacted, or shorter than it) shows only
- * assistant and tool rows as the turn's; anything else in it could be an earlier row, so none is taken as new.
+ * TAL-3598: a compaction that summarized the prompt leaves no index, and the Agent names its first remaining row of the
+ * turn instead (`output`). Without either, a transcript that no longer starts with that history (compacted, or shorter
+ * than it) shows only assistant and tool rows as the turn's; anything else in it could be an earlier row, so none is
+ * taken as new.
  */
-export function turnRowsStart(rows: Message[], turn: { index?: number | undefined; sent: number; compressed: boolean }): number {
-  if (turn.index !== undefined) return turn.index
+export function turnRowsStart(rows: Message[], turn: { index?: number | undefined; output?: number | undefined; sent: number; compressed: boolean }): number {
+  const proved = turn.index ?? turn.output
+  if (proved !== undefined) return proved
   if (!turn.compressed && rows.length >= turn.sent) return turn.sent
   return rows.every((m) => m.role === 'assistant' || m.role === 'tool' || isContextCompressionMarker(m)) ? 0 : rows.length
 }
@@ -477,7 +489,7 @@ export function withoutMaxIterationSummaryRequest(messages: Message[], request: 
  * Python `_merge_display_messages_after_agent_result`: the transcript with a settled turn's own rows (`turnRows`, the
  * Agent's from `turnRowsStart` on) appended. TAL-3597: rows match by `message_id` alone. The prompt is the first of
  * `turnRows`; it folds into the row an eager save checkpointed for the turn. Any other row is new unless the transcript
- * already holds its id.
+ * already holds its id. TAL-3598: after a compaction the turn's work before it comes first, from its journal.
  */
 export function mergeDisplayMessagesAfterAgentResult(previousDisplay: Message[], turnRows: Message[], msgText: string, opts: MergeOptions): Message[] {
   // TAL-1566: compactions keep their rows where they are; the Agent's own markers among them become compaction rows.
@@ -486,7 +498,8 @@ export function mergeDisplayMessagesAfterAgentResult(previousDisplay: Message[],
   const rows = turnRows.filter((m) => !isContextCompressionMarker(m))
   const promptId = promptMessageId(opts.turnId)
   const checkpoint = merged.find((m) => m.message_id === promptId)
-  const agentPrompt = rows[0]?.role === 'user' && !isDict(rows[0]._steer) && agentSteerText(rows[0]) === null ? rows.shift() : undefined
+  const agentPrompt = !opts.promptless && rows[0]?.role === 'user' && !isDict(rows[0]._steer) && agentSteerText(rows[0]) === null ? rows.shift() : undefined
+  const { kept, rest } = opts.compacted ? compactedTurnRows(opts.compacted, rows, opts.turnId) : { kept: [], rest: rows }
   const source = opts.source && opts.source !== 'webui' ? { _source: opts.source } : {}
   if (checkpoint) {
     if (agentPrompt?.id !== undefined && checkpoint.id === undefined) checkpoint.id = agentPrompt.id
@@ -494,14 +507,39 @@ export function mergeDisplayMessagesAfterAgentResult(previousDisplay: Message[],
     if (agentPrompt && withheldPromptText(agentPrompt) !== null && withheldPromptText(checkpoint) === null) checkpoint.display_metadata = structuredClone(agentPrompt.display_metadata)
   } else if (agentPrompt) {
     merged.push({ ...structuredClone(agentPrompt), content: msgText, message_id: promptId, ...source, _turn_id: opts.turnId })
-  } else if (rows.length && (msgText.trim() || opts.attachments?.length)) {
+  } else if ((rows.length || kept.length) && (msgText.trim() || opts.attachments?.length)) {
     merged.push({
       role: 'user', content: msgText, timestamp: opts.now ?? Date.now() / 1000, message_id: promptId, ...(msgText.trim() ? {} : { attachments: [...opts.attachments!] }),
       ...(opts.activeTurnToken ? { _active_turn_token: opts.activeTurnToken } : {}), ...source, _turn_id: opts.turnId,
     })
   }
-  for (const row of rows) if (!held.has(rowId(row))) merged.push({ ...structuredClone(row), _turn_id: opts.turnId })
+  merged.push(...kept)
+  for (const row of rest) if (!held.has(rowId(row))) merged.push({ ...structuredClone(row), _turn_id: opts.turnId })
   return merged
+}
+
+/**
+ * TAL-3598: a compacted turn's rows. `kept` is its work before its last compaction, rebuilt from the run's journal, so the
+ * transcript keeps every call it showed with the output it showed; `rest` is what the Agent added after it. The Agent may
+ * still hold the newest of that work, often with its output cut: those rows leave `rest`, and `kept` takes their ids so no
+ * later state.db read adds them back. A call the Agent no longer holds was summarized, announced or not. Prose no call
+ * followed is not kept: it is the Agent's newest reply, which it still holds, or an attempt it discarded.
+ */
+function compactedTurnRows(run: CompactedRun, agentRows: Message[], turnId: string): { kept: Message[]; rest: Message[] } {
+  const held = new Set(agentRows.flatMap(rowCallIds))
+  const calls = run.events.filter((e) => e.event === 'tool')
+  const last = calls[Math.max(Math.min(run.calls, calls.length) - 1, calls.findLastIndex((e) => isDict(e.payload) && !held.has(str(e.payload.id))))]
+  if (!last) return { kept: [], rest: agentRows }
+  const at = run.events.indexOf(last)
+  const kept = journalOutputRows(run.events.filter((e, i) => i <= at || e.event === 'tool_complete'), turnId).rows
+  const own = new Set(kept.flatMap(rowCallIds))
+  const end = agentRows.findLastIndex((m) => [...rowCallIds(m), ...rowAnsweredIds(m)].some((id) => own.has(id))) + 1
+  const rest = agentRows.slice(end)
+  const uids = agentRows.slice(0, end).flatMap((m) => stateDbUids(m))
+  if (uids.length) kept.at(-1)!._absorbed_message_uids = uids
+  // The reply shows that work in its own activity, so it is no reply of its own.
+  if (rest.some((m) => m.role === 'assistant')) for (const row of kept) row._before_compaction = true
+  return { kept, rest }
 }
 
 /** The id a row has, or takes from the Agent's own identity; '' for a row not named yet. */
@@ -1251,17 +1289,23 @@ export function journalOutputRows(events: JournalEvent[], turnId: string): { row
   let reasoning = ''
   let tools: Record<string, unknown>[] = []
   let at = 0
+  let interim = false
   const flush = (): void => {
     const row = buildPartialMessage(text, reasoning, tools, at)
-    if (row) rows.push({ ...row, _turn_id: turnId })
+    if (row) rows.push({ ...row, ...(interim ? { _interim: true } : {}), _turn_id: turnId })
     text = ''
+    interim = false
     reasoning = ''
     tools = []
   }
   for (const e of events) {
     const p = isDict(e.payload) ? e.payload : {}
-    if ((e.event === 'token' || e.event === 'reasoning') && tools.length) flush()
+    // Prose that never streamed; a copy of streamed text or reasoning adds nothing.
+    const said = e.event === 'interim_assistant' && p.already_streamed !== true && p.reasoning_echo !== true ? str(p.text).trim() : ''
+    // A steer sits right after the call it followed, so that call ends its row.
+    if (tools.length && (said || ['token', 'reasoning', 'steer_consumed'].includes(e.event))) flush()
     if (e.event === 'token') text += str(p.text)
+    else if (said) { text = [text.trim(), said].filter(Boolean).join('\n\n'); interim = true }
     else if (e.event === 'reasoning') reasoning += str(p.text)
     else if (e.event === 'tool') {
       const call = { name: p.name, args: p.args ?? {}, tid: str(p.id), done: false }
@@ -1279,7 +1323,7 @@ export function journalOutputRows(events: JournalEvent[], turnId: string): { row
   if (done?.event !== 'done') return { rows, answered: false }
   // The last row answers only with visible prose and no calls after it (a reasoning-only segment is no answer).
   const last = rows[rows.length - 1]
-  if (last && !last._partial_tool_calls && str(last.content)) {
+  if (last && !last._partial_tool_calls && !last._interim && str(last.content)) {
     delete last._partial
     return { rows, answered: true }
   }
@@ -1893,6 +1937,23 @@ export function stoppedTurnContext(previousContext: Message[], checkpoint: unkno
 function toolCallId(tc: unknown): string {
   if (!isDict(tc)) return ''
   return str(tc.id) || str(tc.call_id)
+}
+
+/** The ids of the calls a row made: OpenAI-style `tool_calls`, Anthropic-style `tool_use` blocks, or a partial row's live calls. */
+export function rowCallIds(m: Message): string[] {
+  const parts: unknown[] = Array.isArray(m.content) ? m.content : []
+  return [
+    ...(Array.isArray(m.tool_calls) ? m.tool_calls as unknown[] : []).map((tc) => toolCallId(tc) || (isDict(tc) ? str(tc.tool_call_id) : '')),
+    ...parts.map((part) => (isDict(part) && part.type === 'tool_use' ? str(part.id) : '')),
+    ...(Array.isArray(m._partial_tool_calls) ? m._partial_tool_calls as unknown[] : []).map((tc) => (isDict(tc) ? str(tc.tid) : '')),
+  ].filter(Boolean)
+}
+
+/** The ids of the calls a row holds results of: a `tool` row, or a user row of `tool_result` blocks. */
+export function rowAnsweredIds(m: Message): string[] {
+  if (m.role === 'tool') return [str(m.tool_call_id) || str(m.tool_use_id)].filter(Boolean)
+  const parts: unknown[] = m.role === 'user' && Array.isArray(m.content) ? m.content : []
+  return parts.map((part) => (isDict(part) && part.type === 'tool_result' ? str(part.tool_use_id) : '')).filter(Boolean)
 }
 
 const API_SAFE_MSG_KEYS = new Set(['role', 'content', 'tool_calls', 'tool_call_id', 'tool_use_id', 'name', 'refusal', 'reasoning_content'])
