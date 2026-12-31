@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -148,6 +149,43 @@ class ReportTests(unittest.TestCase):
     def decide(self, kind="main", **github):
         found = self.github(**github)
         return handoff.decide(found, found.run, kind)
+
+    def test_live_ci_and_release_job_names_cross_the_report_boundary(self):
+        # Reuse the concurrency test's YAML loader and Actions expression evaluator. Supply
+        # representative dynamic matrix outputs and exercise both branches of App lane names.
+        actions = runpy.run_path(str(SCRIPT.with_name("test-ci-concurrency.py")))
+        root = SCRIPT.resolve().parents[1]
+
+        def names(path, prefix="", inputs=None):
+            workflow = actions["hosted"].load(root / path)
+            self.assertTrue(workflow["jobs"], path)
+            for key, definition in workflow["jobs"].items():
+                label = definition.get("name", key)
+                called = definition.get("uses", "")
+                if called.startswith("./"):
+                    yield from names(called, prefix + label + " / ", definition.get("with", {}))
+                    continue
+                # CI invokes web-verify separately for image verification and everything else.
+                if path.endswith("/web-verify.yml"):
+                    image = "agent_image_base" in definition.get("if", "")
+                    if image != ("agent_image_base" in inputs):
+                        continue
+                variants = definition.get("strategy", {}).get("matrix", {}).get("variant", [None])
+                for variant in variants:
+                    for hosted, package, duo in (("full", "explicit", False), ("explicit", "full", False),
+                                                  ("explicit", "full", True)):
+                        context = {"inputs": {"mode": "hosted", "hosted_lane": hosted, "package_lane": package},
+                                   "matrix": {"duo": duo, "storage": "json", "variant": variant, "batch": "1/2",
+                                              "release": "v1.2.3", "shard": "1/3" if key == "server" else 1},
+                                   "needs": {"agent-releases": {"outputs": {"shard-count": 3}}}}
+                        yield prefix + actions["render"](label, context)
+
+        for path in (handoff.WORKFLOW, handoff.RELEASE_WORKFLOW):
+            for name in sorted(set(names(path))):
+                with self.subTest(workflow=path, job=name):
+                    self.assertEqual(handoff.cross("name", name), name)
+                    if path == handoff.WORKFLOW:
+                        self.assertNotEqual(handoff.reproduction(name, "1")[1], "scripts/check all")
 
     def test_tal_1102_run_gives_the_session_every_sidecar_failure(self):
         decision = self.report()

@@ -272,6 +272,16 @@ class NativeDuoTests(unittest.TestCase):
         self.assertEqual([(entry.get("duo"), entry["only"]) for entry in result["shards"]],
                          [(True, selection["identifiers"])])
 
+    def test_focused_diagnostics_run_known_failures_on_duo(self):
+        identifier = "TalariaTests/ToolbarPriorityHostedTests/testChatsPrioritiesReachTheNativeToolbar"
+        for count in (1, 3):
+            with self.subTest(attempts=count):
+                request = shard.focus(count, [identifier])
+                result = shard.plan(request["lanes"]["TalariaTests"], repetitions=request["repetitions"])
+                (entry,) = result["shards"]
+                self.assertTrue(entry.get("duo"), entry)
+                self.assertEqual((entry["only"], entry["skip"], entry["repetitions"]), ([identifier], [], count))
+
     def test_a_focused_native_duo_run_repeats_on_the_duo(self):
         identifier = "TalariaTests/TalkModeHostedTests/testOnTheDuosVerticalBarTheControlsAreBarItems"
         result = shard.plan({"mode": "explicit", "identifiers": [identifier]}, repetitions=20, table=TABLE)

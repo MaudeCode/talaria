@@ -412,8 +412,7 @@ CI_PARTS = {
     ("output", "changes", "app_macos_tooling"): JOBS["app-macos-tooling"],
     ("output", "changes", "app_tooling"): {"tooling"},  # Removal of the old combined output.
     ("job", "app"): WORKFLOWS["app-tests.yml"],
-    # These outputs and inputs choose App lanes. The tooling tests exercise that plan.
-    ("output", "changes", "app_hosted_repeat"): {"tooling"},
+    # These inputs choose App lanes. The tooling tests exercise that plan.
     ("job-input", "app", "mode"): {"tooling"},
     ("job-input", "app", "hosted_lane"): {"tooling"},
     ("job", "contracts"): {"app", "contracts", "tooling"},
@@ -474,9 +473,9 @@ WORKFLOW_PARTS = {
         ("job", "app-build"): {"app"},
         # Contracts mode exercises the standalone package job without building the hosted App.
         ("job", "package-test"): {"contracts"},
-        # Planner, runner and receipt tests validate hosted orchestration without compiling the product.
+        ("job", "app-test"): {"app", "tooling"},
+        # Planner and receipt tests validate orchestration without compiling the product.
         ("job", "build-started"): {"tooling"},
-        ("job", "app-test"): {"tooling"},
         ("job", "app-test-gate"): {"tooling"},
     },
     ".github/workflows/web-verify.yml": {

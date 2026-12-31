@@ -16,8 +16,8 @@
 # main pushes, a full run and pull requests labelled hosted-tests. A pull request or a main push runs only the App tests its diff
 # reaches (TAL-2390, TAL-2544): the router's App test plan narrows each target to explicit identifiers, or leaves it
 # out, and anything it cannot bound runs that target in full. A pull request's explicit hosted identifiers run without
-# the label; a full hosted target still needs it. The test methods a pull request adds or changes also run repeatedly
-# within a time budget, whatever the label (TAL-2402); a main push runs each planned test once. A pull request also gets
+# the label; a full hosted target still needs it. Pull requests and main pushes run each planned test once.
+# Focused diagnostics can repeat tests independently of CI. A pull request also gets
 # a Playwright plan (TAL-2391, TAL-3053): its changed spec files run in batches of at most 10. No labeled trigger: a label
 # event would start a run that cancels the PR's running one through the concurrency group, so a label added after a run
 # started takes effect on the next push. Release metadata always validates; uncertain classification selects every

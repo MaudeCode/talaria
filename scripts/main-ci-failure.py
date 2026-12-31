@@ -38,7 +38,7 @@ TIMEOUT_ANNOTATION = "exceeded the maximum execution time"
 MAX_NAME = 200
 # The first segment of a job name routes it to the component check that reproduces it.
 COMPONENTS = {"App": "app", "App static checks": "app", "App simulator tooling": "app", "App tooling": "app",
-              "web": "web", "web-docker": "docker", "relay": "relay",
+              "web": "web", "web-agent-image": "web", "web-docker": "docker", "relay": "relay",
               "Web contract probe": "contracts", "tooling": "tooling", CHANGES: "tooling",
               GATE: "tooling", "Experimental Web": "tooling"}
 
@@ -144,7 +144,7 @@ GATES = {GATE, "release / build-gate"}
 TEST_ID = r"(?:TalariaTests|TalariaKitTests)/[A-Za-z_]\w*/test\w*|e2e/(?!.*\.\.)[\w./-]+\.spec\.ts(?::[1-9][0-9]{0,5})?"
 KNOWN_JOBS = {*COMPONENTS, *GATES, "tooling / Repository Tooling", "App / App build", "App / App package tests",
               "relay / check", "Experimental Web / Publish Experimental Web", "Experimental Web / Advance experimental"}
-RELEASE_JOBS = {f"release / {name}" for name in (
+RELEASE_JOBS = {"preflight", "freeze", "thaw"} | {f"release / {name}" for name in (
     "prepare", "candidate", "tag", "publish-set", "web-build", "web-publish", "relay-build", "relay-publish",
     "app-dry-build", "Publish iOS app", "app-signed-build / Build signed iOS release")}
 LAND_REFUSALS = {"bad_head", "bad_run", "not_the_worker_s_pr", "not_a_repair_branch", "not_open", "not_main",
@@ -516,8 +516,10 @@ INFRA_NOTE = re.compile(r"Simulator runner fault|lost communication with the ser
 # {0}... are the name's groups; a failing test's validated identifier replaces the command. Other jobs fall back to
 # `scripts/check <component>` (COMPONENTS).
 REPRODUCE = [
+    # The planner and receipt gate have no shard number or XCTest log.
+    (r"App / App (?:build started|(?:selected )?hosted tests)", None, "python3 app/ci/hosted_test_shard_test.py", None),
     (r"App / App (?:selected )?hosted tests (\d+)", "hosted", "app/scripts/test-ios", "app-test-results-{0}"),
-    # The repeat jobs run a diff's added or changed test methods again (app-tests.yml); they have no shard number.
+    # Older runs repeated changed test methods without a shard number.
     (r"App / App repeated tests()", "hosted", "app/scripts/test-ios", None),
     # The native Duo shard runs its tests on an iPhone Duo; on any other simulator they skip (TAL-1456).
     (r"App / App native Duo tests()", "hosted",
@@ -527,6 +529,16 @@ REPRODUCE = [
      "app/scripts/test-package", None),
     # Hosted mode's build job runs the package tests after the build.
     (r"App / App build", "package", "app/ci/build-for-testing 'platform=iOS Simulator,name=iPhone 17'", None),
+    (r"web-agent-image / Verify Agent release images", None,
+     "python3 scripts/check-agent-compatibility.py --skip-sidecar-tests", "agent-image-verification-{attempt}"),
+    (r"web-docker / Build the Web smoke image", None, "docker build web", "web-smoke"),
+    (r"web-docker / Build the Node stage for arm64 on amd64", None,
+     "docker buildx build --platform linux/arm64 --target node-build web", None),
+    (r"web-docker / Smoke Agent upgrades", None, "python3 scripts/check-docker.py agent-upgrade", None),
+    (r"web-docker / Smoke Compose variant (single|two-container|three-container|auto-uid|explicit-uid|agent-upgrade)"
+     r" and container identity",
+     None, "python3 scripts/check-docker.py {0}", None),
+    (r"web / frontend / changed e2e spec batches", None, "python3 scripts/test-changed-components.py BrowserPlanTests", None),
     (r"web / frontend / e2e \((\d+)/6\)", "playwright", "scripts/check-web-browser --shard={0}/6",
      "frontend-e2e-test-results-{0}-{attempt}"),
     (r"web / frontend / changed e2e specs \((\d+)/\d+\)", "playwright", "scripts/check-web-browser",
@@ -541,6 +553,9 @@ REPRODUCE = [
     (r"web / server \((\w+) storage, latency\)", None,
      "cd web && TALARIA_STORAGE={0} npm test -w packages/server -- --project state-db-latency", None),
     (r"web / server \(json storage, checks\)", None, "scripts/check-web-server", None),
+    (r"web / Supported Agent releases", None,
+     "python3 scripts/check-agent-compatibility.py --list && python3 scripts/check-release-agent.py --list-shards", None),
+    (r"web / Sidecar shards ran every case once", None, "python3 scripts/test-check-release-agent.py", None),
     (r"web / Sidecar pytest against Agent ([\w.-]+) \((\d+)/(\d+)\)", None,
      "python3 scripts/check-agent-compatibility.py --skip-docker --release {0} --shard {1}/{2}", None),
     (r"App static checks", None, "node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json && cd app && "
