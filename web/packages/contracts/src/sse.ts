@@ -53,8 +53,12 @@ const ContextStatus = z.looseObject({ session_id: z.string().optional(), state: 
  * Agent's verdict (`continue`, `done`, `inactive`, `error`…); `goal_continue` names the continuation turn's `stream_id`.
  */
 const Goal = z.looseObject({ session_id: z.string().optional(), state: z.unknown().optional(), text: z.string().optional(), decision: z.string().optional(), continuation_prompt: z.string().optional(), stream_id: z.string().optional(), message: z.string().optional(), message_key: z.string().optional(), message_args: z.array(z.unknown()).optional() })
-/** `after_tool_call_id`: the tool that had completed when the Agent took the steer (null before any tool), its causal place. */
-const Steer = z.looseObject({ talaria_activity: OptionalTalariaActivitySchema, session_id: z.string().optional(), steer_id: z.string().optional(), text: z.string().optional(), consumed_at: z.number().optional(), after_tool_call_id: z.string().nullable().optional() })
+/**
+ * `after_message_id`: the row the steer follows, live and saved (TAL-3603): `tool:<call id>`, `steer:<steer id>`,
+ * `output:<turn>:<n>` for a stretch of the run's prose, or `prompt:<turn>`. A client without that row places the steer after the last one it
+ * shows. `after_tool_call_id`, for clients from before it: the call that had completed (null before any).
+ */
+const Steer = z.looseObject({ talaria_activity: OptionalTalariaActivitySchema, session_id: z.string().optional(), steer_id: z.string().optional(), text: z.string().optional(), consumed_at: z.number().optional(), after_message_id: z.string().optional(), after_tool_call_id: z.string().nullable().optional() })
 const StateSaved = z.looseObject({ session_id: z.string().optional(), status: z.string().optional(), kind: z.string().optional(), name: z.string().optional(), reason: z.string().optional(), action: z.string().optional() })
 /** TAL-397: the `todo` tool's new list, sent live as the tool completes (`source: 'live'`); the settled session's `todo_state` matches it. */
 const TodoState = TodoStateSchema.extend({ stream_id: z.string().optional() })

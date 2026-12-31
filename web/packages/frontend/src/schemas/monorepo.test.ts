@@ -106,7 +106,7 @@ describe('shared monorepo contracts', () => {
     const fixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../contracts/fixtures/web-session.json'), 'utf8')) as Record<string, { events: unknown[] }>
     const session = SessionSchema.parse(fixture.pending_steers_session)
     expect(session.pending_steers?.map((steer) => [steer.steer_id, steer.state, steer.actions.send_now])).toEqual([['steer-contract-1', 'pending', true], ['steer-contract-2', 'sending_now', false]])
-    expect(fixture.pending_steers_session!.events.map((event) => ChatEventSchema.parse(event).event)).toEqual(['steer_pending', 'steer_withdrawn', 'steer_withdrawn'])
+    expect(fixture.pending_steers_session!.events.map((event) => ChatEventSchema.parse(event).event)).toEqual(['steer_pending', 'steer_withdrawn', 'steer_withdrawn', 'steer_consumed'])
   })
 
   it('accepts the session\'s Agent notices and their stream event (TAL-803)', () => {

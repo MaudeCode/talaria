@@ -37,7 +37,7 @@ import { sessionFindMatches } from './find.js'
 import { ensureMessageIds, promptMessageId, transcriptRowKey, unreadAfter, viewedRow, withNewMessageIds, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
-import { agentSteerText, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
+import { agentSteerText, insertSteerRow, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, messageIdentity, normalizeUserDisplay, pendingUserRow, reasoningFieldsText, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, type ToolResultView } from './merge.js'
 import { withBackgroundUpdates } from './background-updates.js'
 import { withResultFocusPaths } from './tool-display.js'
 import { inheritedTalariaActivities, pruneTalariaActivities, recordTalariaActivity, talariaActivity, withTalariaActivities } from './talaria-activities.js'
@@ -1815,6 +1815,12 @@ export class SessionService {
     if (target.hasPendingPrompt || output.length) {
       // Not spread: a long run holds more rows than one call takes as arguments.
       for (const row of output) target.messages.push(row)
+      // Its steers were saved before its prompt and output had rows.
+      const steers = target.messages.filter((m) => m._turn_id === turnId && isDict(m._steer))
+      if (steers.length) {
+        target.messages = target.messages.filter((m) => !steers.includes(m))
+        for (const steer of steers) insertSteerRow(target.messages, steer)
+      }
       if (!answered) {
         // TAL-2270: shown as the same `web_interrupted` Talaria activity a shutdown saves.
         const messageId = randomUUID()

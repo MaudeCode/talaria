@@ -555,8 +555,8 @@ export const MessageSchema = z.looseObject({
   reasoning_titles: z.array(z.string()).optional(),
   /** The running turn's prompt, which the turn's settlement replaces with its persisted row. */
   _active_turn_user: z.boolean().optional(),
-  /** A consumed steer at its causal place in the turn: display-only, never model history. A steer only the Agent recorded has no timing. */
-  _steer: z.looseObject({ steer_id: z.string(), submitted_at: z.number().nullable().optional(), consumed_at: z.number().optional(), phase_duration: z.number().optional() }).optional(),
+  /** A consumed steer at its causal place in the turn: display-only, never model history. A steer only the Agent recorded has no timing. `after_message_id` is the place its `steer_consumed` event named. */
+  _steer: z.looseObject({ steer_id: z.string(), submitted_at: z.number().nullable().optional(), consumed_at: z.number().optional(), after_message_id: z.string().optional(), phase_duration: z.number().optional() }).optional(),
   /** On a steered turn's last reply: seconds from the last consumed steer to the turn's end. */
   _final_phase_duration: z.number().optional(),
   _copy_button: z.boolean().optional().describe("Whether the assistant message has text eligible for the footer Copy button."),

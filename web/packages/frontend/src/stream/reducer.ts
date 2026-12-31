@@ -310,10 +310,9 @@ function reduceTurn(turn: LiveTurn, action: Extract<StreamAction, { type: 'event
     case 'steer_consumed': {
       const id = event.data.steer_id ?? `${now}`
       if (stamped.segments.some((s) => s.kind === 'steering' && s.steerId === id)) return stamped
-      const after = event.data.after_tool_call_id
-      let at = after ? stamped.segments.findIndex((s) => s.kind === 'tool' && s.toolId === after) + 1 : 0
-      // Steers the Agent took at the same point keep the server's consumption order.
-      while (stamped.segments[at]?.kind === 'steering') at += 1
+      // The server names the row it follows; prose carries no id here and is the last row shown when the frame arrives.
+      const after = event.data.after_message_id
+      const at = stamped.segments.findIndex((s) => (s.kind === 'tool' && after === `tool:${s.toolId}`) || (s.kind === 'steering' && after === `steer:${s.steerId}`)) + 1 || stamped.segments.length
       const segment: Segment = { kind: 'steering', steerId: id, text: event.data.text ?? '', activity: event.data.talaria_activity }
       return closeSteer({ ...stamped, segments: [...stamped.segments.slice(0, at), segment, ...stamped.segments.slice(at)] }, id)
     }

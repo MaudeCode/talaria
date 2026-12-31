@@ -48,7 +48,7 @@ import { turnReplyRow, turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { turnFileChanges, type TurnFilesRecord } from './file-changes.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, rowAnsweredIds, rowCallIds, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
+import { agentSteerText, insertSteerRow, journalOutput, type JournalOutputReader, TOOL_PLACE, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
@@ -183,10 +183,11 @@ interface SteerRecord { steer_id: string; session_id: string; stream_id: string;
 type SteerFrame = ['steer_consumed' | 'steer_withdrawn', Record<string, unknown>]
 interface FollowUpMessage { text: string; steers: { steer_id: string | null; text: string }[]; activity?: import('@maudecode/talaria-web-contracts').TalariaActivity | undefined }
 /**
- * A steer the Agent took, with where it landed: after the last tool that had completed when it was consumed.
+ * A steer the Agent took, with the row it follows (TAL-3603), decided once when it was consumed: the last call the Agent had
+ * finished, else the last row shown. `after_tool_call_id` names that call alone.
  * `redirected`: delivered by Send now as the Agent's own correction row, which becomes this steer's row.
  */
-interface ConsumedSteer { steer_id: string; text: string; agent_text: string; submitted_at: number; consumed_at: number; after_tool_call_id: string | null; redirected?: boolean }
+interface ConsumedSteer { steer_id: string; text: string; agent_text: string; submitted_at: number; consumed_at: number; after_message_id: string; after_tool_call_id: string | null; redirected?: boolean }
 /** Where a deny's instruction went, and the steer id its text comes back under should no turn take it (TAL-3603). */
 interface ToldInstruction { instruction_outcome: ApprovalInstructionOutcome; steer_id?: string }
 export type SteerWithdrawReason = SteerWithdrawRequest['reason']
@@ -435,6 +436,8 @@ export class TurnRunner {
   private readonly steerRewrites = new Map<string, Promise<unknown>>()
   private readonly deferredPendingSteer = new Map<string, string>()
   private readonly lastCompletedTool = new Map<string, string>()
+  /** Each running turn's output so far, as its saved rows would hold it: a consumed steer follows its last row (TAL-3603). */
+  private readonly outputs = new Map<string, JournalOutputReader>()
   /** TAL-397: each running turn's live counters, once the Agent reported any; an error or cancel persists them too. */
   private readonly liveUsage = new Map<string, UsageCounters>()
   /** TAL-397: each running turn's latest todo list, which an error or cancel keeps on the session. */
@@ -984,6 +987,8 @@ export class TurnRunner {
     // before the journal holds the turn.
     interface Outgoing { item: StreamItem; ready: boolean; sent: () => void }
     const outbox: Outgoing[] = []
+    const output = journalOutput(streamId)
+    this.outputs.set(streamId, output)
     let tokenWrites: Promise<void> = Promise.resolve()
     const send = (outgoing?: Outgoing): void => {
       if (outgoing) outbox.push(outgoing)
@@ -1069,6 +1074,7 @@ export class TurnRunner {
         // Its result is reported here, because clients stop reading at the frame.
         if (event === 'apperror' && !this.registry.cancelled.has(streamId)) for (const frame of await this.startSteerFollowUp(sessionId, streamId, failedFollowUp ?? '')) await put(...frame)
       }
+      output.add({ event, payload: data, created_at: meta.createdAt ?? deps.now(), terminal })
       const item: StreamItem = [event, data, null, meta.redacted]
       const journalFailed = (error: unknown): null => {
         this.registry.degradedJournals.add(streamId)
@@ -1426,7 +1432,9 @@ export class TurnRunner {
                 const workIds = backgroundWorkIds(data.name, rawResult)
                 if (workIds.length) deps.onBackgroundWork?.(sessionId, s.profile ?? null, opts.voiceTurn ? workIds : undefined)
                 const id = (tc && toolIds.get(tc)) || str(data.tid) || mintToolId()
-                this.lastCompletedTool.set(streamId, id)
+                // The Agent takes a steer once a whole batch of calls is done, whichever of them finished last.
+                const lastCall = liveToolCalls.at(-1)
+                this.lastCompletedTool.set(streamId, (tc && lastCall && liveToolCalls.every((call) => call.done) && toolIds.get(lastCall)) || id)
                 // TAL-2325: its media files load the moment this frame shows their URLs, before its rows reach the transcript.
                 if (!outcome.is_error) grantLiveMedia(sessionId, data.name, rawResult)
                 const redacted = deps.redactEnabled()
@@ -1673,7 +1681,10 @@ export class TurnRunner {
       await this.steerRewrites.get(streamId)
       const { events: steerEvents, unmatched } = this.finalizeSteers(streamId, result.pending_steer, 'followup')
       for (const call of liveToolCalls) call.tid = settledCallId(call.tid)
-      for (const steer of this.consumedSteers.get(streamId) ?? []) steer.after_tool_call_id &&= settledCallId(steer.after_tool_call_id)
+      for (const steer of this.consumedSteers.get(streamId) ?? []) {
+        steer.after_tool_call_id &&= settledCallId(steer.after_tool_call_id)
+        if (steer.after_message_id.startsWith(TOOL_PLACE)) steer.after_message_id = `${TOOL_PLACE}${settledCallId(steer.after_message_id.slice(TOOL_PLACE.length))}`
+      }
       const usage = result.usage
       const now = deps.now()
       const startedAt = activeRun?.started_at ?? now
@@ -2309,6 +2320,7 @@ export class TurnRunner {
     this.consumedSteers.delete(streamId)
     this.turnBases.delete(streamId)
     this.lastCompletedTool.delete(streamId)
+    this.outputs.delete(streamId)
     this.liveGroups.delete(streamId)
     this.settledStreams.delete(streamId)
     this.stopTerminals.delete(streamId)
@@ -2853,17 +2865,19 @@ export class TurnRunner {
     const consumedAt = this.deps.now()
     const afterToolCallId = this.lastCompletedTool.get(record.stream_id) ?? null
     const consumed = this.consumedSteers.get(record.stream_id) ?? []
+    let after = afterToolCallId && !opts.redirected ? `${TOOL_PLACE}${afterToolCallId}` : this.outputs.get(record.stream_id)?.last() ?? promptMessageId(record.stream_id)
+    // Steers taken at one point follow each other.
+    for (const c of consumed) if (c.after_message_id === after) after = `steer:${c.steer_id}`
     if (!consumed.some((c) => c.steer_id === record.steer_id)) {
-      consumed.push({ steer_id: record.steer_id, text: record.display_text || record.text, agent_text: record.text, submitted_at: record.created_at, consumed_at: consumedAt, after_tool_call_id: afterToolCallId, ...(opts.redirected ? { redirected: true } : {}) })
+      consumed.push({ steer_id: record.steer_id, text: record.display_text || record.text, agent_text: record.text, submitted_at: record.created_at, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId, ...(opts.redirected ? { redirected: true } : {}) })
       this.consumedSteers.set(record.stream_id, consumed)
     }
-    return { steer_id: record.steer_id, session_id: record.session_id, stream_id: record.stream_id, display_text: record.display_text, created_at: record.created_at, ...(record.talariaActivity ? { talaria_activity: record.talariaActivity } : { agent_text: record.text }), text: record.display_text || record.text, consumed_at: consumedAt, after_tool_call_id: afterToolCallId }
+    return { steer_id: record.steer_id, session_id: record.session_id, stream_id: record.stream_id, display_text: record.display_text, created_at: record.created_at, ...(record.talariaActivity ? { talaria_activity: record.talariaActivity } : { agent_text: record.text }), text: record.display_text || record.text, consumed_at: consumedAt, after_message_id: after, after_tool_call_id: afterToolCallId }
   }
 
   /**
-   * Consumed steers become display-only `_steer` user rows at their causal place in the turn: after the tool results of
-   * the call that had completed when the Agent took them (else right after the turn's prompt), in consumption order,
-   * each with the phase it ended. Returns where the last phase starts. Replaces the turn's earlier placement, so the
+   * Consumed steers become display-only `_steer` user rows at the place they were given when the Agent took them
+   * (`after_message_id`), in consumption order, each with the phase it ended. Returns where the last phase starts. Replaces the turn's earlier placement, so the
    * mid-turn save and the terminal one agree. Leftover steers are not persisted.
    */
   private placeConsumedSteers(s: Session, streamId: string, startedAt: number | null): number | null {
@@ -2874,7 +2888,7 @@ export class TurnRunner {
     for (const steer of steers) {
       const row: Message = {
         role: 'user', content: steer.text, message_id: `steer:${steer.steer_id}`, timestamp: steer.consumed_at, _turn_id: streamId,
-        _steer: { steer_id: steer.steer_id, submitted_at: steer.submitted_at, consumed_at: steer.consumed_at, phase_duration: roundDuration(steer.consumed_at - boundary) },
+        _steer: { steer_id: steer.steer_id, submitted_at: steer.submitted_at, consumed_at: steer.consumed_at, after_message_id: steer.after_message_id, phase_duration: roundDuration(steer.consumed_at - boundary) },
       }
       // An Agent that records the steer it delivered does so at its exact place: that row becomes the steer, not a copy.
       const agentRows = s.messages.flatMap((m, i) => (m._turn_id === streamId && agentSteerText(m) !== null ? [i] : []))
@@ -2886,7 +2900,7 @@ export class TurnRunner {
         // Never another steer's row: without its own correction row (the Agent joins two redirects) it gets a new one.
         agentRow = own >= 0 ? own : undefined
       }
-      if (agentRow === undefined) s.messages.splice(steerInsertIndex(s.messages, streamId, steer.after_tool_call_id), 0, row)
+      if (agentRow === undefined) insertSteerRow(s.messages, row, steer.after_tool_call_id)
       else s.messages[agentRow] = row
       boundary = steer.consumed_at
     }
@@ -3522,24 +3536,6 @@ function isCancelMarker(m: Message): boolean {
 
 export { HttpFailure }
 
-/** Where a consumed steer goes: past the tool results of the call it followed, else past the turn's prompt. */
 function roundDuration(seconds: number): number {
   return Math.round(Math.max(0, seconds) * 1000) / 1000
-}
-
-function steerInsertIndex(messages: Message[], turnId: string, afterToolCallId: string | null): number {
-  // The steer followed that call's result: right after its row (a `tool` row, or a user row of `tool_result` blocks), even
-  // when the same assistant message made later calls; steers already placed there keep their consumption order.
-  const result = afterToolCallId ? messages.findIndex((m) => m._turn_id === turnId && rowAnsweredIds(m).includes(afterToolCallId)) : -1
-  if (result !== -1) {
-    let i = result + 1
-    while (i < messages.length && messages[i]!._turn_id === turnId && messages[i]!._steer) i += 1
-    return i
-  }
-  let at = afterToolCallId ? messages.findIndex((m) => m._turn_id === turnId && m.role === 'assistant' && rowCallIds(m).includes(afterToolCallId)) : -1
-  if (at === -1) at = messages.findIndex((m) => m._turn_id === turnId && m.role === 'user' && !m._steer)
-  if (at === -1) return messages.length
-  let i = at + 1
-  while (i < messages.length && messages[i]!._turn_id === turnId && (messages[i]!.role === 'tool' || messages[i]!._steer)) i += 1
-  return i
 }

@@ -1283,6 +1283,7 @@ export function buildPartialMessage(contentText: string, reasoningText: string, 
  * tool-limit summary). `answered` says the run finished with one. TAL-3599: a run whose worker still holds what it received
  * passes it as `live`, calls in the order they started: those records carry each result, also one that landed after a Stop
  * closed the journal. Whatever the journal never got ends the rows, like an open `[` its audio tag filter still held.
+ * TAL-3603: each row is named by its place in the run, so a steer placed while it streamed finds it in the saved turn.
  */
 export function journalOutputRows(events: JournalEvent[], turnId: string, live?: LiveRunOutput): JournalOutput {
   const output = journalOutput(turnId, live)
@@ -1291,8 +1292,11 @@ export function journalOutputRows(events: JournalEvent[], turnId: string, live?:
 }
 interface LiveRunOutput { text: string; reasoning: string; calls: Record<string, unknown>[] }
 interface JournalOutput { rows: Message[]; answered: boolean }
+/** `last` names the newest of the run's calls and prose shown so far, else its prompt. */
+export interface JournalOutputReader { add: (event: OutputEvent) => void; last: () => string; finish: () => JournalOutput }
+type OutputEvent = Pick<JournalEvent, 'event' | 'payload' | 'created_at' | 'terminal'>
 /** `journalOutputRows` fed one event at a time, so a reader of a long run holds its rows and never its whole journal. */
-export function journalOutput(turnId: string, live: LiveRunOutput = { text: '', reasoning: '', calls: [] }): { add: (event: JournalEvent) => void; finish: () => JournalOutput } {
+export function journalOutput(turnId: string, live: LiveRunOutput = { text: '', reasoning: '', calls: [] }): JournalOutputReader {
   const rows: Message[] = []
   const calls: Record<string, unknown>[] = []
   let text = ''
@@ -1301,24 +1305,31 @@ export function journalOutput(turnId: string, live: LiveRunOutput = { text: '', 
   let tools: Record<string, unknown>[] = []
   let at = 0
   let interim = false
-  let done: JournalEvent | null = null
+  let done: OutputEvent | null = null
+  const nextId = (): string => `${OUTPUT_PLACE}${turnId}:${String(rows.length)}`
+  const last = (): string => {
+    if (!tools.length && (text.trim() || reasoning.trim())) return nextId()
+    const row = tools.length ? null : rows.at(-1)
+    const call = (row ? row._partial_tool_calls as Record<string, unknown>[] | undefined : tools)?.at(-1)
+    return call ? `${TOOL_PLACE}${str(call.tid)}` : row ? str(row.message_id) : promptMessageId(turnId)
+  }
   const flush = (): void => {
     const row = buildPartialMessage(text, reasoning, tools, at)
-    if (row) rows.push({ ...row, ...(interim ? { _interim: true } : {}), _turn_id: turnId })
+    if (row) rows.push({ ...row, message_id: nextId(), ...(interim ? { _interim: true } : {}), _turn_id: turnId })
     text = ''
     interim = false
     reasoning = ''
     tools = []
   }
-  const add = (e: JournalEvent): void => {
+  const add: JournalOutputReader['add'] = (e) => {
     done = laterTerminalEvent(done, e)
     const p = isDict(e.payload) ? e.payload : {}
     // Prose that never streamed; a copy of streamed text or reasoning adds nothing.
     const said = e.event === 'interim_assistant' && p.already_streamed !== true && p.reasoning_echo !== true ? str(p.text).trim() : ''
     const streamed = e.event === 'token' || e.event === 'reasoning'
-    // A steer sits right after the call it followed, so that call ends its row. What streams after interim prose is not part
-    // of it (TAL-3616).
-    if ((interim && streamed) || (tools.length && (said || streamed || e.event === 'steer_consumed'))) flush()
+    // A steer sits right after the call or prose it followed, which ends its row. What streams after interim prose is not
+    // part of it (TAL-3616).
+    if ((interim && streamed) || e.event === 'steer_consumed' || (tools.length && (said || streamed))) flush()
     if (e.event === 'token') {
       // As received, audio tags included: a stored row keeps them, and the display drops them.
       const token = str(p.speech_text ?? p.text)
@@ -1361,10 +1372,39 @@ export function journalOutput(turnId: string, live: LiveRunOutput = { text: '', 
     // Its visible prose, from string or structured content, as the scene's final answer reads it.
     const content = answer && !answer._error && !(Array.isArray(answer.tool_calls) && answer.tool_calls.length) ? splitDisplayText(messageText(answer.content))[0] : ''
     if (!content) return { rows, answered: false }
-    rows.push({ role: 'assistant', content, timestamp: Math.trunc(done.created_at), _turn_id: turnId })
+    rows.push({ role: 'assistant', message_id: nextId(), content, timestamp: Math.trunc(done.created_at), _turn_id: turnId })
     return { rows, answered: true }
   }
-  return { add, finish }
+  return { add, last, finish }
+}
+
+/** A steer's `after_message_id` names a call by its `id`, or a stretch of prose by its place in the run. */
+export const TOOL_PLACE = 'tool:'
+const OUTPUT_PLACE = 'output:'
+
+/**
+ * TAL-3603: puts a consumed steer's row after the row its `after_message_id` names, and never ahead of a steer the turn took
+ * earlier. The Agent settles prose that streamed under ids of its own: there it is the turn's next reply row past the last
+ * call before it (`callId`).
+ */
+export function insertSteerRow(messages: Message[], row: Message, callId: string | null = null): void {
+  const own = (m: Message): boolean => m._turn_id === row._turn_id
+  const after = str(isDict(row._steer) ? row._steer.after_message_id : '')
+  const call = after.startsWith(TOOL_PLACE) ? after.slice(TOOL_PLACE.length) : callId
+  let at = messages.findIndex((m) => own(m) && m.message_id === after)
+  if (at < 0) {
+    if (call) {
+      at = messages.findIndex((m) => own(m) && rowAnsweredIds(m).includes(call))
+      if (at < 0) {
+        at = messages.findIndex((m) => own(m) && m.role === 'assistant' && rowCallIds(m).includes(call))
+        while (at >= 0 && messages[at + 1]?.role === 'tool' && own(messages[at + 1]!)) at += 1
+      }
+    }
+    at = Math.max(at, messages.findIndex((m) => own(m) && m.role === 'user' && !m._steer), messages.findLastIndex((m) => own(m) && isDict(m._steer)))
+    if (at < 0) at = messages.length
+    else if (after.startsWith(OUTPUT_PLACE)) at = Math.max(at, messages.findIndex((m, i) => i > at && own(m) && m.role === 'assistant'))
+  }
+  messages.splice(at + 1, 0, row)
 }
 
 /** Inline thinking openers: `<think>`/`<thinking>` in any case and with attributes (as the Agent's own split), and the channel forms. */

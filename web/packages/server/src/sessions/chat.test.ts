@@ -3131,7 +3131,7 @@ describe('chat turns through the sidecar', () => {
     await s.sse(`/api/chat/stream?stream_id=${streamId}&after_event_id=${streamId}:0`, (f) => f.event === 'cancel')
     const messages = ((await json(await s.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[]
     const steerIndex = messages.findIndex((m) => m._steer)
-    expect(steerIndex).toBe(1)
+    expect(messages.slice(0, 3).map((m) => m.content)).toEqual(['long job', 'partial', 'wrap up'])
     expect(messages[steerIndex]).toMatchObject({ content: 'wrap up', _turn_id: streamId })
     const scene = messages.at(-1)?._anchor_activity_scene as Json
     expect((scene.activity_rows as Json[]).some((r) => r.role === 'steering' && (r.steering as Json).steer_id === 'steer-c')).toBe(true)
