@@ -1,4 +1,4 @@
-import { expect, settle, test } from './fixtures'
+import { expect, openSidebar, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -53,8 +53,7 @@ test('a contained long sidebar reveals offscreen rows and preserves focus and me
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'long-0', title: 'Long sidebar', messages: [] } } }))
   await page.goto('/session/long-0')
   await settle(page)
-  const hamburger = page.locator('#btnHamburger')
-  if (await hamburger.isVisible()) await hamburger.click()
+  await openSidebar(page)
   const first = page.locator('.session-item[data-sid="long-0"]')
   const last = page.locator('.session-item[data-sid="long-199"]')
   await expect(first).toBeVisible()

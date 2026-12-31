@@ -1,4 +1,4 @@
-import { expect, settle, test } from './fixtures'
+import { expect, openSidebar, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -30,7 +30,7 @@ test('native sidebar drag pins and unpins through the optimistic action', async 
   try {
     await page.goto('/session/pin-gamma')
     await settle(page)
-    if (await page.locator('#btnHamburger').isVisible()) await page.locator('#btnHamburger').click()
+    await openSidebar(page)
     const beta = page.locator('[data-sid="pin-beta"]')
     const pinnedGroup = page.locator('.session-date-group').filter({ has: page.getByRole('button', { name: 'Pinned', exact: true }) })
     const today = page.getByRole('button', { name: 'Today', exact: true })
@@ -68,7 +68,7 @@ test('native sidebar drag pins and unpins through the optimistic action', async 
       await page.setViewportSize({ width: 900, height: 800 })
       await page.screenshot({ path: info.outputPath('after-laptop.png') })
       await page.setViewportSize({ width: 600, height: 1000 })
-      if (await page.locator('#btnHamburger').isVisible()) await page.locator('#btnHamburger').click()
+      await openSidebar(page)
       await expect(beta).toBeVisible()
       for (const title of await page.locator('#sessionList .session-title').all()) await expect(title).toBeInViewport()
       await page.screenshot({ path: info.outputPath('after-narrow.png') })

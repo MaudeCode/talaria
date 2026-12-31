@@ -10,8 +10,9 @@ from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, req
 
 
 @requires_agent
-@pytest.mark.skipif(AGENT_DIR is None or "def profile_is_parked" not in (AGENT_DIR / "hermes_cli" / "profiles.py").read_text(), reason="Agent without the parked and standalone helpers")
 def test_markers_report_parked_and_standalone_in_profiles_and_gateway_mode(handshaken: SidecarProcess, hermes_home: pathlib.Path) -> None:
+    if "def profile_is_parked" not in (AGENT_DIR / "hermes_cli" / "profiles.py").read_text():
+        pytest.skip("Agent without the parked and standalone helpers")
     profiles = hermes_home / "profiles"
     parked, solo, idle = (profiles / n for n in ("parked", "solo", "idle"))
     for home in (parked, solo, idle):

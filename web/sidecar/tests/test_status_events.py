@@ -104,7 +104,7 @@ def pinned_stream_diag(monkeypatch):
         sys.modules.update(saved)
 
 
-@pytest.mark.skipif(AGENT_DIR is None, reason="pinned Hermes Agent checkout not found")
+@requires_agent
 @pytest.mark.parametrize("mid_tool_call", [False, True], ids=["response", "tool-call"])
 def test_pinned_stream_diagnostics_reach_warning_frames(pinned_stream_diag, monkeypatch, tmp_path, mid_tool_call):
     diagnostics = pinned_stream_diag

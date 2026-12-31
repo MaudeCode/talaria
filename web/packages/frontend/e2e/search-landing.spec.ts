@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, hold, settle, test } from './fixtures'
+import { expect, openSidebar, hold, settle, test } from './fixtures'
 
 // The 300-message fixture serializes into every per-action trace; retain failure screenshots.
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'only-on-failure' })
@@ -21,10 +21,11 @@ const distance = (page: Page) => page.locator('#messages').evaluate((el) => el.s
 
 /** The sidebar search, opened on a phone, typed and answered; returns the result row for `sid`. */
 const searchFor = async (page: Page, query: string, sid: string) => {
-  const hamburger = page.locator('#btnHamburger')
-  if (await hamburger.isVisible()) await hamburger.click()
+  await openSidebar(page)
   const field = page.locator('#sessionSearch')
-  if (!await field.isVisible()) await page.locator('aside.sidebar').getByRole('button', { name: 'Search', exact: true }).click()
+  // Following a result leaves the current query open for the next search.
+  const search = page.locator('aside.sidebar [aria-controls="sessionSearch"]')
+  if (await search.getAttribute('aria-expanded') === 'false') await search.click()
   await field.fill(query)
   const row = page.locator(`#sessionList a[data-sid="${sid}"]`)
   // The previous term's matches stay listed until this one's arrive; its row names this term in its title or preview.

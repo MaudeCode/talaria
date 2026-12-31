@@ -33,7 +33,7 @@ FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 OFFLINE = pathlib.Path(__file__).resolve().parent / "offline"
 sys.path.insert(0, str(SIDECAR_ROOT / "scripts"))
 pytest.register_assert_rewrite('suite_runner')
-from suite_runner import PM_STORE, case_layer, link_pm_store, process_snapshot
+from suite_runner import PM_STORE, case_layer, link_pm_store, needs_agent, process_snapshot
 
 pytest_plugins = ['suite_runner']
 
@@ -60,7 +60,13 @@ def discover_python(agent_dir: pathlib.Path | None) -> str | None:
 
 AGENT_DIR = configured_agent_dir()
 AGENT_PYTHON = discover_python(AGENT_DIR)
-requires_agent = pytest.mark.skipif(AGENT_DIR is None or AGENT_PYTHON is None, reason="pinned Hermes Agent checkout with venv not found")
+requires_agent = pytest.mark.requires_agent
+
+
+def pytest_runtest_setup(item):
+    if needs_agent(item) and (AGENT_DIR is None or AGENT_PYTHON is None):
+        pytest.skip("pinned Hermes Agent checkout with venv not found")
+
 
 # ``ledger_db()``: a committing connection to ``$HERMES_HOME/state.db``, where every supported Agent keeps its
 # ``async_delegations`` ledger; Agent v0.23.3 dropped ``tools.async_delegation._transaction``.
@@ -410,8 +416,6 @@ def stub_live_turn_keys(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def sidecar(hermes_home: pathlib.Path):
-    if AGENT_DIR is None or AGENT_PYTHON is None:
-        pytest.skip("pinned Hermes Agent checkout with venv not found")
     proc = SidecarProcess(hermes_home)
     yield proc
     proc.close()
@@ -448,8 +452,6 @@ def lock_watched(tmp_path: pathlib.Path, hermes_home: pathlib.Path):
     """A handshaken sidecar whose ``lock_waited()`` returns once one of its flocks is queued behind another holder."""
     from talaria_sidecar import SIDECAR_RPC_VERSION
 
-    if AGENT_DIR is None or AGENT_PYTHON is None:
-        pytest.skip("pinned Hermes Agent checkout with venv not found")
     watch = tmp_path / "flock-watch"
     watch.mkdir()
     (watch / "sitecustomize.py").write_text(_FLOCK_WATCH, encoding="utf-8")

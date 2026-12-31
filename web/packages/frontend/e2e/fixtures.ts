@@ -231,6 +231,24 @@ export async function showTitlebarProfile(page: Page): Promise<void> {
   })
 }
 
+/** Settings stays tiled on tablets. Chats uses a rail there and both use a drawer on phones. */
+export async function openSidebar(page: Page) {
+  const sidebar = page.locator('aside.sidebar')
+  const settings = new URL(page.url()).pathname.startsWith('/settings')
+  if (page.viewportSize()!.width <= (settings ? 640 : 900)) {
+    if (await sidebar.getAttribute('data-mobile-open') !== '1') await page.locator('#btnHamburger').click()
+    await expect(sidebar).toHaveAttribute('data-mobile-open', '1')
+  }
+  await expect(sidebar).toBeInViewport()
+}
+
+/** Open the workspace from a closed chat using its phone, tablet or desktop control. */
+export async function openWorkspacePanel(page: Page) {
+  const width = page.viewportSize()!.width
+  await page.locator(width <= 640 ? '#btnTitlebarSidePanel' : width <= 900 ? '#btnSidePanelInline' : '#btnWorkspacePanelEdgeToggle').click()
+  await expect(page.locator('html')).toHaveAttribute('data-workspace-panel', 'open')
+}
+
 /** Opens the Chats filter menu; on a phone the drawer must already be open. */
 export async function openChatFilters(page: Page) {
   await page.getByRole('button', { name: /^Chat filters/ }).click()

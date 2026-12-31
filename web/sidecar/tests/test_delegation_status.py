@@ -117,8 +117,9 @@ def test_unreadable_ledgers_are_unknown_never_zero(tmp_path) -> None:
         assert process.delegation_status(home, "web-a") | {"memory_live": None} == {"ledger": "unknown", "running_count": None, "awaiting_delivery_count": None, "memory_live": None}
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads unreadable files")
 def test_a_permission_denied_ledger_or_profile_is_unknown(tmp_path) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root reads unreadable files")
     home = tmp_path / "profile"
     _ledger(home, [("d", "web-a", "running", "pending")])
     for path in (home / "state.db", home):

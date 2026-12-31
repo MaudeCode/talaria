@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, showTitlebarProfile, test } from './fixtures'
+import { expect, openSidebar, showTitlebarProfile, test } from './fixtures'
 
 /** A sidebar row as `/api/sessions` lists it. */
 const row = (sessionId: string, title: string) => ({ session_id: sessionId, title, is_streaming: false, read_only: false, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true, can_duplicate: true, can_share: true, can_branch: true, source_kind: 'webui', is_messaging_session: false, sort_ts: 1, sidebar_group: 'recent' })
@@ -57,10 +57,6 @@ async function twoProfiles(page: Page) {
 
 /** The composer strip's profile chip; other strip chips can name a profile default too. */
 const stripProfile = (page: Page, name: string) => page.locator('.composer-strip').getByRole('button', { name: `Switch to this profile: ${name}` })
-
-async function openSidebar(page: Page) {
-  if (await page.locator('#btnHamburger').isVisible()) await page.locator('#btnHamburger').click()
-}
 
 test('switching from the composer strip keeps a new chat and its draft, and shows the new profile at once', async ({ page }, info) => {
   const profiles = await twoProfiles(page)

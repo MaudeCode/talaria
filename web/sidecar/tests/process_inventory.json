@@ -3221,11 +3221,14 @@
         "[exit]"
       ]
     },
-    "tests/test_suite_runner.py::test_policy_rejects_an_unclassified_agent_skip": {
+    "tests/test_suite_runner.py::test_policy_rejects_an_unclassified_agent_case": {
       "layer": "process",
-      "reason": "Proves actual pytest rejects swallowed launch violations and missing Agent classification instead of accepting false success.",
+      "reason": "Real pytest collection must reject an unreviewed Agent fixture, marker or conditional skip before fast workers run.",
       "cases": [
-        ""
+        "[lock]",
+        "[marker]",
+        "[skip]",
+        "[inactive]"
       ]
     },
     "tests/test_suite_runner.py::test_policy_rejects_real_network_access_in_fast_cases": {

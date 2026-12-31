@@ -29,18 +29,17 @@ function ownerChat(page: Page, attachment: Record<string, unknown> | null) {
 const control = pinned.attachment.reasoning_control
 const atLevel = (reasoning_effort: string, revision: number) => ({ reasoning_control: { ...control, reasoning_effort }, revision })
 
-/** Past phone width the chip sits in the footer; at phone width it is a row of the configuration panel, shown while the composer has focus. */
+/** The footer fits its chips after layout. The burger stage moves reasoning into the configuration panel. */
 async function openPicker(page: Page) {
-  if (await page.getByRole('menuitemradio').first().isVisible()) return
-  const chip = page.locator('#composerReasoningChip')
-  const config = page.locator('#composerMobileConfigBtn')
   await page.locator('#msg').focus()
-  await settle(page) // The composer fits its footer after each layout change, so the chip can move.
-  await expect.poll(async () => await chip.isVisible() || await config.isVisible()).toBe(true)
-  if (await chip.isVisible()) { await chip.click(); return }
-  const row = page.locator('#composerMobileConfigPanel').getByRole('button', { name: /reasoning effort/i })
-  if (!await row.isVisible()) await config.click()
-  await row.click()
+  await settle(page)
+  if (await page.locator('.composer-footer').evaluate((footer) => footer.classList.contains('cf-burger'))) {
+    const config = page.locator('#composerMobileConfigBtn')
+    if (await config.getAttribute('aria-expanded') === 'false') await config.click()
+    await page.locator('#composerMobileConfigPanel').getByRole('button', { name: /reasoning effort/i }).click()
+  } else {
+    await page.locator('#composerReasoningChip').click()
+  }
 }
 const shown = (page: Page, level: string) => page.getByRole('button', { name: `Reasoning effort: ${level}` }).first()
 
@@ -72,7 +71,6 @@ test('an owner chat shows, sets and resets its own level through its owner', asy
 
   // Reset gives the level back to the profile: the owner's answer names what that is.
   chat.state.apply = () => { chat.state.attachment = atLevel('medium', 4) }
-  await openPicker(page)
   await page.getByRole('menuitemradio', { name: 'Default' }).click()
   await expect(shown(page, 'Medium')).toBeAttached()
   expect(chat.state.writes.at(-1)).toMatchObject({ operation: 'reasoning', payload: { effort: null }, expected_revision: 3 })

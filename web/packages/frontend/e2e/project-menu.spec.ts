@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test'
-import { expect, openChatFilters, openProjectActions, settle, test } from './fixtures'
+import { expect, openSidebar, openChatFilters, openProjectActions, settle, test } from './fixtures'
 
 /** The Chats filter menu selects a project and reaches its rename, recolor and delete, and creates one (TAL-565, TAL-1869). */
 
@@ -23,8 +23,7 @@ async function openWithProject(page: Page, testInfo: TestInfo, label: string, { 
   created.push(id)
   await page.goto('/')
   await settle(page)
-  const hamburger = page.locator('#btnHamburger')
-  if (await hamburger.isVisible()) await hamburger.click()
+  await openSidebar(page)
   const row = async (text: string) => (await openChatFilters(page)).getByRole('menuitemradio', { name: text, exact: true })
   const detail = page.locator('[data-chats-detail]')
   if (select) {
