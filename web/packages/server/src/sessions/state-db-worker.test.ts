@@ -1,4 +1,5 @@
 import { sessionDirectory, useJsonStorage } from '../test/storage.js'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
@@ -42,7 +43,7 @@ function seedStateDb(path: string, ids: { id: string; source: string; at: number
   const db = openStateDb(path)
   db.exec(`CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT NOT NULL, user_id TEXT, model TEXT, started_at REAL NOT NULL, message_count INTEGER DEFAULT 0, title TEXT,
     chat_id TEXT, chat_type TEXT, thread_id TEXT, session_key TEXT, origin_chat_id TEXT, origin_user_id TEXT, platform TEXT, parent_session_id TEXT, ended_at REAL, end_reason TEXT);
-    CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT, timestamp REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT, timestamp REAL NOT NULL, message_uid TEXT);
     CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, timestamp)`)
   // One transaction: a commit per row blocks the event loop on every disk sync, seconds on a slow runner.
   db.exec('BEGIN')
@@ -674,10 +675,12 @@ describe('transcript state.db reads off the event loop (TAL-1162)', () => {
   let dbPath: string
   const completedTurn = (messages: Json[]): SidecarResult<'chat.start'> => chatResult(messages, { final_response: str(messages.at(-1)?.content), usage: { prompt_tokens: 10, completion_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, estimated_cost_usd: null }, context: {} })
   /** Rows a CLI or the turn's Agent commits to state.db for `sid`. */
-  const commit = (sid: string, rows: [string, string, number][]): void => {
+  const commit = (sid: string, rows: [string, string, number][]): Json[] => {
+    const committed = rows.map(([role, content, timestamp]) => ({ role, content, timestamp, message_uid: randomUUID() }))
     const db = openStateDb(dbPath)
-    for (const [role, content, ts] of rows) db.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, role, content, ts)
+    for (const m of committed) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid) VALUES (?, ?, ?, ?, ?)').run(sid, m.role, m.content, m.timestamp, m.message_uid)
     db.close()
+    return committed
   }
   const maxId = (sid: string): number => {
     const db = openStateDb(dbPath)
@@ -692,9 +695,10 @@ describe('transcript state.db reads off the event loop (TAL-1162)', () => {
   const contents = async (path: string): Promise<unknown[]> => (((await (await s.get(path)).json()) as { session: Json }).session.messages as Json[]).map((m) => m.content)
   /** A turn whose Agent commits its prompt and answer to state.db, run through to the end of its stream. */
   const turn = async (sid: string, message: string): Promise<[number, unknown]> => {
-    sidecar.respond('chat.start', (params) => {
-      commit(sid, [['user', message, 9000], ['assistant', `${message} answered`, 9001]])
-      return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: `${message} answered` }])
+    sidecar.respond('chat.start', (params, emit) => {
+      const rows = commit(sid, [['user', message, 9000], ['assistant', `${message} answered`, 9001]])
+      emit({ event: 'turn_rows', data: { message_uids: rows.map((m) => m.message_uid) } })
+      return completedTurn([...params.conversation_history, ...rows])
     })
     const res = await post(s, '/api/chat/start', { session_id: sid, message })
     const start = (await res.json()) as Json
@@ -817,8 +821,9 @@ describe('transcript state.db reads off the event loop (TAL-1162)', () => {
     sidecar.respond('chat.start', (params, emit) => new Promise((resolve) => {
       emit({ event: 'token', data: { text: 'settling answered' } })
       finish = () => {
-        commit(sid, [['user', 'settle', 9000], ['assistant', 'settling answered', 9001]])
-        resolve(completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'settling answered' }]))
+        const rows = commit(sid, [['user', 'settle', 9000], ['assistant', 'settling answered', 9001]])
+        emit({ event: 'turn_rows', data: { message_uids: rows.map((m) => m.message_uid) } })
+        resolve(completedTurn([...params.conversation_history, ...rows]))
       }
     }))
     const streamId = String(((await (await post(s, '/api/chat/start', { session_id: sid, message: 'settle' })).json()) as Json).stream_id)

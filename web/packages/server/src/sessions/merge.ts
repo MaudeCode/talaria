@@ -154,36 +154,6 @@ export function normalizeUserDisplay<T>(message: T): T {
   }) }
 }
 
-export function messageIdentity(msg: unknown, textLimit = 500): string | null {
-  if (!isDict(msg)) return null
-  const role = str(msg.role)
-  let text = messageText(normalizeUserDisplay(msg).content)
-  if (role === 'user') {
-    const typed = userPromptText(text)
-    // An attachment-only prompt has no typed text; its whole attached-files line (never truncated) tells one such turn
-    // from the next.
-    const line = typed ? '' : stripWorkspacePrefix(text, true)
-    if (line) return JSON.stringify([role, line, '', '[]'])
-    text = typed
-  }
-  if (!text && !msg.tool_call_id && !msg.tool_calls) {
-    if (msg._partial) return JSON.stringify([role, '', '', `__partial__${str(msg.reasoning).split(/\s+/).join(' ').slice(0, 200)}`])
-    return null
-  }
-  const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
-  return JSON.stringify([role, collapsedPrefix(text, textLimit), str(msg.tool_call_id), JSON.stringify(sortKeys(toolCalls))])
-}
-
-/** `text` with whitespace runs collapsed and trimmed, cut to `limit`, reading only the words that reach the limit. */
-function collapsedPrefix(text: string, limit: number): string {
-  let out = ''
-  for (const [word] of text.matchAll(/\S+/g)) {
-    out += out ? ` ${word}` : word
-    if (out.length >= limit) break
-  }
-  return out.slice(0, limit)
-}
-
 const PRESERVED_TASK_LIST_PREFIX = '[your active task list was preserved across context compression]'
 const hasPrefix = (text: string, prefix: string): boolean => text.slice(0, prefix.length).toLowerCase() === prefix
 
@@ -357,8 +327,6 @@ export function withMirrorSources<T>(messages: T[], session: object): T[] {
  */
 export function withMarkerKinds<T>(messages: T[], session: object): T[] {
   const erroredTurns = new Set(messages.flatMap((m) => (isDict(m) && m._error ? [str(m._turn_id)] : [])))
-  // TAL-1566: one compaction shows once; the Agent's own marker for a compaction Web's row already shows stays hidden.
-  const shownCompactions = messages.flatMap((m) => (isCompactionRow(m) ? [oneLine(messageText((m as Message).content))] : [])).filter(Boolean)
   const messaging = sourceKind(session as Record<string, unknown>) === 'messaging'
   return messages.map((m) => {
     if (!isDict(m)) return m
@@ -374,31 +342,10 @@ export function withMarkerKinds<T>(messages: T[], session: object): T[] {
       if (!agentKind) return m
       return agentKind === 'failed_turn' && !erroredTurns.has(str(m._turn_id)) ? { ...m, _notice_kind: agentKind } : { ...m, display_kind: 'hidden' }
     }
-    if (kind === 'context_compaction') {
-      const text = oneLine(messageText(m.content))
-      return shownCompactions.some((summary) => text.includes(summary)) ? { ...m, display_kind: 'hidden' } : { ...m, _marker_kind: kind }
-    }
+    if (kind === 'context_compaction') return { ...m, _marker_kind: kind }
     const body = messageText(m.content).trim().slice(PRESERVED_TASK_LIST_PREFIX.length).trim()
     return { ...m, _marker_kind: kind, _marker_body: body }
   })
-}
-
-const normalizeUserText = (text: string): string => userPromptText(text).split(/\s+/).join(' ').trim()
-
-export function looksLikeCurrentUserTurn(msg: unknown, msgText: string): boolean {
-  // A persisted steer is display-only: it is never the prompt that opened a turn.
-  if (!isDict(msg) || str(msg.role) !== 'user' || isDict(msg._steer)) return false
-  const candidate = normalizeUserText(messageText(normalizeUserDisplay(msg).content))
-  const target = normalizeUserText(msgText)
-  // An attachment-only prompt (TAL-276) has no text: the Agent's row for it carries none either.
-  if (!target) return !candidate
-  if (!candidate) return false
-  return candidate === target || candidate.startsWith(`${target}\n`) || candidate.endsWith(target)
-}
-
-export function findCurrentUserTurn(messages: unknown[], msgText: string): number | null {
-  for (let i = messages.length - 1; i >= 0; i -= 1) if (looksLikeCurrentUserTurn(messages[i], msgText)) return i
-  return null
 }
 
 /** `attachments`: the turn's files, which let an attachment-only prompt (no text) open its own user row (TAL-276). */
@@ -433,6 +380,17 @@ export function turnRowsStart(rows: Message[], turn: { index?: number | undefine
   if (proved !== undefined) return proved
   if (!turn.compressed && rows.length >= turn.sent) return turn.sent
   return rows.every((m) => m.role === 'assistant' || m.role === 'tool' || isContextCompressionMarker(m)) ? 0 : rows.length
+}
+
+/**
+ * Whether a state.db row is the prompt `sent`, by its text: only for a dead run whose journal names none of its rows (Web
+ * v1.27.0 and older, or a server that died before the first ones were reported).
+ */
+export function isUnreportedPrompt(row: Message, sent: string): boolean {
+  if (!isPromptRow(row)) return false
+  const text = oneLine(userPromptText(messageText(normalizeUserDisplay(row).content))), target = oneLine(userPromptText(sent))
+  // An attachment-only prompt (TAL-276) has no text: the Agent's row for it carries none either.
+  return target ? text.endsWith(target) : !text
 }
 
 /** Python `_assistant_reply_added_after_current_turn`: only the just-finished turn's rows count, never replayed history. */
@@ -473,15 +431,13 @@ export function withFinalAssistantAnswer(messages: Message[], finalResponse: str
 
 /**
  * TAL-537: the user row the Agent appends to ask for that summary is its own prompt, neither shown nor sent back. It is
- * the exhausted turn's last user row; any other row with the same text (one the user typed) stays. TAL-739: a Stop's
- * checkpoint has no `tool_limit_reached`, so `after` (the index of the turn's prompt) places the row instead: only one
- * after the prompt can be the request.
+ * the exhausted turn's last user row; the turn's own `prompt` with the same text stays.
  */
-export function withoutMaxIterationSummaryRequest(messages: Message[], request: string, msgText: string, after?: number): Message[] {
+export function withoutMaxIterationSummaryRequest(messages: Message[], request: string, prompt: Message | undefined): Message[] {
   const at = messages.findLastIndex((m) => m.role === 'user')
   const row = messages[at]
   if (!request || row?.content !== request || agentSteerText(row) !== null) return messages
-  if (after === undefined ? looksLikeCurrentUserTurn(row, msgText) : at <= after) return messages
+  if (row === prompt || (prompt && rowId(row) && rowId(row) === rowId(prompt))) return messages
   return messages.filter((_, i) => i !== at)
 }
 
@@ -1531,9 +1487,7 @@ export function mergeSessionMessagesAppendOnly(sidecar: Message[], state: Messag
   const includeUids = state.some((m) => stateDbIdentityKeys(m).some((id) => id.startsWith('uid:')))
   const identities = (m: Message): string[] => stateDbIdentityKeys(m, includeUids, generation)
   if (typeof seenId === 'number' && Number.isFinite(seenId) && state.some((m) => stateDbRowId(m) !== null)) {
-    const localKeys = new Map<string, number>()
-    for (const m of sidecar) if (keyable(m) && !identities(m).length) { const k = key(m); localKeys.set(k, (localKeys.get(k) ?? 0) + 1) }
-    return [...sidecar, ...appendStateDbIdentityRows(state, seenId, new Set(sidecar.flatMap(identities)), localKeys, generation, includeUids)]
+    return [...sidecar, ...appendStateDbIdentityRows(state, seenId, new Set(sidecar.flatMap(identities)), generation, includeUids)]
   }
   // TAL-3604: without a marker, the rows the transcript holds place it: every state.db row up to the newest one it holds
   // is covered, and every later one is appended whatever its timestamp. A row is held by its own identity, by its archived
@@ -1589,11 +1543,11 @@ export function mergeSessionMessagesAppendOnly(sidecar: Message[], state: Messag
   let from = Infinity, to = -1
   if (open.some(({ at }) => at > covered)) {
     const left = new Map<string, number>()
-    for (const m of sidecar.slice(lastHeld + 1)) if (unidentified(m)) { const text = settledIdentity(m); left.set(text, (left.get(text) ?? 0) + 1) }
+    for (const m of sidecar.slice(lastHeld + 1)) if (unidentified(m)) { const text = legacyRowText(m); left.set(text, (left.get(text) ?? 0) + 1) }
     if (left.size) for (const { m, at } of open) {
       const t = ts(m)
       if (at <= covered || (t !== null && newest !== null && t > newest)) continue
-      const text = settledIdentity(m), count = left.get(text) ?? 0
+      const text = legacyRowText(m), count = left.get(text) ?? 0
       if (count) { left.set(text, count - 1); from = Math.min(from, at); to = Math.max(to, at) }
     }
   }
@@ -1607,25 +1561,34 @@ export function mergeSessionMessagesAppendOnly(sidecar: Message[], state: Messag
   return [...sidecar, ...appended]
 }
 
-/** TAL-493: a row's full-text identity; one with no text (reasoning or media only) by its raw role, content, and reasoning. */
-export function settledIdentity(m: Message): string {
-  return messageIdentity(m, Infinity) ?? JSON.stringify([m.role ?? null, m.content ?? null, reasoningFieldsText(m)])
+/**
+ * A row's full text, for `mergeSessionMessagesAppendOnly` without a marker only. A chat last saved by Web v1.16 or older
+ * holds copies of its turns with neither an Agent id nor a state.db marker; the first read places them by their text.
+ */
+function legacyRowText(msg: Message): string {
+  const role = str(msg.role)
+  let text = messageText(normalizeUserDisplay(msg).content)
+  if (role === 'user') {
+    const typed = userPromptText(text)
+    // An attachment-only prompt has no typed text; its whole attached-files line tells one such turn from the next.
+    const line = typed ? '' : stripWorkspacePrefix(text, true)
+    if (line) return JSON.stringify([role, line, '', '[]'])
+    text = typed
+  }
+  if (!text && !msg.tool_call_id && !msg.tool_calls) return JSON.stringify([msg.role ?? null, msg.content ?? null, reasoningFieldsText(msg)])
+  return JSON.stringify([role, oneLine(text), str(msg.tool_call_id), JSON.stringify(sortKeys(Array.isArray(msg.tool_calls) ? msg.tool_calls : []))])
 }
 
-/** Shared identity-mode append step; an indexed prefix supplies the same witnesses without visiting its rows. */
-export function appendStateDbIdentityRows(state: Message[], seenId: number, represented: ReadonlySet<string>, localKeys: ReadonlyMap<string, number>, generation: string | null, includeUids: boolean): Message[] {
+/** The rows past `seenId` that no row in `represented` is; an indexed prefix supplies the same witnesses without visiting its rows. */
+export function appendStateDbIdentityRows(state: Message[], seenId: number, represented: ReadonlySet<string>, generation: string | null, includeUids: boolean): Message[] {
   const added = new Set<string>()
-  const consumed = new Map<string, number>()
   const witnesses = { has: (id: string) => represented.has(id) || added.has(id) }
   const appended: Message[] = []
   for (const m of state) {
     if (stateDbMessageRepresented(m, witnesses, includeUids, generation)) continue
-    const id = stateDbRowId(m), key = stateDbMessageKey(m)
-    const used = consumed.get(key) ?? 0
-    const left = (localKeys.get(key) ?? 0) - used
-    if (left > 0 && (m._state_db_authored_change !== true || id === null || id <= seenId)) consumed.set(key, used + 1)
-    else if (id !== null && id > seenId) appended.push(m)
-    else continue
+    const id = stateDbRowId(m)
+    if (id === null || id <= seenId) continue
+    appended.push(m)
     for (const identity of stateDbIdentityKeys(m, includeUids, generation)) added.add(identity)
   }
   return appended
@@ -2026,32 +1989,35 @@ export function withPendingUserTurn(rows: Message[], turn: PlacedTurn & { prompt
   return [...rows.slice(0, at), turn.prompt, ...rows.slice(at)]
 }
 
+/** The Agent's transcript for an unsettled turn, and the index of the row that is the turn's prompt. */
+export interface PromptedTurn { rows: Message[]; prompt: number }
+
 /**
- * TAL-364: where a checkpoint's current-turn prompt sits, or null when it has none. The Agent's rows start with the
- * `historyLength` rows it was sent, so the prompt comes after them; a repeated prompt matching an earlier turn does not
- * count. A compressed checkpoint is shorter than that history, so there the last matching row stands.
+ * TAL-364: `rows` with the turn's prompt placed in them, or null when they hold none. The Agent proves its `index`; without
+ * one the prompt opens the turn's rows (`turnRowsStart`) after the `sent` history rows. A compaction can restate the prompt
+ * on its summary row, which then stands for it.
  */
-export function checkpointTurnStart(checkpoint: unknown[], msgText: string, historyLength: number): number | null {
-  const at = findCurrentUserTurn(checkpoint, msgText)
-  if (at === null) return null
-  return at >= historyLength || checkpoint.some((m) => isContextCompressionMarker(m)) ? at : null
+export function promptedTurn(rows: Message[] | null, sent: number, index?: number): PromptedTurn | null {
+  if (!rows) return null
+  const prompt = turnRowsStart(rows, { index, sent, compressed: rows.some(isContextCompressionMarker) })
+  const row = rows[prompt]
+  return row && (isPromptRow(row) || (index !== undefined && isContextCompressionMarker(row))) ? { rows, prompt } : null
 }
 
 /**
  * TAL-364: the model context a stopped turn leaves. The Agent's checkpoint (its canonical transcript at the stop
- * boundary) when it holds this turn's prompt, else the turn's starting context plus that prompt; then the prose that
+ * boundary) when it holds this turn's prompt (`promptedTurn`), else the turn's starting context plus that prompt; then the prose that
  * streamed past the last assistant row the Agent committed. A completed tool result gets the Agent's own closing row, so
  * the next prompt never follows a tool row. Reasoning never enters. Null when nothing the model can use was captured:
  * the prompt then stays a recovered row the next request does not replay. `summaryRequest` is the Agent's max-iterations
  * summary request, which never enters.
  */
-export function stoppedTurnContext(previousContext: Message[], checkpoint: unknown[] | null, prompt: string | Record<string, unknown>[], msgText: string, streamedText: string, historyLength: number, summaryRequest = ''): Message[] | null {
-  const agentRows = (checkpoint ?? []).filter((m): m is Message => isDict(m))
-  const at = checkpointTurnStart(agentRows, msgText, historyLength)
+export function stoppedTurnContext(previousContext: Message[], checkpoint: PromptedTurn | null, prompt: string | Record<string, unknown>[], streamedText: string, summaryRequest = ''): Message[] | null {
+  const agentRows = checkpoint && structuredClone(checkpoint.rows)
   // TAL-739: a Stop during the Agent's max-iterations summary leaves its request at the checkpoint's tail.
-  const rows: Message[] = at === null ? [...structuredClone(previousContext), { role: 'user', content: prompt }] : withoutMaxIterationSummaryRequest(structuredClone(agentRows), summaryRequest, msgText, at)
+  const rows: Message[] = agentRows ? withoutMaxIterationSummaryRequest(agentRows, summaryRequest, agentRows[checkpoint.prompt]) : [...structuredClone(previousContext), { role: 'user', content: prompt }]
   let unsettled = messageText(buildPartialMessage(streamedText, '', [])?.content)
-  for (const m of rows.slice((at ?? previousContext.length) + 1)) {
+  for (const m of rows.slice((checkpoint?.prompt ?? previousContext.length) + 1)) {
     const text = m.role === 'assistant' ? messageText(m.content).trim() : ''
     if (text && unsettled.includes(text)) unsettled = unsettled.replace(text, '').trim()
   }
@@ -2136,6 +2102,9 @@ export function agentSteerText(m: Message): string | null {
   return steerMarkerText(content) ?? steerMarkerText(m.api_content) ?? content.trim()
 }
 
+/** The Agent's own record of a Send now redirect: a plain user row whose replay carries the answer it interrupted. */
+export const isAgentRedirectRow = (m: Message): boolean => m.role === 'user' && !isDict(m._steer) && str(m.api_content).startsWith('[Context from the interrupted assistant response]')
+
 /** The Agent's `api_content` replay sidecar: the exact bytes a user/assistant row was sent as, else undefined. */
 function apiContent(msg: Message): string | undefined {
   return (msg.role === 'user' || msg.role === 'assistant') && typeof msg.api_content === 'string' && msg.api_content ? msg.api_content : undefined
@@ -2203,6 +2172,9 @@ export function sanitizeMessagesForApi(messages: Message[], { preserveApiContent
     // TAL-681: the Agent re-inserts turn history when it prunes and keys display dedupe on the row timestamp, so turn
     // history keeps it (persistence-only: the Agent strips it before the provider call).
     if (preserveApiContent && msg.timestamp != null) sanitized.timestamp = msg.timestamp
+    // TAL-3610: the Agent hands these rows back, from a turn or a compression, so its own id is what names each one there.
+    const uid = stateDbUids(msg, false)[0]
+    if (uid) sanitized.message_uid = uid
     if (recovered) sanitized._recovered = true
     if ('content' in sanitized) sanitized.content = stripOobBlocks(sanitized.content)
     if (sanitized.role) clean.push(sanitized)
@@ -2248,7 +2220,6 @@ export function sanitizeMessagesForApi(messages: Message[], { preserveApiContent
 /** A revision's compression threshold, using the sanitizer itself and stopping once four retained rows prove it. */
 export class ApiMessageSummary {
   readonly rows: Message[] = []
-  readonly unidentified = [new Map<string, number>(), new Map<string, number>()] as const
   enough = false
   marker = false
   private nextCheck = 4
@@ -2259,9 +2230,6 @@ export class ApiMessageSummary {
     this.marker ||= isContextCompressionMarker(row)
     if (this.enough || (this.excludeTurn && row._turn_id === this.excludeTurn)) return
     this.rows.push(row)
-    for (const [mode, includeUids] of [false, true].entries()) if (!stateDbIdentityKeys(row, includeUids).length) {
-      const key = stateDbMessageKey(row); this.unidentified[mode]!.set(key, (this.unidentified[mode]!.get(key) ?? 0) + 1)
-    }
     if (this.rows.length >= this.nextCheck) { this.finish(); this.nextCheck *= 2 }
   }
   finish(): void { if (!this.enough) this.enough = sanitizeMessagesForApi(this.rows, { maxMessages: 4 }).length >= 4 }

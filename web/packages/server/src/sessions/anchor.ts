@@ -3,12 +3,12 @@ import { groupsOf, withActivityGroups } from './activity-groups.js'
 import { stripToolCallXml, TalariaActivitySchema, type ActivityGroup, type TalariaActivity } from '@maudecode/talaria-web-contracts'
 import { reasoningDisclosureKey } from './reasoning-titles.js'
 /**
- * Anchor activity scenes: the compacted worklog the browser settles onto an
+ * Anchor activity scenes: the compacted worklog of an
  * assistant message (Python `_handle_session_anchor_scene`,
  * `_hydrate_anchor_activity_scenes`). Scene bodies stay in the sidecar under
  * `anchor_activity_scenes`; responses carry a tail-only transport preview.
  */
-import { isDict, str } from '../util.js'
+import { isDict, oneLine, str } from '../util.js'
 import { createHash } from 'node:crypto'
 import { codexCommentary, withoutReasoningParts, hasToolUseBlocks, finalAnswerOf, agentRowKind, agentSteerText, isCompactionRow, isReasoningBlock, joinReasoning, markerKind, messageText, normalizeAssistantDisplay, normalizeUserDisplay, reasoningBlockText, reasoningFieldsText, splitDisplayText, decidedResultView, toolResultView, toolOutcome, approvalAnsweredBy, projectedOutcome, withToolCallOutcomes, withoutImageData, type ProjectedOutcome, type ToolResultView } from './merge.js'
 import type { Session } from './session.js'
@@ -20,153 +20,35 @@ import { turnSummary } from './turn-summary.js'
 import { displaySetting } from './display-settings.js'
 
 
-export const ANCHOR_SCENE_MAX_BYTES = 18 * 1024 * 1024
-export const ANCHOR_SCENE_MAX_ROWS = 20_000
 export const ANCHOR_SCENE_PREVIEW_ROWS = 80
 
-export function anchorSceneMessageText(message: unknown): string {
+function anchorSceneMessageText(message: unknown): string {
   if (!isDict(message)) return ''
   const content = message.content ?? ''
   if (Array.isArray(content)) return content.map((part) => (isDict(part) ? str(part.text || part.content || part.input_text) : str(part))).join('\n')
   return str(content)
 }
 
-export function anchorSceneCleanText(value: unknown): string {
-  return str(value).split(/\s+/).filter(Boolean).join(' ').trim()
-}
-
-export function anchorSceneTextKey(value: unknown): string {
-  return anchorSceneCleanText(value).toLowerCase()
-}
-
-/** Canonical JSON digest identical to Python's `json.dumps(sort_keys=True, separators=(',', ':'))`. */
-export function anchorSceneMessageRefDigest(payload: Record<string, unknown>): string {
-  const canonical = JSON.stringify(Object.fromEntries(Object.keys(payload).sort().map((k) => [k, payload[k]])))
+/** The key of a scene record saved before rows had ids: a digest of Python's canonical JSON (sorted keys) of its message. */
+export function assistantAnchorSceneMessageRef(message: unknown): string {
+  if (!isDict(message)) return ''
+  const canonical = JSON.stringify({ content: oneLine(anchorSceneMessageText(message)), role: str(message.role), timestamp: message._ts ?? message.timestamp ?? '' })
   return createHash('sha256').update(canonical, 'utf8').digest('hex')
 }
 
-export function assistantAnchorSceneMessageRef(message: unknown): string {
-  if (!isDict(message)) return ''
-  const payload = {
-    role: str(message.role),
-    content: anchorSceneMessageText(message).split(/\s+/).filter(Boolean).join(' '),
-    timestamp: message._ts ?? message.timestamp ?? '',
-  }
-  return anchorSceneMessageRefDigest(payload)
-}
-
-export function normalizeAnchorSceneMessageRef(ref: unknown): string {
-  const text = str(ref).trim()
-  if (!text) return ''
-  if (/^[0-9a-fA-F]{64}$/.test(text)) return text.toLowerCase()
-  let payload: unknown
-  try { payload = JSON.parse(text) } catch { return text }
-  if (!isDict(payload)) return text
-  return anchorSceneMessageRefDigest({ role: str(payload.role), content: str(payload.content).split(/\s+/).filter(Boolean).join(' '), timestamp: payload.timestamp || '' })
-}
-
-export function anchorSceneIntOrNull(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null
-  const n = Number(value)
-  return Number.isFinite(n) ? Math.trunc(n) : null
-}
-
-function textHasLongOverlap(textKey: string, finalKey: string): boolean {
-  if (textKey.length < 80 || finalKey.length < 80) return false
-  const [shorter, longer] = textKey.length <= finalKey.length ? [textKey, finalKey] : [finalKey, textKey]
-  const window = 64
-  const scanLimit = Math.min(shorter.length, 1400)
-  if (scanLimit < window) return false
-  for (let start = 0; start <= scanLimit - window; start += 24) {
-    const chunk = shorter.slice(start, start + window).trim()
-    if (chunk.length >= 48 && longer.includes(chunk)) return true
-  }
-  const tokens = (s: string) => new Set(s.match(/[a-z0-9_./:-]{3,}/g) ?? [])
-  const a = tokens(textKey)
-  const b = tokens(finalKey)
-  if (a.size && b.size) {
-    const common = [...a].filter((t) => b.has(t)).length
-    const shorterCount = Math.min(a.size, b.size)
-    if (shorterCount >= 3 && common >= Math.min(5, shorterCount) && common / shorterCount >= 0.5) return true
-  }
-  const compact = (s: string) => s.replace(/[\s`*_#|[\](){}<>.,;:!?，。；：！？、/\\-]+/g, '')
-  const tc = compact(textKey)
-  const fc = compact(finalKey)
-  if (tc.length >= 40 && fc.length >= 40) {
-    const grams = (s: string) => { const g = new Set<string>(); for (let i = 0; i < s.length - 3; i += 1) g.add(s.slice(i, i + 4)); return g }
-    const tg = grams(tc)
-    const fg = grams(fc)
-    const common = [...tg].filter((g) => fg.has(g)).length
-    const shorterGrams = Math.min(tg.size, fg.size)
-    if (shorterGrams && common >= 12 && common / shorterGrams >= 0.35) return true
-  }
-  return false
-}
-
-export function anchorSceneCandidateMatchesScene(candidate: unknown, scene: unknown): boolean {
-  if (!isDict(scene)) return true
-  const finalKey = anchorSceneTextKey(scene.final_answer ?? '')
-  if (!finalKey) return true
-  const candidateKey = anchorSceneTextKey(anchorSceneMessageText(candidate))
-  if (!candidateKey) return false
-  if (candidateKey === finalKey) return true
-  if (finalKey.length >= 16 && candidateKey.includes(finalKey)) return true
-  if (candidateKey.length >= 16 && finalKey.includes(candidateKey)) return true
-  return textHasLongOverlap(candidateKey, finalKey)
-}
-
-export function sanitizeAnchorActivityScene(scene: unknown): Record<string, unknown> {
-  if (!isDict(scene)) throw new Error('scene must be an object')
-  if (str(scene.version) !== 'activity_scene_v1') throw new Error('scene.version must be activity_scene_v1')
-  if (!Array.isArray(scene.activity_rows)) throw new Error('scene.activity_rows must be a list')
-  if (scene.activity_rows.length > ANCHOR_SCENE_MAX_ROWS) throw new Error('scene.activity_rows is too large')
-  const encoded = JSON.stringify(scene)
-  if (Buffer.byteLength(encoded, 'utf8') > ANCHOR_SCENE_MAX_BYTES) throw new Error('scene payload is too large')
-  return JSON.parse(encoded) as Record<string, unknown>
-}
-
-export function anchorSceneMessageIndexFromRequest(body: Record<string, unknown>): number | null {
-  const messageIndex = anchorSceneIntOrNull(body.message_index)
-  const offset = anchorSceneIntOrNull(body.message_offset)
-  const windowIndex = anchorSceneIntOrNull(body.message_window_index)
-  if (windowIndex !== null && offset !== null && offset > 0 && (messageIndex === null || messageIndex === windowIndex)) return windowIndex + offset
-  return messageIndex
-}
-
-/** Locate the assistant message a scene belongs to: unique ref first, then the explicit index, then the last assistant. */
-export function findAnchorSceneMessage(messages: unknown[], opts: { messageIndex?: number | null; messageRef?: string; scene?: unknown }): [number, Record<string, unknown>] | [null, null] {
-  const normalizedRef = normalizeAnchorSceneMessageRef(opts.messageRef ?? '')
-  let candidate: Record<string, unknown> | null = null
-  const idx = opts.messageIndex ?? null
-  if (idx !== null && idx >= 0 && idx < messages.length) {
-    const maybe = messages[idx]
-    if (isDict(maybe) && maybe.role === 'assistant') candidate = maybe
-  }
-  if (normalizedRef) {
-    const matches: [number, Record<string, unknown>][] = []
-    messages.forEach((m, i) => { if (isDict(m) && m.role === 'assistant' && assistantAnchorSceneMessageRef(m) === normalizedRef) matches.push([i, m]) })
-    if (matches.length === 1 && matches[0] !== undefined) return matches[0]
-    if (matches.length > 1) return [null, null]
-    if (candidate === null) return [null, null]
-  }
-  if (candidate !== null && idx !== null) {
-    if (normalizedRef && !anchorSceneCandidateMatchesScene(candidate, opts.scene)) return [null, null]
-    return [idx, candidate]
-  }
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const m = messages[i]
-    if (isDict(m) && m.role === 'assistant') return [i, m]
-  }
-  return [null, null]
-}
-
-export function anchorSceneMessageTurnDuration(message: unknown): number | null {
+function anchorSceneMessageTurnDuration(message: unknown): number | null {
   if (!isDict(message)) return null
   for (const key of ['_turnDuration', '_turn_duration', 'turn_duration']) {
     const v = message[key]
     if (typeof v === 'number' && v >= 0) return v
   }
   return null
+}
+
+export function anchorSceneIntOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? Math.trunc(n) : null
 }
 
 export function anchorSceneRecords(session: Session): Record<string, unknown> {
@@ -284,9 +166,9 @@ export function normalizeSceneRows(value: unknown): SceneRow[] {
  */
 function transportRows(scene: Record<string, unknown>, turnId: string, built: boolean): SceneRow[] {
   const normalized = normalizeSceneRows(scene.activity_rows)
-  const finalKey = anchorSceneCleanText(scene.final_answer)
+  const finalKey = oneLine(str(scene.final_answer))
   const last = normalized.at(-1)
-  const rows = !built && finalKey && last?.role === 'prose' && anchorSceneCleanText(last.text) === finalKey ? normalized.slice(0, -1) : normalized
+  const rows = !built && finalKey && last?.role === 'prose' && oneLine(str(last.text)) === finalKey ? normalized.slice(0, -1) : normalized
   if (!turnId) return rows
   let segment = 0
   return rows.map((row) => (row.role === 'reasoning' && !row.row_id.endsWith(':thinking') ? { ...row, disclosure_key: reasoningDisclosureKey(turnId, segment++) } : row))
@@ -582,40 +464,34 @@ export function turnsOf(messages: unknown[]): Map<string, [Record<string, unknow
   return turns
 }
 
-interface SceneLookup { byRef: Map<string, Record<string, unknown>>; byIndex: Map<number, Record<string, unknown>>; refCounts: Pick<Map<string, number>, 'get'> }
-
-/** The stored record for a message (`ref` is its content ref): a unique content ref first, then its absolute index when the content agrees. */
-function storedRecordFor(message: Record<string, unknown>, ref: string, index: number, lookup: SceneLookup): Record<string, unknown> | undefined {
-  const record = (lookup.refCounts.get(ref) ?? 0) <= 1 ? lookup.byRef.get(ref) : undefined
-  if (record) return record
-  const candidate = lookup.byIndex.get(index)
-  return candidate && anchorSceneCandidateMatchesScene(message, candidate.scene ?? {}) ? candidate : undefined
-}
+/** Stored records by the `message_id` they belong to. */
+const sceneRecordsById = (records: Record<string, unknown>): Map<string, Record<string, unknown>> =>
+  new Map(Object.values(records).flatMap((record) => (isDict(record) && isDict(record.scene) && record.message_id ? [[str(record.message_id), record]] : [])))
 
 /**
- * Stored records by content ref and by index. Ref counts over the transcript hash every assistant row, so a window that
- * already counted them (the prefix index) supplies its own, and no record at all needs none; `null` says skip lookups.
+ * TAL-3610: names the message of each scene record saved before rows had ids (last stored by the Hermes WebUI
+ * browser client that web-v1.0.0 replaced). Its
+ * key is a digest of the message's role, text and time, and its index tells equal messages apart. A record whose message is
+ * gone stays unnamed, and that turn's scene is built from its rows. Runs as a stored chat loads, every read is by id. Returns whether it named any.
  */
-function sceneLookup(messages: unknown[], records: Record<string, unknown>, refCounts?: Pick<Map<string, number>, 'get'>): SceneLookup | null {
-  const byRef = new Map<string, Record<string, unknown>>()
-  const byIndex = new Map<number, Record<string, unknown>>()
-  for (const [key, record] of Object.entries(records)) {
-    if (!isDict(record) || !isDict(record.scene)) continue
-    const ref = str(record.message_ref || key)
-    if (ref) byRef.set(ref, record)
-    const idx = anchorSceneIntOrNull(record.message_index)
-    if (idx !== null) byIndex.set(idx, record)
+export function nameSceneRecords(messages: unknown[], records: Record<string, unknown>): boolean {
+  const unnamed = Object.entries(records).filter((entry): entry is [string, Record<string, unknown>] => isDict(entry[1]) && !entry[1].message_id)
+  if (!unnamed.length) return false
+  const holders = new Map<string, number[]>()
+  messages.forEach((m, index) => {
+    if (!isDict(m) || m.role !== 'assistant') return
+    const ref = assistantAnchorSceneMessageRef(m)
+    holders.set(ref, [...holders.get(ref) ?? [], index])
+  })
+  let named = false
+  for (const [key, record] of unnamed) {
+    const held = holders.get(str(record.message_ref || key)) ?? []
+    const at = held.length === 1 ? held[0] : held.find((index) => index === anchorSceneIntOrNull(record.message_index))
+    if (at === undefined) continue
+    record.message_id = (messages[at] as Record<string, unknown>).message_id
+    named = true
   }
-  if (!byRef.size && !byIndex.size) return null
-  if (refCounts) return { byRef, byIndex, refCounts }
-  const counts = new Map<string, number>()
-  for (const m of messages) {
-    if (isDict(m) && m.role === 'assistant') {
-      const r = assistantAnchorSceneMessageRef(m)
-      if (r) counts.set(r, (counts.get(r) ?? 0) + 1)
-    }
-  }
-  return { byRef, byIndex, refCounts: counts }
+  return named
 }
 
 /**
@@ -627,11 +503,11 @@ function sceneLookup(messages: unknown[], records: Record<string, unknown>, refC
  * Before display excerpts are derived, user rows lose recalled-memory fences and assistant rows leave in their
  * one display shape, after each scene is built from the stored rows.
  */
-export function hydrateAnchorActivityScenes(messages: unknown[], records: Record<string, unknown>, opts: { activeTurnId?: string | null; runningScene?: boolean; clipToolResults?: boolean; baseIndex?: number; refCounts?: Pick<Map<string, number>, 'get'>; showReasoning?: boolean; expandWorklog?: boolean } = {}): unknown[] {
+export function hydrateAnchorActivityScenes(messages: unknown[], records: Record<string, unknown>, opts: { activeTurnId?: string | null; runningScene?: boolean; clipToolResults?: boolean; baseIndex?: number; showReasoning?: boolean; expandWorklog?: boolean } = {}): unknown[] {
   if (!messages.length) return messages
-  const lookup = sceneLookup(messages, records, opts.refCounts)
+  const stored = sceneRecordsById(records)
   // Any scene carried inline leaves in the one normalized shape, even off a turn's last row.
-  const out = messages.map((m) => (isDict(m) && isDict(m._anchor_activity_scene) ? { ...m, _anchor_activity_scene: anchorActivitySceneTransportPreview(m._anchor_activity_scene, str(m._anchor_activity_scene.activity_scene_ref), opts.showReasoning, str(m._turn_id), opts.expandWorklog) } : m))
+  const out = messages.map((m) => (isDict(m) && isDict(m._anchor_activity_scene) ? { ...m, _anchor_activity_scene: anchorActivitySceneTransportPreview(m._anchor_activity_scene, str(m.message_id), opts.showReasoning, str(m._turn_id), opts.expandWorklog) } : m))
   for (const [turnId, turn] of turnsOf(messages)) {
     const running = Boolean(opts.activeTurnId) && turnId === opts.activeTurnId
     if (running && opts.runningScene !== true) continue
@@ -640,43 +516,21 @@ export function hydrateAnchorActivityScenes(messages: unknown[], records: Record
     const [message, index] = lastEntry
     const absoluteTurn: [Record<string, unknown>, number][] = opts.baseIndex ? turn.map(([m, i]) => [m, i + opts.baseIndex!]) : turn
     const built = buildTurnScene(absoluteTurn, { clipToolResults: opts.clipToolResults === true, running })
-    // The turn's content ref, hashed at most once: the record lookup key and the scene ref the client pages by.
-    let messageRef: string | undefined
-    const refOf = (): string => (messageRef ??= assistantAnchorSceneMessageRef(message))
-    const record = running || !lookup ? undefined : storedRecordFor(message, refOf(), index + (opts.baseIndex ?? 0), lookup)
+    const messageId = str(message.message_id)
+    const record = running ? undefined : stored.get(messageId)
     const inline = running ? undefined : message._anchor_activity_scene
     const next: Record<string, unknown> = { ...message }
     if (record && isDict(record.scene)) {
-      next._anchor_activity_scene = withStoredOutcome(anchorActivitySceneTransportPreview(withStoredFinalAnswer(record.scene, built), str(record.message_ref) || refOf(), opts.showReasoning, turnId, opts.expandWorklog), built)
+      next._anchor_activity_scene = withStoredOutcome(anchorActivitySceneTransportPreview(withStoredFinalAnswer(record.scene, built), messageId, opts.showReasoning, turnId, opts.expandWorklog), built)
       if (record.stream_id) next._anchor_stream_id = str(record.stream_id)
     } else if (isDict(inline)) {
-      next._anchor_activity_scene = withStoredOutcome(anchorActivitySceneTransportPreview(withStoredFinalAnswer(inline, built), str(inline.activity_scene_ref), opts.showReasoning, turnId, opts.expandWorklog), built)
+      next._anchor_activity_scene = withStoredOutcome(anchorActivitySceneTransportPreview(withStoredFinalAnswer(inline, built), messageId, opts.showReasoning, turnId, opts.expandWorklog), built)
     } else if (built) {
-      next._anchor_activity_scene = anchorActivitySceneTransportPreview(built, refOf(), opts.showReasoning, turnId, opts.expandWorklog, true)
+      next._anchor_activity_scene = anchorActivitySceneTransportPreview(built, messageId, opts.showReasoning, turnId, opts.expandWorklog, true)
     }
     out[index] = next
   }
   return out.map((message) => normalizeUserDisplay(normalizeAssistantDisplay(message)))
-}
-
-/** Persist a settled scene onto a session (the POST body semantics). Returns the placement. */
-export function storeAnchorScene(session: Session, body: Record<string, unknown>, now: number): { message_index: number; message_ref: string } | null {
-  const scene = sanitizeAnchorActivityScene(body.scene)
-  const [idx, message] = findAnchorSceneMessage(session.messages, { messageIndex: anchorSceneMessageIndexFromRequest(body), messageRef: str(body.message_ref), scene })
-  if (message === null || idx === null) return null
-  if (scene.turn_duration === null || scene.turn_duration === undefined) {
-    const duration = anchorSceneMessageTurnDuration(message)
-    if (duration !== null) scene.turn_duration = duration
-  }
-  const ref = assistantAnchorSceneMessageRef(message)
-  let records: Record<string, unknown> = { ...anchorSceneRecords(session) }
-  records[ref || `index:${idx}`] = { version: 'anchor_activity_scene_record_v1', message_index: idx, message_ref: ref, stream_id: str(body.stream_id), scene, updated_at: now }
-  if (Object.keys(records).length > 256) {
-    const ordered = Object.entries(records).sort((a, b) => Number((isDict(a[1]) ? a[1].updated_at : 0) ?? 0) - Number((isDict(b[1]) ? b[1].updated_at : 0) ?? 0))
-    records = Object.fromEntries(ordered.slice(-256))
-  }
-  session.anchor_activity_scenes = records
-  return { message_index: idx, message_ref: ref }
 }
 
 /**
@@ -698,32 +552,15 @@ function projectedTurn(transcript: unknown[], turnId: string, session: Session):
 }
 
 /** Page through one stored scene's rows (the GET semantics); `transcript` is `_turn_id`-stamped, without call outcomes. */
-export function readAnchorSceneRows(session: Session, query: { messageRef: string; messageIndex: number | null; before: number | null; limit: number | null }, transcript: unknown[] = [], showReasoning = true): Record<string, unknown> | null {
-  const records = anchorSceneRecords(session)
-  let record: Record<string, unknown> | null = null
-  if (query.messageRef) {
-    const direct = records[query.messageRef]
-    if (isDict(direct)) record = direct
-    else {
-      for (const [key, candidate] of Object.entries(records)) {
-        if (isDict(candidate) && normalizeAnchorSceneMessageRef(candidate.message_ref || key) === query.messageRef) { record = candidate; break }
-      }
-    }
-  }
-  if (!record && query.messageIndex !== null) {
-    for (const candidate of Object.values(records)) {
-      if (isDict(candidate) && anchorSceneIntOrNull(candidate.message_index) === query.messageIndex) { record = candidate; break }
-    }
-  }
+export function readAnchorSceneRows(session: Session, query: { messageId: string; before: number | null; limit: number | null }, transcript: unknown[] = [], showReasoning = true): Record<string, unknown> | null {
+  const record = sceneRecordsById(anchorSceneRecords(session)).get(query.messageId)
   // The turn that ends at the requested message: its built scene, or the one that completes a stored scene.
-  const matches = transcript.map((m, i) => [m, i] as const).filter(([m, i]) => isDict(m) && m.role === 'assistant' && (query.messageRef ? assistantAnchorSceneMessageRef(m) === query.messageRef : i === query.messageIndex))
-  const target = matches.length === 1 ? matches[0] : matches.find(([, i]) => i === query.messageIndex)
-  const turnId = target && isDict(target[0]) ? str(target[0]._turn_id) : ''
+  const target = transcript.find((m) => isDict(m) && m.role === 'assistant' && m.message_id === query.messageId)
+  const turnId = isDict(target) ? str(target._turn_id) : ''
   const turn = turnId ? projectedTurn(transcript, turnId, session) : undefined
   const built = turn ? buildTurnScene(turn) : null
   const stored = record && isDict(record.scene) ? withStoredFinalAnswer(record.scene, built) : null
   const scene = stored ?? built
-  const sceneRef = record ? str(record.message_ref || query.messageRef) : query.messageRef
   if (!scene || !Array.isArray(scene.activity_rows)) return null
   const { rows, groups } = withActivityGroups(reasoningProjection(stored ? withBuiltToolFlags(transportRows(scene, turnId, false), built) : transportRows(scene, turnId, true), showReasoning))
   const total = rows.length
@@ -731,7 +568,7 @@ export function readAnchorSceneRows(session: Session, query: { messageRef: strin
   const limit = Math.max(1, Math.min(200, query.limit ?? 80))
   const start = Math.max(0, before - limit)
   const page = rows.slice(start, before)
-  return { scene_ref: sceneRef, rows: page, activity_groups: groupsOf(page, groups), start, end: before, total, complete: start === 0 }
+  return { scene_ref: query.messageId, rows: page, activity_groups: groupsOf(page, groups), start, end: before, total, complete: start === 0 }
 }
 
 /** Where a turn walk stands after a row: its turn, and whether the reply before it stopped with only hidden rows since. */

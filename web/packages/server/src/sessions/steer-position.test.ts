@@ -47,10 +47,13 @@ describe('the place of a consumed steer', () => {
   }
   const saved = async (sid: string, server = s) => (((await json(await server.get(`/api/session?session_id=${sid}`))).session as Json).messages as Json[])
   const shown = (messages: Json[]) => messages.filter((m) => m._terminal_state === undefined || m.content === 'Part two.').map((m) => str(m.content))
+  /** The Agent's row of an applied Send now: the user's words, replayed with the answer they interrupted. */
+  const correction = (text: string): Json => ({ role: 'user', content: text, api_content: `[Context from the interrupted assistant response]\nPart one.\n\n${text}` })
   const PLACED = ['job', 'Part one.', 'use a', 'use b', 'Part two.']
 
   it.each([
-    ['the Agent recorded the correction', () => { finish([{ role: 'assistant', content: 'Part one.' }, { role: 'user', content: 'use a' }, { role: 'user', content: 'use b' }, { role: 'assistant', content: 'Part two.' }]) }, 'stream_end'],
+    ['the Agent recorded each correction', () => { finish([{ role: 'assistant', content: 'Part one.' }, correction('use a'), correction('use b'), { role: 'assistant', content: 'Part two.' }]) }, 'stream_end'],
+    ['the Agent recorded both as one correction', () => { finish([{ role: 'assistant', content: 'Part one.' }, correction('use a\n\nuse b'), { role: 'assistant', content: 'Part two.' }]) }, 'stream_end'],
     ['the Agent recorded no correction', () => { finish([{ role: 'assistant', content: 'Part one.' }, { role: 'assistant', content: 'Part two.' }]) }, 'stream_end'],
     ['the run failed', () => { finish([], { status: 'error', error: 'provider failed' }) }, 'apperror'],
   ] as const)('keeps a steer taken before any call after the prose it followed when %s', async (_, end, last) => {

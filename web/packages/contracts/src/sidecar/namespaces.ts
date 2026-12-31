@@ -880,9 +880,10 @@ export const CHAT_METHODS = {
     params: z.object({ stream_id: z.string().optional(), session_id: z.string().optional() }),
     /**
      * `checkpoint`: the Agent's canonical transcript for the stopped turn, captured before the interrupt (absent until it has one).
+     * `current_turn_index`: its row that is the turn's prompt, absent when none is.
      * `max_iterations_summary_request`: as `chat.start`'s, so a Stop during that summary drops the row (TAL-739).
      */
-    result: z.object({ ok: z.boolean(), reason: z.string().optional(), pending_steer: z.string().optional(), checkpoint: z.array(Loose).optional(), max_iterations_summary_request: z.string().optional() }),
+    result: z.object({ ok: z.boolean(), reason: z.string().optional(), pending_steer: z.string().optional(), checkpoint: z.array(Loose).optional(), current_turn_index: z.number().int().nonnegative().optional(), max_iterations_summary_request: z.string().optional() }),
   },
   /** TAL-3604: every `turn_rows` id of a running turn so far, read after any write it was making: a state.db row read before this call is the turn's only if named. */
   'chat.turn_rows': { params: z.object({ stream_id: z.string() }), result: TurnRowsSchema },

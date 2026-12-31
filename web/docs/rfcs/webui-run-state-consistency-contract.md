@@ -110,9 +110,8 @@ The append-only merge also honors the Agent's explicit `_absorbed_row_ids` and
 `_absorbed_message_uids` witnesses. A merged prompt represents those durable
 occurrences even when it keeps an earlier timestamp or a different model-facing
 prefix. Settlement uses the same identities for starting context and Agent-owned
-work, so those occurrences cannot become concurrent external rows or consume a
-text match belonging to a separate submission. Databases without UID columns keep
-their existing exact-copy fallback. The reader's UID alias stays internal, and
+work, so those occurrences cannot become concurrent external rows. Past a seen marker, rows
+match by identity alone; only a session without one still compares their content. The reader's UID alias stays internal, and
 archive-proven authored edits still require their own numeric identity.
 Numeric identity includes the database generation. An untagged carrier can use
 the last recorded marker's generation, which settlement preserves on the carrier

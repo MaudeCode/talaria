@@ -429,8 +429,6 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
   const sid = ctx.query.get('session_id') ?? ''
   if (!sid) { (await ctx.json({ error: 'session_id is required' }, { status: 400 })); return }
   if (!(await ctx.deps.sessions.sessionIdVisible(sid))) { (await ctx.json({ error: 'Session not found' }, { status: 404 })); return }
-  const knownRaw = ctx.query.get('known_count') ?? ''
-  const knownCount = knownRaw !== '' && /^-?\d+$/.test(knownRaw) ? Number.parseInt(knownRaw, 10) : null
   // TAL-3607: the transcript this viewer shows. A client that names none is taken to hold what the first look finds.
   let shown = ctx.query.get('known_revision') || null
   let looked: Awaited<ReturnType<typeof ctx.deps.sessions.viewedRevision>> = null
@@ -484,13 +482,6 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
       try { pendingStartedAt = (await ctx.deps.sessionStore.get(sid, { metadataOnly: true })).pending_started_at } catch { pendingStartedAt = null }
       const run = ctx.deps.registry.activeRuns.get(recover)
       sse.event('server_turn_started', { session_id: sid, stream_id: recover, turn_id: recover, pending_started_at: pendingStartedAt, source: 'subscribe_recovery', recovered: true, ...(run?.origin === 'background' && run.voiceTurn ? { voice_turn: true } : {}) })
-    } else if (shown === null && knownCount !== null) {
-      let persisted: number | null = null
-      try {
-        const s = (await ctx.deps.sessionStore.get(sid, { metadataOnly: true }))
-        persisted = s.metadataMessageCount ?? (s.messages.length || null)
-      } catch { persisted = null }
-      if (persisted !== null && persisted > knownCount) sse.event('session-updated', { session_id: sid, message_count: persisted, known_count: knownCount, source: 'subscribe_recovery' })
     }
     void look()
     for (;;) {

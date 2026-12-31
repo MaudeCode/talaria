@@ -25,11 +25,13 @@ it('replays a snapshot recorded from a supported Agent release', () => {
   expect(supportedAgents(WEB_ROOT)).toContainEqual(expect.objectContaining({ releaseTag: refused.agentRelease, sourceRevision: refused.agentRevision }))
 })
 
+type Emit = (frame: { event: string; data: Record<string, unknown> }) => void
+
 describe('a turn the provider safety filter refused', () => {
   let s: TestServer
-  let respond: (params: SidecarParams<'chat.start'>) => SidecarResultInput<'chat.start'>
+  let respond: (params: SidecarParams<'chat.start'>, emit: Emit) => SidecarResultInput<'chat.start'>
   const sidecar = new FakeSidecar()
-  sidecar.respond('chat.start', (params) => respond(params))
+  sidecar.respond('chat.start', (params, emit) => respond(params, emit))
   beforeAll(async () => {
     s = await bootTestServer({ sidecar })
     const db = openStateDb(join(s.state, 'state.db'))
@@ -70,13 +72,18 @@ describe('a turn the provider safety filter refused', () => {
   /** An ordinary turn, then one the filter refused, each answered as the released Agent answers and stores it. */
   const refusedChat = async (): Promise<string> => {
     const sid = (await s.deps.sessionStore.newSession()).session_id
-    respond = (params) => {
-      writeAgentRows(sid, 'retained', [ASK, ANSWER])
-      return result([...params.conversation_history, { role: 'user', content: params.user_message }, { role: 'assistant', content: ANSWER }], ANSWER)
+    /** Stores the running turn's rows and reports them, as the Agent does. */
+    const store = (emit: Emit, contents: string[], uids: string[]): void => {
+      writeAgentRows(sid, 'retained', contents)
+      emit({ event: 'turn_rows', data: { message_uids: uids } })
+    }
+    respond = (params, emit) => {
+      store(emit, [ASK, ANSWER], [`${sid}-1`, `${sid}-2`])
+      return result([...params.conversation_history, { role: 'user', content: params.user_message, message_uid: `${sid}-1` }, { role: 'assistant', content: ANSWER, message_uid: `${sid}-2` }], ANSWER)
     }
     await start(sid, ASK)
-    respond = (params) => {
-      writeAgentRows(sid, 'retained', [REFUSED])
+    respond = (params, emit) => {
+      store(emit, [REFUSED], [`${sid}-3`])
       // The Agent hands back the history from before the refused turn and names the refusal (v0.23.1+).
       return { ...result(params.conversation_history, 'The provider\'s safety filter refused this request.'), status: 'error', failed: true, token_sent: false,
         error: 'content_policy_blocked: model declined (content_filter)', failure_reason: 'content_policy_blocked', content_refused_notice: refused.notice }

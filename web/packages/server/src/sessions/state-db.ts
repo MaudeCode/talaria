@@ -15,7 +15,7 @@ import { settledFileStatKey } from '../fs/stat.js'
 import type { AgentStorage, CustomSidebarSourceId, ExecutionMode } from '@maudecode/talaria-web-contracts'
 import { str } from '../util.js'
 import { agentMessageId, ensureMessageIds } from './transcript-row.js'
-import { stateDbMessageFingerprint, stateDbMessageKey } from './state-db-identity.js'
+import { stateDbMessageFingerprint } from './state-db-identity.js'
 import { userPromptText } from './prompt-text.js'
 import { builtinSourceIdFromRaw, INTERACTIVE_SOURCES, MESSAGING_SOURCES, normalizeCustomSourceRaw } from './source-kind.js'
 import { personMaySee, type PersonAccess } from '../auth/person.js'
@@ -1895,7 +1895,7 @@ function stateDbRecoveryTranscript(dbPath: string, sid: string): Dict[] | null {
 }
 
 /** The same snapshot and provenance projection, restricted to physical rows past the seen marker. */
-export function stateDbSessionTailRead(dbPath: string, sid: string, afterId: number, opts: { lineage?: string[] | null; unidentified?: readonly ReadonlyMap<string, number>[] } = {}): StateDbRead & { anchor?: Dict; requiresFullRead?: boolean } {
+export function stateDbSessionTailRead(dbPath: string, sid: string, afterId: number, opts: { lineage?: string[] | null } = {}): StateDbRead & { anchor?: Dict } {
   return readStateDbSession(dbPath, sid, { ...opts, stitch: false, afterId })
 }
 
@@ -1951,7 +1951,7 @@ export function stateDbSessionMessageSummary(dbPath: string, sid: string): State
   })
 }
 
-function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolean; lineage?: string[] | null; display?: boolean; afterId?: number; unidentified?: readonly ReadonlyMap<string, number>[] }): StateDbRead & { anchor?: Dict; requiresFullRead?: boolean } {
+function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolean; lineage?: string[] | null; display?: boolean; afterId?: number }): StateDbRead & { anchor?: Dict } {
   const none: StateDbRead = { rows: [], idCapable: false, ok: false, reason: null, generation: null }
   const id = sid.trim()
   if (!id || !existsSync(dbPath)) return none
@@ -1981,6 +1981,8 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
     // steer carried forward without its text); an empty user row is never authored text. TAL-2950: a cold-cache prune that
     // cannot name the history rows it was sent copies them without archiving the originals, so the original may be live.
     // TAL-3042: a copy takes its original's message uid too, so it matches the transcript row that kept the original's uid.
+    // The server names every history row since TAL-3610, so new copies keep their uid; this reads the ones made for Web
+    // v1.27.0 and older.
     if (hasId && available.has('active')) {
       // One indexed lookup per live row ((session_id, timestamp)): the archive is never loaded, however many
       // compactions it holds. User candidates come back with both texts and are compared here.
@@ -2038,17 +2040,7 @@ function readStateDbSession(dbPath: string, sid: string, opts: { stitch?: boolea
         if (row) ensureMessageIds([anchor = { ...project(row).at(-1)!, _state_db_generation: generation }])
       }
     }
-    let requiresFullRead = false
-    if (opts.afterId !== undefined && opts.unidentified) {
-      const matches = projected.filter((m) => opts.unidentified!.some((keys) => keys.has(stateDbMessageKey(m))))
-      if (matches.length) {
-        // Projection can normalize content/timestamps. A bounded role-key superset is conservative copy detection.
-        const roles = [...new Set(matches.map((m) => m.role))]
-        const covered = db.prepare(`SELECT 1 FROM messages WHERE session_id IN (${chain.map(() => '?').join(', ')}) AND id <= ? AND role IN (SELECT value FROM json_each(?))${activeClause} LIMIT 1`).get(...chain, opts.afterId, JSON.stringify(roles))
-        requiresFullRead = Boolean(covered) || available.has('message_uid')
-      }
-    }
-    return { rows: projected, idCapable: hasId, ok: true, reason: null, generation, requiresFullRead, ...(anchor ? { anchor } : {}), ...(display ? { model } : {}) }
+    return { rows: projected, idCapable: hasId, ok: true, reason: null, generation, ...(anchor ? { anchor } : {}), ...(display ? { model } : {}) }
   })
 }
 

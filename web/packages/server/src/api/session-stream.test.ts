@@ -77,11 +77,11 @@ describe('session stream revisions', () => {
     }
   })
 
-  it('a stream opened after the chat shrank reports it, whatever the count', async () => {
+  it('a stream opened after the chat shrank reports it', async () => {
     const sid = await chat('shrunk', 2)
     const known = await revision(sid)
     await post('/api/session/undo', sid)
-    const stream = await follow(sid, `&known_count=4&known_revision=${known}`)
+    const stream = await follow(sid, `&known_revision=${known}`)
     await vi.waitFor(async () => { expect(stream.updates).toEqual([{ session_id: sid, revision: await revision(sid), source: 'transcript' }]) })
   })
 

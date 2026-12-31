@@ -15,7 +15,6 @@ import { SessionNotFound, type SessionStore } from './store.js'
 import type { Session } from './session.js'
 import { isDict, str } from '../util.js'
 import { expandDotenv, parseDotenv } from '../cli/dotenv.js'
-import { messageText } from './merge.js'
 import { batchUpdate, recordBackgroundUpdate, completionAccepted, type BackgroundUpdate } from './background-updates.js'
 import type { BackgroundActivity } from './background-tasks.js'
 import type { TalkCheckins } from './talk-checkins.js'
@@ -374,17 +373,6 @@ export class CompletionDrain {
       this.scheduleRetry(sid)
       this.deps.log(`[webui] WARNING: server-side wakeup retained for session ${sid}: ${homeError || 'ownership home unavailable'}; retrying`)
       return true
-    }
-    if (evt.reconciliation_profile_home && evt.delegation_id && prompt.includes(str(evt.delegation_id))) {
-      // Upgrade a proven pre-receipt Web turn; typed Agent bookkeeping alone never qualifies.
-      const previous = owner.messages.find((m) => m._source === 'process_wakeup' && m._turn_id && messageText(m.content) === prompt)
-      const turnId = str(previous?._turn_id) || (owner.pending_user_source === 'process_wakeup' && owner.pending_user_message === prompt ? str(owner.active_stream_id) : '')
-      if (turnId) {
-        const receipts = isDict(owner.extra.completion_acceptances) ? owner.extra.completion_acceptances : {}
-        owner.extra.completion_acceptances = { ...receipts, [completionKey(home, evt)]: turnId }
-        await this.deps.store.save(owner, { touchUpdatedAt: false })
-        return true
-      }
     }
     // The formatter awaits the sidecar; another drain may have retained this event meanwhile.
     if (processId && deliveredPerProcess(evt) && seen.has(processId)) return true

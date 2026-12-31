@@ -3,6 +3,7 @@ import { markedStateDbGeneration } from './state-db-identity.js'
 import { inOrder, isDict, str } from '../util.js'
 import { sanitizeSessionRow } from './list.js'
 import { ensureMessageIds } from './transcript-row.js'
+import { nameSceneRecords } from './anchor.js'
 import type { DraftStore } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { withBackgroundDisplayKinds } from './background-updates.js'
@@ -292,7 +293,8 @@ export class SessionStore {
       session.sidecarLoadedSignature = stored.revision
       this.persistedMessages.set(session, { rows: messages })
       const migrated = migrateMessageIds(session, stored.revision)
-      if ((collapsed || migrated) && (opts.saveRepairs ?? true)) { try { await this.save(session, { touchUpdatedAt: false, skipIndex: true }) } catch { this.dirty.delete(session) /* best effort: the next load repairs it again */ } }
+      const named = nameSceneRecords(session.messages, session.anchor_activity_scenes)
+      if ((collapsed || migrated || named) && (opts.saveRepairs ?? true)) { try { await this.save(session, { touchUpdatedAt: false, skipIndex: true }) } catch { this.dirty.delete(session) /* best effort: the next load repairs it again */ } }
       try { if (opts.drafts ?? true) session.composer_draft = (await this.deps.drafts.read(sid, session.composer_draft)) } catch { /* ignore */ }
       return session
     }

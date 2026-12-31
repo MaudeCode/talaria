@@ -628,10 +628,6 @@ export const sessionsRouter: Router<typeof sessionsContract & typeof workspacesC
       await guardVisibility(ctx, input.session_id)
       return (await ctx.deps.sessions.readToolResult(input))
     }),
-    anchorSceneSave: os.session.anchorSceneSave.handler(async ({ input, context: { ctx } }) => {
-      await guardVisibility(ctx, input.session_id)
-      return (await ctx.deps.sessions.saveAnchorScene(input)) as { ok: true; message_index: number; message_ref: string }
-    }),
   },
   projects: {
     list: os.projects.list.handler(async ({ input, context: { ctx } }) => projectList(ctx.deps, await requestProfileReach(ctx, input.all_profiles))),

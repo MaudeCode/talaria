@@ -72,7 +72,6 @@ describe('overlapping session writes', () => {
 
   it.each<[string, Op]>([
     ...METADATA_MUTATIONS,
-    ['saveAnchorScene', (sessions, sid) => sessions.saveAnchorScene({ session_id: sid, message_index: 1, scene: { version: 'activity_scene_v1', activity_rows: [] } })],
     ['branch', (sessions, sid) => sessions.branch(sid, {})],
   ])('%s keeps what another writer saved while it waited', async (_name, op) => {
     const sid = await saved()

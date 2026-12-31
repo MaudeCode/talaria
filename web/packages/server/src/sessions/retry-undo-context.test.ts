@@ -16,10 +16,10 @@ const FOLLOWUP = { role: 'assistant', content: 'followup to the wakeup' }
 
 /** The reproduced compressed session: display shows four rows, the model context replaced the first turn with a summary. */
 const DISPLAY: Json[] = [
-  { role: 'user', content: 'earlier user', timestamp: 1 },
-  { role: 'assistant', content: 'answer', timestamp: 2 },
-  { role: 'user', content: 'u2', timestamp: 3 },
-  { role: 'assistant', content: 'a2', timestamp: 4 },
+  { role: 'user', content: 'earlier user', timestamp: 1, message_uid: 'uid-1' },
+  { role: 'assistant', content: 'answer', timestamp: 2, message_uid: 'uid-2' },
+  { role: 'user', content: 'u2', timestamp: 3, message_uid: 'uid-3' },
+  { role: 'assistant', content: 'a2', timestamp: 4, message_uid: 'uid-4' },
 ]
 
 /** TAL-1027: Retry and Undo remove the selected display turn from the model context, not the context's own last user row. */
@@ -72,8 +72,8 @@ describe('retry and undo cut the model context at the selected turn (TAL-1027)',
     { stored: 'the eager checkpoint', content: 'typed prompt', meta: {} },
     { stored: 'the Agent row', content: '[Message withheld: a pre_llm_call policy hook blocked it.]', meta: { display_metadata: { withheld_prompt: 'typed prompt' } } },
   ])('resends and previews the typed text of a withheld turn stored as $stored, cutting the context at its placeholder (TAL-1824)', async ({ content, meta }) => {
-    const display = [...DISPLAY.slice(0, 2), { role: 'user', content, timestamp: 3, ...meta }, { role: 'assistant', content: 'Blocked.', timestamp: 4 }]
-    const context = [SUMMARY, { role: 'user', content: '[Message withheld: a pre_llm_call policy hook blocked it.]', display_metadata: { withheld_prompt: 'typed prompt' } }, { role: 'assistant', content: 'Blocked.' }]
+    const display = [...DISPLAY.slice(0, 2), { role: 'user', content, timestamp: 3, message_uid: 'uid-3', ...meta }, { role: 'assistant', content: 'Blocked.', timestamp: 4 }]
+    const context = [SUMMARY, { role: 'user', content: '[Message withheld: a pre_llm_call policy hook blocked it.]', message_uid: 'uid-3', display_metadata: { withheld_prompt: 'typed prompt' } }, { role: 'assistant', content: 'Blocked.' }]
     for (const [path, body] of [['/api/session/retry', { last_user_text: 'typed prompt', last_user_prompt: 'typed prompt' }], ['/api/session/undo', { removed_preview: 'typed prompt' }]] as const) {
       const sid = await seeded(display, context)
       const res = await post(path, { session_id: sid })
@@ -137,35 +137,26 @@ describe('retry and undo cut the model context at the selected turn (TAL-1027)',
     expect(sent).toEqual(['earlier user', 'answer'])
   })
 
-  const IDS: Json[] = [
-    { role: 'user', content: 'go', id: 'd1', timestamp: 1 },
-    { role: 'assistant', content: 'one', id: 'r1', timestamp: 2 },
-    { role: 'user', content: 'go', id: 'd2', timestamp: 3 },
-    { role: 'assistant', content: 'two', id: 'r2', timestamp: 4 },
+  const SAME_TEXT: Json[] = [
+    { role: 'user', content: 'go', timestamp: 1, message_uid: 'uid-1' },
+    { role: 'assistant', content: 'one', timestamp: 2, message_uid: 'uid-2' },
+    { role: 'user', content: 'go', timestamp: 1, message_uid: 'uid-3' },
+    { role: 'assistant', content: 'two', timestamp: 4, message_uid: 'uid-4' },
   ]
-  const NO_IDENTITY: Json[] = [
-    { role: 'user', content: 'first' }, { role: 'assistant', content: 'one' },
-    { role: 'user', content: 'second' }, { role: 'assistant', content: 'two' },
-  ]
+  const without = (rows: Json[]): Json[] => rows.map(({ message_uid: _uid, ...row }) => row)
   const tool = (content: string): Json => ({ role: 'tool', content, tool_call_id: 't' })
 
   it.each([
     {
-      name: 'repeated text matches the selected row by id',
-      display: IDS,
-      context: [SUMMARY, IDS[0]!, IDS[1]!, IDS[2]!, tool('removed tool work'), IDS[3]!, HIDDEN, FOLLOWUP],
+      name: 'an equal prompt is told apart by its id',
+      display: SAME_TEXT,
+      context: [SUMMARY, SAME_TEXT[0]!, SAME_TEXT[1]!, SAME_TEXT[2]!, tool('removed tool work'), SAME_TEXT[3]!, HIDDEN, FOLLOWUP],
       persisted: [SUMMARY.content, 'go', 'one'],
     },
     {
-      name: 'a conflicting id never matches by text',
-      display: [IDS[0]!, IDS[1]!, { ...IDS[2]!, id: 'd3' }, IDS[3]!],
-      context: [SUMMARY, IDS[2]!, IDS[3]!, HIDDEN, FOLLOWUP],
-      persisted: [],
-    },
-    {
-      name: 'a conflicting timestamp never matches by text',
-      display: [{ role: 'user', content: 'go', timestamp: 1 }, { role: 'assistant', content: 'one', timestamp: 2 }, { role: 'user', content: 'go', timestamp: 3 }, { role: 'assistant', content: 'two', timestamp: 4 }],
-      context: [SUMMARY, { role: 'user', content: 'go', timestamp: 9 }, { role: 'assistant', content: 'two', timestamp: 4 }],
+      name: 'a row of another id never matches by text',
+      display: [SAME_TEXT[0]!, SAME_TEXT[1]!, { ...SAME_TEXT[2]!, message_uid: 'uid-5' }, SAME_TEXT[3]!],
+      context: [SUMMARY, SAME_TEXT[2]!, SAME_TEXT[3]!, HIDDEN, FOLLOWUP],
       persisted: [],
     },
     {
@@ -175,16 +166,16 @@ describe('retry and undo cut the model context at the selected turn (TAL-1027)',
       persisted: [],
     },
     {
-      name: 'rows without ids or timestamps match by unique text',
-      display: NO_IDENTITY,
-      context: [SUMMARY, NO_IDENTITY[2]!, tool('removed tool work'), NO_IDENTITY[3]!, HIDDEN, FOLLOWUP],
-      persisted: [SUMMARY.content],
+      name: 'a context saved without row ids clears',
+      display: DISPLAY,
+      context: [SUMMARY, ...without(DISPLAY), HIDDEN, FOLLOWUP],
+      persisted: [],
     },
     {
       name: 'an uncompressed context keeps every earlier row',
-      display: NO_IDENTITY,
-      context: [NO_IDENTITY[0]!, NO_IDENTITY[1]!, NO_IDENTITY[2]!, NO_IDENTITY[3]!, HIDDEN, FOLLOWUP],
-      persisted: ['first', 'one'],
+      display: DISPLAY,
+      context: [...DISPLAY, HIDDEN, FOLLOWUP],
+      persisted: ['earlier user', 'answer'],
     },
   ])('$name', async ({ display, context, persisted: expected }) => {
     for (const path of ['/api/session/retry', '/api/session/undo']) {

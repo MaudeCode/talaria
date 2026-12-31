@@ -152,22 +152,20 @@ it('extends only appended rows and rebuilds the index after a revision replaceme
   expect(changed.summary().userCount).toBe(0)
 })
 
-it.each([false, true])('uses a keyset tail and falls back for an unidentified duplicate=%s', async (duplicate) => {
+it('uses a keyset tail', async () => {
   const server = await bootTestServer(), path = join(server.state, 'state.db'), db = openStateDb(path)
   try {
     db.exec('CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL); CREATE INDEX idx_messages_session ON messages(session_id)')
     const sid = 'range-db'
     db.prepare('INSERT INTO messages VALUES (1, ?, ?, ?, ?)').run(sid, 'user', 'same', 1)
     const read = stateDb.stateDbSessionRead(path, sid)
-    const session = new Session({ session_id: sid, messages: duplicate ? [{ role: 'user', content: 'same', timestamp: 1 }] : read.rows }, { workspace: server.state, model: null })
+    const session = new Session({ session_id: sid, messages: read.rows }, { workspace: server.state, model: null })
     server.deps.sessions.markStateDbSeen(session, read)
     await server.deps.sessionStore.save(session, { touchUpdatedAt: false })
     db.prepare('INSERT INTO messages VALUES (2, ?, ?, ?, ?)').run(sid, 'user', 'same', 1)
     db.prepare('INSERT INTO messages VALUES (3, ?, ?, ?, ?)').run(sid, 'assistant', 'CLI reply', 2)
     const fullRead = vi.spyOn(server.deps.sessions, 'stateDbRows')
     await server.deps.sessions.detail(sid, { msg_limit: '50' })
-    expect(fullRead).toHaveBeenCalledTimes(duplicate ? 1 : 0)
-    fullRead.mockClear()
     await server.deps.sessions.detail(sid, { msg_limit: '1', msg_before: '1' })
     expect(fullRead).not.toHaveBeenCalled()
     await assertWindows(server, session)
@@ -356,23 +354,22 @@ it('invalidates cached tail summaries on a WAL append without rebuilding the sid
   } finally { vi.restoreAllMocks(); db.close(); await server.close() }
 })
 
-import { storeAnchorScene } from './anchor.js'
 import { UNSETTLED_TODO_KEY } from './todo.js'
 
-it('preserves stored scenes with duplicate content refs and unsettled todo precedence in every window', async () => {
+it('preserves a stored scene on one of two equal replies and unsettled todo precedence in every window', async () => {
   const server = await bootTestServer()
   try {
     const rows: Message[] = [
       { role: 'user', content: 'first', timestamp: 1 },
       { role: 'assistant', content: 'same reply', timestamp: 9 },
       { role: 'user', content: 'second', timestamp: 2 },
-      { role: 'assistant', content: 'same reply', timestamp: 9 },
+      { role: 'assistant', message_id: 'second-reply', content: 'same reply', timestamp: 9 },
       { role: 'tool', content: '{"todos":[{"id":"old","content":"old task","status":"pending"}]}', timestamp: 10 },
     ]
     const session = new Session({ session_id: 'range-stored-scene', messages: rows,
       [UNSETTLED_TODO_KEY]: { todos: [{ id: 'new', content: 'unsettled task', status: 'pending' }], ts: 20 },
+      anchor_activity_scenes: { stored: { message_id: 'second-reply', scene: { version: 'activity_scene_v1', final_answer: 'same reply', terminal_state: 'completed', activity_rows: [{ row_id: 'stored', role: 'prose', order_index: 0, text: 'stored detail' }] } } },
     }, { workspace: server.state, model: null })
-    expect(storeAnchorScene(session, { message_index: 3, scene: { version: 'activity_scene_v1', final_answer: 'same reply', terminal_state: 'completed', activity_rows: [{ row_id: 'stored', role: 'prose', order_index: 0, text: 'stored detail' }] } }, 100)).not.toBeNull()
     await server.deps.sessionStore.save(session)
     const full = (await server.deps.sessions.detail(session.session_id, {}))
     expect(full.todo_state).toMatchObject({ todos: [{ id: 'new', content: 'unsettled task', status: 'pending' }], ts: 20 })

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { bootTestServer, openStateDb } from '../test/harness.js'
 import { hydrateAnchorActivityScenes } from './anchor.js'
-import { messageIdentity, messageText, mergeDisplayMessagesAfterAgentResult, sanitizeMessagesForApi } from './merge.js'
+import { messageText, mergeDisplayMessagesAfterAgentResult, sanitizeMessagesForApi } from './merge.js'
 import { stateDbSessionMessages } from './state-db.js'
 import type { Message } from './session.js'
 
@@ -26,7 +26,6 @@ describe('recalled memory display (TAL-888)', () => {
       const original = structuredClone(row!)
       const image = (row!.content as unknown[])[1]
       expect(messageText(project(row!).content)).toBe(typed)
-      expect(messageIdentity(row)).toBe(messageIdentity({ role: 'user', content: typed }))
       expect((project(row!).content as unknown[])[1]).toEqual(image)
       const settled = mergeDisplayMessagesAfterAgentResult([], [row!, { role: 'assistant', content: 'A test image.' }], typed, { turnId: 'turn' })
       expect(settled.filter((m) => m.role === 'user')).toHaveLength(1)
@@ -94,7 +93,6 @@ describe('recalled memory display (TAL-888)', () => {
     ]) {
       const row = { role: 'user', content }
       expect(messageText(project(row).content)).toBe(typed)
-      expect(messageIdentity(row)).toBe(messageIdentity({ role: 'user', content: typed }))
       expect(project(project(row))).toEqual(project(row))
     }
     const plugin = { role: 'user', content: [{ type: 'text', text: 'Plugin context without a fence' }] }
@@ -104,7 +102,6 @@ describe('recalled memory display (TAL-888)', () => {
     expect(project(ordinary)).toEqual(ordinary)
     const imageOnly = { role: 'user', content: [{ type: 'image_url', image_url: { url: 'image' } }, { type: 'text', text: memory }] }
     expect(project(imageOnly).content).toEqual([imageOnly.content[0]])
-    expect(messageIdentity(imageOnly)).toBe(messageIdentity({ role: 'user', content: [imageOnly.content[0]] }))
     for (const role of ['assistant', 'tool', 'system']) {
       const row = { role, content: memory }
       expect(project(row).content).toBe(memory)

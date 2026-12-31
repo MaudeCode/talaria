@@ -159,7 +159,8 @@ describe('absorbed durable identity (TAL-1019)', () => {
       renameSync(`${path}.new`, path)
       const startRead = stateDbSessionRead(path, sid)
       const previousContext = structuredClone(session.context_messages)
-      const rawHistory = previousContext.map((m) => { const raw = { ...m }; delete raw._state_db_generation; return raw })
+      // The Agent hands back what it was sent, without the server's own fields.
+      const rawHistory = previousContext.map(({ role, content, timestamp }) => ({ role, content, timestamp }))
       session.context_messages = rawHistory
       const concurrent = openStateDb(path)
       try { concurrent.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, 'user', 'New CLI request', 200) } finally { concurrent.close() }
@@ -775,11 +776,10 @@ describe('state.db projection', () => {
   it('pages a long state.db-only scene like a WebUI one', async () => {
     insertSession(db, { id: 'tui-long', source: 'tui', started_at: 2000, title: 'Long', messages: [['user', 2001], ...Array.from({ length: 90 }, (_, i): [string, number] => ['assistant', 2002 + i])] })
     const detail = ((await (await s.get('/api/session?session_id=tui-long')).json()) as { session: { messages: Record<string, unknown>[] } }).session
-    const index = detail.messages.length - 1
-    const scene = detail.messages[index]?._anchor_activity_scene as Record<string, unknown>
+    const scene = detail.messages.at(-1)?._anchor_activity_scene as Record<string, unknown>
     const offset = Number(scene.activity_rows_offset)
     expect(offset).toBeGreaterThan(0)
-    const res = await s.get(`/api/session/anchor-scene?session_id=tui-long&message_index=${String(index)}&before=${String(offset)}&limit=80`)
+    const res = await s.get(`/api/session/anchor-scene?session_id=tui-long&message_ref=${String(scene.activity_scene_ref)}&before=${String(offset)}&limit=80`)
     expect(res.status).toBe(200)
     expect(((await res.json()) as { rows: unknown[] }).rows).toHaveLength(offset)
   })

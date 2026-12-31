@@ -181,7 +181,7 @@ const signaledReads: Record<string, { read: (signal: AbortSignal) => Promise<unk
   list: { read: (signal) => fetchSessions({}, signal), body: { sessions: [] }, expected: { sessions: [] } },
   search: { read: (signal) => searchSessions('query', { project_id: undefined, sidebar_source: undefined, include_archived: false }, 5, signal), body: { sessions: [] }, expected: { sessions: [] } },
   'tool-result': { read: (signal) => fetchToolResult('sess-1', 'call-1', signal), body: { tool_call_id: 'call-1', result: 'full output', result_view: { stdout: 'full output' } }, expected: { result: 'full output' } },
-  'worklog page': { read: (signal) => fetchAnchorScene('sess-1', 'msg-ref', 3, 40, signal), body: { scene_ref: 'scene-1', rows: [], start: 0, end: 0, total: 0, complete: true }, expected: { scene_ref: 'scene-1' } },
+  'worklog page': { read: (signal) => fetchAnchorScene('sess-1', 'msg-ref', 40, signal), body: { scene_ref: 'scene-1', rows: [], start: 0, end: 0, total: 0, complete: true }, expected: { scene_ref: 'scene-1' } },
 }
 
 function holdTransport(): HeldRead[] {

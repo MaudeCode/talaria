@@ -273,6 +273,10 @@ row, so rebuilt rows do not carry it; nothing in Talaria reads that key. A compr
 turn, or a transcript that does not start with the history, returns whole without the
 field. `context_messages` exists only on compressed turns, so it is always whole.
 
+RPC v129 adds `current_turn_index` to the `chat.interrupt` result (TAL-3610): the index of
+the running turn's prompt in `checkpoint`, as `chat.start` names it in `messages`. Absent
+when the Agent can no longer name it.
+
 RPC v128 adds the `turn_rows` frame and `chat.turn_rows` (TAL-3604): the `message_uid`s of the
 state.db rows the Agent wrote for the running turn. The frame sends each id once. The call
 answers under the Agent's persist lock, so it names every row committed before it. The server
@@ -1358,8 +1362,7 @@ by another consumer returns `retryable: true`, retaining the Web wakeup.
 Web stores `completion_acceptances` in the owning session, keyed by canonical
 profile home and delegation ID. Each value is the admitted stream ID, written in
 the same atomic save as the pending prompt, before the worker starts. The drain
-checks these durable receipts before replay; a legacy Web prompt with an exact
-matching body, `process_wakeup` source and turn ID also proves admission.
+checks these durable receipts before replay; nothing else proves admission.
 Delegation payloads enter the in-memory deferred queue before persistence. A failed
 held-file write or session save retains that entry and schedules the existing retry
 timer, so a live result does not depend on an Agent orphan sweep. Payloads extend

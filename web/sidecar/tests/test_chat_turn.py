@@ -288,10 +288,13 @@ sys.path.append(sys.argv[1])
 from run_agent import AIAgent
 from talaria_sidecar.methods import chat
 
-calls = []
+calls, stopped = [], {}
 def response():
     first = not calls
     calls.append(1)
+    if not first:
+        # What a Stop after the tool round reads.
+        stopped.update(chat._cancel_checkpoint(chat._run_for({"stream_id": "st-saved"})))
     todo = NS(id="c1", type="function", function=NS(name="todo", arguments=json.dumps({"todos": [{"id": "1", "content": "x", "status": "pending"}]})))
     message = NS(role="assistant", content="Let me plan" if first else "done", tool_calls=[todo] if first else None, reasoning=None, reasoning_content=None, reasoning_details=None, refusal=None)
     usage = NS(prompt_tokens=1, completion_tokens=1, total_tokens=2, prompt_tokens_details=None, completion_tokens_details=None)
@@ -319,7 +322,7 @@ chat._resolve_runtime = lambda provider, model: {"model": "fixture-model", "prov
 chat._discover_mcp_tools = lambda run: None
 result = chat.start(Ctx(), {"profile_home": os.environ["HERMES_HOME"], "session_id": "s-saved", "stream_id": "st-saved", "user_message": "go",
                             "model": "fixture-model", "model_provider": "openrouter", "enabled_toolsets": ["todo"], "conversation_history": []})
-print(json.dumps({"status": result["status"], "frames": frames}))
+print(json.dumps({"status": result["status"], "frames": frames, "stopped": stopped}))
 '''
 
 
@@ -337,6 +340,9 @@ def test_the_real_agent_saves_an_assistant_row_before_its_tool_frame(tmp_path) -
     assert [event for event, _ in boundaries] == ["interim_assistant", "tool"]
     for _, rows in boundaries:
         assert ["assistant", "Let me plan", 1] in rows
+    # TAL-3610: a Stop then names the turn's prompt by the id the Agent gave it.
+    checkpoint = reply["stopped"]["checkpoint"]
+    assert [row["role"] for row in checkpoint[reply["stopped"]["current_turn_index"]:]] == ["user", "assistant", "tool"]
 
 
 def test_each_turn_reports_its_cached_agents_counters_when_it_began(monkeypatch) -> None:
@@ -476,7 +482,8 @@ def test_interrupt_returns_the_agents_checkpoint_only_once_this_turn_published_o
             entered.set()
             publish.wait(5)
             # What the Agent's tool round republishes after a completed call.
-            self._session_messages = [*kwargs["conversation_history"], {"role": "user", "content": kwargs["user_message"], "_turn_token": "live"}, tool_call, tool_result]
+            self._current_turn_message_uid = "turn"
+            self._session_messages = [*kwargs["conversation_history"], {"role": "user", "content": kwargs["user_message"], "message_uid": "turn", "_turn_token": "live"}, tool_call, tool_result]
             published.set()
             gate.wait(5)
             self._session_messages.append({"role": "assistant", "content": "Operation interrupted."})
@@ -497,12 +504,13 @@ def test_interrupt_returns_the_agents_checkpoint_only_once_this_turn_published_o
     run = chat._run_for({"stream_id": "st-ck"})
     assert run is not None and run.agent is not None
     # Before the Agent republishes, it still holds the previous turn's list: no checkpoint, never a stale one.
-    assert chat._cancel_checkpoint(run) is None
+    assert chat._cancel_checkpoint(run) == {}
     publish.set()
     assert published.wait(5)
     reply = registry.methods["chat.interrupt"](Ctx(), {"stream_id": "st-ck"})
     assert reply["ok"] is True
-    assert reply["checkpoint"] == [*previous, {"role": "user", "content": "check the rollout"}, tool_call, tool_result]
+    assert reply["checkpoint"] == [*previous, {"role": "user", "content": "check the rollout", "message_uid": "turn"}, tool_call, tool_result]
+    assert reply["current_turn_index"] == len(previous)
     assert reply["max_iterations_summary_request"] == "Summarize; no more tools."
     # The reply matches the result schema exported from the contracts package (RPC v2).
     from conftest import assert_matches

@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "Talaria Web now tells chat messages apart only by their id, so two identical messages, a steer, a stopped reply or a message sent from another app are never merged, dropped or shown twice.",
+      "highlight": false,
+      "announce": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

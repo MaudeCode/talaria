@@ -101,7 +101,7 @@ function ActivityHistory({ activity, history, mode, sessionId, scope }: { activi
   const query = useInfiniteQuery({
     queryKey: ['worklog-history', scope, sessionId, history],
     initialPageParam: history.before,
-    queryFn: ({ pageParam, signal }) => fetchAnchorScene(sessionId, history.ref, history.index, pageParam, signal),
+    queryFn: ({ pageParam, signal }) => fetchAnchorScene(sessionId, history.ref, pageParam, signal),
     getNextPageParam: (page) => page.start > 0 && page.rows.length > 0 ? page.start : undefined,
     enabled: false,
   })

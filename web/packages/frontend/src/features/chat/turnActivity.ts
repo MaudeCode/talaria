@@ -38,7 +38,7 @@ export interface TurnActivity {
   /** A running scene the live turn's rows continue (TAL-374): its last row is no longer the newest, so it is not active. */
   continued?: boolean
   sceneRows?: unknown[]
-  history?: { ref: string; index: number; before: number }
+  history?: { ref: string; before: number }
   /** TAL-2332: the server's activity groups by `group_id`, on owned and native gateway turns alike (TAL-2481). */
   groups?: Record<string, ActivityGroup>
   /** TAL-2332: the work phase after the last consumed steer, which the turn's last "Worked" header words. */
@@ -148,7 +148,7 @@ export function persistedActivity(row: VisibleMessage): TurnActivity {
   return {
     key, items: sceneItems(scene.activity_rows), ...serverGroups(scene), finalAnswer: scene.final_answer ?? '', finalAnswerDisplay: displayBody(scene.final_answer_display, scene.final_answer_media), ...(scene.final_answer_excerpt ? { finalAnswerExcerpt: scene.final_answer_excerpt } : {}), status: scene.terminal_state || 'completed', expandedByDefault: scene.expanded_by_default === true,
     sceneRows: scene.activity_rows, summary: summaryParts(scene.turn_summary),
-    ...(scene.activity_rows_offset !== undefined && scene.activity_rows_offset > 0 ? { history: { ref: scene.activity_scene_ref ?? '', index: row.index, before: scene.activity_rows_offset } } : {}),
+    ...(scene.activity_rows_offset !== undefined && scene.activity_rows_offset > 0 ? { history: { ref: scene.activity_scene_ref ?? '', before: scene.activity_rows_offset } } : {}),
   }
 }
 

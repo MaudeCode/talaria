@@ -21,7 +21,7 @@ import type { DraftStore } from './drafts.js'
 import { DraftVersionConflict, normalizeDraftVersion } from './drafts.js'
 import type { SessionEventBus } from './events.js'
 import { allSessions, buildSidebarGroups, effectiveListSourceMode, sessionSortTimestamp, buildSessionListPayload, reconcileLocalSessionRows, sessionLineageIds, CLI_IDENTITY_FIELDS, isClaimableCliSource, isMessagingSessionRecord, ownerLockCandidates, withOwnerLocks, withSessionWireFlags, lineageRootId, type OwnerSources, mergeCliSidebarMetadata, sessionListResponse, withSidebarChildren, sessionSearchMatches, sessionSearchPreview, sessionSearchTerms, type ListParams, type ListResponse, type Row, type RuntimeOverlay } from './list.js'
-import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, nextTurn, normalizeAnchorSceneMessageRef, opensTurn, readAnchorSceneRows, storeAnchorScene, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
+import { anchorSceneIntOrNull, fullToolResult, hydrateAnchorActivityScenes, nextTurn, opensTurn, readAnchorSceneRows, TURN_START, withTurnIds, type TurnCursor } from './anchor.js'
 import { activeRequestId, activeSubmissionId, clearPendingTurn, contextUsage, COMPRESSION_RECOVERY_ACTION_START_FOCUSED, compressionRecoveryPayload, forgetModelFigures, isSafeSessionId, lastMessageTimestamp, projectPromptCache, messageQueue, messageQueueView, queuedInstructions, Session, setMessageQueue, setQueuedInstructions, sharePath, stripAttachedFilesMarker, TERMINAL_CWD_KEY, titleFrom, VIEWED_POSITIONS_KEY, WORKTREE_RETAINED_KEY, worktreeRestoreCommand, type Message } from './session.js'
 import type { SessionChannels } from './streams.js'
 import type { PromptCacheStatus } from '@maudecode/talaria-web-contracts'
@@ -34,15 +34,15 @@ import type { CliLoadOptions } from './cli-sessions.js'
 import { completionIncomplete, fallbackHandoffSummary, HANDOFF_SYSTEM_PROMPT, handoffMarker, handoffPayload, handoffTranscript, messageHandoffPayload, sameHandoff } from './handoff.js'
 import { sessionOutline } from './outline.js'
 import { sessionFindMatches } from './find.js'
-import { ensureMessageIds, promptMessageId, transcriptRevision, transcriptRowKey, unreadAfter, viewedRow, withNewMessageIds, type ViewedRow } from './transcript-row.js'
+import { agentMessageId, ensureMessageIds, promptMessageId, transcriptRevision, transcriptRowKey, unreadAfter, viewedRow, withNewMessageIds, type ViewedRow } from './transcript-row.js'
 import { anchorMessageKey, anchorSummary, CompressionJobs, insertCompactionRow, visibleMessagesForAnchor, type CompressionJob } from './compress.js'
 import { chatReadiness, runtimeFailureDetails, SidecarError, type SidecarLike } from '../sidecar/client.js'
-import { agentSteerText, insertSteerRow, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, checkpointTurnStart, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, looksLikeCurrentUserTurn, stoppedTurnContext, mergeSessionMessagesAppendOnly, normalizeUserDisplay, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, settledIdentity, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, withRunningTurnPlaced, isLaterStateDbRow, isOthersStateDbRow, isOwnStateDbRow, isPromptRow, type RunningTurn, type ToolResultView } from './merge.js'
+import { agentSteerText, insertSteerRow, withDisplayText, ApiMessageSummary, isConversationalAssistant, messageText, splitDisplayText, appendStateDbIdentityRows, attachedFilesPrompt, attachmentViews, dedupeContext, isCompactionRow, isContextCompressionMarker, journalOutput, stoppedTurnContext, mergeSessionMessagesAppendOnly, normalizeUserDisplay, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, stateDbSeenId, stripWorkspacePrefix, withAttachmentObjects, withheldPromptText, withheldRowForModel, newestSettledReply, refusedNotice, withBodyExcerpts, withDisplayMedia, withMarkerKinds, withMirrorSources, withSceneRowMedia, withPendingUserTurn, withToolCallOutcomes, withUserImageNotes, withoutRunningTurnOutput, runningTurnStart, withRunningTurnPlaced, isLaterStateDbRow, isOthersStateDbRow, isOwnStateDbRow, isPromptRow, isUnreportedPrompt, type PromptedTurn, type RunningTurn, type ToolResultView } from './merge.js'
 import { withBackgroundUpdates } from './background-updates.js'
 import { withResultFocusPaths } from './tool-display.js'
 import { inheritedTalariaActivities, pruneTalariaActivities, recordTalariaActivity, talariaActivity, withTalariaActivities } from './talaria-activities.js'
 import { redactNestedMessageContainers } from '../redact.js'
-import { markedStateDbGeneration, stateDbIdentityKeys, stampStateDbGeneration, stateDbMessageRepresented } from './state-db-identity.js'
+import { markedStateDbGeneration, stateDbIdentityKeys, stampStateDbGeneration, stateDbMessageRepresented, stateDbUids } from './state-db-identity.js'
 import { isOrphanPrunableSource } from './source-kind.js'
 import { settledActivityPhase, withBackgroundLinks, type Receipt } from './background-tasks.js'
 import { messagesForLimitedPayload, messageCountsAsRenderable, MAX_MSG_LIMIT, pageEnd, parseMsgLimit, toolCallsForMessageWindow, transcriptPage, withPageCursor, type PageBefore } from './window.js'
@@ -818,8 +818,8 @@ export class SessionService {
   }
 
   /** `stateDbRead`'s projection of the rows past `afterId` alone (the detail's page tail), on the state.db worker. */
-  stateDbTailRead(s: Session, afterId: number, unidentified: readonly ReadonlyMap<string, number>[]): Promise<StateDbRead & { anchor?: Message; requiresFullRead?: boolean }> {
-    return this.withTurnRows(s, stateDbSessionReadAsync(failedStateDbRead(), 'stateDbSessionTailRead', this.stateDbPath(s.profile), s.session_id, afterId, { lineage: stateDbReadLineage(s), unidentified }))
+  stateDbTailRead(s: Session, afterId: number): Promise<StateDbRead & { anchor?: Message }> {
+    return this.withTurnRows(s, stateDbSessionReadAsync(failedStateDbRead(), 'stateDbSessionTailRead', this.stateDbPath(s.profile), s.session_id, afterId, { lineage: stateDbReadLineage(s) }))
   }
 
   /** TAL-3604: a read's rows can precede the frame that reports them, so an unreported one asks the running turn's Agent first. */
@@ -900,20 +900,20 @@ export class SessionService {
 
   /**
    * TAL-493: a turn's settlement. Each state.db row the merge shows now is matched to what the turn holds: a row already
-   * in the context it started from (by id), or one row the Agent added this turn (`agentRows` past that context, matched
-   * one to one by full text). An unmatched row is a CLI or gateway row committed while the turn ran: it joins the
+   * in the context it started from, or one the Agent handed back (`agentRows`), by id. An unmatched row is a CLI or gateway row committed while the turn ran: it joins the
    * transcript and the model context before the marker passes it. Without the Agent's rows (`agentRows` empty), rows past
    * `startId` (the highest id the turn read when it started) are its own unreported work: covered, never shown.
    * TAL-3604: once the Agent has reported row uids (`ownUids`), only those rows are its work, however the turn ends. Rows the
    * turn started from but the transcript lacks (a CLI continuation read into its context) are kept before the turn.
    */
   settleStateDb(s: Session, turn: { turnId: string; ownUids?: ReadonlySet<string>; previousContext: Message[]; agentRows?: Message[] | null; startId?: number | null; startGeneration?: string | null; read: StateDbSettlementRead }): void {
-    const { read, ownUids = new Set<string>() } = turn
-    const agentAdded = withoutRows(turn.agentRows ?? [], turn.previousContext)
-    const contextAdded = withoutRows(s.context_messages, turn.previousContext)
+    const { read } = turn
+    const agentRows = turn.agentRows ?? []
+    const ownUids = new Set([...turn.ownUids ?? [], ...agentRows.flatMap((m) => stateDbUids(m))])
+    holdAgentUids(s, turn, ownUids)
     if (typeof turn.startGeneration === 'string') {
       stampStateDbGeneration(s.messages.filter((m) => m._turn_id !== turn.turnId), markedStateDbGeneration(s))
-      stampStateDbGeneration([...s.messages.filter((m) => m._turn_id === turn.turnId), ...contextAdded, ...agentAdded], turn.startGeneration)
+      stampStateDbGeneration([...s.messages.filter((m) => m._turn_id === turn.turnId), ...s.context_messages, ...agentRows], turn.startGeneration)
     }
     const startGeneration = turn.previousContext.findLast((m) => typeof m._state_db_generation === 'string')?._state_db_generation
     const generation = turn.startGeneration ?? markedStateDbGeneration(s) ?? (typeof startGeneration === 'string' ? startGeneration : null)
@@ -934,32 +934,16 @@ export class SessionService {
       .slice(prior.length).filter((m) => !wasInContext(m) && !stateDbMessageRepresented(m, ownIds, includeUids, generation))
     const kept = new Set([...mergeSessionMessagesAppendOnly(s.messages, read.rows.filter(wasInContext), { stateDbSeenId: -1, stateDbGeneration: generation }).slice(s.messages.length), ...unread])
     const earlier = read.rows.filter((m) => kept.has(m))
-    const added = new Map<string, number>()
-    const addedIds = new Set(agentAdded.flatMap((m) => identities(m)))
-    for (const m of agentAdded) {
-      if (!identities(m).length) added.set(settledIdentity(m), (added.get(settledIdentity(m)) ?? 0) + 1)
-    }
-    const ownWorkAfter = turn.agentRows?.length || ownUids.size || generationChanged ? null : turn.startId ?? null
+    const agentIds = new Set(agentRows.flatMap((m) => identities(m)))
+    const ownWorkAfter = agentRows.length || ownUids.size || generationChanged ? null : turn.startId ?? null
     // Without a current marker, the turn's own starting read is the baseline: rows committed after it are judged here.
     const seenId = marker ?? startId
     const shown = read.rows.length ? mergeSessionMessagesAppendOnly(s.messages, read.rows, { ...truncationOpts(s), stateDbSeenId: seenId, stateDbGeneration: generation }) : s.messages
     const fresh = new Set(shown.slice(s.messages.length))
-    // The turn's own rows the merge already matched to their local copies use up their share before any shown row can.
-    if (seenId !== null) {
-      for (const m of read.rows) {
-        const id = m._state_db_row_id
-        if (typeof id !== 'number' || id <= seenId || wasInContext(m) || fresh.has(m)) continue
-        const left = added.get(settledIdentity(m)) ?? 0
-        if (left > 0) added.set(settledIdentity(m), left - 1)
-      }
-    }
     const missed = [...fresh].filter((m) => {
       const id = m._state_db_row_id
       if (wasInContext(m) || predates(m) || isOwnStateDbRow(m, { ownUids, startId })) return false
-      if (stateDbMessageRepresented(m, addedIds, includeUids, generation)) return false
-      const key = settledIdentity(m)
-      const left = added.get(key) ?? 0
-      if (left > 0) { added.set(key, left - 1); return false }
+      if (stateDbMessageRepresented(m, agentIds, includeUids, generation)) return false
       return !(ownWorkAfter !== null && typeof id === 'number' && id > ownWorkAfter)
     })
     // TAL-529: a compression rotation moved the Agent to a continuation, whose first rows restate the compressed context;
@@ -967,14 +951,13 @@ export class SessionService {
     // and joins the transcript before the marker passes it. Those before the first row of the turn are the restated context.
     const lineage = read.lineage
     const moved = JSON.stringify(lineage) !== JSON.stringify(s.state_db_lineage ?? [s.session_id])
-    if (moved && turn.agentRows?.length && read.rotated?.ok) {
+    if (moved && agentRows.length && read.rotated?.ok) {
       const before = new Set(read.rows.map((m) => m._state_db_row_id))
-      const reportedIds = new Set(turn.agentRows.flatMap((m) => stateDbIdentityKeys(m, true, generation)))
-      const reportedTexts = new Set(agentAdded.map(settledIdentity))
-      const reported = (m: Message): boolean => stateDbMessageRepresented(m, reportedIds, true, generation)
+      const reportedIds = new Set(agentRows.flatMap((m) => stateDbIdentityKeys(m, true, generation)))
+      const reported = (m: Message): boolean => stateDbMessageRepresented(m, reportedIds, true, generation) || isOwnStateDbRow(m, { ownUids, startId })
       const continued = read.rotated.rows.filter((m) => !before.has(m._state_db_row_id) && !isContextCompressionMarker(m))
-      const restated = continued.findIndex((m) => reported(m) || reportedTexts.has(settledIdentity(m)))
-      if (restated >= 0) missed.push(...withoutRows(continued.slice(restated).filter((m) => !reported(m)), copyJson(turn.agentRows)))
+      const restated = continued.findIndex(reported)
+      if (restated >= 0) missed.push(...continued.slice(restated).filter((m) => !reported(m)))
     }
     if (earlier.length || missed.length) {
       // The rows joining the transcript give way to an id one of its rows already holds.
@@ -990,13 +973,15 @@ export class SessionService {
     const isOther = (m: Message): boolean => isOthersStateDbRow(m, { turnId: turn.turnId, ownUids, startId })
     // A turn handed back after its first settlement brings a context without the rows that one kept.
     const others = [...s.messages.filter(isOther), ...missed]
-    if (missed.length) insertAfterPrompt(s.messages, turn, copyJson(missed), isOther)
+    const prompt = turnPromptIndex(s.messages, turn.turnId, [])
+    const promptUids = stateDbUids(s.messages[prompt] ?? {}, false)
+    if (missed.length) insertAfterPrompt(s.messages, prompt, copyJson(missed), isOther)
     if (s.context_messages.length && (unread.length || others.length)) {
       const held = new Set(s.context_messages.flatMap(identities))
       const unheld = (rows: Message[]): Message[] => copyJson(rows.filter((m) => !stateDbMessageRepresented(m, held, includeUids, generation)))
       const [before, during] = [unheld(unread), unheld(others)]
-      const at = turnPromptIndex(s.context_messages, turn)
-      insertAfterPrompt(s.context_messages, turn, during, isOther)
+      const at = turnPromptIndex(s.context_messages, turn.turnId, promptUids)
+      insertAfterPrompt(s.context_messages, at, during, isOther)
       s.context_messages.splice(at < 0 ? s.context_messages.length : at, 0, ...before)
     }
     this.markStateDbSeen(s, read)
@@ -1008,22 +993,23 @@ export class SessionService {
 
   /**
    * TAL-921: the model context a turn leaves when it ends without its settled result (an error, a Stop, a dead run), as a
-   * Stop's: the Agent's rows when they hold the turn's prompt, else its own rows among `stateRows` (the state.db rows
-   * committed after it started), then the prose that streamed past them. Null when it captured nothing the model can use.
+   * Stop's: the Agent's rows (`reported`) when they hold the turn's prompt, else `ownRows` (the state.db rows whose ids it
+   * reported), then the prose that streamed past them. Null when it captured nothing the model can use.
    */
-  unsettledTurnContext(turn: { previousContext: Message[]; prompt: string | Record<string, unknown>[]; msgText: string; streamedText: string; historyLength: number; agentRows?: Message[] | null; stateRows: Message[]; summaryRequest?: string }): Message[] | null {
-    const reported = turn.agentRows && checkpointTurnStart(turn.agentRows, turn.msgText, turn.historyLength) !== null ? turn.agentRows : null
-    const own = reported ? null : runStateDbRows(turn.stateRows, turn.msgText)
-    const checkpoint = reported ?? (own && [...turn.previousContext, ...own])
-    const context = stoppedTurnContext(turn.previousContext, checkpoint, turn.prompt, turn.msgText, turn.streamedText, turn.historyLength, turn.summaryRequest)
+  unsettledTurnContext(turn: { turnId: string; previousContext: Message[]; prompt: string | Record<string, unknown>[]; streamedText: string; reported?: PromptedTurn | null; ownRows: Message[]; summaryRequest?: string }): Message[] | null {
+    const own = turn.reported ? null : fromPrompt(turn.ownRows)
+    const checkpoint = turn.reported ?? (own && { rows: [...turn.previousContext, ...own], prompt: turn.previousContext.length })
+    const context = stoppedTurnContext(turn.previousContext, checkpoint, turn.prompt, turn.streamedText, turn.summaryRequest)
     if (!context) return null
-    if (!own || !checkpoint || checkpointTurnStart(checkpoint, turn.msgText, turn.historyLength) === null) return dedupeContext(context)
+    const at = checkpoint?.prompt ?? turn.previousContext.length
+    // A summary that restates the prompt also holds the earlier work, so it never takes the prompt's id.
+    if (isPromptRow(context[at]!)) context[at]!.message_id = promptMessageId(turn.turnId)
+    if (!own) return dedupeContext(context)
     // The context holds the turn's own state.db rows from its prompt on. The Agent persisted the prompt's text only, so the
     // prompt row carries what the turn sent (attached files, images). This turn's settlement covers the rows: without
     // their ids, the next one never reads them as a CLI continuation the transcript lacks.
-    const at = turn.previousContext.length
     return dedupeContext(context.map((m, i) => {
-      if (i === at) return { role: 'user', content: turn.prompt, ...(m.timestamp != null ? { timestamp: m.timestamp } : {}) }
+      if (i === at) return { role: 'user', content: turn.prompt, message_id: m.message_id, message_uid: stateDbUids(m, false)[0], ...(m.timestamp != null ? { timestamp: m.timestamp } : {}) }
       return i > at && i < at + own.length ? Object.fromEntries(Object.entries(m).filter(([k]) => k !== '_state_db_row_id' && k !== '_state_db_generation')) : m
     }))
   }
@@ -1347,7 +1333,7 @@ export class SessionService {
   }
 
   private readonly pageTails = new WeakMap<SessionPrefixIndex, { key: string; tail: Message[]; index: SessionPrefixIndex; newestReply?: number | null; enoughContext: boolean; sources: SessionService['stateDbSources']; contextRows: Message[]; contextLength: number; summary: { total: number; last: number; todo: Record<string, unknown> | null; revision: string } }>()
-  private readonly pageContexts = new WeakMap<SessionPrefixIndex, { key: string; local: Message[]; enough: boolean; contextRows: Message[]; contextLength: number; marker: boolean; unidentified: readonly ReadonlyMap<string, number>[] }>()
+  private readonly pageContexts = new WeakMap<SessionPrefixIndex, { key: string; local: Message[]; enough: boolean; contextRows: Message[]; contextLength: number; marker: boolean }>()
 
   activitySummary(s: Session, turnId?: string): ReturnType<SessionPrefixIndex['activitySummary']> {
     return this.prefixIndex(s, s.sidecarLoadedSignature).activitySummary(turnId)
@@ -1364,8 +1350,8 @@ export class SessionService {
   }
 
   /** Existing projections, once per complete turn range, in absolute transcript coordinates. */
-  private async deriveRange(s: Session, rows: Message[], baseIndex: number, initialTurn: TurnCursor, journaled: boolean, refs: Pick<Map<string, number>, 'get'>, calls: unknown[], reviewRows: (turnId: string) => Message[]): Promise<Message[]> {
-    return (await this.backgroundLinked(s, hydrateAnchorActivityScenes(withToolCallOutcomes((await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(withAttachmentObjects(rows), baseIndex, initialTurn), s), reviewRows)), calls, s.active_stream_id, baseIndex), s.anchor_activity_scenes, { activeTurnId: s.active_stream_id, ...(await this.sceneDisplay(s.profile)), runningScene: !journaled, clipToolResults: true, baseIndex, refCounts: refs }))) as Message[]
+  private async deriveRange(s: Session, rows: Message[], baseIndex: number, initialTurn: TurnCursor, journaled: boolean, calls: unknown[], reviewRows: (turnId: string) => Message[]): Promise<Message[]> {
+    return (await this.backgroundLinked(s, hydrateAnchorActivityScenes(withToolCallOutcomes((await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(withAttachmentObjects(rows), baseIndex, initialTurn), s), reviewRows)), calls, s.active_stream_id, baseIndex), s.anchor_activity_scenes, { activeTurnId: s.active_stream_id, ...(await this.sceneDisplay(s.profile)), runningScene: !journaled, clipToolResults: true, baseIndex }))) as Message[]
   }
 
   /** The rows after the settled local prefix, with what the whole transcript sums to, `complete` unless state.db could not be read; null when the session changed during the read. */
@@ -1386,7 +1372,7 @@ export class SessionService {
       if (context?.key !== contextKey || context.contextRows !== s.context_messages || context.contextLength !== s.context_messages.length) {
         const summary = !s.context_messages.length && !s.active_stream_id ? index.model : new ApiMessageSummary(s.active_stream_id, !s.context_messages.length)
         if (summary !== index.model && !streaming) { for (const row of s.context_messages.length ? s.context_messages : s.messages) { summary.add(row); if (summary.enough) break } summary.finish() }
-        context = { key: contextKey, local: summary.rows, enough: summary.enough, contextRows: s.context_messages, contextLength: s.context_messages.length, marker: summary.marker, unidentified: summary.enough ? [] : summary.unidentified }
+        context = { key: contextKey, local: summary.rows, enough: summary.enough, contextRows: s.context_messages, contextLength: s.context_messages.length, marker: summary.marker }
         this.pageContexts.set(index, context)
       }
       let stateRows: Message[]
@@ -1400,20 +1386,15 @@ export class SessionService {
       // oxlint-disable-next-line typescript/prefer-optional-chain -- an identity check, not a nullish guard.
       const changed = (): boolean => s.messages !== localRows || s.messages.length !== localCount || s.updated_at !== updatedAt || s.state_db_seen_id !== seenId
       if (typeof seenId === 'number' && !isSubagentView(s)) {
-        const read = await this.stateDbTailRead(s, seenId, [...index.unidentified, ...context.unidentified])
+        const read = await this.stateDbTailRead(s, seenId)
         if (changed()) { if (!retried) return null; cacheable = false }
         if (!read.ok) cacheable = false
         const markerRows = read.anchor ? [read.anchor, ...read.rows] : read.rows
         if (read.ok && read.idCapable && currentStateDbSeenId(s, markerRows) !== null) {
-          // Covered rows consume unidentified local copies before a new duplicate. Any such match needs the full snapshot.
-          const ambiguous = read.requiresFullRead === true
-          if (!ambiguous) {
-            const includeUids = read.rows.some((m) => stateDbIdentityKeys(m).some((id) => id.startsWith('uid:')))
-            const mode = includeUids ? 1 : 0
-            appended = appendStateDbIdentityRows(read.rows, seenId, index.identities[mode], index.unidentified[mode], index.generation, includeUids)
-            stateRows = read.rows
-            effectiveSeenId = seenId
-          }
+          const includeUids = read.rows.some((m) => stateDbIdentityKeys(m).some((id) => id.startsWith('uid:')))
+          appended = appendStateDbIdentityRows(read.rows, seenId, index.identities[includeUids ? 1 : 0], index.generation, includeUids)
+          stateRows = read.rows
+          effectiveSeenId = seenId
         }
       }
       if (appended === null) {
@@ -1505,13 +1486,12 @@ export class SessionService {
       }
       return rows
     }
-    const refs = { get: (ref: string) => index.refCountBefore(ref, prefixEnd) + (tailIndex.refCounts.get(ref) ?? 0) }
     if (cached.newestReply === undefined) {
       let newestReply: number | null = null
       const excluded = new Set(s.active_stream_id ? [s.active_stream_id] : [])
       selection: for (const owner of [tailIndex, index]) for (const candidate of owner.replyTurns(owner === index ? prefixEnd : total, excluded)) {
         const span = turnSpan(idAt(candidate)), rows = readRange(span.first, span.last)
-        const derived = await this.deriveRange(s, rows, span.first, cursorBefore(span.first), Boolean(journaled), refs, index.toolCalls(span.first, rows.length), reviewRows)
+        const derived = await this.deriveRange(s, rows, span.first, cursorBefore(span.first), Boolean(journaled), index.toolCalls(span.first, rows.length), reviewRows)
         const newest = newestSettledReply(derived, s.active_stream_id, span.first)
         if (newest !== null) { newestReply = newest; break selection }
       }
@@ -1526,7 +1506,7 @@ export class SessionService {
       for (let at = start; at < stop; at += 1) { const span = spanAt(at); if (span.first < start) { start = span.first; at = start - 1 } stop = Math.max(stop, span.last) }
       const rows = readRange(start, stop)
       const calls = index.toolCalls(start, rows.length)
-      derived = (await this.deriveRange(s, rows, start, cursorBefore(start), Boolean(journaled), refs, calls, reviewRows))
+      derived = (await this.deriveRange(s, rows, start, cursorBefore(start), Boolean(journaled), calls, reviewRows))
       const prompt = pending && before === null ? derived.findIndex((m) => m.role === 'user' && m._active_turn_token === pending.activeTurnToken) : -1
       const [page, relative] = transcriptPage(derived, limit, before, end - start, prompt < 0 ? undefined : prompt)
       if (relative > 0 || start === 0 || page.filter((m) => messageCountsAsRenderable(m)).length >= limit) {
@@ -1929,8 +1909,7 @@ export class SessionService {
     const pendingText = str(target.pending_user_message)
     const attachments = [...target.pending_attachments]
     // The run's starting read died with its worker: the state.db rows from before it started stand in for it. Its own
-    // rows are the ones its journal names (TAL-3604), else open with its prompt and run to the next prompt; anything else
-    // another client wrote meanwhile stays.
+    // rows are the ones its journal names (TAL-3604); anything else another client wrote meanwhile stays.
     const read = await this.settlementRead(target)
     // A turn admits itself without the lock, so the run read above may no longer be the session's.
     if (target.active_stream_id !== turnId || !this.hasDeadStream(target)) return
@@ -1945,8 +1924,7 @@ export class SessionService {
       if (isPromptRow(m) || (text && !said.some((prose) => text.startsWith(prose)))) break
       ownUids.add(str(m._state_db_message_uid))
     }
-    const reportedRows = ownUids.size ? runRows.filter((m) => isOwnStateDbRow(m, { ownUids, startId })) : runRows
-    const ownRows = target.hasPendingPrompt ? runStateDbRows(reportedRows, pendingText) : null
+    const ownRows = ownUids.size ? runRows.filter((m) => isOwnStateDbRow(m, { ownUids, startId })) : target.hasPendingPrompt ? unreportedRunRows(runRows, pendingText) : []
     // Without this turn's rows: an eager save already put its prompt in the transcript a fresh context falls back to.
     const previousContext = this.modelContext(target, before).filter((m) => m._turn_id !== turnId)
     if (target.hasPendingPrompt) {
@@ -1957,7 +1935,7 @@ export class SessionService {
       // was sent; then the prose that streamed past them.
       const prompt = attachedFilesPrompt(pendingText, attachments)
       const streamed = output.map((m) => str(m.content)).filter(Boolean).join('\n\n')
-      target.context_messages = this.unsettledTurnContext({ previousContext, prompt, msgText: pendingText, streamedText: streamed, historyLength: previousContext.length, stateRows: reportedRows }) ?? dedupeContext([...structuredClone(previousContext), { role: 'user', content: prompt }])
+      target.context_messages = this.unsettledTurnContext({ turnId, previousContext, prompt, streamedText: streamed, ownRows }) ?? dedupeContext([...structuredClone(previousContext), { role: 'user', content: prompt, message_id: promptMessageId(turnId) }])
     }
     if (target.hasPendingPrompt || output.length) {
       // Not spread: a long run holds more rows than one call takes as arguments.
@@ -4234,33 +4212,6 @@ export class SessionService {
 
   // ── anchor scenes ────────────────────────────────────────────────────────
 
-  async saveAnchorScene(body: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const sid = str(body.session_id).trim()
-    if (!sid) throw new HttpFailure(400, 'session_id is required')
-    if (body.scene === undefined) throw new HttpFailure(400, 'Missing required field(s): scene')
-    let s: Session
-    try {
-      s = (await this.getForMutation(sid))
-    } catch (error) {
-      if (error instanceof SessionNotFound) throw new HttpFailure(404, 'Session not found')
-      if (error instanceof HttpFailure && error.status === 403) throw new HttpFailure(403, 'Read-only imported sessions cannot persist anchor scenes')
-      throw error
-    }
-    if (!this.visibleToRequest(s)) throw new HttpFailure(404, 'Session not found')
-    return this.withMutationLock(sid, async () => {
-      s = (await this.getForMutation(sid))
-      let placement
-      try {
-        placement = storeAnchorScene(s, body, this.deps.now())
-      } catch (error) {
-        throw new HttpFailure(400, (error as Error).message)
-      }
-      if (!placement) throw new HttpFailure(404, 'Assistant message not found')
-      await this.store.save(s, { touchUpdatedAt: false, skipIndex: true })
-      return { ok: true, ...placement }
-    })
-  }
-
   /** The session and the full transcript its detail is built from; a state.db-only session gives its synthesized one. */
   private async fullTranscript(sid: string): Promise<{ session: Session; transcript: Message[]; stored: boolean }> {
     try {
@@ -4277,12 +4228,11 @@ export class SessionService {
 
   async readAnchorScene(query: Record<string, string | null | undefined>): Promise<Record<string, unknown>> {
     const sid = str(query.session_id).trim()
-    const messageRef = normalizeAnchorSceneMessageRef(query.message_ref)
-    const messageIndex = anchorSceneIntOrNull(query.message_index)
-    if (!sid || (!messageRef && messageIndex === null)) throw new HttpFailure(400, 'session_id and message_ref or message_index are required')
+    const messageId = str(query.message_ref).trim()
+    if (!sid || !messageId) throw new HttpFailure(400, 'session_id and message_ref are required')
     const { session, transcript, stored } = (await this.fullTranscript(sid))
     const show = await this.deps.showReasoning?.(session.profile) ?? true
-    const result = readAnchorSceneRows(session, { messageRef, messageIndex, before: anchorSceneIntOrNull(query.before), limit: anchorSceneIntOrNull(query.limit) }, withTurnIds(transcript), show)
+    const result = readAnchorSceneRows(session, { messageId, before: anchorSceneIntOrNull(query.before), limit: anchorSceneIntOrNull(query.limit) }, withTurnIds(transcript), show)
     if (!result) throw new HttpFailure(404, 'Anchor activity scene not found')
     // Paged rows come from the raw transcript, so they take the same credential redaction as the detail's preview.
     const enabled = this.deps.redactEnabled()
@@ -4526,20 +4476,36 @@ function stateDbReadLineage(s: Session): string[] | null {
   return s.state_db_lineage?.[0] === s.session_id ? s.state_db_lineage : null
 }
 
-/** The prompt of a turn that has just ended among `rows` (the chat's or the model's), or -1. Context rows may carry no turn id. */
-function turnPromptIndex(rows: Message[], turn: { turnId: string; previousContext: Message[] }): number {
-  const stamped = rows.findIndex((m) => m._turn_id === turn.turnId && m.role === 'user' && !isDict(m._steer))
-  if (stamped >= 0 || rows.some((m) => m._turn_id === turn.turnId)) return stamped
-  const at = turn.previousContext.length
-  return rows[at]?.role === 'user' && turn.previousContext.every((m, i) => settledIdentity(m) === settledIdentity(rows[i]!)) ? at : -1
+/** The prompt of a turn that has just ended among `rows`, or -1. A context row names it by its `message_id` or its Agent uid (`promptUids`). */
+function turnPromptIndex(rows: Message[], turnId: string, promptUids: readonly string[]): number {
+  const stamped = rows.findIndex((m) => m._turn_id === turnId && m.role === 'user' && !isDict(m._steer))
+  if (stamped >= 0 || rows.some((m) => m._turn_id === turnId)) return stamped
+  return rows.findIndex((m) => m.message_id === promptMessageId(turnId) || stateDbUids(m, false).some((uid) => promptUids.includes(uid)))
 }
 
 /** Insert `added` after the turn's prompt and the rows of other writers already kept there; last when the prompt is gone. */
-function insertAfterPrompt(rows: Message[], turn: { turnId: string; previousContext: Message[] }, added: Message[], isOther: (m: Message) => boolean): void {
-  const prompt = turnPromptIndex(rows, turn)
+function insertAfterPrompt(rows: Message[], prompt: number, added: Message[], isOther: (m: Message) => boolean): void {
   let at = prompt < 0 ? rows.length : prompt + 1
   while (at < rows.length && isOther(rows[at]!)) at += 1
   rows.splice(at, 0, ...added)
+}
+
+/**
+ * TAL-3610: the transcript shows a turn's prompt as it was sent and an unfinished turn's work as it streamed, not as the
+ * Agent's own rows. The turn's rows take the uids the Agent stored those under, so no later read adds them again.
+ */
+function holdAgentUids(s: Session, turn: { turnId: string; ownUids?: ReadonlySet<string>; previousContext: Message[]; agentRows?: Message[] | null; read: StateDbRead }, ownUids: ReadonlySet<string>): void {
+  const held = new Set([...s.messages, ...turn.previousContext].flatMap((m) => stateDbUids(m)))
+  const left = new Set([...ownUids].filter((uid) => !held.has(uid)))
+  const rows = s.messages.filter((m) => m._turn_id === turn.turnId && m.role !== 'tool' && !isDict(m._steer))
+  const prompt = rows.find((m) => m.message_id === promptMessageId(turn.turnId))
+  const sent = [...turn.agentRows ?? [], ...turn.read.rows].find((m) => isPromptRow(m) && stateDbUids(m, false).some((uid) => left.has(uid) && turn.ownUids?.has(uid)))
+  if (prompt && sent && !stateDbUids(prompt, false).length) {
+    prompt.message_uid = stateDbUids(sent, false)[0]
+    left.delete(str(prompt.message_uid))
+  }
+  const last = rows.at(-1)
+  if (last && left.size) last._absorbed_message_uids = [...stateDbUids(last).slice(stateDbUids(last, false).length), ...left]
 }
 
 /** A delegated child's view, which never merges state.db rows. */
@@ -4547,31 +4513,18 @@ function isSubagentView(s: Session): boolean {
   return str(s.source_tag || s.raw_source || s.session_source).trim().toLowerCase() === 'subagent'
 }
 
-/** TAL-536: a dead run's own state.db rows: from its prompt to the next prompt (tool results and applied steers stay in it). */
-function runStateDbRows(rows: Message[], prompt: string): Message[] | null {
-  const at = rows.findIndex((m) => looksLikeCurrentUserTurn(m, prompt))
-  if (at < 0) return null
-  const toolResult = (m: Message): boolean => Array.isArray(m.content) && m.content.some((part) => isDict(part) && part.type === 'tool_result')
-  const end = rows.findIndex((m, i) => i > at && m.role === 'user' && !toolResult(m) && agentSteerText(m) === null)
+/** TAL-536: a dead run's state.db rows when its journal names none: from its prompt to the next one (`isUnreportedPrompt`). */
+function unreportedRunRows(rows: Message[], sent: string): Message[] {
+  const at = rows.findIndex((m) => isUnreportedPrompt(m, sent))
+  if (at < 0) return []
+  const end = rows.findIndex((m, i) => i > at && isPromptRow(m) && !(Array.isArray(m.content) && m.content.some((part) => isDict(part) && part.type === 'tool_result')))
   return rows.slice(at, end < 0 ? undefined : end)
 }
 
-/** `rows` minus one occurrence of each base row, retaining its numeric provenance on the Agent's history copy. */
-function withoutRows(rows: Message[], base: Message[]): Message[] {
-  const left = new Map<string, { rows: Message[]; at: number }>()
-  for (const m of base) {
-    const key = settledIdentity(m)
-    const entry = left.get(key) ?? { rows: [], at: 0 }
-    entry.rows.push(m)
-    left.set(key, entry)
-  }
-  return rows.filter((m) => {
-    const entry = left.get(settledIdentity(m))
-    if (!entry || entry.at === entry.rows.length) return true
-    const original = entry.rows[entry.at++]!
-    if (!('_state_db_generation' in m) && '_state_db_generation' in original) m._state_db_generation = original._state_db_generation
-    return false
-  })
+/** TAL-536: a turn's own state.db rows from its prompt on, or null when they hold none. */
+function fromPrompt(ownRows: Message[]): Message[] | null {
+  const at = ownRows.findIndex(isPromptRow)
+  return at < 0 ? null : ownRows.slice(at)
 }
 
 /**
@@ -4622,10 +4575,10 @@ function truncationWatermarkFor(messages: unknown[]): number {
   return Number.isFinite(ts) ? ts : 0.0
 }
 
-function stampIntentionalShrink(session: Session, oldCount: number, newCount: number): boolean {
+/** `removed`: the rows the cut took off the end of `session.messages`. */
+function stampIntentionalShrink(session: Session, removed: Message[]): void {
   // TAL-1566: a cut that removed the newest compaction's row ends its anchor too, so no later load restores the row.
-  const summary = str(session.compression_anchor_summary).trim()
-  if (summary && !session.messages.some((m) => isCompactionRow(m) && str(m.content).trim() === summary)) {
+  if (removed.some(isCompactionRow)) {
     session.compression_anchor_summary = null
     session.compression_anchor_message_key = null
     session.compression_anchor_visible_idx = null
@@ -4639,115 +4592,15 @@ function stampIntentionalShrink(session: Session, oldCount: number, newCount: nu
     const retained = (turn && session.messages.some((m) => isDict(m) && m._turn_id === turn)) || (keptAt > 0 && Math.trunc(keptAt) <= truncationWatermarkFor(session.messages))
     if (!retained) Reflect.deleteProperty(session.extra, UNSETTLED_TODO_KEY)
   }
-  if (newCount >= oldCount) return false
-  session.intentional_shrink_generation = randomUUID().replace(/-/g, '')
-  return true
+  if (removed.length) session.intentional_shrink_generation = randomUUID().replace(/-/g, '')
 }
 
-/** Python truthiness for the JSON values a transcript row carries. */
-function pyTruthy(v: unknown): boolean {
-  if (Array.isArray(v)) return v.length > 0
-  if (isDict(v)) return Object.keys(v).length > 0
-  return Boolean(v)
-}
-
-/** JSON with sorted object keys (Python `json.dumps(..., sort_keys=True)`). */
-function sortedJson(v: unknown): string {
-  return JSON.stringify(v, (_key, value: unknown) => (isDict(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value)) ?? ''
-}
-
-/** Equality key for a row `id`/`timestamp`; `null` when the value is absent. Numbers compare by value (`2 == 2.0`). */
-function identityKey(v: unknown): string | null {
-  if (v === null || v === undefined) return null
-  return typeof v === 'string' ? `s${v}` : typeof v === 'number' ? `n${String(v)}` : `j${sortedJson(v)}`
-}
-
-function rowSignature(row: unknown): string | null {
-  if (!isDict(row)) return null
-  const field = (v: unknown): string => (!pyTruthy(v) ? '' : typeof v === 'string' ? v : sortedJson(v))
-  return JSON.stringify([field(row.role), field(withheldPromptText(row) ?? row.content), field(row.tool_call_id), field(row.tool_use_id), field(row.tool_name || row.name), field(row.tool_calls)])
-}
-
-/** First index in sorted `positions` whose value is `>= start`. */
-function lowerBound(positions: number[], start: number): number {
-  let lo = 0
-  let hi = positions.length
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1
-    if (positions[mid]! < start) lo = mid + 1
-    else hi = mid
-  }
-  return lo
-}
-
-/**
- * Map each display row to the context row it represents, scanning forward. An `id` match wins; otherwise the role+content
- * signature must match, and a shared `timestamp` makes it exact. A signature match where an identity is missing is weak:
- * one weak candidate counts as a match, a second one before any exact match leaves the row ambiguous.
- */
-function alignDisplayToContext(ctx: unknown[], full: unknown[]): { matches: (number | null)[]; ambiguous: (number | null)[] } {
-  const index = () => new Map<string, number[]>()
-  const push = (map: Map<string, number[]>, key: string, idx: number): void => {
-    const list = map.get(key)
-    if (list) list.push(idx)
-    else map.set(key, [idx])
-  }
-  const first = (list: number[] | undefined, start: number): number | undefined => list?.[lowerBound(list, start)]
-  const byId = index(), bySigTs = index(), bySigTsNoId = index()
-  const weakAny = index(), weakNoId = index(), weakNoTs = index(), weakNoIdNoTs = index()
-  ctx.forEach((row, idx) => {
-    const sig = rowSignature(row)
-    if (sig === null) return
-    const id = identityKey((row as Message).id)
-    const ts = identityKey((row as Message).timestamp)
-    push(weakAny, sig, idx)
-    if (id === null) push(weakNoId, sig, idx)
-    if (ts === null) push(weakNoTs, sig, idx)
-    if (id === null && ts === null) push(weakNoIdNoTs, sig, idx)
-    if (id !== null) push(byId, id, idx)
-    if (ts !== null) {
-      push(bySigTs, `${sig}\0${ts}`, idx)
-      if (id === null) push(bySigTsNoId, `${sig}\0${ts}`, idx)
-    }
-  })
-
-  const matches: (number | null)[] = []
-  const ambiguous: (number | null)[] = []
-  let next = 0
-  for (const message of full) {
-    let match: number | null = null
-    let ambiguousAt: number | null = null
-    const sig = rowSignature(message)
-    if (sig !== null) {
-      const id = identityKey((message as Message).id)
-      const ts = identityKey((message as Message).timestamp)
-      const exact = [id !== null ? first(byId.get(id), next) : undefined, ts !== null ? first((id !== null ? bySigTsNoId : bySigTs).get(`${sig}\0${ts}`), next) : undefined]
-        .filter((idx): idx is number => idx !== undefined)
-      const exactIdx = exact.length ? Math.min(...exact) : null
-      const weakList = (id !== null ? (ts !== null ? weakNoIdNoTs : weakNoId) : ts !== null ? weakNoTs : weakAny).get(sig) ?? []
-      const w = lowerBound(weakList, next)
-      const [firstWeak, secondWeak] = [weakList[w], weakList[w + 1]]
-      if (secondWeak !== undefined && (exactIdx === null || secondWeak < exactIdx)) ambiguousAt = firstWeak!
-      else match = exactIdx ?? firstWeak ?? null
-    }
-    matches.push(match)
-    ambiguous.push(ambiguousAt)
-    if (match !== null) next = match + 1
-  }
-  return { matches, ambiguous }
-}
-
-/**
- * Align model context with the display prefix `full[:keep]` (Python `truncate_context_for_display_keep`, #5096/#5563).
- * `failClosed` (Retry/Undo, TAL-1027): the unkept row `full[keep]` must be proved present in the context, or the context
- * clears rather than guessing a cut that could keep the removed turn (the model then reads the kept display rows).
- */
 /**
  * TAL-825: a micro-compaction's merged prompt (`model_only`) stands in the model context for display originals: its own
  * message UID plus `_absorbed_message_uids`. Expand it into those originals so a cut can fall between them, cut, then join
  * the kept originals back the way the Agent joined them, under the merged row's identity.
  */
-export function truncateContextForDisplayKeep(context: Message[] | null | undefined, full: unknown[], keep: number, opts: { failClosed?: boolean } = {}): Message[] {
+export function truncateContextForDisplayKeep(context: Message[] | null | undefined, full: unknown[], keep: number): Message[] {
   const parts = new Map<unknown, Message>()
   const uidRows = new Map(full.filter(isDict).filter((m) => typeof m._state_db_message_uid === 'string').map((m) => [m._state_db_message_uid, m as Message]))
   const expanded = (context ?? []).flatMap((row) => {
@@ -4757,7 +4610,7 @@ export function truncateContextForDisplayKeep(context: Message[] | null | undefi
     if (row.role !== 'user' || uids.length < 2 || !isDict(meta) || meta.model_only !== true || !originals.every((m) => m?.role === 'user' && typeof m.content === 'string')) return [row]
     return originals.map((m) => { const part = { ...m! }; parts.set(part, row); return part })
   })
-  const cut = cutContextAtDisplayKeep(expanded, full, keep, opts)
+  const cut = cutContextAtDisplayKeep(expanded, full, keep)
   const joined: Message[] = []
   for (let i = 0; i < cut.length; i += 1) {
     const merged = parts.get(cut[i])
@@ -4774,35 +4627,25 @@ export function truncateContextForDisplayKeep(context: Message[] | null | undefi
   return joined
 }
 
-function cutContextAtDisplayKeep(context: Message[], full: unknown[], keep: number, { failClosed = false } = {}): Message[] {
+/** Every id a row is known by; a transcript row also answers for the Agent rows it absorbed. */
+const rowIds = (row: unknown, absorbed: boolean): string[] => isDict(row) ? [str(row.message_id), agentMessageId(row) ?? '', ...stateDbUids(row, absorbed).map((uid) => `agent:${uid}`)].filter(Boolean) : []
+
+/**
+ * The model context of the transcript prefix `full[:keep]`, cut by row id (TAL-3610): at the first removed row, or after
+ * the last kept one. A kept user row ends the cut, so tool rows after it drop. Neither row in the context (a pre-id chat,
+ * or a cut before its last compaction) clears it rather than guessing a cut that could keep a removed turn (TAL-1027):
+ * the model then reads the kept transcript rows.
+ */
+function cutContextAtDisplayKeep(ctx: Message[], full: unknown[], keep: number): Message[] {
   if (keep <= 0) return []
-  const ctx = context
-  if (!ctx.length || !full.length) return []
-  if (keep < full.length) {
-    const { matches, ambiguous } = alignDisplayToContext(ctx, full)
-    const lastKept = matches[keep - 1]!
-    const firstUnkept = matches[keep]!
-    const boundary = full[keep - 1]
-    const keptUser = isDict(boundary) && boundary.role === 'user'
-    // Cut at the first unkept display row; a kept user turn ends at its own row so unkept tool rows after it drop.
-    if (firstUnkept !== null) return lastKept !== null && keptUser ? ctx.slice(0, lastKept + 1) : ctx.slice(0, firstUnkept)
-    if (failClosed) return []
-    if (lastKept !== null) {
-      const ambiguousUnkept = ambiguous[keep]!
-      return ambiguousUnkept !== null && isDict(boundary) && !keptUser ? ctx.slice(0, ambiguousUnkept) : ctx.slice(0, lastKept + 1)
-    }
-    // Both boundary rows unresolved in a shorter (compressed) context: cut past the last kept display row that resolved,
-    // accepting a weak match. Under-keeping beats slicing at the raw display index.
-    if (ctx.length < full.length) {
-      for (let i = keep - 1; i >= 0; i -= 1) {
-        const resolved = matches[i] ?? ambiguous[i]
-        if (resolved !== null && resolved !== undefined) return ctx.slice(0, resolved + 1)
-      }
-    }
-  }
-  // Unalignable (or nothing cut): keep the compaction prefix a longer context carries, then `keep` rows (#5096).
-  const prefixLen = Math.max(0, ctx.length - full.length)
-  return ctx.slice(0, prefixLen + keep)
+  if (keep >= full.length) return ctx
+  const indexOf = new Map<string, number>()
+  ctx.forEach((row, index) => { for (const id of rowIds(row, false)) if (!indexOf.has(id)) indexOf.set(id, index) })
+  const places = (row: unknown): number[] => rowIds(row, true).flatMap((id) => indexOf.get(id) ?? [])
+  const boundary = full[keep - 1], kept = places(boundary), removed = places(full[keep])
+  const afterKept = kept.length ? Math.max(...kept) + 1 : 0
+  if (removed.length && !(afterKept && isDict(boundary) && boundary.role === 'user')) return ctx.slice(0, Math.min(...removed))
+  return ctx.slice(0, afterKept)
 }
 
 export function truncateSessionAtKeep(session: Session, keep: number, cutAt: number): [number, number] {
@@ -4810,7 +4653,7 @@ export function truncateSessionAtKeep(session: Session, keep: number, cutAt: num
   const oldMsgCount = full.length
   const oldCtxCount = session.context_messages.length
   session.messages = full.slice(0, keep)
-  stampIntentionalShrink(session, oldMsgCount, session.messages.length)
+  stampIntentionalShrink(session, full.slice(keep))
   session.context_messages = truncateContextForDisplayKeep(session.context_messages, full, keep)
   setTruncationBoundary(session, session.messages, { compressed: false, cutAt })
   return [oldMsgCount, oldCtxCount]
@@ -4819,11 +4662,11 @@ export function truncateSessionAtKeep(session: Session, keep: number, cutAt: num
 function shrinkTo(session: Session, lastUserIdx: number, cutAt: number): void {
   const history = session.messages
   session.messages = history.slice(0, lastUserIdx)
-  stampIntentionalShrink(session, history.length, session.messages.length)
+  stampIntentionalShrink(session, history.slice(lastUserIdx))
   setTruncationBoundary(session, session.messages, { compressed: false, cutAt })
   // Cut at the selected display turn, not the context's own last user row: after compaction that can be a summary or a
   // hidden internal row, which would keep the removed turn in the model's history (TAL-1027).
-  session.context_messages = truncateContextForDisplayKeep(session.context_messages, history, lastUserIdx, { failClosed: true })
+  session.context_messages = truncateContextForDisplayKeep(session.context_messages, history, lastUserIdx)
 }
 
 /** Python `_extract_text`: flatten content to the user-typed text. */

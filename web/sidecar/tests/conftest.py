@@ -401,9 +401,11 @@ def stub_agent_cli(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def stub_live_turn_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stand in for the Agent's ``without_live_turn_keys``; test_chat_state_db runs the real one."""
+    """Stand in for the Agent's ``without_live_turn_keys`` (test_chat_state_db runs the real one) and ``turn_row_index``."""
     fake_module(monkeypatch, "session_rules.results", without_live_turn_keys=lambda rows: [
         {key: value for key, value in row.items() if key not in ("_turn_token", "_merged_turn_spans")} for row in rows])
+    fake_module(monkeypatch, "session_rules.turns", turn_row_index=lambda rows, uid: next(
+        (index for index, row in enumerate(rows) if uid and row.get("message_uid") == uid), -1))
 
 
 @pytest.fixture
