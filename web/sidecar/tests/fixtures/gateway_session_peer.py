@@ -26,7 +26,8 @@ from peer_phases import POLL_SECONDS, SURFACE_NOTE, Phases, held_request, report
 
 # A watch's injected idle reaction poll: the production 10 s interval is pinned by the fast watch tests.
 REACTION_POLL_S = .5
-OWN_OWNER = {"recovery", "secure", "dedicated", "profiles", "replay", "restart", "reasoning", "reasoning-restart", "session-open"}
+PROFILE_MODES = {"profiles", "profiles-restart"}
+OWN_OWNER = PROFILE_MODES | {"recovery", "secure", "dedicated", "replay", "restart", "reasoning", "reasoning-restart", "session-open"}
 # Longest the owner holds a claimed turn on a pending open (the Agent's _UNBOUNDED_TURN_WAIT_S).
 OPEN_TURN_WAIT_S = 5
 # A profile plugin logging each on_session_open delivery; it holds the delivery past OPEN_TURN_WAIT_S while the .slow
@@ -1206,7 +1207,7 @@ async def probe_connections(home, peer, desc):
         sidecar.close()
 
 
-async def probe_restart(home, peer, desc, proc, env):
+async def probe_restart(home, peer, env, sidecar, viewer):
     """``hermes gateway restart`` waits for a turn parked on an approval; Web answers it, then the restart completes.
 
     An owner shipping ``gateway/restart_when_idle.py`` restarts when idle: it stays ready and keeps admitting work until
@@ -1223,9 +1224,8 @@ async def probe_restart(home, peer, desc, proc, env):
             assert time.monotonic() < deadline, value
             await asyncio.sleep(POLL_SECONDS)
         return value
-    sidecar = SidecarProcess(home)
-    viewer = SidecarProcess(home)
-    try:
+
+    with daemon(agent, home, env, barrier=False) as (proc, desc):
         async with websocket(home, desc) as native:
             created = await rpc(native, "session.create", request_id="restart-create", source="cli", toolsets=["terminal"])
             sid = created["result"]["session_id"]
@@ -1338,12 +1338,9 @@ async def probe_restart(home, peer, desc, proc, env):
             assert contents[contents.index("ADMITTED_WHILE_RESTARTING") + 1:].count("APPROVAL_FINISHED") == 1, contents
         else:
             assert "MUST_NOT_RUN" not in json.dumps(peer.requests[count:]), peer.requests[count:]
-    finally:
-        sidecar.close()
-        viewer.close()
 
 
-async def probe_profiles(home, peer, desc, proc, env):
+async def probe_profiles(home, peer, desc, proc, env, sidecar, *, restart):
     from dataclasses import replace
     from hermes_cli.gateway_runtime import discover_gateway_endpoint
     from hermes_cli.gateway_runtime_discovery import DiscoveryError
@@ -1353,7 +1350,6 @@ async def probe_profiles(home, peer, desc, proc, env):
     discovered = discover_gateway_endpoint(alpha)
     assert discovered.state == "ready" and discovered.endpoint.profile_id == str(alpha), discovered
     url, protocols = gateway_ws_target(discovered.endpoint, _session_ticket(alpha, discovered.endpoint))
-    sidecar = SidecarProcess(home)
     verified = owner_contract_verified(getattr(discovered.endpoint, "code_sha", None), "served-local-policy-v1")
 
     async def call(target, sid, action, **extra):
@@ -1369,13 +1365,48 @@ async def probe_profiles(home, peer, desc, proc, env):
                 return result["snapshot"]
             assert time.monotonic() < deadline, result
             await asyncio.sleep(POLL_SECONDS)
+
+    async def replace_owner(root_id, alpha_id, workspace):
+        from contextlib import closing
+        from hermes_state import SessionDB
+
+        proc.kill()
+        proc.wait(timeout=10)
+        # Only profiles needs a live primary turn. Give the successor a real
+        # primary row to keep out of alpha's transcript without running it.
+        with closing(SessionDB(home / "state.db")) as store:
+            store.append_message(root_id, "user", "BLOCK_STARTED")
+        with daemon(agent, home, env, barrier=False):
+            successor = discover_gateway_endpoint(alpha)
+            assert successor.state == "ready" and successor.endpoint.instance_id != discovered.endpoint.instance_id, successor
+            try:
+                _session_ticket(alpha, discovered.endpoint)
+            except (GatewayClientError, DiscoveryError):
+                pass
+            else:
+                raise AssertionError("a successor accepted a stale owner identity")
+            primary = await settled(home, root_id)
+            assert "BLOCK_STARTED" in json.dumps(primary["messages"]), primary
+            restored = await call(alpha, alpha_id, "snapshot")
+            assert restored["state"] == "attached", restored
+            assert restored["snapshot"]["info"]["model"] == "alpha-picked", restored
+            assert restored["snapshot"]["info"]["cwd"] == str(workspace), restored
+            resumed = await call(alpha, alpha_id, "submit", request_id="after-replacement", text="ALPHA_AFTER_RESTART")
+            assert resumed["state"] == "attached", resumed
+            final = await settled(alpha, alpha_id)
+            assert "ALPHA_AFTER_RESTART" in json.dumps(final["messages"]), final
+            assert "BLOCK_STARTED" not in json.dumps(final["messages"]), final
+            assert peer.secondary.requests and all(r["model"] == "alpha-picked" and not r.get("tools") for r in peer.secondary.requests)
+            assert set(peer.secondary.authorization) == {"Bearer alpha-only"}, peer.secondary.authorization
+        print(json.dumps({"served_profile": True, "replacement": True}))
+
     try:
         async with websocket(home, desc) as root_view, connect(url, subprotocols=protocols, max_queue=None) as alpha_view:
             created = await rpc(root_view, "session.create", request_id="same-request", source="cli", model="root-model", toolsets=["terminal"])
             root_id = created["result"]["session_id"]
-            # Run the primary LOCAL adapter first and keep its turn in flight.
-            await rpc(root_view, "prompt.submit", session_id=root_id, submission_id="same-input", text="BLOCK_STARTED")
-            assert await asyncio.to_thread(peer.blocked.wait, 25), "primary LOCAL adapter did not run"
+            if not restart:
+                await rpc(root_view, "prompt.submit", session_id=root_id, submission_id="same-input", text="BLOCK_STARTED")
+                assert await asyncio.to_thread(peer.blocked.wait, 25), "primary LOCAL adapter did not run"
             created_alpha = await rpc(alpha_view, "session.create", request_id="same-request", source="tui", model="alpha-model", toolsets=[])
             alpha_id = created_alpha["result"]["session_id"]
             if not verified:
@@ -1397,6 +1428,9 @@ async def probe_profiles(home, peer, desc, proc, env):
                     operation=operation, payload=payload)
                 assert changed["state"] == "attached", changed
                 snap = changed["snapshot"]
+            if restart:
+                await replace_owner(root_id, alpha_id, workspace)
+                return
             submitted = await call(alpha, alpha_id, "submit", request_id="same-input", text="ALPHA_ONLY")
             assert submitted["state"] == "attached", submitted
             final = await settled(alpha, alpha_id)
@@ -1422,33 +1456,10 @@ async def probe_profiles(home, peer, desc, proc, env):
             primary = await settled(home, root_id)
             assert "ALPHA_ONLY" not in json.dumps(primary["messages"]), primary
             assert set(peer.authorization) == {"Bearer loopback-only"}, peer.authorization
-            proc.kill()
-            proc.wait(timeout=10)
-            with daemon(agent, home, env, barrier=False):
-                successor = discover_gateway_endpoint(alpha)
-                assert successor.state == "ready" and successor.endpoint.instance_id != discovered.endpoint.instance_id, successor
-                try:
-                    _session_ticket(alpha, discovered.endpoint)
-                except (GatewayClientError, DiscoveryError):
-                    pass
-                else:
-                    raise AssertionError("a successor accepted a stale owner identity")
-                restored = await call(alpha, alpha_id, "snapshot")
-                assert restored["state"] == "attached", restored
-                assert restored["snapshot"]["info"]["model"] == "alpha-picked", restored
-                assert restored["snapshot"]["info"]["cwd"] == str(workspace), restored
-                resumed = await call(alpha, alpha_id, "submit", request_id="after-replacement", text="ALPHA_AFTER_RESTART")
-                assert resumed["state"] == "attached", resumed
-                final = await settled(alpha, alpha_id)
-                assert "ALPHA_AFTER_RESTART" in json.dumps(final["messages"]), final
-                assert "BLOCK_STARTED" not in json.dumps(final["messages"]), final
-                assert all(r["model"] == "alpha-picked" and not r.get("tools") for r in peer.secondary.requests)
-                assert set(peer.secondary.authorization) == {"Bearer alpha-only"}, peer.secondary.authorization
             print(json.dumps({"served_profile": True, "profile_bound_model_key_workspace": True,
-                              "primary_concurrent": True, "reconnect": True, "replacement": True}))
+                              "primary_concurrent": True, "reconnect": True}))
     finally:
         peer.release.set()
-        sidecar.close()
 
 
 async def probe_dedicated(home, peer, desc, alpha, alpha_desc):
@@ -1779,7 +1790,7 @@ def arm(peer, home, mode):
     """Give one mode its handler and clean provider state on the provider URL every owner config names."""
     print("MODE " + mode, flush=True)
     peer.RequestHandlerClass = {"detail": DetailModel, "approval": ApprovalPeer, "approval-tell": ApprovalPeer, "restart": ApprovalPeer, "batch": BatchPeer,
-                                "clarify": ClarifyPeer, "profiles": ProfileModel, "connections": ConnectionModel,
+                                "clarify": ClarifyPeer, **dict.fromkeys(PROFILE_MODES, ProfileModel), "connections": ConnectionModel,
                                 "session-open": ApprovalPeer}.get(mode, Model)
     peer.requests, peer.mcp_requests, peer.surface_notes = [], [], []
     peer.blocked, peer.release = threading.Event(), threading.Event()
@@ -1802,8 +1813,6 @@ def run_on_owner(mode, home, peer, desc, proc, env):
         return probe_images(home, peer, desc)
     if mode == "detail":
         return probe_detail(home, peer, desc)
-    if mode == "restart":
-        return probe_restart(home, peer, desc, proc, env)
     if mode == "model":
         return probe_model(home, peer, desc)
     if mode == "voice-stop":
@@ -1812,8 +1821,6 @@ def run_on_owner(mode, home, peer, desc, proc, env):
         return probe_reasoning(home, peer, desc)
     if mode == "reasoning-restart":
         return probe_reasoning_restart(home, peer, desc, proc, env)
-    if mode == "profiles":
-        return probe_profiles(home, peer, desc, proc, env)
     if mode in {"approval", "clarify"}:
         return probe_control(home, peer, desc, mode)
     if mode == "approval-tell":
@@ -1842,12 +1849,18 @@ def run_on_owner(mode, home, peer, desc, proc, env):
 
 
 def run_alone(mode, home, peer, env, alpha):
+    from contextlib import closing
     arm(peer, home, mode)
     with PHASES.probe(mode):
         if mode == "dedicated":
-            alpha_env = dict(env, HERMES_HOME=str(alpha), OPENAI_API_KEY="alpha-only")
-            with daemon(agent, home, env, barrier=False) as (_, desc), daemon(agent, alpha, alpha_env, barrier=False) as (_, alpha_desc):
+            with PHASES.siblings(owner_daemon, agent, home, env, alpha) as [(_, desc), (_, alpha_desc)]:
                 asyncio.run(probe_dedicated(home, peer, desc, alpha, alpha_desc))
+        elif mode in PROFILE_MODES:
+            with closing(SidecarProcess(home)) as sidecar, daemon(agent, home, env, barrier=False) as (proc, desc):
+                asyncio.run(probe_profiles(home, peer, desc, proc, env, sidecar, restart=mode == "profiles-restart"))
+        elif mode == "restart":
+            with closing(SidecarProcess(home)) as sidecar, closing(SidecarProcess(home)) as viewer:
+                asyncio.run(probe_restart(home, peer, env, sidecar, viewer))
         elif mode == "secure":
             asyncio.run(probe_secure(home))
         elif mode == "recovery":
@@ -1893,7 +1906,7 @@ def main():
     secondary = alpha = None
     threading.Thread(target=peer.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{peer.server_port}/v1"
-    (home / "config.yaml").write_text(json.dumps({"gateway": {"multiplex_profiles": alone == "profiles"},
+    (home / "config.yaml").write_text(json.dumps({"gateway": {"multiplex_profiles": alone in PROFILE_MODES},
         "model": {"provider": "custom", "default": "owner-fixture", "base_url": url},
         "compression": {"in_place": False, "protect_first_n": 0, "protect_last_n": 0, "min_tail_user_messages": 1},
         "auxiliary": {"title_generation": {"enabled": False}}, "approvals": {"mode": "manual", "timeout": 45}, "platform_toolsets": {"cli": []},
@@ -1905,11 +1918,11 @@ def main():
         plugin.mkdir(parents=True)
         (plugin / "plugin.yaml").write_text("name: open-counter\nversion: '1.0'\n")
         (plugin / "__init__.py").write_text(OPEN_COUNTER)
-    if alone in {"profiles", "dedicated"}:
+    if alone in PROFILE_MODES or alone == "dedicated":
         alpha = home / "profiles/alpha"
         alpha.mkdir(parents=True)
         alpha_config = json.loads((home / "config.yaml").read_text())
-        if alone == "profiles":
+        if alone in PROFILE_MODES:
             secondary = ThreadingHTTPServer(("127.0.0.1", 0), ProfileModel)
             secondary.authorization, secondary.requests = [], []
             secondary.blocked, secondary.release = threading.Event(), threading.Event()

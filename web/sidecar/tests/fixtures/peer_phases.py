@@ -1,6 +1,8 @@
 """What a real-owner peer did and where its time went: ``MODES {...}`` on stdout, ``PHASES {...}`` on stderr (TAL-1780)."""
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 import json
+from pathlib import Path
 import sys
 import time
 
@@ -36,11 +38,33 @@ class Phases:
     @contextmanager
     def daemon(self, factory, *args, **kwargs):
         """``local_recovery_probe.daemon`` with its boot and stop charged to startup and teardown."""
+        with self.daemons(factory(*args, **kwargs)) as [owner]:
+            yield owner
+
+    def siblings(self, factory, agent, home, env, alpha):
+        """Two standalone profiles sharing the same disposable host."""
+        fixture = str(Path(__file__).with_name("gateway_sibling_daemon.py"))
+        alpha_env = dict(env, HERMES_HOME=str(alpha), OPENAI_API_KEY="alpha-only")
+        return self.daemons(factory(agent, home, env, barrier=True, fixture=fixture),
+                            factory(agent, alpha, alpha_env, barrier=True, fixture=fixture))
+
+    @contextmanager
+    def daemons(self, *contexts):
+        """Boot independent owners together and charge the group once, in wall time."""
         entered = time.monotonic()
-        with factory(*args, **kwargs) as owner:
+        with ExitStack() as stack:
+            if len(contexts) == 1:
+                owners = [stack.enter_context(contexts[0])]
+            else:
+                # Give each boot its own registered cleanup. Join even a late success
+                # before unwinding the stacks if a sibling fails to enter.
+                slots = [stack.enter_context(ExitStack()) for _ in contexts]
+                with ThreadPoolExecutor(max_workers=len(contexts)) as pool:
+                    boots = [pool.submit(slot.enter_context, context) for slot, context in zip(slots, contexts)]
+                owners = [boot.result() for boot in boots]
             self.startup += time.monotonic() - entered
             try:
-                yield owner
+                yield owners
             finally:
                 stopping = time.monotonic()
         self.teardown += time.monotonic() - stopping
