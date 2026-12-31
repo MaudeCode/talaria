@@ -109,6 +109,12 @@ even if its exception is caught, so they need no per-case `ps` child. Existing
 synthetic harness tests verify the leak scan preserves a sibling worker's children,
 finds its own leaks, and runs after subprocess mocks unwind.
 
+Every detached synthetic Agent service and successor watches the original worker's
+exclusive lock. Worker death releases the lock even on SIGKILL. Keep that lock
+outside the checkout so a source reset cannot replace it. The runner and the shell
+sweep disposable state before removal, including when the runner itself crashes.
+The `leak-detached-child` test rule requires review of new session boundaries.
+
 ```bash
 # Both required kinds of coverage against the active pinned Agent, provisioned in
 # the shared cache when TALARIA_WEB_AGENT_DIR is unset.

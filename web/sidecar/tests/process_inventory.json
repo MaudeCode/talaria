@@ -410,6 +410,13 @@
         "[True]"
       ]
     },
+    "tests/test_agent_services.py::test_detached_service_exits_with_killed_worker": {
+      "layer": "compatibility",
+      "reason": "SIGKILL bypasses fixture teardown. Only the real restarted service tree using the supported Agent backend_retirement API can prove session detachment, worker death and listener release.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_agent_services.py::test_updates_and_recovery_attest_barrier_controlled_descendant_exits": {
       "layer": "compatibility",
       "reason": "Actual transient descendants exit at OS sampling barriers during stop and restart; the complete owned process tree must be reaped before mutation. Uses the selected supported release's unmodified backend_retirement API in independently running services.",
@@ -3020,6 +3027,13 @@
         "[missing-cancel]",
         "[missing-startup]",
         "[missing-poll]"
+      ]
+    },
+    "tests/test_suite_runner.py::test_shell_reaps_state_after_runner_is_killed": {
+      "layer": "process",
+      "reason": "Kill a nested suite runner before Python cleanup and verify test.sh stops the live worker child before deleting its state.",
+      "cases": [
+        ""
       ]
     },
     "tests/test_suite_runner.py::test_cleanup_fixture_runs_after_subprocess_mocks_are_restored": {

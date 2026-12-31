@@ -397,6 +397,16 @@
       ],
       "message": "test-audit leak: src/test/setup.ts fills the element scrollTo jsdom lacks; never stub or delete it per file, and spy on it with vi.spyOn(HTMLElement.prototype, 'scrollTo') when a test asserts on scroll calls (docs/testing.md)"
     },
+    "leak-detached-child": {
+      "paths": [
+        "web/sidecar/tests/"
+      ],
+      "patterns": [
+        "\\bstart_new_session\\s*=\\s*True\\b",
+        "\\bos\\.setsid\\b"
+      ],
+      "message": "test-audit leak: detached services and their successors must exit on loss of the test worker. Use the fixture's owner lock and review any new session boundary (docs/testing.md)"
+    },
     "leak-account-launch-files": {
       "paths": [
         "web/sidecar/tests/"
