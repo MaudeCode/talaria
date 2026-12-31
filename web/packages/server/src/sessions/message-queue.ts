@@ -10,7 +10,7 @@ import type { AppDeps } from '../http/context.js'
 import { inOrder } from '../util.js'
 import { startSessionChat } from './admission.js'
 import { HttpFailure } from './service.js'
-import { admittedStart, messageQueue, messageQueueView, removedMessage, setMessageQueue, type Session, type StoredQueuedMessage } from './session.js'
+import { admittedStart, messageQueue, messageQueueView, setMessageQueue, type Session, type StoredQueuedMessage } from './session.js'
 import type { DocumentBackend } from './storage/backend.js'
 import { updateDocument } from './storage/document.js'
 import { SessionNotFound } from './store.js'
@@ -46,9 +46,9 @@ export class MessageQueues {
     }
     const entry: StoredQueuedMessage = { id: request_id, request_id, text, attachments, interrupt, connect_card, skill_secret, ...this.sender(serverOwner) }
     const s = await deps.sessions.changeMessageQueue(sid, (s) => {
-      const { entries } = messageQueue(s)
+      const { entries, removed } = messageQueue(s)
       // The same message again: waiting, already sent, or removed.
-      if (admittedStart(s, request_id) || removedMessage(s, entry.id) || entries.some((e) => e.id === entry.id)) return
+      if (admittedStart(s, request_id) || removed.includes(entry.id) || entries.some((e) => e.id === entry.id)) return
       const at = interrupt ? entries.findIndex((e) => !e.interrupt) : -1
       setMessageQueue(s, fitting(entries.toSpliced(at < 0 ? entries.length : at, 0, entry)))
     }, () => updateDocument(this.documents, MARKERS, sid, () => ({ value: {}, result: undefined })))

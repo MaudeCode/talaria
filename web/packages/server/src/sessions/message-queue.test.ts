@@ -277,6 +277,9 @@ describe('queued messages', () => {
     await add(sid, 'unsaved', { request_id: unsaved })
     expect(texts(await queueOf(await add(sid, 'removed', { request_id: removed })))).toEqual(['unsaved'])
     await finish()
+    // The turn that took the other message leaves it out too.
+    await add(sid, 'removed', { request_id: removed })
+    await settle()
     expect(prompts).toEqual(['hold first', 'unsaved'])
   })
 
