@@ -103,9 +103,9 @@ export interface TranscriptProps {
 
 /**
  * The transcript pane. Settled rows come from the session payload; the live
- * turn renders at the tail. A live user row is shown while the server has not
- * yet persisted the pending user message. Lists over VIRTUALIZE_AT rows are
- * virtualized with TanStack Virtual.
+ * turn renders at the tail. A live user row is shown until a saved row with the
+ * prompt's identity arrives, wherever it lands. Lists over VIRTUALIZE_AT rows
+ * are virtualized with TanStack Virtual.
  */
 export function Transcript(props: TranscriptProps) {
   const { assistantName, mode, renderUserMarkdown, autoFollow, sessionId, focusKey, actions, tts, truncated, loadedFrom, onLoadOlder, loadingOlder, olderError = false, emptyState, pendingUserText, pendingRequestId, showJumpButtons, virtualizeLongTranscripts, endlessScroll = true } = props
@@ -124,27 +124,26 @@ export function Transcript(props: TranscriptProps) {
   // The live turn gives way to the server's scene as soon as a terminal frame brings the settled session.
   const showLive = !!live && (!isTerminal(live.status) || live.doneSession === null)
   const grouped = groupAssistantTurns(rawRows)
-  const streamId = live?.streamId, turnId = live?.turnId, claimsPersistedRows = live?.claimsPersistedRows, userMessageId = live?.userMessageId
-  const { rows, hasLiveUser, hasPersistedPending, hasPendingRequest } = (() => {
+  const streamId = live?.streamId, turnId = live?.turnId, claimsPersistedRows = live?.claimsPersistedRows, userMessageId = live?.userMessageId, requestId = live?.requestId
+  const { rows, hasLiveUser, hasTurnRow, hasPendingRequest } = (() => {
     // A live turn attached without replay cannot restore the rows the server already persisted, so it leaves them visible.
     // The live turn owns rows the server already stamped with its turn id.
     const rows = showLive && claimsPersistedRows ? grouped.filter((row) => row.message.role !== 'assistant' || (row.turnKey !== streamId && row.turnKey !== turnId)) : grouped
     return {
       rows,
-      hasLiveUser: rows.some((row) => row.message.role === 'user' && row.message.message_id === userMessageId),
-      hasPersistedPending: streamId !== undefined && rows.some((row) => row.message.role === 'user' && ((userMessageId !== null && row.message.message_id === userMessageId) || row.message._turn_id === streamId || (turnId !== null && row.message._turn_id === turnId))),
+      hasLiveUser: streamId !== undefined && rows.some(({ message }) => message.role === 'user' && ((userMessageId !== null && message.message_id === userMessageId) || (requestId !== null && message.request_id === requestId))),
+      hasTurnRow: streamId !== undefined && rows.some(({ message }) => message.role === 'user' && (message._turn_id === streamId || (turnId !== null && message._turn_id === turnId))),
       hasPendingRequest: pendingRequestId !== undefined && rows.some((row) => row.message.request_id === pendingRequestId),
     }
   })()
   // A live turn attached without replay continues the running scene the server shipped for its persisted rows (TAL-374).
   const continued = (showLive && streamId !== undefined && !claimsPersistedRows ? rows.find((row) => isReplyRow(row.message) && (row.turnKey === streamId || row.turnKey === turnId)) : undefined)
   const continuedTools = (continued ? toolIdsOf(persistedActivity(continued)) : undefined)
-  const lastRowIsUser = rows.length > 0 && rows[rows.length - 1]?.message.role === 'user' && !rows[rows.length - 1]?.message._marker_kind && !rows[rows.length - 1]?.message._delivery
-  const showLiveUser = !!live && !isTerminal(live.status) && (live.userText.trim() !== '' || live.userAttachments.length > 0) && (live.userMessageId !== null || !lastRowIsUser) && !hasLiveUser
+  const showLiveUser = !!live && !isTerminal(live.status) && (live.userText.trim() !== '' || live.userAttachments.length > 0) && !hasLiveUser
   // The submitted occurrence uses one slot until the server's identified row takes over.
   // It is found by server identity, including in a terminal snapshot that beats the POST response. A new chat's first
   // send has no id until its turn starts, and no earlier turn to be mistaken for.
-  const persistedPending = pendingRequestId === undefined ? !!live && hasPersistedPending : hasPendingRequest
+  const persistedPending = pendingRequestId === undefined ? hasLiveUser || hasTurnRow : hasPendingRequest
   const pending = pendingUserText !== undefined && !persistedPending
   const liveUserText = pending ? pendingUserText : showLiveUser ? (live?.userText ?? '') : ''
   // Built once per text and attachments, so a streamed token frame leaves the user's bubble unrendered.

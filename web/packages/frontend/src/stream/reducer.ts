@@ -91,6 +91,8 @@ export interface LiveTurn {
   streamId: string
   turnId: string | null
   userMessageId: string | null
+  /** The `request_id` this tab sent the prompt with; its saved row carries the same one. Null for a run it only follows. */
+  requestId: string | null
   userText: string
   userAttachments: Attachment[]
   startedAt: number
@@ -134,7 +136,7 @@ export interface LiveTurn {
 
 export type StreamAction =
   /** `serverStartedAt`: the server's `pending_started_at` (epoch seconds), which starts the turn clock. */
-  | { type: 'start'; sessionId: string; streamId: string; turnId: string | null; userMessageId: string | null; userText: string; userAttachments?: Attachment[]; now: number; serverStartedAt?: number | null | undefined }
+  | { type: 'start'; sessionId: string; streamId: string; turnId: string | null; userMessageId: string | null; requestId?: string | undefined; userText: string; userAttachments?: Attachment[]; now: number; serverStartedAt?: number | null | undefined }
   /** `serverCompressionStartedAt`: the session's `compression_started_at`, an open span whose frames the attach may resume past. */
   | { type: 'attach'; sessionId: string; streamId: string; now: number; replay: boolean; serverStartedAt?: number | null | undefined; serverCompressionStartedAt?: number | null | undefined; serverRunStatus?: RunStatus | null | undefined }
   | { type: 'connection'; sessionId: string; streamId: string; status: 'open' | 'error' | 'reconnecting' }
@@ -184,7 +186,7 @@ export function runStart(serverStartedAt: number | null | undefined, fallback: n
 
 function newTurn(sessionId: string, streamId: string, now: number, serverStartedAt?: number | null): LiveTurn {
   return {
-    sessionId, streamId, turnId: null, userMessageId: null, userText: '', userAttachments: [], startedAt: runStart(serverStartedAt, now, now), status: 'starting',
+    sessionId, streamId, turnId: null, userMessageId: null, requestId: null, userText: '', userAttachments: [], startedAt: runStart(serverStartedAt, now, now), status: 'starting',
     segments: [], tools: {}, groups: {}, toolOrder: [], reasoningText: '', reasoningTitles: [], lastEventId: '', lastSeq: 0,
     usage: null, tps: null, contextStatus: null, warning: null, error: null, cancelledMessage: null, approval: null, clarify: null, connectCard: null,
     pendingSteers: [], closedSteerIds: [], compressionStartedAt: null, runStatus: null, title: null, doneSession: null, doneAt: null, streamEnded: false, goal: null, replayed: false, claimsPersistedRows: true,
@@ -399,7 +401,7 @@ function reduceTurn(turn: LiveTurn, action: Extract<StreamAction, { type: 'event
 export function streamReducer(state: StreamState, action: StreamAction): StreamState {
   switch (action.type) {
     case 'start': {
-      const turn = { ...newTurn(action.sessionId, action.streamId, action.now, action.serverStartedAt), turnId: action.turnId, userMessageId: action.userMessageId, userText: action.userText, userAttachments: action.userAttachments ?? [], withdrawn: null, status: 'connecting' as const }
+      const turn = { ...newTurn(action.sessionId, action.streamId, action.now, action.serverStartedAt), turnId: action.turnId, userMessageId: action.userMessageId, requestId: action.requestId ?? null, userText: action.userText, userAttachments: action.userAttachments ?? [], withdrawn: null, status: 'connecting' as const }
       return { turns: { ...state.turns, [action.sessionId]: turn } }
     }
     case 'attach': {

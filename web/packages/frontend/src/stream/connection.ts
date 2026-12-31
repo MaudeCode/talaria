@@ -377,7 +377,7 @@ export function startTurn(input: StartTurnInput): Promise<ChatStartResponse> {
       if (res.stream_id && shown()) {
         const turn = getStreamState().turns[input.sessionId]
         // A session relay may already have delivered this turn's terminal snapshot before the POST returned.
-        if (!(turn?.streamId === res.stream_id && isTerminal(turn.status))) adoptTurn(input.sessionId, input.message, res, input.request.attachments)
+        if (!(turn?.streamId === res.stream_id && isTerminal(turn.status))) adoptTurn(input.sessionId, input.message, res, input.request.request_id, input.request.attachments)
       }
       // Suppressed/no-stream admissions have no live row to take over the pending slot.
       if (!res.stream_id) {
@@ -447,14 +447,14 @@ export function retryPendingTurn(sessionId: string): Promise<ChatStartResponse> 
 }
 
 /** Follow a turn the server admitted for this message: from `chat.start`, or a steer it started as a turn (TAL-460). */
-export function adoptTurn(sessionId: string, message: string, res: ChatStartResponse, attachments: Attachment[] = []): void {
+export function adoptTurn(sessionId: string, message: string, res: ChatStartResponse, requestId?: string, attachments: Attachment[] = []): void {
   // A silent control message is admitted without a turn (`status: suppressed`).
   if (!res.stream_id) { invalidateSession(sessionId); return }
   teardown(sessionId)
   retained.delete(sessionId)
   const owner = {}
   owners.set(sessionId, owner)
-  dispatch({ type: 'start', sessionId, streamId: res.stream_id, turnId: res.turn_id ?? null, userMessageId: res.user_message_id === undefined || res.user_message_id === null ? null : String(res.user_message_id), userText: message, userAttachments: attachments, now: Date.now(), serverStartedAt: res.pending_started_at })
+  dispatch({ type: 'start', sessionId, streamId: res.stream_id, turnId: res.turn_id ?? null, userMessageId: res.user_message_id === undefined || res.user_message_id === null ? null : String(res.user_message_id), requestId, userText: message, userAttachments: attachments, now: Date.now(), serverStartedAt: res.pending_started_at })
   open(sessionId, res.stream_id, null, owner)
   invalidateSession(sessionId, 'started')
 }
