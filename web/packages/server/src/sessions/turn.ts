@@ -3021,19 +3021,25 @@ export class TurnRunner {
       else entries.push(next)
     }
     const frames: SteerFrame[] = []
-    const settled = new Set<string | null>()
+    const returned = new Set<string | null>()
     for (const entry of entries) {
       const refusal = await this.sendFollowUp(sessionId, entry).catch((error: unknown) => (error instanceof Error ? error.message : String(error)))
       if (refusal) this.deps.log(`[webui] WARNING: steer follow-up for ${sessionId} not started ${refusal}`)
       // Without a stream no client hears that the text comes back, so a refused instruction stays queued.
       if (refusal && !streamId) continue
       for (const steer of entry.steers) {
-        settled.add(steer.steer_id)
+        if (refusal) returned.add(steer.steer_id)
         if (refusal || steer.steer_id) frames.push(['steer_withdrawn', { steer_id: steer.steer_id, reason: refusal ? 'stopped' : 'followup', text: steer.text }])
       }
     }
     if (streamId) this.steers.delete(streamId)
-    await this.dropInstructions(sessionId, queued.filter((instruction) => settled.has(instruction.steer_id)))
+    // One a turn took is out of the queue with its admission.
+    const back = queued.filter((instruction) => returned.has(instruction.steer_id))
+    if (back.length) {
+      try { await this.updateInstructions(sessionId, (kept) => kept.filter((q) => !back.some((b) => b.steer_id === q.steer_id))) } catch (error) {
+        this.deps.log(`[webui] WARNING: failed to clear returned instructions for ${sessionId}: ${(error as Error).message}`)
+      }
+    }
     return frames
   }
 
@@ -3047,13 +3053,6 @@ export class TurnRunner {
       setQueuedInstructions(s, after)
       try { await this.deps.store.save(s, { touchUpdatedAt: false }) } catch (error) { setQueuedInstructions(s, before); throw error }
     })
-  }
-
-  private async dropInstructions(sessionId: string, done: QueuedInstruction[]): Promise<void> {
-    if (!done.length) return
-    try { await this.updateInstructions(sessionId, (queued) => queued.filter((q) => !done.some((d) => d.steer_id === q.steer_id))) } catch (error) {
-      this.deps.log(`[webui] WARNING: failed to clear sent instructions for ${sessionId}: ${(error as Error).message}`)
-    }
   }
 
   /**

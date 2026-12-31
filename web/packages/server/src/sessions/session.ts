@@ -158,8 +158,11 @@ export function admittedTurn(s: Pick<Session, 'extra'>, id: string): string | un
   return isDict(kept) ? str(kept[id]) || undefined : undefined
 }
 export function recordAdmittedIds(s: Pick<Session, 'extra'>, ids: readonly string[], turnId: string): void {
+  if (!ids.length) return
+  // An instruction an earlier turn took leaves the queue before the record that says so can expire.
+  setQueuedInstructions(s, queuedInstructions(s))
   const kept = s.extra[ADMITTED_IDS_KEY]
-  if (ids.length) s.extra[ADMITTED_IDS_KEY] = Object.fromEntries([...Object.entries(isDict(kept) ? kept : {}), ...ids.map((id) => [id, turnId])].slice(-ADMITTED_IDS_KEPT))
+  s.extra[ADMITTED_IDS_KEY] = Object.fromEntries([...Object.entries(isDict(kept) ? kept : {}), ...ids.map((id) => [id, turnId])].slice(-ADMITTED_IDS_KEPT))
 }
 /**
  * TAL-3603: an `extra` key: the instructions of denied approvals whose steer the running Agent refused, oldest first. A
@@ -167,7 +170,7 @@ export function recordAdmittedIds(s: Pick<Session, 'extra'>, ids: readonly strin
  */
 const QUEUED_INSTRUCTIONS_KEY = 'queued_instructions'
 export interface QueuedInstruction { steer_id: string; text: string }
-/** The instructions no turn has taken: an admission is saved before its instruction leaves the list. */
+/** The instructions no turn has taken. A taken one stays stored until the next admission, so `withdrawTurn` brings it back. */
 export function queuedInstructions(s: Pick<Session, 'extra'>): QueuedInstruction[] {
   const kept = s.extra[QUEUED_INSTRUCTIONS_KEY]
   return (Array.isArray(kept) ? kept : []).flatMap((item: unknown) => (isDict(item) && !admittedTurn(s, str(item.steer_id)) ? [{ steer_id: str(item.steer_id), text: str(item.text) }] : []))
