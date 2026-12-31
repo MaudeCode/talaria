@@ -3,9 +3,11 @@ import { QueryClient, QueryClientProvider, type DefaultOptions } from '@tanstack
 import type { ActivityScene, Message, Session, UpdateTargetSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
 
-/** A writable, synthetic server session; each test supplies its own identity and transcript. */
+/** A writable, synthetic server session; each test supplies its own identity and transcript, which pages as the server's do. */
 export function sessionFixture(value: Partial<Session> & Pick<Session, 'session_id'>): Session {
+  const { messages, _messages_offset: offset = 0 } = value
   return {
+    ...(messages ? { first_id: messages[0]?.message_id ?? null, last_id: messages.at(-1)?.message_id ?? null, has_older: offset > 0 } : {}),
     title: 'Navigation fixture', is_streaming: false, source_kind: 'webui', is_messaging_session: false,
     sort_ts: 0, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_rename: true, can_move: true,
     can_duplicate: true, can_share: true, ...value,
