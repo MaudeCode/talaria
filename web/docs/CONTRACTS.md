@@ -458,6 +458,22 @@ the body says `Completed`. With Browser notifications on, permission
 granted and the tab hidden, Web shows it through the service worker, tagged with the chat, unless this
 browser holds a push subscription that delivers the same completion.
 
+A chat's queued messages live in its session record (`message_queue`, TAL-3609). `GET /api/chat/queue` reads them,
+`POST /api/chat/queue/{add,edit,move,remove}` changes them under the session lock, and each answers with the whole
+queue. The session view and the session stream's `message_queue` event carry the same object. Its `revision` rises
+with every change, so a client keeps the copy with the higher one. `add` takes the message's own `request_id`, and a
+repeated one is the same message, waiting, sent or removed. Interrupts wait ahead of ordinary messages, in the order they came.
+A chat's queue holds 1 MiB as stored; an `add` or `edit` past that answers 413 `message_queue_full`.
+
+The server alone sends them. When a turn settles it starts the next entry with that entry's `request_id`, and the step
+that admits the turn also takes the entry out of the queue, so a restart in between neither loses nor repeats it. A
+turn refused before the Agent runs it puts the entry back, first. The turn has the workspace rights of whoever queued
+the message, or fewer when someone with fewer edited it. When a start is refused the queue stays, `refused` names the
+entry and the reason, and the server waits for a queue change, `POST /api/chat/queue/retry`, the next settled turn or a
+restart. Changing an entry that was already sent answers 409 `queued_message_taken`. For a chat an Agent process owns,
+`add` hands the message to that owner's queue, which `owner_attachment.admissions` shows. `contracts/fixtures/message-queue.json`
+holds the shared examples. Web 1.27 and older kept this queue in the browser; Web moves what it finds there once.
+
 Explicit prompt queues use `/api/prompt-queues` and its versioned edit/action
 routes. Creating a run saves a draft; only `start` or `resume` authorizes dispatch.
 The server owns target profile/project/backend fences, ordered steps, availability,

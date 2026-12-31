@@ -282,7 +282,11 @@ use as a session workspace:
   authority on every request (`api/sessions-router.ts` `fileOpsSession`).
 - An approval instruction kept for a later turn keeps its sender's authority
   (`sessions/session.ts` `QueuedInstruction`), so a non-owner's never starts a
-  turn in a workspace they may not use, after a restart included.
+  turn in a workspace they may not use, after a restart included. So does a
+  message waiting in a chat's queue (`StoredQueuedMessage`, TAL-3609), which
+  also runs as the person who queued it, or as the last person to edit it who
+  does not manage the server: an edit never adds rights. Neither is shown to
+  clients.
 
 **Path resolution and anchored opens.**
 

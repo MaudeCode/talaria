@@ -1,0 +1,27 @@
+{
+  "waiting": {
+    "session_id": "synthetic-chat",
+    "queue": {
+      "revision": 4,
+      "entries": [
+        { "id": "8d6f0c52-1a7e-4b0c-9d3a-2f5e7c1b9a40", "request_id": "8d6f0c52-1a7e-4b0c-9d3a-2f5e7c1b9a40", "text": "Stop and check the backup logs first", "attachments": [], "interrupt": true },
+        { "id": "3b1c9e77-6f24-4d58-8a19-0c7d5e2f4b61", "request_id": "3b1c9e77-6f24-4d58-8a19-0c7d5e2f4b61", "text": "Then summarize what changed", "attachments": [{ "name": "plan.png", "path": "/synthetic/plan.png", "mime": "image/png", "kind": "image" }], "interrupt": false }
+      ],
+      "refused": null
+    }
+  },
+  "refused": {
+    "session_id": "synthetic-chat",
+    "queue": {
+      "revision": 6,
+      "entries": [
+        { "id": "3b1c9e77-6f24-4d58-8a19-0c7d5e2f4b61", "request_id": "3b1c9e77-6f24-4d58-8a19-0c7d5e2f4b61", "text": "Then summarize what changed", "attachments": [], "interrupt": false }
+      ],
+      "refused": { "entry_id": "3b1c9e77-6f24-4d58-8a19-0c7d5e2f4b61", "reason": "Git is working in this workspace" }
+    }
+  },
+  "empty": {
+    "session_id": "synthetic-chat",
+    "queue": { "revision": 7, "entries": [], "refused": null }
+  }
+}

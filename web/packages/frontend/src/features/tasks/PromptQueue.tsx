@@ -12,7 +12,7 @@ import { ErrorState, LoadingState } from '../../ui/States'
 import { randomHex } from '../../lib/randomHex'
 import { getStreamContext, useStreamContext } from '../../stream/connection'
 import { QueueCard } from '../composer/QueueCard'
-import type { QueuedTurn } from '../composer/queue'
+import { changeQueue, type QueueRow } from '../composer/queue'
 import { newResource, useResourceEffects, useResourceMutation, withCreated, withEffects } from '../sessions/useResourceMutation'
 import { showErrorToast } from '../toast/errorToast'
 import { statusLabel } from './automationStatus'
@@ -21,7 +21,7 @@ export const promptQueuesKey = ['prompt-queues'] as const
 const resource = (run: PromptQueueRun) => `prompt-queue:${run.id}`
 export const queueSelection = (id: string) => `queue:${id}`
 const actionLabel = (action: PromptQueueAction) => ({ start: m.prompt_queue_start(), pause: m.prompt_queue_pause(), resume: m.prompt_queue_resume(), cancel: m.prompt_queue_cancel(), reconcile: m.prompt_queue_reconcile() })[action]
-const queued = (card: PromptQueueCard, profile: string): QueuedTurn => ({ id: card.request_id, text: card.text, attachments: [], request: { profile } })
+const queued = (card: PromptQueueCard): QueueRow => ({ id: card.request_id, text: card.text, attachments: [] })
 
 /** Extends Tasks' automation workbench; all dispatch and settlement remain on the server. */
 export function usePromptQueues(selectedId: string | null, select: (id: string | null) => void): { runs: PromptQueueRun[]; body: ReactNode } {
@@ -87,7 +87,8 @@ export function usePromptQueues(selectedId: string | null, select: (id: string |
     else if (run) body = <HubPage title={run.title} help={m.prompt_queue_help()} actions={<>{back}{run.actions.map((act) => <Button key={act} variant="ghost" onClick={() => action.mutate({ run, action: act, owner: context })}>{actionLabel(act)}</Button>)}</>}>
       <p role="status" className="mb-4 text-sm text-muted">{statusLabel(run.phase).label}</p>
       {run.error && <p role="alert" className="mb-4 text-sm text-error">{run.error}</p>}
-      <QueueCard sessionId="" ariaLabel={run.title} queued={run.cards.map((card) => queued(card, run.profile))} readOnly={!run.editable} rowLabel={(id) => <span className="truncate text-xs text-muted">{run.cards.find((c) => c.request_id === id)?.title}</span>} rowStatus={(id) => <span className="shrink-0 text-xs text-muted">{run.cards.find((c) => c.request_id === id) && statusLabel(run.cards.find((c) => c.request_id === id)?.status ?? 'unknown').label}</span>} onChange={(rows) => {
+      <QueueCard sessionId="" ariaLabel={run.title} queued={run.cards.map(queued)} readOnly={!run.editable} rowLabel={(id) => <span className="truncate text-xs text-muted">{run.cards.find((c) => c.request_id === id)?.title}</span>} rowStatus={(id) => <span className="shrink-0 text-xs text-muted">{run.cards.find((c) => c.request_id === id) && statusLabel(run.cards.find((c) => c.request_id === id)?.status ?? 'unknown').label}</span>} onChange={(change) => {
+        const rows = changeQueue(run.cards.map(queued), change)
         if (!rows.length) { action.mutate({ run, action: 'cancel', owner: context }); return }
         const cards = rows.flatMap((row) => { const card = run.cards.find((c) => c.request_id === row.id); return card ? [{ ...card, text: row.text }] : [] })
         edit.mutate({ run, cards, owner: context })
@@ -97,7 +98,7 @@ export function usePromptQueues(selectedId: string | null, select: (id: string |
   return { runs, body }
 }
 
-type Draft = QueuedTurn & PromptQueueCardInput & { title: string }
+type Draft = QueueRow & PromptQueueCardInput & { title: string }
 /** Only device-local drafts live here. Saving creates a draft run; starting is always a separate action. */
 function QueueBuilder({ initial, back, onSave }: { initial: { cards: Draft[]; requestId: string } | null; back: ReactNode; onSave: (cards: Draft[], requestId: string) => void }) {
   const context = useStreamContext()
@@ -111,7 +112,7 @@ function QueueBuilder({ initial, back, onSave }: { initial: { cards: Draft[]; re
     if (owner !== getStreamContext()) return
     const target = sessions.data?.sessions.find((s) => s.session_id === sid)
     if (!target || !text.trim()) return
-    setCards([...cards, { id: randomHex(), session_id: sid, project_id: target.project_id ?? null, title: target.title || sid, text: text.trim(), attachments: [], request: { profile: target.profile ?? 'default' } }])
+    setCards([...cards, { id: randomHex(), session_id: sid, project_id: target.project_id ?? null, title: target.title || sid, text: text.trim(), attachments: [] }])
     setText('')
   }
   return <HubPage title={m.prompt_queue_new()} help={m.prompt_queue_help()} actions={<>{back}<Button disabled={!cards.length || owner !== context} onClick={() => { if (owner === getStreamContext()) onSave(cards, requestId) }}>{m.prompt_queue_save()}</Button></>}>
@@ -124,6 +125,6 @@ function QueueBuilder({ initial, back, onSave }: { initial: { cards: Draft[]; re
       <Button className="self-start" disabled={!sid || !text.trim() || cards.length >= 100} onClick={add}>{m.prompt_queue_add()}</Button>
     </div>
     {!cards.length && <p className="text-sm text-muted">{m.prompt_queue_empty()}</p>}
-    <QueueCard sessionId="" ariaLabel={m.prompt_queue_new()} queued={cards} onChange={(rows) => setCards(rows.flatMap((row) => { const card = cards.find((c) => c.id === row.id); return card ? [{ ...card, text: row.text }] : [] }))} rowLabel={(id) => <span className="truncate text-xs text-muted">{cards.find((c) => c.id === id)?.title}</span>} />
+    <QueueCard sessionId="" ariaLabel={m.prompt_queue_new()} queued={cards} onChange={(change) => setCards(changeQueue(cards, change))} rowLabel={(id) => <span className="truncate text-xs text-muted">{cards.find((c) => c.id === id)?.title}</span>} />
   </HubPage>
 }

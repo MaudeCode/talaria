@@ -11,7 +11,7 @@ import { openChatStream, SSE_CLOSED, type SseHandle } from '../api/sse'
 import { keys } from '../api/queryKeys'
 import { fetchTranscriptWindow, invalidateSessionQueries } from '../api/sessionQueries'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
-import type { ChatStartRequest, ChatStartResponse, Session, Attachment } from '@maudecode/talaria-web-contracts'
+import type { ChatStartRequest, ChatStartResponse, QueuedMessage, Session, Attachment } from '@maudecode/talaria-web-contracts'
 import { forgetOwnSteer, resetComposerReturns, returnStoppedSteer, returnToComposer } from '../features/composer/composerReturn'
 import { resetStagedFiles } from '../features/composer/useDraft'
 import { RELAY_CLOSE_EVENTS } from '@maudecode/talaria-web-contracts'
@@ -22,7 +22,7 @@ import { m } from '../paraglide/messages.js'
 import type { PendingFile } from '../features/composer/Attachments'
 import { endFirstSend, getFirstSend } from '../features/chat/firstSend'
 import { isApiError, isDefiniteRefusal } from '../schemas/common'
-import { KeptSendSchema } from '../schemas/persisted'
+import { KeptSendSchema, type KeptSend } from '../schemas/persisted'
 import { randomUuid } from '../lib/randomHex'
 import { persistedKeys, readPersistedJson, removePersisted, removePersistedByPrefix, writePersistedJson } from '../lib/persisted'
 
@@ -276,7 +276,7 @@ type SendIntent = NonNullable<TurnIntent['send']>
 /** TAL-3095: checking an unknown send outcome waits this long, not a second full request timeout. */
 const RECONCILE_TIMEOUT_MS = 15_000
 
-export interface StartTurnInput { sessionId: string; message: string; request: Omit<ChatStartRequest, 'session_id' | 'message'> & { attachments?: Attachment[] | undefined; request_id?: string | undefined }; files?: PendingFile[]; recover?: boolean; queueId?: string }
+export interface StartTurnInput { sessionId: string; message: string; request: Omit<ChatStartRequest, 'session_id' | 'message'> & { attachments?: Attachment[] | undefined; request_id?: string | undefined }; files?: PendingFile[]; recover?: boolean }
 
 const KEPT_SEND = 'hermes-send:'
 /** One stored copy per message, so tabs on the same session never overwrite or settle each other's. */
@@ -288,6 +288,22 @@ let person: string | null = null
 export function setSendPerson(id: string | null): void { person = id }
 /** An explicit sign-out: whoever signs in next in this browser must not see another person's unsent messages. */
 export const dropKeptSends = (): void => { removePersistedByPrefix(KEPT_SEND) }
+/** The kept messages this tab is adding to the server's queue now (TAL-3609). */
+const queuing = new Set<string>()
+let queuedAt = 0
+/** Keeps a message being added to the server's queue. The returned function ends that, and `keep` leaves it for the chat's next opening. */
+export function keepQueuedSend(sessionId: string, { request_id, text, attachments, interrupt }: QueuedMessage): (keep?: boolean) => void {
+  queuing.add(request_id)
+  queuedAt = Math.max(queuedAt + 1, Date.now())
+  writePersistedJson(keptSendKey(sessionId, request_id), { person, text, request: { request_id, attachments }, queued: { interrupt, at: queuedAt } } satisfies z.input<typeof KeptSendSchema>)
+  return (keep = false) => { queuing.delete(request_id); if (!keep) dropKeptSend(sessionId, request_id) }
+}
+const keptSends = (sessionId: string): KeptSend[] => persistedKeys(keptSendKey(sessionId, '')).flatMap((key) => readPersistedJson(key, KeptSendSchema) ?? []).filter((kept) => kept.person === person)
+/** The messages an earlier page never saw reach the server's queue, oldest first. */
+export function keptQueuedSends(sessionId: string): QueuedMessage[] {
+  return keptSends(sessionId).flatMap(({ text, request, queued }) => (queued && !queuing.has(request.request_id) ? [{ text, request, queued }] : [])).toSorted((a, b) => a.queued.at - b.queued.at)
+    .map(({ text, request, queued }) => ({ id: request.request_id, request_id: request.request_id, text, attachments: request.attachments ?? [], interrupt: queued.interrupt }))
+}
 const setSend = (sessionId: string, send: SendIntent | undefined): void => { setTurnIntent(sessionId, { ...getTurnIntent(sessionId), send }) }
 
 // Another tab settled the send this one restored from the shared copy.
@@ -363,10 +379,10 @@ export function startTurn(input: StartTurnInput): Promise<ChatStartResponse> {
   const client = queryClient
   const first = getFirstSend()
   owners.set(input.sessionId, owner)
-  const send: SendIntent = { queueId: input.queueId, text: input.message, attachments: request.attachments ?? [], request, ...(input.files ? { files: input.files } : {}), recover: input.recover ?? !!input.files }
+  const send: SendIntent = { text: input.message, attachments: request.attachments ?? [], request, ...(input.files ? { files: input.files } : {}), recover: input.recover ?? !!input.files }
   setSend(input.sessionId, send)
   // Kept until the server confirms or refuses it, so a reload meanwhile loses nothing.
-  writePersistedJson(keptSendKey(input.sessionId, request.request_id), { person, text: input.message, request, queueId: input.queueId, recover: input.recover } satisfies z.input<typeof KeptSendSchema>)
+  writePersistedJson(keptSendKey(input.sessionId, request.request_id), { person, text: input.message, request, recover: input.recover } satisfies z.input<typeof KeptSendSchema>)
   const current = () => scope === context && getTurnIntent(input.sessionId).send === send
   const shown = () => owners.get(input.sessionId) === owner
   let refused = false
@@ -435,9 +451,9 @@ export async function reloadUncertainSend(sessionId: string): Promise<void> {
 /** A send this browser kept across a reload shows again and is checked against the server (TAL-3608). Of several, one per opening. */
 export function restoreSend(sessionId: string): void {
   if (getTurnIntent(sessionId).send) return
-  const kept = persistedKeys(keptSendKey(sessionId, '')).map((key) => readPersistedJson(key, KeptSendSchema)).find((copy) => copy?.person === person)
+  const kept = keptSends(sessionId).find((copy) => !copy.queued)
   if (!kept) return
-  setSend(sessionId, { text: kept.text, attachments: kept.request.attachments ?? [], request: kept.request, queueId: kept.queueId, ...(kept.recover ? { recover: true } : {}), error: m.composer_send_unconfirmed(), uncertain: true })
+  setSend(sessionId, { text: kept.text, attachments: kept.request.attachments ?? [], request: kept.request, ...(kept.recover ? { recover: true } : {}), error: m.composer_send_unconfirmed(), uncertain: true })
   void reloadUncertainSend(sessionId).catch(() => undefined)
 }
 
@@ -583,6 +599,7 @@ export function teardownAll(): void {
   starts.clear()
   stops.clear()
   clearTurnIntents()
+  queuing.clear()
   endFirstSend()
   resetComposerReturns()
   resetStagedFiles()

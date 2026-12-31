@@ -205,6 +205,12 @@ async function syncChat(ctx: RequestContext, body: Record<string, unknown>): Pro
   throw new HttpError(503, 'response persistence is uncertain', { code: 'chat_writeback_timeout', message: 'The response finished but could not be persisted because this session remained busy. Do not retry automatically; refresh the session first.', retryable: false, outcome_unknown: true })
 }
 
+/** The chat a queue request names, or 404 for one this request may not see (TAL-3609). */
+async function queueTarget(ctx: RequestContext, { session_id }: { session_id: string }): Promise<string> {
+  if (!(await ctx.deps.sessions.sessionIdVisible(session_id))) throw new HttpError(404, 'Session not found')
+  return session_id
+}
+
 export const chatRouter = os.router({
   chat: {
     ownerAction: os.chat.ownerAction.handler(async ({ input, context: { ctx } }) => {
@@ -256,6 +262,14 @@ export const chatRouter = os.router({
       if (!(await streamVisibleToRequest(ctx, streamId, resolved))) throw new HttpError(404, 'Session not found')
       return cancelSessionStream(ctx.deps, streamId, resolved.owner)
     }),
+    queue: {
+      read: os.chat.queue.read.handler(async ({ input, context: { ctx } }) => ctx.deps.messageQueues.read(await queueTarget(ctx, input))),
+      add: os.chat.queue.add.handler(async ({ input, context: { ctx } }) => { await queueTarget(ctx, input); return ctx.deps.messageQueues.add(input, await requestCanManageServer(ctx)) }),
+      edit: os.chat.queue.edit.handler(async ({ input, context: { ctx } }) => { await queueTarget(ctx, input); return ctx.deps.messageQueues.edit(input, await requestCanManageServer(ctx)) }),
+      move: os.chat.queue.move.handler(async ({ input, context: { ctx } }) => { await queueTarget(ctx, input); return ctx.deps.messageQueues.move(input) }),
+      remove: os.chat.queue.remove.handler(async ({ input, context: { ctx } }) => { await queueTarget(ctx, input); return ctx.deps.messageQueues.remove(input) }),
+      retry: os.chat.queue.retry.handler(async ({ input, context: { ctx } }) => ctx.deps.messageQueues.retry(await queueTarget(ctx, input))),
+    },
     streamStatus: os.chat.streamStatus.handler(async ({ input, context: { ctx } }) => {
       const streamId = str(input.stream_id)
       const resolved = await resolveStreamOwner(ctx, streamId)

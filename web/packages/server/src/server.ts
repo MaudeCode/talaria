@@ -116,6 +116,7 @@ export async function startServer(app: App, config: ServerConfig, opts: StartSer
     // TAL-2341: the Tool calls switches go back to the server booted before this one (a test process runs several).
     releaseDisplaySettings(app.deps.settings)
     await settle('prompt queues', () => app.deps.promptQueues.close())
+    await settle('message queues', () => app.deps.messageQueues.close())
     await settle('groups', () => app.deps.groups.close())
     app.deps.updates.stopAutoApply()
     // TAL-3134: a plugin change seen during the drain must not restart the sidecar under the closing runs.

@@ -40,6 +40,7 @@ import type { TalkCheckins } from '../sessions/talk-checkins.js'
 import type { PendingPrompts } from '../sessions/pending.js'
 import type { RunJournal } from '../sessions/journal.js'
 import type { BackgroundActivity } from '../sessions/background-tasks.js'
+import type { MessageQueues } from '../sessions/message-queue.js'
 import type { PromptQueues } from '../sessions/prompt-queues.js'
 import type { DecisionReviews } from '../sessions/decisions.js'
 import type { Proposals } from '../sessions/proposals.js'
@@ -184,6 +185,7 @@ export interface AppDeps {
   background: BackgroundActivity
   connectorOffers: ConnectorOffers
   promptQueues: PromptQueues
+  messageQueues: MessageQueues
   decisions: DecisionReviews
   proposals: Proposals
   show: ShowBlocks

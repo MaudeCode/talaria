@@ -35,6 +35,9 @@ export function onReturnToComposer(sessionId: string, listener: Listener): () =>
   return () => { set.delete(listener) }
 }
 
+/** Whether text returned to this chat reaches a composer now, not one mounted later. */
+export const composerMounted = (sessionId: string): boolean => !!listeners.get(sessionId)?.size
+
 /** Selection quotes are bounded local actions for a mounted composer, never deferred across navigation. */
 export function returnToComposer(sessionId: string, text: string, kind: ReturnKind = 'return', attachments?: Attachment[]): void {
   if (kind === 'quote') {

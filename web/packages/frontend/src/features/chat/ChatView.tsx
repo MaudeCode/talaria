@@ -14,9 +14,9 @@ import { invalidateSessionQueries } from '../../api/sessionQueries'
 import { useBootstrap } from '../../app/bootstrap'
 import { useExecutionModesQuery, useProjectsQuery, useSettingsQuery, useWorkspacesQuery } from '../../app/queries'
 import { reasoningResource, speedResource, useReasoningDisplayChoice, useReasoningQuery, useSetChatSpeed, useSetReasoningDisplay, useSetReasoningEffort } from '../composer/reasoning'
-import type { Session } from '@maudecode/talaria-web-contracts'
+import type { QueuedMessage, Session } from '@maudecode/talaria-web-contracts'
 import { configureStream, cancelTurn, getStreamContext, startTurn } from '../../stream/connection'
-import { dispatch, getTurnIntent, useTurnIntent } from '../../stream/store'
+import { dispatch, useTurnIntent } from '../../stream/store'
 import { isTerminal, runStart, type LiveTurn } from '../../stream/reducer'
 import { useTranscript, type VisibleMessage } from './useTranscript'
 import { chosenFields, useSessionUpdate, useSessionWrite } from './useSessionUpdate'
@@ -28,7 +28,7 @@ import { TranscriptSkeleton } from './TranscriptSkeleton'
 import { Composer, turnRequest, type DraftHandover } from '../composer/Composer'
 import { promptCacheLabel, reasoningLevelLabel, speedTierLabel, type ChatSpeed, type ServiceTier } from '../composer/chips'
 import { currentLocale } from '../../i18n/runtime'
-import { composerStateId, enqueue, useQueuedTurns, type QueuedTurn } from '../composer/queue'
+import { receiveQueue, useMessageQueue, writeQueue, type QueueChange } from '../composer/queue'
 import { returnToComposer } from '../composer/composerReturn'
 import { ApprovalCards } from './ApprovalCard'
 import { ClarifyCard } from './ClarifyCard'
@@ -137,10 +137,9 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
     void qc.invalidateQueries({ queryKey: keys.sessions.detail(sessionId) })
   }), [sessionId, qc])
   const { sidePanelOpen } = useShellState()
-  const [queued, setQueued] = useQueuedTurns(composerStateId(session))
-  const onQueue = (entry: QueuedTurn) => setQueued((q) => enqueue(q, entry))
-  const draining = useRef(false)
-  const [failedQueued, setFailedQueued] = useState<string | null>(null)
+  const { queued, refused } = useMessageQueue(session)
+  const onQueue = async (entry: QueuedMessage) => !!sessionId && writeQueue(qc, sessionId, { kind: 'add', entry })
+  const onQueueChange = (change: QueueChange) => { if (sessionId) void writeQueue(qc, sessionId, change) }
   // Choices made on the unsaved chat (no session yet) apply when the session is created.
   const [pending, setPending] = useState<{ model?: string; model_provider?: string | null; workspace?: string; enabled_toolsets?: string[] | null; execution_mode?: ExecutionMode; source_references?: AcceptedSourceReference[] }>({})
   const search = useSearch({ strict: false })
@@ -170,27 +169,6 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
   const yoloRead: unknown = yoloSessionId ? yoloQuery.data?.yolo_enabled : undefined
   const yoloKnown = typeof yoloEffect?.value === 'boolean' ? yoloEffect.value : typeof yoloRead === 'boolean' ? yoloRead : null
   const yoloOn = yoloSessionId ? yoloKnown === true : false
-
-  // Queue drain: when the live turn settles, send the next queued message. A queue a reload restored onto a session
-  // whose run ended meanwhile has no turn to settle; the server reporting no active stream starts it instead.
-  // An unconfirmed queued send left the queue for its own chip, so nothing sends it from both (TAL-3608).
-  const unconfirmedQueueId = intent.send?.uncertain ? intent.send.queueId : undefined
-  useEffect(() => { if (unconfirmedQueueId) setQueued((q) => q.filter((t) => t.id !== unconfirmedQueueId)) }, [unconfirmedQueueId, setQueued])
-  useEffect(() => {
-    // Read live: a send restored in this same commit is not in `intent` yet.
-    if (!sessionId || !session || session.owner_attachment?.can_submit === false || intent.send || getTurnIntent(sessionId).send || intent.stop || operation || (live ? !isTerminal(live.status) : session.active_stream_id)) return
-    const next = queued[0]
-    if (!next || draining.current || failedQueued === next.id) return
-    // One drain in flight at a time; the item leaves the queue only once its turn has started, so a
-    // failed start keeps it and a re-render mid-request cannot start the next item concurrently.
-    draining.current = true
-    const scope = getStreamContext()
-    void startTurn({ sessionId, message: next.text, queueId: next.id, request: { ...next.request, ...(next.attachments.length ? { attachments: next.attachments } : {}) } })
-      // External-store queue updates notify synchronously; release before publishing the next queue.
-      .finally(() => { draining.current = false })
-      .then(() => { if (scope === getStreamContext()) setQueued((q) => q.filter((t) => t.id !== next.id)) })
-      .catch((e: unknown) => { if (scope !== getStreamContext()) return; setFailedQueued(next.id); showErrorToast(e) })
-  }, [sessionId, session, queued, live, setQueued, intent, operation, failedQueued])
 
   const ensureSession = async (onCreated?: (sessionId: string) => void): Promise<Session> => {
     if (session) return session
@@ -530,7 +508,7 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
     ...(session?.owner_attachment?.restarting ? [{ id: 'owner-restarting', content: <span role="status">{m.owner_restarting()}</span> }] : []),
     // TAL-1964: the session's open decision review until it is submitted or cancelled.
     ...(session?.decision_review ? [decisionReviewNotice(session.decision_review, (reviewId) => { void navigate({ to: '/decisions/$reviewId', params: { reviewId } }) })] : []),
-    ...(failedQueued && queued.some((q) => q.id === failedQueued) ? [{ id: 'queue-failed', tone: 'error' as const, content: m.composer_queue_failed(), action: { label: m.retry(), run: () => setFailedQueued(null) } }] : []),
+    ...(sessionId && refused ? [{ id: 'queue-failed', tone: 'error' as const, content: m.composer_queue_failed(), detail: { title: m.composer_queue_failed(), content: <p className="text-sm">{refused}</p> }, action: { label: m.retry(), run: () => { void api.retryMessageQueue(sessionId).then(({ queue }) => { receiveQueue(qc, sessionId, queue) }).catch(showErrorToast) } } }] : []),
   ]
   const notFound = query.isError && isApiError(query.error) && query.error.status === 404
   const otherProfile = query.isError && isApiError(query.error) && query.error.status === 409
@@ -679,7 +657,7 @@ export function ChatView({ sessionId, fromTitle = null }: { sessionId: string | 
           queued={queued}
           locked={compressingSince !== null || operation !== null || session?.owner_attachment?.can_submit === false}
           onQueue={onQueue}
-          onQueueChange={setQueued}
+          onQueueChange={onQueueChange}
           onOwnerAction={onOwnerAction}
           clarify={clarify}
           notices={notices}

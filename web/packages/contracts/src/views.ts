@@ -49,6 +49,40 @@ export const AttachmentSchema = z.looseObject({
 export type Attachment = z.infer<typeof AttachmentSchema>
 
 /**
+ * TAL-3609: one message waiting for its chat's running turn. The server sends it, once, when the turn settles; `request_id`
+ * is the one its turn is admitted under. `interrupt`: it was placed ahead of ordinary messages.
+ */
+export const QueuedMessageSchema = z.object({
+  id: z.string().min(1).max(128).describe('Names the message in edit, move and remove.'),
+  request_id: z.uuid(), text: z.string(), attachments: z.array(AttachmentSchema), interrupt: z.boolean(),
+})
+export type QueuedMessage = z.infer<typeof QueuedMessageSchema>
+export const MessageQueueSchema = z.object({
+  revision: z.number().int().nonnegative().describe('Rises with every change to the queue; of two copies of one chat\'s queue, the higher is the newer.'),
+  entries: z.array(QueuedMessageSchema).describe('The messages no turn has taken, next first.'),
+  refused: z.object({ entry_id: z.string(), reason: z.string() }).nullable().describe('Why the server could not send the next message. The queue then waits for its next change, `/api/chat/queue/retry`, or the next turn to settle.'),
+})
+export type MessageQueue = z.infer<typeof MessageQueueSchema>
+export const MessageQueueResponseSchema = z.object({ session_id: SessionIdSchema, queue: MessageQueueSchema })
+export type MessageQueueResponse = z.infer<typeof MessageQueueResponseSchema>
+const QueueTarget = z.object({ session_id: SessionIdSchema })
+const QueueEntryTarget = QueueTarget.extend({ id: QueuedMessageSchema.shape.id })
+export const MessageQueueAddRequestSchema = QueueTarget.extend({
+  request_id: z.uuid().describe('The message\'s own id, new for every message and reused for every retry of the add. The server queues or sends it once.'),
+  text: z.string(), attachments: z.array(AttachmentSchema).optional(),
+  interrupt: z.boolean().optional().describe('Place it after the interrupts already waiting and ahead of every other message.'),
+  connect_card: z.boolean().optional().describe('As on `/api/chat/start`.'), skill_secret: z.boolean().optional().describe('As on `/api/chat/start`.'),
+})
+export type MessageQueueAddRequest = z.infer<typeof MessageQueueAddRequestSchema>
+export const MessageQueueEditRequestSchema = QueueEntryTarget.extend({ text: z.string() })
+export type MessageQueueEditRequest = z.infer<typeof MessageQueueEditRequestSchema>
+export const MessageQueueMoveRequestSchema = QueueEntryTarget.extend({ before_id: QueuedMessageSchema.shape.id.nullable().describe('The message it goes in front of; null moves it to the end.') })
+export type MessageQueueMoveRequest = z.infer<typeof MessageQueueMoveRequestSchema>
+export const MessageQueueRemoveRequestSchema = QueueEntryTarget
+export type MessageQueueRemoveRequest = z.infer<typeof MessageQueueRemoveRequestSchema>
+export const MessageQueueTargetSchema = QueueTarget
+
+/**
  * The server's display class for a tool call: clients map it to an icon and localized verb, and never classify names themselves.
  * TAL-2325: `image`, `audio` and `video` generate that medium; `image_analysis` and `video_analysis` describe one (an image
  * or video icon with an "Analyzing" verb).
@@ -855,6 +889,7 @@ export const SessionSchema = z.looseObject({
   message_count: z.number().optional(), user_message_count: z.number().optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), project_id: NullableString.optional(), profile: NullableString.optional(),
   personality: NullableString.optional(), reasoning_effort: NullableString.optional().describe("TAL-1647: this chat's stored reasoning effort; null inherits the profile default, '' is the provider default. `GET /api/reasoning?session_id=` resolves it for the chat's model."), input_tokens: z.number().optional(), output_tokens: z.number().optional(), cache_read_tokens: z.number().optional(), cache_write_tokens: z.number().optional(),
   cache_hit_percent: NullableNumber.optional(), estimated_cost: NullableNumber.optional(), active_stream_id: ActiveStreamIdSchema, is_streaming: IsStreamingSchema, active_turn_origin: ActiveTurnOriginSchema, pending_steers: z.array(PendingSteerSchema).optional().describe('TAL-424: the active stream\'s pending steers, oldest first.'),
+  message_queue: MessageQueueSchema.optional().describe('TAL-3609: the messages waiting for the chat\'s running turn; absent when it never queued one. The session stream\'s `message_queue` event carries every change.'),
   run_status: RunStatusSchema.nullable().optional().describe('Current server-selected run presentation; null when no turn runs. Older servers omit it.'),
   compression_started_at: NullableNumber.optional().describe('TAL-1006: when the compression clients show started (epoch seconds): the running manual job\'s, else the live run\'s open span; null when none runs.'),
   notices: z.array(SessionNoticeSchema).optional().describe('TAL-803: the Agent\'s active notices for the session, oldest first.'),

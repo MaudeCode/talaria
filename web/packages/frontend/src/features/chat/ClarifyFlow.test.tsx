@@ -31,7 +31,7 @@ import { testQueryClient } from '../../test/fixtures'
 const noop = (): void => undefined
 const session: Session = { session_id: 's1', title: 'Evening', is_streaming: true, read_only: false, can_branch: true, can_pin: true, can_archive: true, can_delete: true, can_duplicate: true, can_share: true, source_kind: 'webui', is_messaging_session: false, sort_ts: 0 }
 const streaming = { status: 'streaming', clarify: null } as unknown as LiveTurn
-const onQueue = vi.fn()
+const onQueue = vi.fn(() => Promise.resolve(true))
 let qc: QueryClient
 
 /** ChatView's clarify wiring: the flyout card above the composer, both driven by one `useClarify`. */

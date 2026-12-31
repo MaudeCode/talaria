@@ -1,7 +1,7 @@
 import { oc } from '@orpc/contract'
 import { z } from 'zod'
 import { BackgroundCommandStartResultSchema, ModelChangeSchema, OwnerActionRequestSchema, PathCompletionRequestSchema, PathCompletionsSchema, SideLaunchSchema } from '../gateway-session.js'
-import { ChatStartRequestSchema, ChatStartResponseSchema, StreamStatusSchema, CancelResponseSchema, SteerIdSchema, SteerResponseSchema, SteerWithdrawRequestSchema, SteerWithdrawResponseSchema, SteerSendNowRequestSchema, SteerSendNowResponseSchema, ApprovalPendingEnvelopeSchema, ApprovalRespondRequestSchema, ApprovalRespondResponseSchema, ClarifyPendingEnvelopeSchema, ClarifyRespondResponseSchema, ClarifyAnswersSchema, GoalResponseSchema, SessionSchema, BackgroundTaskSchema, BackgroundTasksResponseSchema, BackgroundTaskResultSchema, BackgroundDismissRequestSchema, BackgroundDismissResponseSchema, BackgroundStopResponseSchema, BackgroundSteerRequestSchema, BackgroundSteerResponseSchema, DiagramKindSchema } from '../views.js'
+import { ChatStartRequestSchema, ChatStartResponseSchema, MessageQueueAddRequestSchema, MessageQueueEditRequestSchema, MessageQueueMoveRequestSchema, MessageQueueRemoveRequestSchema, MessageQueueResponseSchema, MessageQueueTargetSchema, StreamStatusSchema, CancelResponseSchema, SteerIdSchema, SteerResponseSchema, SteerWithdrawRequestSchema, SteerWithdrawResponseSchema, SteerSendNowRequestSchema, SteerSendNowResponseSchema, ApprovalPendingEnvelopeSchema, ApprovalRespondRequestSchema, ApprovalRespondResponseSchema, ClarifyPendingEnvelopeSchema, ClarifyRespondResponseSchema, ClarifyAnswersSchema, GoalResponseSchema, SessionSchema, BackgroundTaskSchema, BackgroundTasksResponseSchema, BackgroundTaskResultSchema, BackgroundDismissRequestSchema, BackgroundDismissResponseSchema, BackgroundStopResponseSchema, BackgroundSteerRequestSchema, BackgroundSteerResponseSchema, DiagramKindSchema } from '../views.js'
 
 /** Agent turns, approvals, clarify prompts, goals, background tasks, and side questions. */
 
@@ -28,6 +28,15 @@ export const chatContract = {
     steerWithdraw: oc.route({ method: 'POST', path: '/api/chat/steer/withdraw', tags, summary: 'Take a pending steer back (Edit, Cancel) before the Agent takes it.' }).input(SteerWithdrawRequestSchema).output(SteerWithdrawResponseSchema),
     steerSendNow: oc.route({ method: 'POST', path: '/api/chat/steer/send-now', tags, summary: 'Deliver a pending steer now instead of after the running tools.' }).input(SteerSendNowRequestSchema).output(SteerSendNowResponseSchema),
     cancel: oc.route({ method: 'GET', path: '/api/chat/cancel', tags }).input(z.object({ stream_id: z.string().optional() })).output(CancelResponseSchema),
+    /** TAL-3609: a chat's queued messages. A change to a message a turn already took answers 409. */
+    queue: {
+      read: oc.route({ method: 'GET', path: '/api/chat/queue', tags, summary: 'The messages waiting for the chat\'s running turn.' }).input(MessageQueueTargetSchema).output(MessageQueueResponseSchema),
+      add: oc.route({ method: 'POST', path: '/api/chat/queue/add', tags, summary: 'Queue a message for when the running turn settles; an idle chat sends it at once.', description: 'A chat a native owner runs keeps no queue here: the message goes to that owner\'s own queue (`owner_attachment.admissions`).' }).input(MessageQueueAddRequestSchema).output(MessageQueueResponseSchema),
+      edit: oc.route({ method: 'POST', path: '/api/chat/queue/edit', tags, summary: 'Change a queued message\'s text.' }).input(MessageQueueEditRequestSchema).output(MessageQueueResponseSchema),
+      move: oc.route({ method: 'POST', path: '/api/chat/queue/move', tags, summary: 'Move a queued message.' }).input(MessageQueueMoveRequestSchema).output(MessageQueueResponseSchema),
+      remove: oc.route({ method: 'POST', path: '/api/chat/queue/remove', tags, summary: 'Remove a queued message and the files uploaded for it.' }).input(MessageQueueRemoveRequestSchema).output(MessageQueueResponseSchema),
+      retry: oc.route({ method: 'POST', path: '/api/chat/queue/retry', tags, summary: 'Send the next message again after a refusal.' }).input(MessageQueueTargetSchema).output(MessageQueueResponseSchema),
+    },
     streamStatus: oc.route({ method: 'GET', path: '/api/chat/stream/status', tags }).input(z.object({ stream_id: z.string().optional() })).output(StreamStatusSchema),
   },
   approval: {

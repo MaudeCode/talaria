@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test'
-import { expect, hold, showTitlebarProfile, sseFrame, test } from './fixtures'
+import { expect, hold, serverQueue, showTitlebarProfile, sseFrame, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -578,12 +578,9 @@ for (const size of ['default', 'xlarge'] as const) {
     const streamId = `${sid}-run`
     const running = true
     const starts: string[] = []
-    const queued = ['Check the backup logs too', 'Then summarize what changed'].map((text, i) => ({ id: `q${String(i)}`, text, attachments: [], request: { profile: 'default' } }))
-    await page.addInitScript(({ id, entries, font }) => {
-      localStorage.setItem(`hermes-queue:${id}`, JSON.stringify(entries))
-      if (font !== 'default') localStorage.setItem('hermes-font-size', font)
-    }, { id: sid, entries: queued, font: size })
-    const session = () => ({ session_id: sid, title: 'Chips', messages: transcript(sid, 12), ...(running ? { active_stream_id: streamId, is_streaming: true } : {}) })
+    const waiting = await serverQueue(page, sid, ['Check the backup logs too', 'Then summarize what changed'])
+    await page.addInitScript((font) => { if (font !== 'default') localStorage.setItem('hermes-font-size', font) }, size)
+    const session = () => ({ session_id: sid, title: 'Chips', messages: transcript(sid, 12), message_queue: waiting.queue, ...(running ? { active_stream_id: streamId, is_streaming: true } : {}) })
     await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: session() } }))
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active: running, stream_id: streamId, replay_available: false } }))
     await liveStream(page, { open: () => sseFrame('token', { text: 'Working.' }, `${streamId}:1`) })

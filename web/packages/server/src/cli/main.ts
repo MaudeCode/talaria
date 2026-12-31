@@ -74,7 +74,8 @@ async function serve(args: string[], webRoot: string): Promise<number> {
     deps.hygiene.start()
     deps.updates.startAutoApply()
     // TAL-1990: the chats an Update anyway interrupted continue on the restarted server.
-    void deps.updates.resumeContinuations()
+    // TAL-3609: messages the last server left queued go after them.
+    void deps.updates.resumeContinuations().then(() => deps.messageQueues.start()).catch((error: unknown) => { log(`[webui] queued messages not resumed: ${(error as Error).message}`) })
     await deps.gatewayRestarts.resume()
     log(`  Then open:     ${running.scheme}://localhost:${running.port}`)
   }

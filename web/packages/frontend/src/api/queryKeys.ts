@@ -12,6 +12,8 @@ export const keys = {
    * with owner epoch, model and context, and a new identity is a new read.
    */
   contextDetail: (id: string, identity: string) => ['context-detail', id, identity] as const,
+  /** TAL-3609: outside `sessions`: written from the server's answers and events, never fetched under this key. */
+  messageQueue: (sessionId: string) => ['message-queue', sessionId] as const,
   bootstrap: ['bootstrap'] as const,
   whatsNew: (scope: string) => ['whats-new', scope] as const,
   auth: ['auth'] as const,

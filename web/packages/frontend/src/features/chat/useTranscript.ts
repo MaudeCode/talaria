@@ -12,6 +12,7 @@ import { TRANSCRIPT_WINDOW } from '@maudecode/talaria-web-contracts'
 import { SessionSchema, type Message, type Session } from '@maudecode/talaria-web-contracts'
 import { isApiError } from '../../schemas/common'
 import { attachToStream, confirmSend, hasLiveConnection, reconcileSession, reconnectDelay, restoreSend, discardSession, getStreamContext, teardown, useStreamContext } from '../../stream/connection'
+import { receiveQueue } from '../composer/queue'
 import { discardStagedFiles } from '../composer/useDraft'
 import { getStreamState, useLiveTurn } from '../../stream/store'
 import type { LiveTurn } from '../../stream/reducer'
@@ -236,6 +237,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     const cached = () => qc.getQueryData<{ session: Session }>(keys.sessions.detail(sessionId))?.session
     const stream = openSessionStream(sessionId, { onEvent: ({ event, data }) => {
       if (retired || scope !== getStreamContext() || data.session_id !== sessionId) return
+      if (event === 'message_queue') { receiveQueue(qc, sessionId, data.queue); return }
       if (event === 'talk_checkin') { if (talkPresent) getTalkSession()?.receiveCheckin(data); return }
       if (event === 'speech_failed') { if (talkPresent) getTalkSession()?.speechFailed(data); return }
       if (event === 'initial') {

@@ -16,7 +16,8 @@ import { talariaActivity } from './talaria-activities.js'
 import { isVoiceStopPhrase, voiceStopPhrases } from '../config/agent-config.js'
 const PROFILE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
 
-export type QueueAdmissionFence = Pick<PromptQueueCard, 'project_id' | 'backend' | 'authority_epoch'> & { profile: string }
+/** `check`: the queue's own last look at the session, in the step that admits the turn. `archived`: an archived chat may still take it. */
+export type QueueAdmissionFence = Pick<PromptQueueCard, 'project_id' | 'backend' | 'authority_epoch'> & { profile: string; archived?: boolean; check?: (target: Session) => void }
 
 /** Python `_normalize_chat_attachments`. */
 export function normalizeChatAttachments(raw: unknown): Record<string, unknown>[] {
@@ -211,7 +212,8 @@ export async function startSessionChat(deps: AppDeps, body: Record<string, unkno
   const [model, provider, normalized] = deps.sessions.turnModel(s, body)
   if (body.moa_config) throw new HttpFailure(503, 'MoA overrides need the Agent command registry (checkpoint 7).')
   const admissionCheck = fence ? (target: Session) => {
-    if (!deps.profilesMatch(target.profile, fence.profile) || target.project_id !== fence.project_id || target.archived) throw new HttpFailure(409, 'Queue target profile or project changed')
+    if (!deps.profilesMatch(target.profile, fence.profile) || target.project_id !== fence.project_id || (target.archived && !fence.archived)) throw new HttpFailure(409, 'Queue target profile or project changed')
+    fence.check?.(target)
   } : undefined
   const response = (await deps.turns.start(s, { timing, admissionCheck, gateReads: reads, msg, ...(prompt === null ? {} : { prompt }), attachments, workspace, workspaceServerOwner: serverOwner, model, modelProvider: provider, normalizedModel: normalized, source: 'webui', voiceTurn: body.voice_turn === true, connectCard: body.connect_card === true, skillSecret: body.skill_secret === true, submissionId: str(body.request_id || body.submission_id) || undefined, requestId: str(body.request_id) || undefined, ...settle }))
   if (response._status !== undefined && response._status >= 400) throw new HttpFailure(response._status, response.error ?? 'chat start failed', response.active_stream_id ? { active_stream_id: response.active_stream_id } : {})

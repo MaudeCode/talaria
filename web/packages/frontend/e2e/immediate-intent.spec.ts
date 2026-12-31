@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, sseFrame, test } from './fixtures'
+import { expect, serverQueue, sseFrame, test } from './fixtures'
 import { deferred, sessionFixture } from '../src/test/fixtures'
 import type { Attachment, Message } from '@maudecode/talaria-web-contracts'
 
@@ -37,16 +37,20 @@ test('existing and identical sends show one pending occurrence before admission'
   await expect(page.locator('#msg')).toHaveValue('New draft survives')
 })
 
-test('interrupt queues immediately and waits for confirmed worker release', async ({ page, liveStream }) => {
+test('interrupt queues immediately, stops the turn only once the server holds the message, and never starts it itself', async ({ page, liveStream }) => {
   let running = true
   let blocked = true
   let polls = 0
   let starts = 0
+  let cancels = 0
   const cancel = hold()
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { ...snapshot(), ...(running ? { active_stream_id: 'intent-run', is_streaming: true } : {}) } } }))
+  const waiting = await serverQueue(page, sid)
+  const adding = hold()
+  await page.route('**/api/chat/queue/add', async (route) => { await adding.promise; await route.fallback() })
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { ...snapshot(), message_queue: waiting.queue, ...(running ? { active_stream_id: 'intent-run', is_streaming: true } : {}) } } }))
   await page.route('**/api/chat/stream/status?**', (route) => { polls++; return route.fulfill({ json: { active: running, stream_id: 'intent-run', blocking_stream_id: blocked ? 'intent-run' : null, replay_available: false } }) })
   const live = await liveStream(page, { open: () => 'event: token\ndata: {"text":"Inspecting the request."}\n\n' })
-  await page.route('**/api/chat/cancel', async (route) => { await cancel.promise; await route.fulfill({ json: { ok: true, cancelled: true } }) })
+  await page.route('**/api/chat/cancel', async (route) => { cancels++; await cancel.promise; await route.fulfill({ json: { ok: true, cancelled: true } }) })
   await page.route('**/api/chat/start', async (route) => { starts++; await route.fulfill({ json: { status: 'suppressed' } }) })
   try {
     await page.goto(`/session/${sid}`)
@@ -55,6 +59,8 @@ test('interrupt queues immediately and waits for confirmed worker release', asyn
     await page.locator('#btnSend').click()
     await expect(page.locator('[data-notice="queue"]')).toHaveText('1 queued')
     await expect(page.locator('#msg')).toHaveValue('')
+    expect(cancels).toBe(0)
+    adding.resolve()
     await expect(page.locator('#btnStop')).toHaveAccessibleName('Stopping')
     await expect(page.locator('#btnStop')).toBeDisabled()
     running = false
@@ -62,12 +68,14 @@ test('interrupt queues immediately and waits for confirmed worker release', asyn
     const previous = polls
     cancel.resolve()
     await expect.poll(() => polls).toBeGreaterThan(previous)
-    expect(starts).toBe(0)
     await expect(page.locator('#btnStop')).toBeDisabled()
+    expect(waiting.queue.entries).toMatchObject([{ text: 'Replace the running request', interrupt: true }])
+    waiting.replace([])
     blocked = false
-    await expect.poll(() => starts).toBe(1)
     await expect(page.locator('[data-notice="queue"]')).toHaveCount(0)
+    expect(starts).toBe(0)
   } finally {
+    adding.resolve()
     cancel.resolve()
   }
 })
@@ -182,43 +190,27 @@ for (const action of ['undo', 'clear'] as const) {
   })
 }
 
-test('a refused queued send waits for an explicit retry instead of draining repeatedly', async ({ page }) => {
-  await page.addInitScript(({ id }) => localStorage.setItem(`hermes-queue:${id}`, JSON.stringify([{ id: 'queued-once', text: 'Queued prompt', attachments: [], request: { profile: 'default' } }])), { id: sid })
-  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: snapshot() } }))
-  let requests = 0
-  await page.route('**/api/chat/start', async (route) => { requests++; await route.fulfill({ json: requests === 1 ? { ok: false, reason: 'Admission refused' } : { status: 'suppressed' } }) })
-  await page.goto(`/session/${sid}`)
-  await expect(page.locator('[data-notice="queue-failed"]')).toContainText('Queued message was not sent')
-  await expect(page.locator('[data-notice="queue"]')).toHaveText('1 queued')
-  await page.locator('[data-notice="queue"]').getByRole('button').click()
-  await expect(page.getByRole('dialog', { name: '1 queued' })).toContainText('Queued prompt')
-  await page.keyboard.press('Escape')
-  expect(requests).toBe(1)
-  await page.locator('[data-notice="queue-failed"]').getByRole('button', { name: 'Retry' }).click()
-  await expect(page.locator('[data-notice="queue"]')).toHaveCount(0)
-  expect(requests).toBe(2)
-})
-
-test('queue admission completing after navigation is acknowledged before the session is reopened', async ({ page }) => {
-  await page.addInitScript(({ id }) => localStorage.setItem(`hermes-queue:${id}`, JSON.stringify([{ id: 'leave-during-start', text: 'Send once while leaving', attachments: [], request: { profile: 'default' } }])), { id: sid })
-  let admitted = false
-  await page.route('**/api/session?**', (route) => {
-    const id = new URL(route.request().url()).searchParams.get('session_id')!
-    return route.fulfill({ json: { session: sessionFixture({ session_id: id, title: id, messages: id !== sid ? [{ role: 'assistant', message_id: '11', content: 'Other session ready' }] : admitted ? [...initial, { role: 'user', message_id: '3', content: 'Send once while leaving' }] : initial }) } })
-  })
-  const admission = hold()
+test('a queued message the server could not send says why and waits for Retry', async ({ page }, info) => {
+  const waiting = await serverQueue(page, sid, ['Queued prompt'])
+  waiting.replace(waiting.queue.entries, { entry_id: waiting.queue.entries[0]!.id, reason: 'Git is working in this workspace' })
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { ...snapshot(), message_queue: waiting.queue } } }))
   let starts = 0
-  await page.route('**/api/chat/start', async (route) => { starts++; await admission.promise; admitted = true; await route.fulfill({ json: { status: 'suppressed' } }) })
+  await page.route('**/api/chat/start', (route) => { starts++; return route.fulfill({ json: { status: 'suppressed' } }) })
+  await page.route('**/api/chat/queue/retry', (route) => { waiting.replace([]); return route.fallback() })
   await page.goto(`/session/${sid}`)
-  await expect.poll(() => starts).toBe(1)
-  await page.evaluate(() => { history.pushState({}, '', '/session/other-intent-session'); dispatchEvent(new PopStateEvent('popstate')) })
-  await expect(page.getByText('Other session ready', { exact: true })).toBeVisible()
-  admission.resolve()
-  await expect.poll(() => page.evaluate((id) => localStorage.getItem(`hermes-queue:${id}`), sid)).toBeNull()
-  await page.evaluate((id) => { history.pushState({}, '', `/session/${id}`); dispatchEvent(new PopStateEvent('popstate')) }, sid)
-  await expect(page.locator('#messages').getByText('Send once while leaving', { exact: true })).toHaveCount(1)
+  const notice = page.locator('[data-notice="queue-failed"]')
+  await expect(notice).toContainText('Queued message was not sent')
+  await expect(page.locator('[data-notice="queue"]')).toHaveText('1 queued')
+  await page.screenshot({ path: info.outputPath('refused.png') })
+  await notice.getByRole('button', { name: 'Queued message was not sent' }).click()
+  await expect(page.getByRole('dialog', { name: 'Queued message was not sent' })).toContainText('Git is working in this workspace')
+  await page.screenshot({ path: info.outputPath('reason.png') })
+  await page.keyboard.press('Escape')
+  await notice.getByRole('button', { name: 'Retry' }).click()
   await expect(page.locator('[data-notice="queue"]')).toHaveCount(0)
-  expect(starts).toBe(1)
+  await expect(notice).toHaveCount(0)
+  expect(waiting.requests).toEqual(['retry'])
+  expect(starts).toBe(0)
 })
 
 for (const action of ['retry', 'undo', 'clear'] as const) {

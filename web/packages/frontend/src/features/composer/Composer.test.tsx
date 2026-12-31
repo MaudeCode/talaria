@@ -10,7 +10,6 @@ import * as api from '../../api/endpoints'
 import { ApiError } from '../../schemas/common'
 import { dispatch, getStreamState, resetStreamStoreForTests, getTurnIntent } from '../../stream/store'
 import { isTerminal, type LiveTurn } from '../../stream/reducer'
-import type { QueuedTurn } from './queue'
 import { deferred, IME_ENTERS, testQueryClient } from '../../test/fixtures'
 import { resetConnectionsForTests } from '../../stream/connection'
 import { endFirstSend, getFirstSend } from '../chat/firstSend'
@@ -48,7 +47,7 @@ vi.mock('./ComposerNotices', async (original) => {
   return { ...notices, ComposerNotices: countRenders(notices.ComposerNotices, () => renders.notices++) }
 })
 import { Composer, type ComposerProps } from './Composer'
-import type { ExecutionModes, PathCompletions } from '@maudecode/talaria-web-contracts'
+import type { ExecutionModes, PathCompletions, QueuedMessage } from '@maudecode/talaria-web-contracts'
 import { dictateLive, NoSpeechError } from '../voice/liveDictation'
 import * as browserDictation from '../voice/dictation'
 
@@ -57,15 +56,16 @@ const noop = (): void => undefined
 const fixtureDecisions = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/command-decisions.json'), 'utf8')) as { cases: { text: string; decision: CommandDecision }[] }).cases
 const decide = (extra: Record<string, CommandDecision> = {}) => vi.mocked(api.classifyCommand).mockReset().mockImplementation((text) => Promise.resolve(extra[text] ?? fixtureDecisions.find((c) => c.text.trim() === text)?.decision ?? { kind: 'text' }))
 const client = (name: string, args = ''): CommandDecision => ({ kind: 'client', name, args })
-function renderComposer(session: Session | null, live: LiveTurn | null = null, onQueue: (entry: QueuedTurn) => void = noop, settings?: Settings, onEnsureSession: () => Promise<Session> = () => Promise.resolve(session!), onLocalCommand: ComposerProps['onLocalCommand'] = () => Promise.resolve(false), overrides: Partial<ComposerProps> = {}, bootstrap = DEFAULT_BOOTSTRAP) {
+function renderComposer(session: Session | null, live: LiveTurn | null = null, onQueue: (entry: QueuedMessage) => void = noop, settings?: Settings, onEnsureSession: () => Promise<Session> = () => Promise.resolve(session!), onLocalCommand: ComposerProps['onLocalCommand'] = () => Promise.resolve(false), overrides: Partial<ComposerProps> = {}, bootstrap = DEFAULT_BOOTSTRAP) {
   const qc = testQueryClient()
+  const accept: ComposerProps['onQueue'] = (entry) => { onQueue(entry); return Promise.resolve(true) }
   const tree = (turn: LiveTurn | null, record = session, shown = settings, chat?: string) => (
     <QueryClientProvider client={qc}>
       <BootstrapContext.Provider value={bootstrap}>
         <Composer key={chat}
           sessionId={record?.session_id ?? null} session={record} busy={!!turn && !isTerminal(turn.status)} streamId={turn?.streamId ?? null} settings={shown} onEnsureSession={onEnsureSession} onLocalCommand={onLocalCommand}
           terminalOpen={false} onToggleTerminal={noop} onModelChange={noop} onWorkspaceChange={noop} onToolsetsChange={noop} onReasoningChange={noop} reasoning={null}
-          yolo={false} onToggleYolo={noop} queued={[]} onQueue={onQueue} onQueueChange={noop} {...overrides}
+          yolo={false} onToggleYolo={noop} queued={[]} onQueue={accept} onQueueChange={noop} {...overrides}
         />
       </BootstrapContext.Provider>
     </QueryClientProvider>
@@ -702,6 +702,20 @@ describe('Composer', () => {
     await act(async () => { start.resolve({ stream_id: 'started', session_id: 's1' }); await start.promise })
     expect(screen.getByRole('list', { name: 'Attachments' })).toHaveTextContent('two.txt')
     expect(screen.getByRole('list', { name: 'Attachments' })).not.toHaveTextContent('one.txt')
+  })
+
+  it('gives a refused queued message its own file back, which removing still deletes on the server', async () => {
+    vi.mocked(api.uploadFile).mockResolvedValue({ filename: 'plan.txt', path: '/synthetic/plan.txt', size: 4, mime: 'text/plain', rollback_token: 'plan-receipt' })
+    vi.mocked(api.rollbackUpload).mockResolvedValue({ ok: true, rolled_back: 1, failed: 0 })
+    const queue = vi.fn<(entry: QueuedMessage) => void>()
+    const { container } = renderComposer(writable, running(), queue, { default_message_mode: 'queue' })
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['plan'], 'plan.txt', { type: 'text/plain' })] } })
+    await waitFor(() => expect(api.uploadFile).toHaveBeenCalled())
+    await userEvent.type(screen.getByRole('textbox'), 'Read this{Enter}')
+    await waitFor(() => expect(queue).toHaveBeenCalledOnce())
+    act(() => { returnToComposer('s1', 'Read this', 'return', queue.mock.calls[0]![0].attachments) })
+    await userEvent.click(await screen.findByRole('button', { name: /Remove.*plan\.txt/ }))
+    expect(api.rollbackUpload).toHaveBeenCalledExactlyOnceWith('s1', ['plan-receipt'])
   })
 
   it('keeps Stopping through an early terminal event and leaves a failed Stop retryable', async () => {

@@ -23,7 +23,7 @@ settings write changes redaction immediately without reading the config file.
 | Endpoint | Availability | Purpose |
 |---|---|---|
 | `GET /api/chat/stream?stream_id=<id>` | Always on | Live agent-turn relay (tokens, tool calls, approvals, `done`, `stream_end`). Falls back to run-journal replay when the in-memory stream is gone. Resume cursors: `after_event_id` / `after_seq` query params, with the standard `Last-Event-ID` header as fallback. Journal-backed events carry `id: <stream_id>:<seq>`; opaque runner cursors are emitted in an owner-bound `runner-v1` envelope so automatic reconnect cannot apply one run's cursor to another. An invalid/foreign/ahead-of-stream cursor is honored as replay-from-start rather than silently skipping events. |
-| `GET /api/session/stream?session_id=<id>` | Always on | Persistent per-session channel that survives across agent turns (`initial`, `server_turn_started`, `session-updated`, `bg_task_complete`). This is the stream the WebUI frontend keeps open per session and the stream non-browser clients should prefer for background session updates. Reconnects replay what was missed; see [Session stream cursors](#session-stream-cursors). |
+| `GET /api/session/stream?session_id=<id>` | Always on | Persistent per-session channel that survives across agent turns (`initial`, `server_turn_started`, `session-updated`, `message_queue`, `bg_task_complete`). This is the stream the WebUI frontend keeps open per session and the stream non-browser clients should prefer for background session updates. Reconnects replay what was missed; see [Session stream cursors](#session-stream-cursors). |
 | `GET /api/sessions/events` | Always on | Global session-list invalidation (`initial` on every connection, then `sessions_changed` + keepalives). Both events signal a re-read of `/api/sessions`, not a per-session lifecycle feed. Web polls only while this stream is down and the tab is visible. With `?gateway=1` the same connection also carries the gateway feed — see [Merged sidebar stream](#merged-sidebar-stream). |
 | `GET /api/sessions/{session_id}/events` | Always on | Per-session run-journal relay with `Last-Event-ID` / `after_event_id` resume and snapshot fallback. See `docs/rfcs/session-sse-contract-v1.md` for the contract and its proof gates. |
 | `GET /api/kanban/events/stream?since=<cursor>&board=<slug>` | Always on | Kanban write feed: `hello` with the starting cursor, then `events` batches with `id: <cursor>`. A valid nonnegative integer `Last-Event-ID` header wins over `since`, so an automatic reconnect resumes where it stopped instead of replaying from the page's original snapshot cursor; a missing or malformed header falls back to `since`, then `0`. Every stream on one board shares one sidecar poll: 1 s, doubling after five empty pages up to 5 s, and back to 1 s on any event or new stream. |
@@ -289,6 +289,11 @@ sequence, starting at 1. Payloads are unchanged. The cursor is opaque to clients
   client's `known_count`. A connection with no
   cursor receives no old frames.
 - Recovery frames carry no `id:` line, so they do not move a client's cursor.
+
+`message_queue` carries the chat's whole queue of waiting messages after every change
+(TAL-3609). A chat that ever queued one also sends its current queue at connect, without
+an `id:` line, since a change made while a client was still opening is in no frame it
+receives. Clients keep the copy with the higher `revision`.
 
 The stream also reports a changed transcript (TAL-3607). A client sends the
 `revision` of the page it shows as `known_revision`, or `none` before it shows

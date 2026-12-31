@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { SKIN_KEYS } from 'virtual:hermes-skin-meta'
-import { AttachmentSchema, ChatStartRequestSchema, UploadResponseSchema } from '@maudecode/talaria-web-contracts'
+import { AttachmentSchema, ChatStartRequestSchema } from '@maudecode/talaria-web-contracts'
 
 export const ThemeSchema = z.enum(['light', 'dark', 'system'])
 export type Theme = z.infer<typeof ThemeSchema>
@@ -32,27 +32,20 @@ export const FeedbackDraftSchema = z.object({ requestId: z.uuid(), kind: z.enum(
 /** The form's draft plus the reports the server has not accepted yet (in flight, or set aside by a rollback). */
 export const FeedbackDraftsSchema = z.object({ draft: FeedbackDraftSchema, held: z.array(FeedbackDraftSchema) })
 
-/** A message queued behind the running turn (`hermes-queue:<sid>`, TAL-562): its text, upload receipts and the request it was composed against. */
-export const QueuedTurnSchema = z.object({
-  id: z.string().min(1).max(64),
-  text: z.string(),
-  attachments: z.array(UploadResponseSchema),
-  request: z.object({ model: z.string().optional(), model_provider: z.string().nullable().optional(), workspace: z.string().optional(), profile: z.string(), request_id: z.uuid().optional() }),
-  /** Sent by Interrupt: it runs next, after earlier interrupts and ahead of ordinary queued messages (TAL-3264). */
-  interrupt: z.literal(true).optional(),
-})
-// No size caps: the composer queues without one, and a cap here would drop a whole queue the user built on reload.
-export const QueuedTurnsSchema = z.array(QueuedTurnSchema)
+/** The messages Web 1.27 and older queued in this browser (`hermes-queue:<sid>`), read once to move them to the server (TAL-3609). */
+export const LegacyQueueSchema = z.array(z.object({ text: z.string(), attachments: z.array(AttachmentSchema), interrupt: z.literal(true).optional(), request: z.object({ request_id: z.uuid().optional() }) }))
 
 /**
  * A started send the server has neither confirmed nor refused (`hermes-send:<sid>:<request_id>`, TAL-3608), so a reload keeps it. Its
  * `request_id` is what the server knows the message by; every resend reuses it. `person` is who wrote it (`auth.person.id`,
- * null while the server tells no people apart), so nobody else signing in on this browser sees it.
+ * null while the server tells no people apart), so nobody else signing in on this browser sees it. `queued` marks a message on its way
+ * to the server's queue (TAL-3609), and `at` its place among them.
  */
 export const KeptSendSchema = z.object({
   person: z.string().nullable(),
   text: z.string(),
   request: ChatStartRequestSchema.omit({ session_id: true, message: true }).extend({ request_id: z.uuid(), attachments: z.array(AttachmentSchema).optional() }),
-  queueId: z.string().optional(),
   recover: z.boolean().optional(),
+  queued: z.object({ interrupt: z.boolean(), at: z.number() }).optional(),
 })
+export type KeptSend = z.infer<typeof KeptSendSchema>
