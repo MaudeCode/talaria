@@ -65,9 +65,10 @@ const post = (session_id: string, write: QueueWrite) => {
 
 /**
  * Changes a chat's queue: the change shows at once, and the server's answer replaces it. One chat's changes reach the
- * server in order. A change whose answer was lost is sent again, but an edit or a move only while the queue still shows
- * what it changed, so another client's newer one stays. Resolves with whether the server took it; a refused change is
- * undone, and a refused message returns to the composer, or waits for the chat's next opening when no composer shows it.
+ * server in order. A change whose answer was lost is sent again. An edit or a move is asked about first: it goes again
+ * only when the queue has not changed since, and is undone when the queue changed without it, so another client's newer
+ * change stays. Resolves with whether the server took it; a refused change is undone, and a refused message returns to
+ * the composer, or waits for the chat's next opening when no composer shows it.
  */
 export async function writeQueue(qc: QueryClient, sid: string, write: QueueWrite): Promise<boolean> {
   const scope = getStreamContext()
@@ -77,20 +78,25 @@ export async function writeQueue(qc: QueryClient, sid: string, write: QueueWrite
   const answered = added && keepQueuedSend(sid, added)
   update(qc, sid, (queue) => ({ ...queue, writes: [...queue.writes, write] }))
   const settle = (server: MessageQueue | null) => { update(qc, sid, (queue) => ({ server: newer(server, queue.server), writes: queue.writes.filter((w) => w !== write) })) }
-  const touched = (queue: MessageQueue | null) => (write.kind === 'edit' ? queue?.entries.find((e) => e.id === write.id)?.text : queue?.entries.map((e) => e.id).join())
-  let before: { value: string | undefined } | undefined
+  const touched = (entries: QueuedMessage[]) => (write.kind === 'edit' ? entries.find((e) => e.id === write.id)?.text : entries.map((e) => e.id).join())
+  let first: { before: MessageQueue | null; lost?: unknown } | undefined
+  let overtaken = false
   const send = async () => {
-    if (before && (write.kind === 'edit' || write.kind === 'move')) {
+    if (first && (write.kind === 'edit' || write.kind === 'move')) {
       const read = await api.fetchMessageQueue(sid)
-      if (touched(read.queue) !== before.value) return read
+      if (read.queue.revision !== first.before?.revision) {
+        if (touched(read.queue.entries) === touched(shown(first.before?.entries ?? noEntries, write))) return read
+        overtaken = true
+        throw first.lost
+      }
     }
-    before ??= { value: touched(heldQueue(qc, sid)) }
-    return post(sid, write)
+    first ??= { before: heldQueue(qc, sid) }
+    try { return await post(sid, write) } catch (error) { first.lost = error; throw error }
   }
   try {
     const { queue } = await qc.getMutationCache().build(qc, {
       mutationFn: send, scope: { id: `message-queue:${sid}` }, networkMode: 'always',
-      retry: (_count: number, error: unknown) => current() && outcomeUnknown(error), retryDelay: (attempt: number) => reconnectDelay(attempt),
+      retry: (_count: number, error: unknown) => current() && !overtaken && outcomeUnknown(error), retryDelay: (attempt: number) => reconnectDelay(attempt),
     }).execute(undefined)
     if (!current()) { settle(null); return false }
     answered?.()

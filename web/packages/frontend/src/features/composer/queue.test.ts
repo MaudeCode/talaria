@@ -81,16 +81,18 @@ it('adds a message again under its own id until the server answers', async () =>
 })
 
 it.each([
-  ['edits its message', 'theirs', 'theirs', 1],
-  ['leaves the message alone', 'first', 'mine', 2],
-] as const)('sends an edit whose answer was lost again unless someone else %s meanwhile', async (_name, meanwhile, final, posts) => {
+  ['the queue has not changed', queue(1, [message(1, 'first')]), true, 'mine', 2],
+  ['the edit did arrive', queue(2, [message(1, 'mine')]), true, 'mine', 1],
+  ['someone else edited the message', queue(3, [message(1, 'theirs')]), false, 'theirs', 1],
+  ['someone else put the first text back', queue(3, [message(1, 'first')]), false, 'first', 1],
+] as const)('sends an edit whose answer was lost again only when nothing changed since: %s', async (_name, held, taken, final, posts) => {
   const chat = openChat(queue(1, [message(1, 'first')]))
   act(() => { receiveQueue(chat.qc, sid, queue(1, [message(1, 'first')])) })
   vi.useFakeTimers()
   try {
     vi.mocked(api.editQueuedMessage).mockRejectedValueOnce(lost()).mockResolvedValue(answer(queue(4, [message(1, 'mine')])))
-    vi.mocked(api.fetchMessageQueue).mockResolvedValue(answer(queue(3, [message(1, meanwhile)])))
-    await act(async () => { const written = writeQueue(chat.qc, sid, { kind: 'edit', id: id(1), text: 'mine' }); await vi.runAllTimersAsync(); expect(await written).toBe(true) })
+    vi.mocked(api.fetchMessageQueue).mockResolvedValue(answer(held))
+    await act(async () => { const written = writeQueue(chat.qc, sid, { kind: 'edit', id: id(1), text: 'mine' }); await vi.runAllTimersAsync(); expect(await written).toBe(taken) })
     expect(chat.texts()).toEqual([final])
     expect(api.editQueuedMessage).toHaveBeenCalledTimes(posts)
   } finally { vi.useRealTimers() }
