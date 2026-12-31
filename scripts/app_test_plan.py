@@ -608,11 +608,7 @@ DUO_DISPLAY = re.compile(r"\b(?:verticalBarEdge|UIHinge|requireDuoOuterDisplay)\
 HORIZONTAL_BAR = re.compile(r"XCTSkipIf\(.*(?:verticalBarEdge|hasVerticalBar)|XCTSkipUnless\(.*verticalBarEdge\s*==")
 # Tests that fail on the native Duo for a tracked reason: the Duo shard leaves them out, with the ticket that owns them,
 # rather than skip or loosen them. That ticket's fix removes its entries.
-DUO_KNOWN_FAILURES = {
-    f"{HOSTED}/ToolbarPriorityHostedTests/testChatMoreFoldsBeforeTheBellOnDuoInnerLandscape": "TAL-2563",
-    f"{HOSTED}/ToolbarPriorityHostedTests/testChatsPrioritiesReachTheNativeToolbar": "TAL-2563",
-    f"{HOSTED}/ToolbarPriorityHostedTests/testSidebarActionsJoinTheDetailColumnBesideTheVerticalBar": "TAL-2563",
-}
+DUO_KNOWN_FAILURES = {}
 
 
 def native_duo(universe):
