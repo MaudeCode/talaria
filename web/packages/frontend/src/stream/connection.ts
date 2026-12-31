@@ -270,7 +270,7 @@ export interface StartTurnInput { sessionId: string; message: string; request: O
 const KEPT_SEND = 'hermes-send:'
 /** One stored copy per message, so tabs on the same session never overwrite or settle each other's. */
 const keptSendKey = (sessionId: string, requestId: string): string => `${KEPT_SEND}${sessionId}:${requestId}`
-/** The server confirmed or refused this send, or the user took it back, so its stored copy goes. */
+/** The server confirmed or refused this send, so its stored copy goes. */
 const dropKeptSend = (sessionId: string, requestId: string): void => { removePersisted(keptSendKey(sessionId, requestId)) }
 let person: string | null = null
 /** The signed-in person a stored send belongs to, as the bootstrap names them. */
@@ -426,13 +426,6 @@ export function restoreSend(sessionId: string): void {
   void reloadUncertainSend(sessionId).catch(() => undefined)
 }
 
-/** Takes an undelivered send back into the composer: the user gave up on it, or the server refused its resend. */
-export function returnSend(sessionId: string, send: SendIntent): void {
-  dropKeptSend(sessionId, send.request.request_id)
-  setSend(sessionId, undefined)
-  returnToComposer(sessionId, send.text, 'return', send.attachments)
-}
-
 /**
  * Sends a refused or undelivered message again as the same request, using its authoritative prompt/files without cutting
  * history again. A refusal the caller of the first send no longer waits for returns the text to the composer.
@@ -443,7 +436,7 @@ export function retryPendingTurn(sessionId: string): Promise<ChatStartResponse> 
   const recover = !send.files && send.recover
   const scope = context
   return startTurn({ sessionId, message: send.text, request: send.request, ...(send.files ? { files: send.files } : {}), ...(recover ? { recover } : {}) }).catch((error: unknown) => {
-    if (scope === context && !getTurnIntent(sessionId).send) returnSend(sessionId, send)
+    if (scope === context && !getTurnIntent(sessionId).send) returnToComposer(sessionId, send.text, 'return', send.attachments)
     throw error
   })
 }

@@ -1511,7 +1511,7 @@ describe('Composer', () => {
     expect(api.startChat).toHaveBeenCalledOnce()
   })
 
-  it('offers Reload while an unconfirmed send cannot be checked, then Retry or Dismiss once the server lacks it (TAL-3095, TAL-3608)', async () => {
+  it('offers Reload while an unconfirmed send cannot be checked, then only Retry once the server lacks it (TAL-3095, TAL-3608)', async () => {
     vi.mocked(api.startChat).mockClear().mockRejectedValue(new ApiError({ kind: 'timeout', path: '/api/chat/start', message: 'Timed out' }))
     vi.mocked(api.fetchSession).mockReset().mockRejectedValueOnce(new ApiError({ kind: 'timeout', path: '/api/session', message: 'Timed out' })).mockResolvedValue({ session: { ...writable, is_streaming: false } })
     renderComposer({ ...writable, is_streaming: false })
@@ -1525,9 +1525,8 @@ describe('Composer', () => {
     expect(screen.queryByText(/Pending/)).toBeNull()
     expect(box).toHaveValue('')
     expect(api.startChat).toHaveBeenCalledOnce()
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
-    expect(box).toHaveValue('Ship it')
-    expect(getTurnIntent('s1').send).toBeUndefined()
+    // The first request may still be under way, so the text cannot be taken back and sent as another message.
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
   })
 
   it('names a busy send by the server\'s decision for the draft (TAL-1927)', async () => {

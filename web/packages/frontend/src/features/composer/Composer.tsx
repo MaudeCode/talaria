@@ -4,7 +4,7 @@ import { m } from '../../paraglide/messages.js'
 import * as api from '../../api/endpoints'
 import type { CommandDecision, Session, Settings, TtsFailureCondition } from '@maudecode/talaria-web-contracts'
 import type { ExecutionMode, OwnerActionRequest } from '@maudecode/talaria-web-contracts'
-import { adoptTurn, cancelTurn, getStreamContext, outcomeUnknown, reconnectDelay, reloadUncertainSend, retryPendingTurn, returnSend, startTurn } from '../../stream/connection'
+import { adoptTurn, cancelTurn, getStreamContext, outcomeUnknown, reconnectDelay, reloadUncertainSend, retryPendingTurn, startTurn } from '../../stream/connection'
 import { forgetOwnSteer, onReturnToComposer, rememberOwnSteer, returnToComposer } from './composerReturn'
 import { dispatch, getTurnIntent, setTurnIntent, useTurnIntent } from '../../stream/store'
 import { useBootstrap } from '../../app/bootstrap'
@@ -1065,11 +1065,12 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   const ownerInputs = session?.owner_attachment?.queued_input_count ?? 0
   // TAL-1043: an owner input with an unknown outcome blocks sending until it is retried or discarded, so its chip says so.
   const outcomeUnknown = admissions.some((a) => a.status === 'unknown')
-  // A refused send retries, and so does one the server says it does not hold, which can also go back into the composer
-  // (TAL-3608); while the server cannot be read, Reload asks it again (TAL-3095).
-  const sendAction = (send: NonNullable<typeof intent.send>): Pick<ComposerNotice, 'action' | 'onDismiss'> => {
+  // A refused send retries, and so does one the server says it does not hold (TAL-3608); while the server cannot be read,
+  // Reload asks it again (TAL-3095). An unconfirmed one has no way back into the composer: its first request may still be
+  // under way, and the text sent again would be another message.
+  const sendAction = (send: NonNullable<typeof intent.send>): Pick<ComposerNotice, 'action'> => {
     if (!sessionId || send.reconciling) return {}
-    if (send.undelivered) return { action: { label: m.retry(), run: () => { void retryPendingTurn(sessionId)?.catch(showErrorToast) } }, onDismiss: () => { returnSend(sessionId, send) } }
+    if (send.undelivered) return { action: { label: m.retry(), run: () => { void retryPendingTurn(sessionId)?.catch(showErrorToast) } } }
     if (send.uncertain) return { action: { label: m.reload(), run: () => { void reloadUncertainSend(sessionId).catch(showErrorToast) } } }
     return send.error && !send.files ? { action: { label: m.retry(), run: () => { void retryPendingTurn(sessionId)?.catch(() => undefined) } } } : {}
   }

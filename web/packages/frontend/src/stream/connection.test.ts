@@ -29,7 +29,7 @@ vi.mock('../api/sse', () => ({
   },
 }))
 
-const { attachToStream, resetConnectionsForTests, teardown, teardownAll, discardSession, configureStream, hasLiveConnection, reconcileSession, startTurn, cancelTurn, retryPendingTurn, reloadUncertainSend, restoreSend, returnSend } = await import('./connection')
+const { attachToStream, resetConnectionsForTests, teardown, teardownAll, discardSession, configureStream, hasLiveConnection, reconcileSession, startTurn, cancelTurn, retryPendingTurn, reloadUncertainSend, restoreSend } = await import('./connection')
 const { onReturnToComposer, rememberOwnSteer, returnToComposer } = await import('../features/composer/composerReturn')
 const withdrawn = (steer_id: string | null, reason: string, text: string) => parseChatEvent('steer_withdrawn', JSON.stringify({ steer_id, reason, text }))!
 const { getStreamState, resetStreamStoreForTests, getTurnIntent } = await import('./store')
@@ -676,15 +676,14 @@ describe('pending admission and cancellation intent (TAL-1079)', () => {
     expect(api.startChat).toHaveBeenCalledOnce()
   })
 
-  it.each(['a refused resend', 'the user'])('returns an undelivered message to the composer once %s ends it', async (by) => {
+  it('returns an undelivered message to the composer once its resend is refused', async () => {
     const returned = vi.fn()
     const off = onReturnToComposer(SID, returned)
     const attachments = [{ path: '/synthetic/notes.txt', filename: 'notes.txt' }]
     vi.mocked(api.startChat).mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost({ kind: 'http', status: 409, message: 'Busy' }))
     await expect(startTurn({ sessionId: SID, message: 'Same', request: { attachments } })).rejects.toThrow('Connection lost')
     expect(returned).not.toHaveBeenCalled()
-    if (by === 'the user') returnSend(SID, getTurnIntent(SID).send!)
-    else await expect(retryPendingTurn(SID)).rejects.toThrow('Busy')
+    await expect(retryPendingTurn(SID)).rejects.toThrow('Busy')
     expect(returned).toHaveBeenCalledExactlyOnceWith('Same', 'return', attachments)
     expect(getTurnIntent(SID).send).toBeUndefined()
     expect(kept()).toBeNull()
