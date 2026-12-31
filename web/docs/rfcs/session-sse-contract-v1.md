@@ -105,6 +105,7 @@ and the per-session relay. The chat-turn events:
 | `goal` | `/goal` progress after a goal turn: `state` `evaluating`, then `continuing` or `idle` with the Agent's verdict and message |
 | `goal_continue` | The server started the goal's continuation turn (`stream_id`, `continuation_prompt`) |
 | `steer_consumed` | User steer inserted into the active run, with stable `steer_id`, text, and consumption timestamp |
+| `steer_withdrawn` | A steer the Agent never took, with its `text` and `reason`: `edit` or `cancel` by the user, `followup` once the server has sent it as the next turn, `stopped` when a Stop or a refused follow-up turn returns the text to the composer |
 | `state_saved` | Durable state write acknowledgment |
 | `todo_state` | Todo / checklist panel update |
 | `bg_task_complete` | Background process or delegation finished for this session |

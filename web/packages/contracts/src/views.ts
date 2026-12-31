@@ -995,8 +995,8 @@ export const StreamStatusSchema = z.looseObject({ activity_phase: SessionActivit
 export type StreamStatus = z.infer<typeof StreamStatusSchema>
 /**
  * TAL-424: a pending steer is no longer pending without the Agent taking it: Edit and Cancel by the user, `stopped` by a
- * Stop (`text` goes back to the composer), or `followup` when the server sends it as the next turn. `steer_id` is null
- * for text another surface queued with the Agent.
+ * Stop or a refused follow-up turn (`text` goes back to the composer), or `followup` once the server has sent it as the
+ * next turn. `steer_id` is null for text another surface queued with the Agent.
  */
 export const SteerWithdrawnSchema = z.object({ steer_id: z.string().nullable(), reason: z.enum(['edit', 'cancel', 'stopped', 'followup']), text: z.string() })
 export type SteerWithdrawn = z.infer<typeof SteerWithdrawnSchema>

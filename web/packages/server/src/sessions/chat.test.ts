@@ -2945,7 +2945,9 @@ describe('chat turns through the sidecar', () => {
         expect((await s.deps.sessionStore.get(sid)).workspace).toBe(fallback)
       } else {
         expect(starts).toHaveLength(1)
-        expect(s.logs.some((line) => line.includes(`steer follow-up for ${sid} not started (400)`))).toBe(true)
+        // TAL-3603: refused, so its text goes back to the composer.
+        const frames = await s.sse(`/api/chat/stream?stream_id=${stream}&replay=1`, (f) => f.event === 'stream_end')
+        expect(frames.filter((f) => f.event === 'steer_withdrawn').map((f) => f.data)).toMatchObject([{ reason: 'stopped', text: 'follow up' }])
         expect((await s.deps.sessionStore.get(sid)).active_stream_id).toBeNull()
       }
       expect(s.logs.some((line) => line.includes(`ERROR turn ${stream} crashed`))).toBe(false)
@@ -2953,6 +2955,41 @@ describe('chat turns through the sidecar', () => {
       release()
       mkdirSync(fallback, { recursive: true })
     }
+  })
+
+  it.each(['completed', 'error'] as const)('gives back both untaken steers when their follow-up turn is refused (TAL-3603, run %s)', async (outcome) => {
+    const sid = await newSession(s)
+    sidecar.respond('chat.steer', () => ({ accepted: true, fallback: null }))
+    let release: () => void = () => undefined
+    let starts = 0
+    sidecar.respond('chat.start', (params, emit) => {
+      starts += 1
+      return new Promise((resolve) => {
+        const pending_steer = 'first left\nsecond left'
+        const prompt = { role: 'user', content: str(params.user_message) }
+        release = () => { resolve(outcome === 'error' ? completed([prompt], { status: 'error', error: 'provider failed', pending_steer }) : completed([prompt, { role: 'assistant', content: 'done' }], { pending_steer })) }
+        emit({ event: 'token', data: { text: 'working' } })
+      })
+    })
+    const streamId = str((await json(await post(s, '/api/chat/start', { session_id: sid, message: 'task' }))).stream_id)
+    await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'token')
+    await post(s, '/api/chat/steer', { session_id: sid, text: 'first left', display_text: 'First left', steer_id: 'steer-a' })
+    await post(s, '/api/chat/steer', { session_id: sid, text: 'second left', steer_id: 'steer-b' })
+    const refusal = vi.spyOn(s.deps.turns, 'startServerTurn')
+    if (outcome === 'error') refusal.mockRejectedValue(new Error('synthetic admission failure'))
+    else refusal.mockResolvedValue({ _status: 503, error: 'synthetic refusal' })
+    try {
+      release()
+      const frames = await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === (outcome === 'error' ? 'apperror' : 'stream_end'))
+      expect(refusal).toHaveBeenCalledTimes(1)
+      // `stopped` is what every client answers by putting the text back in the composer that sent it.
+      expect(frames.filter((f) => f.event === 'steer_withdrawn').map((f) => f.data)).toEqual([
+        { steer_id: 'steer-a', reason: 'stopped', text: 'First left' },
+        { steer_id: 'steer-b', reason: 'stopped', text: 'second left' },
+      ])
+      await s.deps.turns.finished(streamId)
+      expect(starts).toBe(1)
+    } finally { refusal.mockRestore() }
   })
 
   it('a message sent during a background turn starts its own turn; the background turn stops without a trace (TAL-460)', async () => {
