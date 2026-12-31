@@ -6,6 +6,7 @@ cancels superseded work. A retry of an older head or push, or a manual run, gets
 cancel the latest run's checks."""
 
 import importlib.util
+import json
 import math
 from pathlib import Path
 import re
@@ -105,6 +106,8 @@ def evaluate(expression, context):
                 take()
                 arguments.append(either())
             take(")")
+            if name == "fromJSON":
+                return json.loads(arguments[0])
             if name != "format":
                 raise ValueError(f"unsupported function {name}")
             return re.sub(r"\{(\d+)\}", lambda found: text(arguments[1 + int(found.group(1))]), arguments[0])
@@ -144,6 +147,17 @@ def run(event_name, run_id, sha, attempt=1, pr=None, ref="refs/heads/main"):
 def cancels(newer, running):
     """Whether starting `newer` cancels `running`: same group and the newcomer cancels in-progress work."""
     return newer[0] == running[0] and newer[1]
+
+
+class ServerMatrixTests(unittest.TestCase):
+    def test_only_json_runs_latency_in_full_ci(self):
+        matrix = hosted.load(ROOT / ".github/workflows/web-verify.yml")["jobs"]["server"]["strategy"]["matrix"]
+        for full in (True, False):
+            context = {"inputs": {"full": full}}
+            latency = [backend for backend in render(matrix["storage"], context)
+                       for shard in render(matrix["shard"], context)
+                       if shard == "latency" and {"storage": backend, "shard": shard} not in matrix["exclude"]]
+            self.assertEqual(latency, ["json"] if full else [])
 
 
 class DockerSmokeConcurrencyTests(unittest.TestCase):

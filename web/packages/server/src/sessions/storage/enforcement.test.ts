@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { parseSync, visitorKeys, type Node } from 'oxc-parser'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { createVitest } from 'vitest/node'
 
 const OWNED_STORAGE_FILE = /(?:^|[/\\])(?:settings\.json|projects\.json|workspaces\.json|last_workspace\.txt|passkeys\.json|\.passkey_challenges\.json|\.sessions\.json|\.login_attempts\.json|\.pbkdf2_key|\.signing_key|\.quota_scope_id|\.talaria-relay-profile-id|talaria-relay[^/\\]*|deleted-profiles\.json|update-notifications\.json|extension-overrides\.json|extension-install-manifest\.json|recovery_stamping_since|_drafts|_background|_wakeup_held\.json|_run_journal|_turn_journal)(?:$|[/\\])/
 
@@ -47,6 +48,19 @@ function scanTree(filter: (name: string) => boolean, check: (name: string, text:
 
 it('keeps Web-owned state file access inside the storage adapter', () => {
   expect(scanTree((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'), sourceViolations)).toEqual([])
+})
+
+it('collects only tests that can use the selected backend outside JSON', async ({ onTestFinished }) => {
+  vi.stubEnv('TALARIA_STORAGE', 'sqlite')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const runner = await createVitest({ watch: false })
+  onTestFinished(() => runner.close())
+  const files = (await runner.globTestSpecifications()).map(spec => relative(process.cwd(), spec.moduleId))
+  expect(files).toContain('src/api/automation.test.ts') // Restores selected storage in a nested suite.
+  expect(files).toContain('src/app.test.ts') // Only individual suites pin JSON.
+  expect(files).toContain('src/sessions/storage/enforcement.test.ts') // Contains a call in a fixture string.
+  expect(files).not.toContain('src/sessions/chat.test.ts')
+  expect(files).not.toContain('src/sessions/state-db-worker.test.ts')
 })
 
 it('keeps server tests off Web-owned storage files unless they opt into JSON storage', () => {

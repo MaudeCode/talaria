@@ -61,6 +61,11 @@ full run and a manual run of CI whose branch reaches the frontend run all six sh
 
 `packages/server/src/**/*.test.ts`, Vitest 5, Node 24.
 
+With `TALARIA_STORAGE=json` or unset, Vitest collects every file. Other backends omit files
+that call `useJsonStorage()` at the top level, including the latency project. A nested JSON
+hook affects only its suite, and `useSelectedStorage()` restores the selected backend inside
+a JSON file. Both kinds of mixed file still run on every backend.
+
 The `state-db-latency` project runs `state-db-worker.test.ts` before the `server` project,
 so its event-loop and health-response budgets are measured without competing test files.
 The remaining files keep the configured worker limit. All server test commands use this
