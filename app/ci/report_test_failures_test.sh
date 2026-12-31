@@ -13,7 +13,8 @@ cat > "$work/bin/gh" <<'EOF'
 printf '%s\n' "$*" >> "$REPORT_TEST_DIR/posts"
 EOF
 chmod +x "$work/bin/gh"
-export PATH="$work/bin:$PATH" REPORT_TEST_DIR="$work" GITHUB_REPOSITORY=MaudeCode/talaria \
+use_fake_tools "$work/bin"
+export REPORT_TEST_DIR="$work" GITHUB_REPOSITORY=MaudeCode/talaria \
   GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=42
 sha=$(printf 'a%.0s' {1..40})
 

@@ -293,7 +293,8 @@ git -C "$repo" add .
 git -C "$repo" -c user.name=Talaria -c user.email=talaria@example.invalid commit -qm fixture
 git -C "$repo" worktree add -qb peer "$peer"
 
-export PATH="$fake_bin:$PATH"
+source "$source_root/ci/test_assertions.sh"
+use_fake_tools "$fake_bin"
 export TALARIA_TEST_STATE="$state"
 export TALARIA_DEVICE_FIXTURE="$state/pool-devices"
 export IOS_SIMULATOR_POOL_DIR="$state/pool"
@@ -849,7 +850,6 @@ TALARIA_NATIVE_HISTORY_DRAG=second "$repo/scripts/test-ios" TalariaTests/NativeF
 
 # Use a private CLI fixture. A launch fault must retire the first device before acquiring the second.
 (
-    source "$source_root/ci/test_assertions.sh"
     export TALARIA_SIMLOCK=1 FAKE_DEVICE_SET=custom
     export TALARIA_DEVICE_FIXTURE="$state/fallback-devices"
     cat > "$fake_bin/simlock" <<'PY'

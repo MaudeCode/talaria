@@ -285,7 +285,7 @@ test('default test launcher never consults the host simulator or backend', () =>
   stub('uname', 'printf "Darwin\\n"');
   stub('xcrun', 'printf "%s\\n" "$*" >> "$DUO_TEST_HOST_CALLS"');
   try {
-    execFileSync(command, { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DUO_TEST_HOST_CALLS: log,
+    execFileSync(command, { env: { PATH: `${bin}:${process.env.PATH}`, DUO_TEST_HOST_CALLS: log,
       DUO_TEST_NODE_CALLS: nodeLog, DUO_POSE_LIVE_DEVICE: 'inherited-synthetic-marker' } });
     let calls = '';
     try { calls = readFileSync(log, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }

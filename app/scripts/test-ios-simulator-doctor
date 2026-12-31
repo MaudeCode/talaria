@@ -11,6 +11,8 @@ import sys
 import tempfile
 import unittest
 
+from script_test_support import fake_tool_env
+
 DOCTOR = Path(__file__).resolve().parent / 'ios-simulator-doctor'
 UDID = 'A0000000-0000-0000-0000-00000000000B'  # simctl's uppercase form; the pool names leases by it
 OTHER = '00000000-0000-0000-0000-000000000002'
@@ -62,8 +64,8 @@ class Doctor(unittest.TestCase):
         for name, script in (('xcrun', XCRUN), ('ps', PS), ('sysctl', SYSCTL)):
             (tools / name).write_text(script)
             (tools / name).chmod(0o755)
-        self.env = dict(os.environ, PATH=f'{tools}:{os.environ["PATH"]}', FIXTURE=str(self.fixture),
-                        PYTHON=sys.executable, IOS_SIMULATOR_POOL_DIR=str(self.leases.parent))
+        self.env = fake_tool_env(tools, FIXTURE=str(self.fixture),
+                                 PYTHON=sys.executable, IOS_SIMULATOR_POOL_DIR=str(self.leases.parent))
         self.env.pop('IOS_SIMULATOR_ID', None)
         self.env.pop('IOS_SIMULATOR_DOCTOR_TIMEOUT', None)
         self.owner = self.disposable()
