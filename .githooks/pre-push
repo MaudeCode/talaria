@@ -70,7 +70,7 @@ selected() {
   ! printf '%s\n' "$selection" | grep -qx "$1=false"
 }
 
-if selected app || selected app_tooling || ! git diff --quiet origin/main...HEAD -- app/; then
+if selected app || selected app_checks || ! git diff --quiet origin/main...HEAD -- app/; then
   run_check . node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json
 fi
 

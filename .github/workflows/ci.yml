@@ -27,8 +27,8 @@
 # a full run on main, whose checks cover Web changes that no single push's did (TAL-3594).
 #
 # Every job runs on GitHub-hosted runners and uses no repository secrets (TAL-380) except the main-only failure
-# handoff to T3 (TAL-1103); handoffs between jobs are Actions artifacts. Only Xcode work runs on hosted macOS: the App build, its hosted unit tests and the
-# TalariaKit package tests (app-tests.yml).
+# handoff to T3 (TAL-1103). Handoffs between jobs use Actions artifacts. Hosted macOS runs the Xcode jobs in
+# app-tests.yml and the simulator tooling that needs macOS locks. App static checks run on Ubuntu.
 
 name: CI
 
@@ -64,7 +64,8 @@ jobs:
       actions: read
     outputs:
       app: ${{ steps.filter.outputs.app }}
-      app_tooling: ${{ steps.filter.outputs.app_tooling }}
+      app_checks: ${{ steps.filter.outputs.app_checks }}
+      app_macos_tooling: ${{ steps.filter.outputs.app_macos_tooling }}
       web_server: ${{ steps.filter.outputs.web_server }}
       web_frontend: ${{ steps.filter.outputs.web_frontend }}
       web_sidecar: ${{ steps.filter.outputs.web_sidecar }}
@@ -144,32 +145,44 @@ jobs:
               --app-plan --browser-plan --agent-image-plan --tested-worktree "${hosted[@]}" >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
           fi
 
-  app-tooling:
-    name: App tooling
+  app-checks:
+    name: App static checks
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app_tooling != 'false') }}
-    # macOS for shlock and lockf, not Xcode: the simulator tooling tests fake xcrun and xcodebuild.
-    runs-on: macos-latest
-    timeout-minutes: 10
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app_checks != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-bash
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
       - name: Check App UI rules
         working-directory: .
         run: node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json
+      - name: Test App UI rules on synthetic Swift files
+        run: node --test ci/ui-rules.test.mjs
       - name: Check string catalogs and test their checker
         run: |
           ci/check-string-catalogs
           python3 ci/check_string_catalogs_test.py
+      - name: Test display phase benchmarks
+        run: scripts/test-benchmark-display-phases
+
+  app-macos-tooling:
+    name: App simulator tooling
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app_macos_tooling != 'false') }}
+    # macOS for shlock and lockf, not Xcode: the simulator tooling tests fake xcrun and xcodebuild.
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-bash
       - name: Test local XCTest admission and synthetic simulator leases
         run: |
           scripts/test-test-ios 20
           scripts/test-ios-simulator-pool
           scripts/test-ios-simulator-doctor
-          scripts/test-benchmark-display-phases
 
   app:
     name: App
@@ -275,7 +288,7 @@ jobs:
 
   gate:
     name: CI Gate
-    needs: [changes, app, app-tooling, tooling, web, web-agent-image, web-docker, relay, contracts]
+    needs: [changes, app, app-checks, app-macos-tooling, tooling, web, web-agent-image, web-docker, relay, contracts]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

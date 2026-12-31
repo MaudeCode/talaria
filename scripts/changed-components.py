@@ -13,7 +13,7 @@ import sys
 
 
 
-SUITES = {"app", "app_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
+SUITES = {"app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
           "contracts", "tooling"}
 CONSUMERS = {"app", "web_server", "web_frontend", "web_sidecar", "relay", "contracts"}
 # The sidecar job builds the server too, so the workspace build inputs select it (TAL-1161).
@@ -52,7 +52,8 @@ FIXTURE_READERS = {
               "relay-session-started-push.json", "relay-snapshot.json", "relay-waiting-badge-push.json",
               "relay-waiting-badge-snapshot.json"},
 }
-JOBS = {"app": {"app", "contracts"}, "app-tooling": {"app_tooling"}, "web": {"web_server", "web_frontend", "web_sidecar"},
+JOBS = {"app": {"app", "contracts"}, "app-checks": {"app_checks"}, "app-macos-tooling": {"app_macos_tooling"},
+        "web": {"web_server", "web_frontend", "web_sidecar"},
         "web-agent-image": {"web_agent_image"},
         "web-docker": {"docker"}, "relay": {"relay"}, "contracts": {"contracts"}}
 # The jobs the Experimental Web artifact depends on: CI publishes it once these pass, without waiting on the App or Relay.
@@ -64,7 +65,7 @@ CHECKS_FAILED = 3
 WORKFLOWS = {
     # CI owns the App jobs and the Web contract probe's fixture handoff; workflow_overrides narrows a change to the
     # jobs it touches.
-    "ci.yml": {"app", "app_tooling", "web_sidecar", "contracts", "tooling"},
+    "ci.yml": {"app", "app_checks", "app_macos_tooling", "web_sidecar", "contracts", "tooling"},
     "app-tests.yml": {"app", "contracts", "tooling"},
     "app-test-diagnostics.yml": {"tooling"},
     "web-verify.yml": {"web_server", "web_frontend", "web_sidecar", "tooling"},
@@ -87,7 +88,7 @@ SCRIPTS = {
     "app_test_plan.py": {"tooling"},
     # The browser plan also selects check-web-browser's filters and receipts (TAL-2391).
     "web_browser_plan.py": {"web_frontend", "tooling"},
-    "check-ui-rules.mjs": {"app_tooling", "web_frontend", "tooling"},
+    "check-ui-rules.mjs": {"app_checks", "web_frontend", "tooling"},
     "test-changed-components.py": {"tooling"},
     "check-web-server": {"web_server", "tooling"},
     "check-web-browser": {"web_frontend", "tooling"},
@@ -147,13 +148,13 @@ def path_suites(path):
     # them as documentation just because of their extension.
     if (component == "app" and local.startswith(("Talaria", "Packages/", "Config/"))):
         if local.startswith("Talaria/Resources/") and local.endswith(".xcstrings"):
-            return {"app", "app_tooling"}  # Compile the catalogs and enforce their canonical ordering.
+            return {"app", "app_checks"}  # Compile the catalogs and enforce their canonical ordering.
         # The Web server's provider icon test holds its table and web/static/brand/providers to the App's (TAL-1858).
         icons = {"web_server"} if (local == "Talaria/Models/ProviderIconRegistry.swift"
                                      or local.startswith("Talaria/Resources/ProviderIcons.xcassets/")) else set()
         # The live Web fixture test runs only in PR CI's contracts step, so it selects contracts too. TalariaKit
         # (TAL-399) holds the networking and models, and its package job runs that test.
-        ui_rules = {"app_tooling"} if local.startswith("Talaria/Features/") and local.endswith(".swift") else set()
+        ui_rules = {"app_checks"} if local.startswith("Talaria/Features/") and local.endswith(".swift") else set()
         return ui_rules | icons | ({"app", "contracts"} if local.startswith(("Talaria/Networking/", "Talaria/Models/", "Talaria/LiveActivities/",
                                                           "TalariaTests/APIClientSessionListTests.swift", "TalariaKit/Package.",
                                                           "TalariaKit/Sources/TalariaKit/Networking/",
@@ -209,7 +210,7 @@ def path_suites(path):
     if path == ".github/actions/release-node/action.yml":
         return {"relay", "tooling"}  # Node and pnpm for Relay verification and the release builds.
     if path == ".github/actions/setup-bash/action.yml":
-        return {"app", "app_tooling", "tooling"}  # bash 5 for the App's scripts in the macOS App and App tooling jobs.
+        return {"app", "app_macos_tooling", "tooling"}  # Both macOS workflows need bash 5.
     if path == ".github/actions/setup-xcode/action.yml":
         return {"app", "tooling"}  # Xcode selection for the App build and tests.
     if path.startswith((".github/actions/", ".githooks/", "releases/")) or path in (
@@ -221,10 +222,10 @@ def path_suites(path):
             return {"tooling"}  # Phone test server scenarios; its test seeds the example (TAL-2622).
         return SCRIPTS.get(local, SUITES)
     if component == "app":
-        if local == "ci/ui-rules.json":
-            return {"app_tooling", "web_frontend", "tooling"}  # The shared checker tests load the App rule set too.
-        if local in ("ci/ui-rules-baseline.json", "ci/check-string-catalogs", "ci/check_string_catalogs_test.py", "ci/release_notes.py"):
-            return {"app_tooling", "tooling"}
+        if ((local.startswith("ci/ui-rules") and local.endswith((".json", ".test.mjs")))
+                or local.startswith(("ci/check-string-catalogs", "scripts/benchmark-display-phases"))
+                or local in ("ci/check_string_catalogs_test.py", "ci/release_notes.py", "scripts/test-benchmark-display-phases")):
+            return {"app_checks", "tooling"}
         if local in ("ci/build-for-testing", "ci/check-swift-warnings", "ci/wait-for-job", "ci/gh-api-poll", "ci/package-coverage"):
             return {"app", "tooling"}  # They build, select and sequence the App CI jobs.
         if local.startswith("ci/"):
@@ -234,8 +235,12 @@ def path_suites(path):
         if local in ("scripts/prepare-ui-simulator", "scripts/ready-simulator-documents",
                      "scripts/ready-simulator-notifications", "scripts/seed-simulator-photo"):
             return {"app", "tooling"}  # Hosted preparation needs proof on real CI simulators.
+        if local in ("scripts/test-ios", "scripts/test-test-ios", "scripts/ios-simulator-pool",
+                     "scripts/test-ios-simulator-pool", "scripts/ios-simulator-doctor", "scripts/test-ios-simulator-doctor",
+                     "scripts/select-ios-simulator", "scripts/setup-ios-test-pool", "scripts/xctest-launch", "scripts/load-env"):
+            return {"app_macos_tooling", "tooling"}
         if local.startswith("scripts/"):
-            return {"app_tooling", "tooling"}
+            return {"tooling"}
         return {"app"}
     if component == "web":
         # The lockfile, Node version and the image's workspace builds feed both the workspace builds and the
@@ -313,13 +318,16 @@ def path_suites(path):
     return SUITES
 
 
-def affected(paths, deleted_workflows=frozenset(), overrides=None):
-    """A deleted workflow can no longer run, so it needs only the tooling checks rather than an unknown path's full run."""
+def affected(paths, classify=path_suites):
     paths = list(paths)
-    if not paths:
-        return set(SUITES)
-    overrides = overrides or {}
-    return set().union(*({"tooling"} if path in deleted_workflows else overrides.get(path, path_suites(path)) for path in paths))
+    return set().union(*map(classify, paths)) if paths else set(SUITES)
+
+
+def diff_classifier(base, head, paths, deleted):
+    """Selection and both test plans must see the same workflow changes, including deletions."""
+    overrides = workflow_overrides(base, head, paths)
+    overrides.update({path: {"tooling"} for path in deleted})
+    return lambda path: overrides[path] if path in overrides else path_suites(path)
 
 
 # The Web artifact stamps What's New from release fragments through these (TAL-1616), yet none selects a web_* suite, so
@@ -398,7 +406,11 @@ CI_PARTS = {
     ("job", "changes"): {"tooling"},
     ("job", "gate"): {"tooling"},
     ("job", "tooling"): {"tooling"},
-    ("job", "app-tooling"): {"app_tooling", "tooling"},
+    ("job", "app-checks"): JOBS["app-checks"],
+    ("job", "app-macos-tooling"): JOBS["app-macos-tooling"],
+    ("output", "changes", "app_checks"): JOBS["app-checks"],
+    ("output", "changes", "app_macos_tooling"): JOBS["app-macos-tooling"],
+    ("output", "changes", "app_tooling"): {"tooling"},  # Removal of the old combined output.
     ("job", "app"): WORKFLOWS["app-tests.yml"],
     # These outputs and inputs choose App lanes. The tooling tests exercise that plan.
     ("output", "changes", "app_hosted_repeat"): {"tooling"},
@@ -459,11 +471,18 @@ def workflow_parts(text):
 WORKFLOW_PARTS = {
     ".github/workflows/ci.yml": CI_PARTS,
     ".github/workflows/app-tests.yml": {
+        ("job", "app-build"): {"app"},
+        # Contracts mode exercises the standalone package job without building the hosted App.
+        ("job", "package-test"): {"contracts"},
         # Planner, runner and receipt tests validate hosted orchestration without compiling the product.
         ("job", "build-started"): {"tooling"},
         ("job", "app-test"): {"tooling"},
+        ("job", "app-test-gate"): {"tooling"},
     },
     ".github/workflows/web-verify.yml": {
+        ("job", "server"): {"web_server"},
+        ("job", "frontend-checks"): {"web_frontend"},
+        ("job", "sidecar-shards"): {"web_sidecar"},
         ("input", "browser_spec_batches"): {"web_frontend"},
         ("job", "frontend-e2e"): {"web_frontend"},
         ("job", "frontend-e2e-spec-batches"): {"web_frontend"},
@@ -548,7 +567,7 @@ def unpublished_suites(base, head):
     try:
         base, head = diff_refs(base, head)
         paths = changed_paths(base, head)
-        return affected(paths, git_deleted_workflows(base, head), workflow_overrides(base, head, paths)) if paths else set()
+        return affected(paths, diff_classifier(base, head, paths, git_deleted_workflows(base, head))) if paths else set()
     except (OSError, ValueError, subprocess.CalledProcessError):
         return set(SUITES)
 
@@ -655,13 +674,14 @@ def main():
         if args.local or args.base:
             paths = changed_paths(base, head)
             deleted = git_deleted_workflows(base, head)
-            selected = affected(paths, deleted, workflow_overrides(base, head, paths))
+            classify = diff_classifier(base, head, paths, deleted)
+            selected = affected(paths, classify)
             if args.app_plan and paths:
                 tree = app_test_plan.Tree(None if head is None or args.tested_worktree else head)
-                app_plan = app_test_plan.plan(paths, base, head, tree, selected, path_suites, deleted, unlabelled_pr=args.unlabelled_pr)
+                app_plan = app_test_plan.plan(paths, base, head, tree, selected, classify, deleted, unlabelled_pr=args.unlabelled_pr)
             if args.browser_plan and paths:
                 tree = app_test_plan.Tree(None if head is None or args.tested_worktree else head, web_browser_plan.FRONTEND)
-                browser_plan = web_browser_plan.plan(paths, tree, path_suites)
+                browser_plan = web_browser_plan.plan(paths, tree, classify)
             if paths:
                 image_base = base
     except (OSError, ValueError, subprocess.CalledProcessError):

@@ -158,6 +158,17 @@ class ReportTests(unittest.TestCase):
                           f"v0.22.{patch} --shard 1/1`.", decision["message"])
         self.assertNotIn("] CI Gate (", decision["message"])
 
+    def test_app_check_failures_reproduce_only_the_failed_job(self):
+        for name, command in (
+            ("App static checks", "node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json && cd app && "
+             "node --test ci/ui-rules.test.mjs && ci/check-string-catalogs && python3 ci/check_string_catalogs_test.py && scripts/test-benchmark-display-phases"),
+            ("App simulator tooling", "cd app && scripts/test-test-ios 20 && scripts/test-ios-simulator-pool && "
+             "scripts/test-ios-simulator-doctor"),
+        ):
+            with self.subTest(job=name):
+                report = self.report(jobs=[job(4, name, "failure")])
+                self.assertIn(f"Focused command: `{command}`.", report["message"])
+
     def test_malformed_untrusted_and_pull_request_runs_stop(self):
         for run_id in ("", "0", "12; rm -rf /", "1" * 21, "../runs/1"):
             self.assertEqual(self.report(run_id=run_id)["action"], "stop", run_id)
@@ -736,10 +747,10 @@ class SupersededRunTests(unittest.TestCase):
     def passes(self, published, head, selected, image_base="all", **results):
         """Whether web-experimental.yml's check passes for `head` after a run that selected these suites, with the
         range since `published` (status 3 skips publication). Each selected Web job passes and each other one is skipped
-        unless `results` names its outcome; App, App tooling and Relay are not among the jobs the publication waits for.
+        unless `results` names its outcome; App jobs and Relay are not among the jobs the publication waits for.
         The Agent image job verified the releases since `image_base`."""
         outputs = {suite: str(suite in selected).lower() for suite in (
-            "app", "app_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
+            "app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
             "contracts", "tooling")} | {"web_agent_image_base": image_base}
         needs = {"changes": {"result": "success", "outputs": outputs}, "tooling": {"result": "success"}}
         needs.update({job: {"result": results.get(job.replace("-", "_"), "success" if suites & selected else "skipped")}

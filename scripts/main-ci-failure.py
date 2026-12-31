@@ -37,7 +37,8 @@ RANGE = "Tested range"
 TIMEOUT_ANNOTATION = "exceeded the maximum execution time"
 MAX_NAME = 200
 # The first segment of a job name routes it to the component check that reproduces it.
-COMPONENTS = {"App": "app", "App tooling": "app", "web": "web", "web-docker": "docker", "relay": "relay",
+COMPONENTS = {"App": "app", "App static checks": "app", "App simulator tooling": "app", "App tooling": "app",
+              "web": "web", "web-docker": "docker", "relay": "relay",
               "Web contract probe": "contracts", "tooling": "tooling", CHANGES: "tooling",
               GATE: "tooling", "Experimental Web": "tooling"}
 
@@ -542,6 +543,12 @@ REPRODUCE = [
     (r"web / server \(json storage, checks\)", None, "scripts/check-web-server", None),
     (r"web / Sidecar pytest against Agent ([\w.-]+) \((\d+)/(\d+)\)", None,
      "python3 scripts/check-agent-compatibility.py --skip-docker --release {0} --shard {1}/{2}", None),
+    (r"App static checks", None, "node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json && cd app && "
+     "node --test ci/ui-rules.test.mjs && ci/check-string-catalogs && python3 ci/check_string_catalogs_test.py && "
+     "scripts/test-benchmark-display-phases", None),
+    (r"App simulator tooling", None, "cd app && scripts/test-test-ios 20 && scripts/test-ios-simulator-pool && "
+     "scripts/test-ios-simulator-doctor", None),
+    # A repair can still refer to a run from before the split.
     (r"App tooling", None, "node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json && cd app && "
      "ci/check-string-catalogs && scripts/test-test-ios 20", None),
     (r"Web contract probe", None, "app/scripts/validate-upstream-contract --server-only", None),

@@ -134,7 +134,7 @@ class PrePushHookTests(unittest.TestCase):
             # App paths run the UI rules check without an App build.
             ("docs/x.md", []),
             ("app/Talaria/x.swift", APP),
-            ("app/ci/ui-rules.json", [*APP, CONTRACTS_BUILD, SERVER_BUILD, *FRONTEND, *TOOLING]),
+            ("app/ci/ui-rules.json", [*APP, *TOOLING]),
             ("app/AGENTS.md", APP),
             ("scripts/check-ui-rules.mjs", [*APP, CONTRACTS_BUILD, SERVER_BUILD, *FRONTEND, *TOOLING]),
         ]
