@@ -169,11 +169,12 @@ export function recordAdmittedIds(s: Pick<Session, 'extra'>, ids: readonly strin
  * turn takes each one, or it goes back to the user.
  */
 const QUEUED_INSTRUCTIONS_KEY = 'queued_instructions'
-export interface QueuedInstruction { steer_id: string; text: string }
+/** `server_owner`: whether its sender manages this server; the turn it starts may use only the workspaces its sender may. */
+export interface QueuedInstruction { steer_id: string; text: string; server_owner: boolean }
 /** The instructions no turn has taken. A taken one stays stored until the next admission, so `withdrawTurn` brings it back. */
 export function queuedInstructions(s: Pick<Session, 'extra'>): QueuedInstruction[] {
   const kept = s.extra[QUEUED_INSTRUCTIONS_KEY]
-  return (Array.isArray(kept) ? kept : []).flatMap((item: unknown) => (isDict(item) && !admittedTurn(s, str(item.steer_id)) ? [{ steer_id: str(item.steer_id), text: str(item.text) }] : []))
+  return (Array.isArray(kept) ? kept : []).flatMap((item: unknown) => (isDict(item) && !admittedTurn(s, str(item.steer_id)) ? [{ steer_id: str(item.steer_id), text: str(item.text), server_owner: item.server_owner === true }] : []))
 }
 export function setQueuedInstructions(s: Pick<Session, 'extra'>, queued: readonly QueuedInstruction[]): void {
   if (queued.length) s.extra[QUEUED_INSTRUCTIONS_KEY] = queued

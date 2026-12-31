@@ -280,6 +280,9 @@ use as a session workspace:
   that breaks those rules authorizes nothing.
 - File operations recheck the session's stored root against the caller's
   authority on every request (`api/sessions-router.ts` `fileOpsSession`).
+- An approval instruction kept for a later turn keeps its sender's authority
+  (`sessions/session.ts` `QueuedInstruction`), so a non-owner's never starts a
+  turn in a workspace they may not use, after a restart included.
 
 **Path resolution and anchored opens.**
 

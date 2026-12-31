@@ -11,7 +11,7 @@ import { requestSessionIdGuard, resolveStreamOwner, streamRunSummary, streamVisi
 import type { AppDeps, RequestContext } from '../http/context.js'
 import { startBackgroundCommand } from '../sessions/background-tasks.js'
 import { HttpFailure } from '../sessions/service.js'
-import type { Session } from '../sessions/session.js'
+import type { QueuedInstruction, Session } from '../sessions/session.js'
 import { isSafeSessionId } from '../sessions/session.js'
 import { messageText } from '../sessions/merge.js'
 import { inOrder, str } from '../util.js'
@@ -62,7 +62,7 @@ export async function clarifyRespond(deps: AppDeps, sid: string, clarifyId: stri
  * `/api/approval/respond`'s answer, or its refusal; the `approval_respond` tool shares it (TAL-1169) and names the
  * answering session in `answeredBy`.
  */
-export async function approvalRespond(deps: AppDeps, sid: string, choice: string, approvalId: string, opts: { enableYolo?: boolean; instruction?: { steer_id: string; text: string } | undefined; answeredBy?: ApprovalAnswerer; include?: number[] | undefined } = {}): Promise<{ ok: boolean; choice?: string; yolo_enabled?: boolean; stale_cleared?: boolean }> {
+export async function approvalRespond(deps: AppDeps, sid: string, choice: string, approvalId: string, opts: { enableYolo?: boolean; instruction?: QueuedInstruction | undefined; answeredBy?: ApprovalAnswerer; include?: number[] | undefined } = {}): Promise<{ ok: boolean; choice?: string; yolo_enabled?: boolean; stale_cleared?: boolean }> {
   const result = await deps.turns.respondApproval(sid, choice, approvalId, opts.enableYolo === true, opts.instruction, opts.answeredBy, opts.include)
   if (typeof result._status === 'number' && result._status >= 400) { const { _status, error, ...rest } = result; throw new HttpFailure(_status, str(error), rest) }
   return result as { ok: boolean; choice?: string; yolo_enabled?: boolean; stale_cleared?: boolean }
@@ -290,7 +290,7 @@ export const chatRouter = os.router({
       if (input.instruction !== undefined && (!instruction || choice !== 'deny' || enableYolo || !str(input.approval_id))) throw new HttpError(400, 'An instruction needs its text, a deny and the approval it answers')
       const steerId = str(input.steer_id).trim() || `steer-${randomUUID()}`
       if (!STEER_ID_RE.test(steerId)) throw new HttpError(400, 'steer_id must be 1-128 URL-safe characters')
-      return approvalRespond(ctx.deps, sid, choice, str(input.approval_id), { enableYolo, instruction: instruction ? { steer_id: steerId, text: instruction } : undefined, include: input.include })
+      return approvalRespond(ctx.deps, sid, choice, str(input.approval_id), { enableYolo, instruction: instruction ? { steer_id: steerId, text: instruction, server_owner: await requestCanManageServer(ctx) } : undefined, include: input.include })
     }),
   },
   clarify: {

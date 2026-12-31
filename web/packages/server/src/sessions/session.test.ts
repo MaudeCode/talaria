@@ -4,7 +4,7 @@ import { contextUsage, queuedInstructions, recordAdmittedIds, Session, setQueued
 type Json = Record<string, unknown>
 
 describe('queued approval instructions (TAL-3603)', () => {
-  const instruction = { steer_id: 'told', text: 'use staging' }
+  const instruction = { steer_id: 'told', text: 'use staging', server_owner: false }
   const taken = () => {
     const s = new Session({ session_id: 'queued' }, { workspace: '/tmp', model: 'm' })
     setQueuedInstructions(s, [instruction])

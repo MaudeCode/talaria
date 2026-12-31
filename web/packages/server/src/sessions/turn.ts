@@ -181,7 +181,8 @@ export interface TurnRunnerDeps {
  */
 interface SteerRecord { steer_id: string; session_id: string; stream_id: string; text: string; display_text: string; created_at: number; state: 'pending' | 'sending_now'; untaken?: true; talariaActivity?: import('@maudecode/talaria-web-contracts').TalariaActivity }
 type SteerFrame = ['steer_consumed' | 'steer_withdrawn', Record<string, unknown>]
-interface FollowUpMessage { text: string; steers: { steer_id: string | null; text: string }[]; activity?: import('@maudecode/talaria-web-contracts').TalariaActivity | undefined }
+/** `workspaceServerOwner` false: a non-owner's instruction, which runs only in a workspace its sender may use. */
+interface FollowUpMessage { text: string; steers: { steer_id: string | null; text: string }[]; workspaceServerOwner?: false; activity?: import('@maudecode/talaria-web-contracts').TalariaActivity | undefined }
 /**
  * A steer the Agent took, with the row it follows (TAL-3603), decided once when it was consumed: the last call the Agent had
  * finished, else the last row shown. `after_tool_call_id` names that call alone.
@@ -692,11 +693,11 @@ export class TurnRunner {
    * Admit automatic turns through the same workspace recovery and model resolution as user turns. After the user's Stop
    * none starts (TAL-899): the answer is a `held` 409, and the caller keeps its work for the user's next turn.
    */
-  async startServerTurn(session: Session, opts: Pick<StartTurnOptions, 'msg' | 'source' | 'goalRelated' | 'completionKeys' | 'backgroundUpdate' | 'talariaActivity' | 'voiceTurn' | 'steerIds'>): Promise<AdmissionResult> {
+  async startServerTurn(session: Session, opts: Pick<StartTurnOptions, 'msg' | 'source' | 'goalRelated' | 'completionKeys' | 'backgroundUpdate' | 'talariaActivity' | 'voiceTurn' | 'steerIds' | 'workspaceServerOwner'>): Promise<AdmissionResult> {
     if ((await this.automaticTurnsHeld(session.session_id))) return { _status: 409, error: 'automatic turns are held after Stop', held: true }
     try {
       const service = this.deps.service()
-      const workspace = (await service.turnWorkspace(session))
+      const workspace = (await service.turnWorkspace(session, undefined, opts.workspaceServerOwner))
       const [model, modelProvider, normalizedModel] = service.turnModel(session)
       return (await this.admit(session, { ...opts, workspace, model, modelProvider, normalizedModel }))
     } catch (error) {
@@ -3011,13 +3012,13 @@ export class TurnRunner {
     const queued = await this.deps.store.get(sessionId).then(queuedInstructions, () => [])
     const entries: FollowUpMessage[] = []
     const texts: FollowUpMessage[] = [
-      ...queued.map((instruction) => ({ text: instruction.text, steers: [instruction] })),
+      ...queued.map((instruction) => ({ text: instruction.text, steers: [instruction], ...(instruction.server_owner ? {} : { workspaceServerOwner: false as const }) })),
       ...(unmatched ? [{ text: unmatched, steers: [{ steer_id: null, text: unmatched }] }] : []),
       ...left.map((r) => ({ text: r.text, steers: [{ steer_id: r.steer_id, text: r.display_text }], activity: r.talariaActivity })),
     ]
     for (const next of texts) {
       const last = entries.at(-1)
-      if (last && !last.activity && !next.activity) entries[entries.length - 1] = { text: `${last.text}\n${next.text}`, steers: [...last.steers, ...next.steers] }
+      if (last && !last.activity && !next.activity && last.workspaceServerOwner === next.workspaceServerOwner) entries[entries.length - 1] = { ...last, text: `${last.text}\n${next.text}`, steers: [...last.steers, ...next.steers] }
       else entries.push(next)
     }
     const frames: SteerFrame[] = []
@@ -3084,7 +3085,7 @@ export class TurnRunner {
   private async sendFollowUp(sessionId: string, entry: FollowUpMessage): Promise<string | null> {
     const s = await this.deps.store.get(sessionId)
     const steerIds = entry.steers.flatMap((steer) => steer.steer_id ?? [])
-    const started = await this.startServerTurn(s, { msg: entry.text, talariaActivity: entry.activity, steerIds })
+    const started = await this.startServerTurn(s, { msg: entry.text, talariaActivity: entry.activity, steerIds, workspaceServerOwner: entry.workspaceServerOwner })
     if (!started._status || started._status < 400) return null
     if (started._status !== 409 || !started.active_stream_id) return `(${String(started._status)}): ${str(started.error)}`
     const result = await this.steer(sessionId, entry.text, entry.activity?.summary ?? entry.text, `steer-${randomUUID()}`, entry.activity)
