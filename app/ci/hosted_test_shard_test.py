@@ -123,6 +123,23 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(native["duo"] and native["planned"])
         self.assertEqual(native["skip"], sorted(shard.app_test_plan.DUO_KNOWN_FAILURES))
 
+    def test_every_hosted_class_has_a_measured_weight(self):
+        self.assertEqual(set(shard.discover()) - shard.weights()["classes"].keys(), set())
+
+    def test_package_test_methods_are_not_compiled_into_the_hosted_target(self):
+        hosted = shard.universe()
+        self.assertEqual([unit.name for unit in hosted.units
+                          if unit.path.startswith(shard.app_test_plan.PACKAGE_DIR) and hosted.is_test(unit)], [])
+
+    def test_full_run_assigns_each_native_method_only_to_the_duo(self):
+        *phones, duo = shard.plan({"mode": "full", "identifiers": ["TalariaTests"]})["shards"]
+        self.assertIn("TalariaTests/HostedWindowTests/testAHostedWindowReportsNoHinge", duo["only"])
+        for entry in phones:
+            args = shard.selection(entry)
+            for method in duo["only"]:
+                if entry["catch_all"] or method.rsplit("/", 1)[0] in entry["only"]:
+                    self.assertIn(f"-skip-testing:{method}", args)
+
     def test_a_full_suite_at_reduced_width_keeps_every_class_and_proves_it(self):
         classes = ["Heavy1", "Heavy2", "Heavy3", "Light", "Notify"]
         # Another macOS job beside the build leaves the full suite three shards.
@@ -239,8 +256,24 @@ class NativeDuoTests(unittest.TestCase):
                 else:
                     self.assertEqual(duo, [])
 
+    def test_mixed_selection_routes_by_device_even_when_both_tests_read_the_bar(self):
+        selection = lane("AppSidebarPresentationTests/testPushModeSlidesTheScreen",
+                         "AppSidebarPresentationTests/testVerticalBarModePresentsOverTheScreen",
+                         "RegularSplitHostedTests/testFoldingKeepsTheCompanionPagesToolResult",
+                         "SessionListHostedTests/testSettingsAvatarJoinsTheDuoVerticalToolbar")
+        phone, duo = shard.plan(selection, table=TABLE)["shards"]
+        horizontal, vertical, companion, cover = selection["identifiers"]
+        self.assertEqual(phone["only"], [horizontal, companion])
+        self.assertEqual(duo["only"], [vertical, cover])
+
+    def test_a_native_method_alone_needs_no_phone_shard(self):
+        selection = lane("TalkModeHostedTests/testOnTheDuosVerticalBarTheControlsAreBarItems")
+        result = shard.plan(selection)
+        self.assertEqual([(entry.get("duo"), entry["only"]) for entry in result["shards"]],
+                         [(True, selection["identifiers"])])
+
     def test_a_focused_native_duo_run_repeats_on_the_duo(self):
-        identifier = "TalariaTests/RegularSplitHostedTests/testFoldingKeepsTheCompanionPagesToolResult"
+        identifier = "TalariaTests/TalkModeHostedTests/testOnTheDuosVerticalBarTheControlsAreBarItems"
         result = shard.plan({"mode": "explicit", "identifiers": [identifier]}, repetitions=20, table=TABLE)
         (entry,) = result["shards"]
         self.assertTrue(entry.get("duo"))
@@ -248,15 +281,20 @@ class NativeDuoTests(unittest.TestCase):
                                                   "-run-tests-until-failure"])
         shard.check(result, {1: [identifier] * 20})
 
-    def test_the_native_duo_shard_is_proved_on_its_own_or_reports_its_skip(self):
+    def test_the_gate_rejects_native_receipts_on_the_phone_even_when_the_duo_skips(self):
+        method = "TalariaTests/Split/testA"
+        result = shard.plan(lane("Split"), table=TABLE, native=lambda identifiers: ([method], {}))
+        phone = {1: [method, "TalariaTests/Split/testB"]}
+        with self.assertRaisesRegex(ValueError, "Split/testA"):
+            shard.check(result, {**phone, 2: [method]})
+        with self.assertRaisesRegex(ValueError, "Split/testA"):
+            shard.check(result, phone, {2: "no Duo runtime"})
+
+    def test_the_native_duo_shard_reports_its_receipt_or_skip(self):
         result = shard.plan(lane("Heavy1", "Split"), table=TABLE,
                             native=lambda identifiers: (["TalariaTests/Split"], {"TalariaTests/Split/testKnown": "TAL-2563"}))
         duo = result["shards"][-1]["shard"]
-        # The Duo tests also ran, and skipped, on the lane's iPhone 17 shard.
-        lane_ran = {entry["shard"]: [f"{identifier}/testA" if identifier.count("/") == 1 else identifier
-                                     for identifier in entry["planned"]] for entry in result["shards"][:-1]}
-        lane_ran = {number: cases + (["TalariaTests/Split/testKnown"] if "TalariaTests/Split/testA" in cases else [])
-                    for number, cases in lane_ran.items()}
+        lane_ran = {1: ["TalariaTests/Heavy1/testA"]}
         lines = shard.check(result, {**lane_ran, duo: ["TalariaTests/Split/testA", "TalariaTests/Split/testB"]})
         self.assertEqual(lines[-1], f"- Native iPhone Duo shard {duo}: 2 test case(s) for 1 planned identifier(s); "
                                     "left out TalariaTests/Split/testKnown (TAL-2563)")

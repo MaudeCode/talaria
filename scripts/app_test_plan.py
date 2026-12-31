@@ -601,12 +601,11 @@ def collapse(identifiers):
 
 # --------------------------------------------------------------------------------------------------------- Native Duo
 
-# The hosted tests only a native iPhone Duo runs (TAL-1456): CI's iPhone 17 has no vertical bar and runs an older runtime,
-# so they skip there. A test is one when it reads the vertical bar, or a line that skips it checks for the Duo's iOS 27.1
-# runtime or later; a helper holding either line reaches every test that calls it.
-DUO_RUNTIME = (27, 1)
-DUO_NAMES = {"verticalBarEdge"}
-DUO_GUARD = re.compile(r"#available\(iOS (\d+)\.(\d+)\b[^)]*\).*\bXCTSkip")
+# iPhone 17 runs iOS 27.2 too. Only native display traits require a Duo, not an availability
+# guard for ArrangementView. Follow private helpers such as landscapeScene to their callers.
+DUO_DISPLAY = re.compile(r"\b(?:verticalBarEdge|UIHinge|requireDuoOuterDisplay)\b")
+# Some tests consult the same trait to require a horizontal bar, including through hasVerticalBar.
+HORIZONTAL_BAR = re.compile(r"XCTSkipIf\(.*(?:verticalBarEdge|hasVerticalBar)|XCTSkipUnless\(.*verticalBarEdge\s*==")
 # Tests that fail on the native Duo for a tracked reason: the Duo shard leaves them out, with the ticket that owns them,
 # rather than skip or loosen them. That ticket's fix removes its entries.
 DUO_KNOWN_FAILURES = {
@@ -619,14 +618,18 @@ DUO_KNOWN_FAILURES = {
 def native_duo(universe):
     """Identifiers of every test in a hosted universe that needs a native iPhone Duo."""
     saved = universe.trail, universe.written
-    found = set(universe.reached(DUO_NAMES))
-    for path, decls in universe.files.items():
-        numbers = {number for number, line in enumerate(universe.lines[path], start=1)
-                   if (guard := DUO_GUARD.search(line)) and (int(guard[1]), int(guard[2])) >= DUO_RUNTIME}
-        if numbers:
-            found |= universe.changed(decls, universe.lines[path], numbers)
-    universe.trail, universe.written = saved
-    return found
+    universe.trail, universe.written = set(), set()
+    found, horizontal = set(), set()
+    try:
+        for path, decls in universe.files.items():
+            lines = universe.lines[path]
+            for pattern, selected in ((DUO_DISPLAY, found), (HORIZONTAL_BAR, horizontal)):
+                numbers = {n for n, line in enumerate(lines, 1) if pattern.search(line)}
+                if numbers:
+                    selected.update(universe.changed(decls, lines, numbers))
+        return found - horizontal
+    finally:
+        universe.trail, universe.written = saved
 
 
 def duo_selection(universe, identifiers):

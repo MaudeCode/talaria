@@ -1159,15 +1159,15 @@ final class ArrangedTests: XCTestCase {
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_a_test_reading_the_bar_or_skipping_below_the_duo_runtime_needs_the_duo(self):
+    def test_the_bar_requires_a_duo_but_runtime_guards_do_not(self):
         self.assertEqual(sorted(app_plan.native_duo(self.universe)), [
-            "TalariaTests/ArrangedTests/testArranged", "TalariaTests/BarTests/testKnown", "TalariaTests/BarTests/testReadsTheBar"])
+            "TalariaTests/BarTests/testKnown", "TalariaTests/BarTests/testReadsTheBar"])
 
     def test_the_duo_shard_takes_the_lanes_native_tests_and_leaves_out_known_failures(self):
         cases = [
-            ("a full lane", ["TalariaTests"], ["TalariaTests/ArrangedTests/testArranged", "TalariaTests/BarTests/testReadsTheBar"],
+            ("a full lane", ["TalariaTests"], ["TalariaTests/BarTests/testReadsTheBar"],
              {"TalariaTests/BarTests/testKnown": "TAL-1"}),
-            ("a class", ["TalariaTests/ArrangedTests"], ["TalariaTests/ArrangedTests/testArranged"], {}),
+            ("a class", ["TalariaTests/ArrangedTests"], [], {}),
             ("a native method", ["TalariaTests/BarTests/testReadsTheBar"], ["TalariaTests/BarTests/testReadsTheBar"], {}),
             ("only a known failure", ["TalariaTests/BarTests/testKnown"], [], {"TalariaTests/BarTests/testKnown": "TAL-1"}),
             ("an unrelated test", ["TalariaTests/BarTests/testPlain", "TalariaTests/ArrangedTests/testNoSkip"], [], {}),
