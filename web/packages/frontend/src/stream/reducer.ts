@@ -221,13 +221,18 @@ function withGroup(groups: Record<string, ActivityGroup>, group: ActivityGroup |
   return group ? { ...groups, [group.group_id]: group } : groups
 }
 
+const frameSeq = (turn: LiveTurn, event: ChatEvent, lastEventId: string): number | null => event.event === 'tool_progress' ? null : parseSeq(lastEventId, turn.streamId)
+
+/** Invariant 3: a replay of a frame at or before the last one `turn` applied. It changes neither the turn nor the cached session. */
+export function isReplayedFrame(turn: LiveTurn, event: ChatEvent, lastEventId: string): boolean {
+  const seq = frameSeq(turn, event, lastEventId)
+  return seq !== null && seq <= turn.lastSeq
+}
+
 function reduceTurn(turn: LiveTurn, action: Extract<StreamAction, { type: 'event' }>): LiveTurn {
   const { event, lastEventId, now } = action
-  // Invariant 3: duplicate or stale replay cursor.
-  const seq = event.event === 'tool_progress' ? null : parseSeq(lastEventId, turn.streamId)
-  if (seq !== null) {
-    if (seq <= turn.lastSeq) return turn
-  }
+  if (isReplayedFrame(turn, event, lastEventId)) return turn
+  const seq = frameSeq(turn, event, lastEventId)
   let stamped: LiveTurn = seq !== null ? { ...turn, lastSeq: seq, lastEventId } : lastEventId ? { ...turn, lastEventId } : turn
   if (['done', 'cancel', 'apperror', 'error', 'stream_end'].includes(event.event)) {
     stamped = { ...stamped, tools: clearToolProgress(stamped.tools) }

@@ -67,6 +67,19 @@ describe('turn boundary cache invalidation (TAL-1210)', () => {
     expect(qc.getQueryData<{ session: typeof initial }>(keys.sessions.detail('other'))?.session).toBeUndefined()
   })
 
+  it('ignores a replayed frame older than the last one applied, in the cache as in the live turn (TAL-3606)', async () => {
+    const current = sessionFixture({ session_id: SID, messages: [{ role: 'user', message_id: '2', content: 'Current' }] })
+    const older = sessionFixture({ session_id: SID, messages: [{ role: 'user', message_id: '1', content: 'Older' }] })
+    const cached = () => qc.getQueryData<{ session: typeof current }>(keys.sessions.detail(SID))?.session
+    await attachToStream(SID, 'run-a')
+    opened[0]!.onEvent(parseChatEvent('session_snapshot', JSON.stringify({ session: current }))!, 'run-a:7')
+    expect(cached()).toEqual(current)
+    opened[0]!.onEvent(parseChatEvent('session_snapshot', JSON.stringify({ session: older }))!, 'run-a:5')
+    expect(cached()).toEqual(current)
+    opened[0]!.onEvent(parseChatEvent('todo_state', JSON.stringify({ display_items: [], total_count: 0 }))!, '')
+    expect(cached()?.todo_state).toEqual({ display_items: [], total_count: 0 })
+  })
+
   // TAL-2644: a live-tail attach rereads the detail, so a live write regularly lands while that read is in flight.
   const plan = { display_items: [{ text: 'Owner task', state: 'pending' }], total_count: 1 }
   const goal = { text: 'Ship it', status: 'parked', turns_used: 4, max_turns: 20, reason: 'CI running', parked_until: null }

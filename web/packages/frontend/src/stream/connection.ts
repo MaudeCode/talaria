@@ -16,7 +16,7 @@ import { forgetOwnSteer, resetComposerReturns, returnStoppedSteer, returnToCompo
 import { resetStagedFiles } from '../features/composer/useDraft'
 import { RELAY_CLOSE_EVENTS } from '@maudecode/talaria-web-contracts'
 import { clearTurnIntents, dispatch, getStreamState, getTurnIntent, setTurnIntent, type TurnIntent } from './store'
-import { isTerminal } from './reducer'
+import { isReplayedFrame, isTerminal } from './reducer'
 import { showErrorToast } from '../features/toast/errorToast'
 import { m } from '../paraglide/messages.js'
 import type { PendingFile } from '../features/composer/Attachments'
@@ -168,8 +168,9 @@ function open(sessionId: string, streamId: string, replay: Replay | 'tail' | nul
     },
     onEvent: (event, lastEventId) => {
       if (live.get(sessionId) !== entry) return
+      const before = getStreamState().turns[sessionId]
       dispatch({ type: 'event', sessionId, streamId, event, lastEventId, now: Date.now() })
-      applySideEffects(sessionId, event)
+      if (!before || !isReplayedFrame(before, event, lastEventId)) applySideEffects(sessionId, event)
       if (RELAY_CLOSE_EVENTS.has(event.event)) {
         const turn = getStreamState().turns[sessionId]
         closeLive(sessionId)
