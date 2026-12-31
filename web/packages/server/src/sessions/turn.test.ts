@@ -70,7 +70,7 @@ describe('final answer settlement (TAL-1030)', () => {
         ...(['tool-tail', 'segments'].includes(shape) ? tools : []),
         ...(['authoritative', 'rewritten', 'segments', 'compressed-rewrite'].includes(shape) ? [{ role: 'assistant', content: expected }] : [])]
       return { ...completed(params), messages: rows, final_response: shape === 'stream-only' ? '' : answer,
-        ...(compressed ? { compressed, context_messages: rows } : {}) }
+        ...(compressed ? { compressed, current_turn_index: 1, context_messages: rows } : {}) }
     })
     const server = await bootTestServer({ sidecar })
     try {

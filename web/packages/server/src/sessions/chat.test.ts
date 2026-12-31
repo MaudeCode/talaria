@@ -4832,7 +4832,7 @@ describe('chat turns through the sidecar', () => {
         { role: 'tool', tool_call_id: 'c1', content },
         { role: 'user', content: request },
       ]
-      return completed(rows(raw), { compressed: true, context_messages: rows(pruned), post_compression_context_tokens_estimate: 1234, context: { context_length: 200000, last_prompt_tokens: 150000 }, tool_limit_reached: true, final_response: 'Read it.', max_iterations_summary_request: request })
+      return completed(rows(raw), { compressed: true, current_turn_index: 1, context_messages: rows(pruned), post_compression_context_tokens_estimate: 1234, context: { context_length: 200000, last_prompt_tokens: 150000 }, tool_limit_reached: true, final_response: 'Read it.', max_iterations_summary_request: request })
     })
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Read"', usage: null }))
     // A stand-in estimator: one token per content character.
@@ -4865,7 +4865,7 @@ describe('chat turns through the sidecar', () => {
         { role: 'assistant', content: 'Looks fine.' },
       ]
       const image = { type: 'image_url', image_url: { url: screenshot } }
-      return completed(rows(image), { compressed: true, context_messages: rows(image), post_compression_context_tokens_estimate: 5000, context: { context_length: 200000, last_prompt_tokens: 150000 } })
+      return completed(rows(image), { compressed: true, current_turn_index: 1, context_messages: rows(image), post_compression_context_tokens_estimate: 5000, context: { context_length: 200000, last_prompt_tokens: 150000 } })
     })
     sidecar.respond('aux.complete', () => ({ model: 'aux', text: 'Title: "Shot"', usage: null }))
     // A stand-in estimator: one token per serialized character, so the image's bytes count.
@@ -4892,7 +4892,7 @@ describe('chat turns through the sidecar', () => {
           { role: 'user', content: str(params.user_message) },
           { role: 'assistant', content: 'Continuing.' },
         ]
-        return completed(rows, { compressed: true, context_messages: rows, post_compression_context_tokens_estimate: 1234, context: { context_length: 200000, threshold_tokens: 100000, last_prompt_tokens: 150000 } })
+        return completed(rows, { compressed: true, current_turn_index: 1, context_messages: rows, post_compression_context_tokens_estimate: 1234, context: { context_length: 200000, threshold_tokens: 100000, last_prompt_tokens: 150000 } })
       })
       const { frames } = await runTurn(s, sid, 'continue')
       const stored = (await s.deps.sessionStore.get(sid))

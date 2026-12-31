@@ -32,19 +32,6 @@ export function loadSidecarFixtures(dir = resolve(import.meta.dirname, '../../..
   return out
 }
 
-/**
- * TAL-3597: a stubbed turn's reply names its prompt's row, as the sidecar does for every transcript that holds one. The
- * history a turn was sent is never the prompt, so a reply of that history alone names none.
- */
-function withTurnIndex(result: SidecarResult<'chat.start'>, params: SidecarParams<'chat.start'>): void {
-  if (result.current_turn_index !== undefined) return
-  const replayed = result.history_prefix_len ?? 0
-  const sent = params.conversation_history
-  const history = !replayed && JSON.stringify(result.messages.slice(0, sent.length)) === JSON.stringify(sent) ? sent.length : 0
-  const index = result.messages.findLastIndex((m) => m.role === 'user' && (m.content === params.user_message || m.content === params.persist_user_message))
-  if (index >= history) result.current_turn_index = replayed + index
-}
-
 export class FakeSidecar implements SidecarLike {
   status: SidecarStatus
   describe: RuntimeDescribe | null = null
@@ -159,9 +146,7 @@ export class FakeSidecar implements SidecarLike {
       for (const frame of fixture.stream ?? []) emit(frame)
       raw = fixture.result
     }
-    const result = schema.result.parse(raw) as SidecarResult<M>
-    if (method === 'chat.start') withTurnIndex(result as SidecarResult<'chat.start'>, parsedParams as SidecarParams<'chat.start'>)
-    return result
+    return schema.result.parse(raw) as SidecarResult<M>
   }
 
   close(): Promise<void> {
