@@ -20,8 +20,20 @@ done
 fixture="$WAIT_TEST_DIR/jobs.$count.json"
 [[ -f "$fixture" ]] || fixture=$(ls "$WAIT_TEST_DIR"/jobs.*.json | sort -V | tail -n 1)
 filter=""
-while (( $# )); do [[ "$1" == --jq ]] && filter="$2"; shift; done
-jq -r "$filter" "$fixture"
+paginate=false
+size=30
+while (( $# )); do
+  case "$1" in
+    --jq) filter="$2" ;;
+    --paginate) paginate=true ;;
+    *per_page=*) size=${1#*per_page=}; size=${size%%&*}; echo "$size" > "$WAIT_TEST_DIR/page_size" ;;
+  esac
+  shift
+done
+# gh applies --jq separately to each page, stopping after the first without --paginate.
+jq -c --argjson size "$size" --argjson all "$paginate" '
+  range(0; if $all then (.jobs | length) else 1 end; $size) as $start
+  | {jobs: .jobs[$start:$start + $size]}' "$fixture" | jq -r "$filter"
 EOF
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH" WAIT_TEST_DIR="$work" WAIT_FOR_JOB_POLL_SECONDS=0 GH_API_POLL_SECONDS=0
@@ -35,6 +47,15 @@ job() {
 }
 fixtures() { rm -f "$work"/jobs.*.json "$work"/fail* "$work/calls"; local index=1; for rows in "$@"; do echo "{\"jobs\":[${rows}]}" > "$work/jobs.$index.json"; index=$((index + 1)); done; }
 last_line() { tail -n 1 <<< "$1"; }
+
+# A rerun on a large workflow finds the newer build on page two in the same poll.
+rows=$(job "App build" 1 completed '"failure"')
+for i in {1..29}; do rows+=",$(job "Other $i" 2 completed '"success"')"; done
+fixtures "$rows,$(job "App build" 2 completed '"success"')"
+output=$("$script" "App build")
+expect_eq "$(cat "$work/page_size")" 30
+expect_eq "$(last_line "$output")" "App build succeeded (attempt 2)."
+expect_eq "$(cat "$work/calls")" 1
 
 # Waits while the newest record is running, then passes on its success; other jobs are ignored.
 fixtures "$(job "App build" 1 completed '"failure"'),$(job "App build" 2 in_progress null),$(job Other 2 completed '"success"')" \
@@ -103,7 +124,7 @@ fixtures "$(job "App build" 2 completed '"success"')"
 expect_regex "$("$script" "App build" | head -n 1)" '^[0-9:]{8} App build: attempt 2 completed success \([0-9]+s call\)$'
 
 # Transient API errors are retried at the poll cadence (TAL-404): a TLS timeout twice, then the upload succeeded.
-tls='Get "https://api.github.com/repos/MaudeCode/talaria/actions/runs/1/jobs?filter=all&per_page=100&poll=35": net/http: TLS handshake timeout'
+tls='Get "https://api.github.com/repos/MaudeCode/talaria/actions/runs/1/jobs?filter=all&per_page=30&poll=35": net/http: TLS handshake timeout'
 fixtures "$(job "App build" 2 in_progress null '"success"')"
 echo "$tls" > "$work/fail.1"; echo "$tls" > "$work/fail.2"
 output=$("$script" "App build" 60 "Upload the test build" 2>&1)

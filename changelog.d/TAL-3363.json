@@ -1,0 +1,3 @@
+{
+  "skip": "Only changes how App CI jobs wait for a build on GitHub Actions."
+}
