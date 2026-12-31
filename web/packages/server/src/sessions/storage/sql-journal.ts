@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { pipeline } from 'node:stream/promises'
 import { createGzip } from 'node:zlib'
-import { LIVE_SNAPSHOT_MAX_BYTES, LIVE_SNAPSHOT_MAX_ROWS, RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS, SESSION_REPLAY_MAX_BYTES, SESSION_REPLAY_MAX_ROWS, archivedSummary, journalEvent, parseRunJournalEventId, pruneRetention, staleInterruptedEvent, summaryFromEvents, summaryFromTail, validateId, type JournalEvent, type PruneOptions, type PruneResult, type RunSummary } from '../journal.js'
+import { RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS, SESSION_REPLAY_MAX_BYTES, SESSION_REPLAY_MAX_ROWS, archivedSummary, journalEvent, parseRunJournalEventId, pruneRetention, staleInterruptedEvent, summaryFromEvents, summaryFromTail, validateId, type JournalEvent, type PruneOptions, type PruneResult, type RunSummary } from '../journal.js'
 import type { JournalBackend, JournalEventMeta, JournalInput, JournalWriter, SessionJournalReplay, StagedJournalEvent } from './backend.js'
 import { readTurnJournalEvents } from './json-journal.js'
 import { JournalArchiveError, JournalReadLimit, gunzipChunks, splitLines, type ReadBudget } from './json-journal-archive.js'
@@ -126,6 +126,8 @@ export class SqlJournal implements JournalBackend {
       after = rows.at(-1)!.seq
       // Like reading a growing file to its end: rows appended while this page is consumed are read next.
       for (const { seq, row } of rows) yield { text: row, event: parse(row), seq }
+      // SQLite answers without leaving this turn of the event loop, so a long run would hold up every other request.
+      if (rows.length === READ_PAGE_ROWS) await nextTurn()
     }
   }
   async readRunEvents(sessionId: string, runId: string, opts: { afterSeq?: number | null; maxSeq?: number | null } = {}): Promise<JournalEvent[]> {
@@ -162,7 +164,6 @@ export class SqlJournal implements JournalBackend {
     }
     return { events: kept.reverse().flatMap((row) => parse(row) ?? []), truncated: kept.length < rows.length }
   }
-  async readRunEventTail(sessionId: string, runId: string, maxBytes = LIVE_SNAPSHOT_MAX_BYTES, maxRows = LIVE_SNAPSHOT_MAX_ROWS): Promise<{ events: JournalEvent[]; truncated: boolean }> { return await this.tail(sessionId, runId, maxBytes, maxRows) }
   /**
    * The run's summary from its logical journal's tail. An archive-only run answers from the summary stored with its
    * archive, so a status lookup never inflates it; a run with neither rows nor an archive answers with its pruned summary.

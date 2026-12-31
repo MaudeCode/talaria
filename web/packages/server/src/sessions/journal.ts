@@ -122,10 +122,12 @@ export function terminalStateForEvent(eventName: string, payload: unknown): stri
   return null
 }
 
+/** The terminal event that stands for a run once `event` follows `held`: its last one, a `stream_end` only without another. */
+export function laterTerminalEvent(held: JournalEvent | null, event: JournalEvent): JournalEvent | null {
+  return event.terminal && (event.event !== 'stream_end' || !held || held.event === 'stream_end') ? event : held
+}
 export function selectAuthoritativeTerminalEvent(events: JournalEvent[]): JournalEvent | null {
-  const terminal = events.filter((e) => e.terminal)
-  for (let i = terminal.length - 1; i >= 0; i -= 1) if (terminal[i]?.event !== 'stream_end') return terminal[i] ?? null
-  return terminal[terminal.length - 1] ?? null
+  return events.reduce(laterTerminalEvent, null)
 }
 
 export function summaryFromEvents(sessionId: string, runId: string, events: JournalEvent[]): RunSummary {
@@ -188,8 +190,6 @@ export function pruneRetention(env: Record<string, string | undefined>, opts: Pr
 /** Session journal replay bounds: a reconnect never parses more than this in one request. */
 export const SESSION_REPLAY_MAX_BYTES = 4 * 1024 * 1024
 export const SESSION_REPLAY_MAX_ROWS = 4096
-export const LIVE_SNAPSHOT_MAX_BYTES = 1024 * 1024
-export const LIVE_SNAPSHOT_MAX_ROWS = 512
 export const RUN_SUMMARY_MAX_BYTES = 4 * 1024 * 1024
 /** The first read of a run summary lookup; `RUN_SUMMARY_MAX_BYTES` backs it when this tail cannot answer. */
 export const RUN_SUMMARY_TAIL_BYTES = 64 * 1024

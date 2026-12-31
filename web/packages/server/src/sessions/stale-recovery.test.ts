@@ -15,7 +15,9 @@ const said = (rows: Message[]) => rows.map((m) => [m.role, stripWorkspacePrefix(
 describe('stale-stream cleanup with a run journal', () => {
   let s: TestServer
   const sidecar = new FakeSidecar()
-  beforeAll(async () => { s = await bootTestServer({ sidecar }) })
+  /** The server's clock while a test holds it still, else the real one. */
+  let clock: number | null = null
+  beforeAll(async () => { s = await bootTestServer({ sidecar, now: () => clock ?? Date.now() / 1000 }) })
   afterAll(() => s.close())
 
   /** A session whose run died with the server, its journal holding `frames`. */
@@ -54,6 +56,57 @@ describe('stale-stream cleanup with a run journal', () => {
     const detail = (await (await s.get(`/api/session?session_id=${sid}`)).json()) as { session: { messages: Json[] } }
     expect(detail.session.messages.some((m) => m.content === MARKER)).toBe(false)
     expect(detail.session.messages.at(-1)?._anchor_activity_scene).toMatchObject({ final_answer: 'It is a monorepo.' })
+  })
+
+  it('a journal of 9 MiB is recovered from its first output row to its last (TAL-3601)', async () => {
+    const progress: [string, Json] = ['tool_progress', { id: 'call-1', text: 'x'.repeat(1024 * 1024) }]
+    const sid = await deadRun('deadrun3601long', [...work.slice(0, 4), ...Array<[string, Json]>(9).fill(progress), ...work.slice(4), ['token', { text: 'It is a mono' }]])
+    const { messages } = (await recovered(sid))
+    expect(messages.map((m) => m.content)).toEqual(['summarize the repo', 'Checking the tree.', 'It is a mono', MARKER])
+    expect(messages[1]).toMatchObject({ reasoning: 'Look at the files first.', _partial_tool_calls: [{ tid: 'call-1', done: true, snippet: 'README.md' }] })
+  })
+
+  it('a chat whose run died reads as recovering while its start is guarded, then shows the recovered turn once (TAL-3601)', async () => {
+    const startedAt = Date.now() / 1000
+    clock = startedAt + 29.95
+    onTestFinished(() => { clock = null })
+    const sid = await deadRun('deadrun3601guard', [...work, ['token', { text: 'It is a mono' }]], (session) => { session.pending_started_at = startedAt })
+    const detail = async () => (await json(await s.get(`/api/session?session_id=${sid}`))).session as Json
+    const row = async () => ((await json(await s.get('/api/sessions'))).sessions as Json[]).find((r) => r.session_id === sid)
+    const announced = s.deps.events.subscribe()
+    onTestFinished(() => { announced.close() })
+    const recovering = { is_streaming: true, active_stream_id: null, run_status: { phase: 'recovering' } }
+    // As after a restart, the list has only what is stored.
+    s.deps.sessionStore.sessions.clear()
+    expect(await row()).toMatchObject(recovering)
+    expect(await detail()).toMatchObject({ ...recovering, activity_phase: 'running' })
+    // Told to read again once the guard ends.
+    expect(await announced.next()).toMatchObject({ reason: 'session_recovery', session_id: sid })
+    clock = startedAt + 30
+    for (let read = 0; read < 2; read += 1) expect(((await detail()).messages as Json[]).map((m) => m.content)).toEqual(['summarize the repo', 'Checking the tree.', 'It is a mono', MARKER])
+    expect(await row()).toMatchObject({ is_streaming: false, active_stream_id: null, run_status: null })
+  })
+
+  it('a read-only chat whose run died reads as idle everywhere: nothing will recover it (TAL-3601)', async () => {
+    const sid = await deadRun('deadrun3601readonly', work, (session) => { Object.assign(session, { pending_started_at: Date.now() / 1000, read_only: true }) })
+    const { session } = await json(await s.get(`/api/session?session_id=${sid}`)) as { session: Json }
+    expect(session).toMatchObject({ is_streaming: false, run_status: null })
+    expect(session.activity_phase).not.toBe('running')
+    expect(await s.deps.sessions.agentQueue(await s.deps.sessionStore.get(sid))).toMatchObject({ is_streaming: false })
+    expect(await s.deps.sessions.agentWaitResult(sid, 'ended')).toMatchObject({ is_streaming: false })
+  })
+
+  it('a run of more rows than one call takes as arguments is recovered (TAL-3601)', async () => {
+    const sid = await deadRun('deadrun3601rows', [])
+    const rows = 150_000
+    const read = vi.spyOn(s.deps.journal, 'iterRunEvents').mockImplementation((function* () {
+      for (let seq = 1; seq <= rows; seq += 1) {
+        yield { seq, event: 'token', type: 'token', created_at: 1, payload: { text: 'Next.' } }
+        yield { seq, event: 'tool', type: 'tool', created_at: 1, payload: { name: 'terminal', args: {}, id: `call-${seq}` } }
+      }
+    }) as never)
+    onTestFinished(() => { read.mockRestore() })
+    expect((await recovered(sid)).messages).toHaveLength(rows + 2)
   })
 
   it('prose that never streamed and a steer keep their place among the calls', async () => {
@@ -213,8 +266,8 @@ describe('stale-stream cleanup with a run journal', () => {
   const holdRecovery = (sid: string) => {
     const reading = deferred()
     const release = deferred()
-    const original = s.deps.journal.readRunEventTail.bind(s.deps.journal)
-    const reads = vi.spyOn(s.deps.journal, 'readRunEventTail').mockImplementationOnce(async (...args) => { reading.resolve(); await release.promise; return original(...args) })
+    const original = s.deps.journal.iterRunEvents.bind(s.deps.journal)
+    const reads = vi.spyOn(s.deps.journal, 'iterRunEvents').mockImplementationOnce(async function* (...args) { reading.resolve(); await release.promise; yield* original(...args) })
     const lock = vi.spyOn(s.deps.sessionStore, 'withLock')
     onTestFinished(() => { reads.mockRestore(); lock.mockRestore() })
     return {

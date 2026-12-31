@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS, summaryFromTail } from '../journal.js'
+import { summaryFromTail } from '../journal.js'
 import { JsonJournal } from './json-journal.js'
 import { bootTestServer, type TestServer } from '../../test/harness.js'
 import { jsonJournal, keepRecent, useJsonStorage } from '../../test/storage.js'
@@ -433,8 +433,8 @@ describe('run summary reads', () => {
       return { summary, requested: read.mock.calls.reduce((total, call) => total + Number(call[2]), 0) }
     } finally { read.mockRestore() }
   }
-  const fullRead = async (journal: JsonJournal): Promise<ReturnType<typeof summaryFromTail>> =>
-    summaryFromTail('session', 'run', await journal.readRunEventTail('session', 'run', RUN_SUMMARY_MAX_BYTES, RUN_SUMMARY_MAX_ROWS))
+  const fullRead = async (journal: JsonJournal, truncated = false): Promise<ReturnType<typeof summaryFromTail>> =>
+    summaryFromTail('session', 'run', { events: await journal.readRunEvents('session', 'run'), truncated })
 
   it.each([
     ['3 MiB of few rows', 30, 100 * KIB, false],
@@ -445,7 +445,7 @@ describe('run summary reads', () => {
     await writeLong(journal, rows, bytes, [['token', pad(9 * KIB)], ['done', { terminal_state: 'no_response' }], ['stream_end', {}]])
     const { summary, requested } = await measured(journal)
     expect(requested).toBeLessThanOrEqual(64 * KIB)
-    expect(summary).toEqual(await fullRead(journal))
+    expect(summary).toEqual(await fullRead(journal, truncated))
     expect(summary).toMatchObject({ terminal: true, terminal_state: 'errored', last_event: 'stream_end', last_seq: rows + 3, journal_truncated: truncated })
   })
 

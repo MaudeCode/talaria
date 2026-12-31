@@ -499,10 +499,10 @@ describe('session lifecycle over HTTP', () => {
     expect(second.title).toBe('Round trip')
   })
 
-  it('reports streaming only for a live runtime stream on detail, list, search, status and mutation replies (TAL-312)', async () => {
+  it('reports streaming only for a live runtime stream, or without one while its lost run is recovering, on detail, list, search, status and mutation replies (TAL-312)', async () => {
     const sid = String((await newSession(s)).session_id)
     await writeMessages(s, sid, [{ role: 'user', content: 'streamprobe question' }, { role: 'assistant', content: 'ok' }])
-    // A dead run: the persisted id is not a live stream, and a fresh pending prompt keeps the stale sweep from clearing it.
+    // A lost run: the persisted id is not a live stream, and a fresh pending prompt keeps the stale sweep from clearing it (TAL-3601).
     const stored = (await s.deps.sessionStore.get(sid))
     stored.title = 'Streamprobe'
     stored.active_stream_id = 'streamprobe1'
@@ -517,8 +517,8 @@ describe('session lifecycle over HTTP', () => {
       const pinned = (await json(await post(s, '/api/session/pin', { session_id: sid, pinned: false }))).session as Json
       return [detail, row, hit, status, pinned]
     }
-    for (const payload of await payloads()) expect(payload).toMatchObject({ is_streaming: false, active_stream_id: null, read_only: false })
-    expect((await payloads())[3]?.agent_running).toBe(false)
+    for (const payload of await payloads()) expect(payload).toMatchObject({ is_streaming: true, active_stream_id: null, read_only: false })
+    expect((await payloads())[3]?.agent_running).toBe(true)
     s.deps.registry.liveIds.add('streamprobe1')
     try {
       for (const payload of await payloads()) expect(payload).toMatchObject({ is_streaming: true, active_stream_id: 'streamprobe1' })
@@ -786,7 +786,7 @@ describe('sidebar search filters (TAL-308)', () => {
     const types = Object.fromEntries((all.sessions as Json[]).map((r) => [String(r.session_id), String(r.match_type)]))
     expect(types).toEqual({ [inProject]: 'content', [cli]: 'title', [stale]: 'content' })
     expect((all.sessions as Json[]).find((r) => r.session_id === inProject)?.match_preview).toBe('the zebra crossing')
-    expect((all.sessions as Json[]).find((r) => r.session_id === stale)).toMatchObject({ is_streaming: false, active_stream_id: null })
+    expect((all.sessions as Json[]).find((r) => r.session_id === stale)).toMatchObject({ is_streaming: true, active_stream_id: null })
     expect(ids(await search(`q=zebra&project_id=${project}&show_cli_sessions=1&sidebar_source=webui`)).sort()).toEqual([inProject, stale].sort())
     expect(ids(await search(`q=zebra&project_id=${project}&show_cli_sessions=1&sidebar_source=cli`))).toEqual([cli])
     expect(ids(await search(`q=zebra&project_id=${project}&include_archived=1`))).toContain(archived)

@@ -124,7 +124,6 @@ export interface JournalBackend {
   writer(sid: string, streamId: string): Promise<JournalWriter>
   readRunEvents(sid: string, streamId: string, opts?: { afterSeq?: number | null; maxSeq?: number | null }): Promise<JournalEvent[]>
   iterRunEvents(sid: string, streamId: string, opts?: { afterSeq?: number | null; maxSeq?: number | null }): AsyncGenerator<JournalEvent>
-  readRunEventTail(sid: string, streamId: string, maxBytes?: number, maxRows?: number): Promise<{ events: JournalEvent[]; truncated: boolean }>
   latestRunSummary(sid: string, streamId: string): Promise<RunSummary>
   /** The run's summary from any session; `sid` restricts the lookup to that session. */
   findRunSummary(streamId: string, sid?: string): Promise<RunSummary | null>

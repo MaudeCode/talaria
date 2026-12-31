@@ -59,7 +59,6 @@ async function observe(journal: JsonJournal, sid: string, rid: string) {
   return {
     rows: await journal.readRunEvents(sid, rid),
     after: await journal.readRunEvents(sid, rid, { afterSeq: 1, maxSeq: 2 }),
-    tail: await journal.readRunEventTail(sid, rid, 1024, 2),
     summary,
     latest: await journal.latestRunSummary(sid, rid),
     replay: { status: replay.status, events: replay.events },

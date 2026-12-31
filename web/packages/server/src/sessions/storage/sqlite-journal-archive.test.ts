@@ -38,7 +38,6 @@ async function observe(journal: SqlJournal, sid: string, rid: string) {
   return {
     rows: await journal.readRunEvents(sid, rid),
     after: await journal.readRunEvents(sid, rid, { afterSeq: 1, maxSeq: 2 }),
-    tail: await journal.readRunEventTail(sid, rid, 1024, 2),
     found: await journal.findRunSummary(rid),
     latest: await journal.latestRunSummary(sid, rid),
     replay: { status: replay.status, events: replay.events },
@@ -133,4 +132,21 @@ it('a session restriction finds its own run when another session holds the same 
   expect(await journal.findRunSummary('run', 'second')).toMatchObject({ session_id: 'second', run_id: 'run' })
   expect(await journal.findRunSummary('run', 'first')).toMatchObject({ session_id: 'first', run_id: 'run' })
   expect(await journal.findRunSummary('run', 'third')).toBeNull()
+})
+
+it('a long run is read a page at a time with other work between the pages (TAL-3601)', async () => {
+  const { journal } = open()
+  const writer = await journal.writer('long', 'run')
+  await Promise.all(Array.from({ length: 600 }, () => writer.appendSseEvent('token', { text: 'x' })))
+  await writer.close()
+  let served = false
+  let readBefore = 0
+  let read = 0
+  for await (const _ of journal.iterRunEvents('long', 'run')) {
+    read += 1
+    if (read === 1) setImmediate(() => { served = true })
+    if (!served) readBefore = read
+  }
+  expect(read).toBe(600)
+  expect(readBefore).toBeLessThan(600)
 })
