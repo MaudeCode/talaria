@@ -490,7 +490,9 @@ final class SessionListHostedTests: XCTestCase {
             element.accessibilityHint == "Long press to switch servers."
     }
 
-    /// The host's scene on the iPhone Duo simulator's active outer display, where the simulator boots.
+    /// The host's scene on the iPhone Duo simulator's active outer display, where the simulator boots, with the hinge
+    /// delivered until the test ends: without it the sidebar opens at a phone's partial width, away from the display's
+    /// vertical bar.
     private func requireDuoOuterDisplay() throws -> UIWindowScene {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4",
@@ -505,6 +507,8 @@ final class SessionListHostedTests: XCTestCase {
                 [viewport.width, viewport.height].sorted() == cover,
             "Requires the active iPhone Duo outer display; close and verify the Duo posture before running"
         )
+        HostedScene.deliversHinge = true
+        addTeardownBlock { @MainActor in HostedScene.deliversHinge = false }
         return scene
     }
 
@@ -512,8 +516,6 @@ final class SessionListHostedTests: XCTestCase {
     /// the display rather than taking a phone's partial width (TAL-2226).
     func testDuoOuterSidebarFillsTheDisplayOnItsFirstOpenBeforeAnyFold() async throws {
         let scene = try requireDuoOuterDisplay()
-        HostedScene.deliversHinge = true
-        defer { HostedScene.deliversHinge = false }
         let fixture = try FixtureApp(for: self)
         let window = try hostWindow(fixture.sessionList(), size: scene.coordinateSpace.bounds.size)
         try await openSidebar(in: window)
