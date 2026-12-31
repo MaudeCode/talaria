@@ -415,6 +415,8 @@ final class ChatScrollPositionController {
         finishPendingLayout()
         cancelPreservation()
         self.scrollView = scrollView
+        laidOutContentHeight = nil
+        laidOutAtEnd = true
     }
 
     func detach() {
@@ -533,11 +535,35 @@ final class ChatScrollPositionController {
     }
 
     /// The observer acknowledges this page after UIKit layout, including a page of only hidden rows.
-    func contentDidLayout(revision: Int, nativeScrollRevision: Int = 0) {
+    func contentDidLayout(revision: Int, nativeScrollRevision: Int = 0, isFollowingLatest: Bool = false) {
         guard pendingLayoutRevision == nil || pendingLayoutRevision == revision else { return }
         acknowledgeNativeScrollLayout(revision: nativeScrollRevision)
         flushPendingCompensation()
         if pendingLayoutRevision == revision { finishPendingLayout() }
+        keepLatestInView(isFollowingLatest: isFollowingLatest)
+    }
+
+    private var laidOutContentHeight: CGFloat?
+    /// The reader was on the latest message at the last layout. A following transcript opens there.
+    private var laidOutAtEnd = true
+
+    /// SwiftUI moves a following reader to the end in a step after the content changes height, and a loaded host can
+    /// lose that step, which left the latest message off screen for good (TAL-3619). A reader who was at the end when
+    /// the height changed goes back to it; one a disclosure or a scroll left elsewhere stays.
+    private func keepLatestInView(isFollowingLatest: Bool) {
+        guard let scrollView, !isNavigating else { return }
+        let endY = endOffsetY(in: scrollView)
+        if isFollowingLatest, laidOutAtEnd, scrollView.contentSize.height != laidOutContentHeight,
+           !isPreservingPosition, !isUserInteracting, endY - scrollView.contentOffset.y > 0.5 {
+            scrollView.contentOffset.y = endY
+        }
+        laidOutContentHeight = scrollView.contentSize.height
+        laidOutAtEnd = ChatScrollPolicy.isAtBottom(distanceFromBottom: endY - scrollView.contentOffset.y)
+    }
+
+    private func endOffsetY(in scrollView: UIScrollView) -> CGFloat {
+        max(-scrollView.adjustedContentInset.top,
+            scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
     }
 
     func waitForPrependLayout() async {
@@ -842,8 +868,7 @@ final class ChatScrollPositionController {
     private func compensatedOffsetY(in scrollView: UIScrollView) -> CGFloat? {
         guard let baselineOffsetY else { return nil }
         if preservesEndForWidthChange {
-            return max(-scrollView.adjustedContentInset.top,
-                scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
+            return endOffsetY(in: scrollView)
         }
         if let widthChangeAnchor, let anchor, !inactiveRowIDs.contains(anchor.rowID),
            let minY = rowMinY[anchor.rowID], let height = rowFrames[anchor.rowID]?.height {

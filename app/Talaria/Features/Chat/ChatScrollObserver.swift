@@ -11,6 +11,7 @@ struct ChatScrollObserver: UIViewRepresentable {
     let scrollPositionController: ChatScrollPositionController?
     let contentRevision: Int
     let nativeScrollRevision: Int
+    let isFollowingLatest: Bool
     let onFollowEvent: @MainActor (ChatScrollPolicy.FollowEvent) -> Void
     let onMetrics: @MainActor (ChatScrollMetrics) -> Void
 
@@ -19,6 +20,7 @@ struct ChatScrollObserver: UIViewRepresentable {
         scrollPositionController: ChatScrollPositionController? = nil,
         contentRevision: Int = 0,
         nativeScrollRevision: Int = 0,
+        isFollowingLatest: Bool = false,
         onFollowEvent: @escaping @MainActor (ChatScrollPolicy.FollowEvent) -> Void = { _ in },
         onMetrics: @escaping @MainActor (ChatScrollMetrics) -> Void
     ) {
@@ -26,6 +28,7 @@ struct ChatScrollObserver: UIViewRepresentable {
         self.scrollPositionController = scrollPositionController
         self.contentRevision = contentRevision
         self.nativeScrollRevision = nativeScrollRevision
+        self.isFollowingLatest = isFollowingLatest
         self.onFollowEvent = onFollowEvent
         self.onMetrics = onMetrics
     }
@@ -51,6 +54,7 @@ struct ChatScrollObserver: UIViewRepresentable {
         context.coordinator.onMetrics = onMetrics
         context.coordinator.onFollowEvent = onFollowEvent
         context.coordinator.scrollPositionController = scrollPositionController
+        context.coordinator.isFollowingLatest = isFollowingLatest
         uiView.coordinator = context.coordinator
         context.coordinator.updateMetricContext(metricContext)
 
@@ -111,6 +115,7 @@ struct ChatScrollObserver: UIViewRepresentable {
 
         var onMetrics: @MainActor (ChatScrollMetrics) -> Void
         var onFollowEvent: @MainActor (ChatScrollPolicy.FollowEvent) -> Void
+        var isFollowingLatest = false
 
         private weak var scrollView: UIScrollView?
         private weak var observedPanGesture: UIPanGestureRecognizer?
@@ -288,8 +293,11 @@ struct ChatScrollObserver: UIViewRepresentable {
             let revision = metricContext.contentRevision
             let nativeRevision = metricContext.nativeScrollRevision
             let controller = scrollPositionController
-            DispatchQueue.main.async { [weak controller] in
-                MainActor.assumeIsolated { controller?.contentDidLayout(revision: revision, nativeScrollRevision: nativeRevision) }
+            DispatchQueue.main.async { [weak self, weak controller] in
+                MainActor.assumeIsolated {
+                    controller?.contentDidLayout(revision: revision, nativeScrollRevision: nativeRevision,
+                                                 isFollowingLatest: self?.isFollowingLatest == true)
+                }
             }
         }
 
