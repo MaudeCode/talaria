@@ -351,6 +351,21 @@ describe('canonical owner attachment', () => {
     expect(await notice.body).toBe('Stored answer')
   })
 
+  it('quotes the finished turn when the next prompt in the stored read has the same text (TAL-3604)', async () => {
+    const notice = await completionNotice()
+    const prompt = admission()
+    const row = (row_id: number, role: string, text: string | null | undefined) => ({ row_kind: 'message', role, text, row_id })
+    const messages = [row(1, 'user', prompt.text), row(2, 'assistant', 'Current answer')]
+    const watch = await observeOwner(snapshot({ running: true, pending: [prompt], messages, message_count: 2, stored_rows: true }))
+    const receipt = holdOwnerReceipt()
+    watch.finish()
+    watch.snapshot({ execution_generation: 2, running: true, messages: [...messages, row(3, 'user', prompt.text), row(4, 'assistant', 'Newer answer')],
+      message_count: 4 }, false, false)
+    try { await vi.waitFor(() => { expect(receipt.requested).toBe(true) }) } finally { receipt.release() }
+    await watch.read
+    expect(await notice.body).toBe('Current answer')
+  })
+
   it('keeps the native completion answer when the read already sees the next execution', async () => {
     const notice = await completionNotice()
     const prompt = admission()

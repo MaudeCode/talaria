@@ -970,7 +970,7 @@ describe('owner stream and projection cost (TAL-1723)', () => {
     const reads = () => sidecar.calls.filter((c) => c.method === 'gateway.session' && (c.params as { action: string }).action === 'transcript')
     const owner = (transcripts: boolean) => {
       sidecar.respond('gateway.session', (params) => params.action === 'transcript'
-        ? { state: 'attached', reason: null, snapshot: null, receipt: null, transcript: { rows: params.cursor ? [] : stored, next_cursor: 'end', reset: false } }
+        ? { state: 'attached', reason: null, snapshot: null, receipt: null, transcript: { rows: stored, next_cursor: null, reset: true } }
         : attached(snapshot({ messages: resumed, message_count: resumed.length, ...(transcripts ? { transcripts: true } : {}) })))
     }
     const texts = (rows: unknown[] | undefined) => (rows ?? []).map((row) => (row as { content?: unknown }).content)
@@ -989,7 +989,7 @@ describe('owner stream and projection cost (TAL-1723)', () => {
       expect(texts(older.messages)).not.toContain('Recent question 31')
       // The stored rows are read once, never by attaching, and kept while the attach starts at the same row.
       expect(reads()).toHaveLength(1)
-      expect(reads()[0]!.params).toMatchObject({ action: 'transcript', order: 'oldest' })
+      expect(reads()[0]!.params).toMatchObject({ action: 'transcript', order: 'latest' })
     })
 
     it('numbers a running turn\'s streamed snapshots over the same stored history as a page', async () => {
@@ -1012,7 +1012,7 @@ describe('owner stream and projection cost (TAL-1723)', () => {
       const pad = 'x'.repeat(300_000)
       const large = stored.map((row) => row.row_kind === 'message' && row.text.startsWith('Old') ? { ...row, text: `${row.text} ${pad}` } : row)
       sidecar.respond('gateway.session', (params) => params.action === 'transcript'
-        ? { state: 'attached', reason: null, snapshot: null, receipt: null, transcript: { rows: params.cursor ? [] : large, next_cursor: 'end', reset: false } }
+        ? { state: 'attached', reason: null, snapshot: null, receipt: null, transcript: { rows: large, next_cursor: null, reset: true } }
         : attached(snapshot({ messages: resumed, message_count: resumed.length, transcripts: true })))
       const [page, again] = await Promise.all([detail('&msg_limit=20'), detail('&msg_limit=20')])
       expect(reads()).toHaveLength(1)
@@ -1026,6 +1026,34 @@ describe('owner stream and projection cost (TAL-1723)', () => {
       expect(texts(older.messages).some((text) => String(text).startsWith('Old answer 30 '))).toBe(true)
       expect(first.slice(0, 3).join(' ')).not.toBe('Old question 1')
       expect(reads()).toHaveLength(1)
+    })
+
+    // The owner's stored read over `rows`, in pages either way.
+    const paged = (rows: Record<string, unknown>[], attachRows: Record<string, unknown>[]) => {
+      sidecar.respond('gateway.session', (params) => {
+        if (params.action !== 'transcript') return attached(snapshot({ messages: attachRows, message_count: rows.length, transcripts: true }))
+        const latest = params.order === 'latest', limit = params.limit!, done = Number(params.cursor ?? 0)
+        const page = latest ? rows.slice(Math.max(0, rows.length - done - limit), rows.length - done) : rows.slice(done, done + limit)
+        const read = done + page.length
+        return { state: 'attached', reason: null, snapshot: null, receipt: null,
+          transcript: { rows: page, next_cursor: latest && read >= rows.length ? null : String(read), reset: !params.cursor } }
+      })
+    }
+
+    it('pages older history of a chat with more than 20,000 stored rows (TAL-3604)', async () => {
+      const rows = Array.from({ length: 21_000 }, (_, i) => ({ row_kind: 'message', role: i % 2 ? 'assistant' : 'user', text: `Row ${String(i + 1)}`, row_id: i + 1, timestamp: i }))
+      paged(rows, rows.slice(-20).map(({ row_kind: _kind, text, ...row }) => ({ ...row, content: text })))
+      const recent = await detail('&msg_limit=20')
+      expect(recent._messages_offset).toBe(20_980)
+      const older = await detail('&msg_limit=20&msg_before=20980')
+      expect(texts(older.messages)).toEqual(rows.slice(20_960, 20_980).map((row) => row.text))
+    })
+
+    it('shows the older stored rows when the stored read names no attach row (TAL-3604)', async () => {
+      // The attach is older than a rewrite of its rows: the stored read holds them under newer ids.
+      paged([...stored.slice(0, -20), ...stored.slice(-20).map((row) => ({ ...row, row_id: row.row_id + 1000 }))], resumed)
+      const page = await detail('')
+      expect(texts(page.messages)).toEqual([...stored.slice(0, -20), ...stored.slice(-20)].map((row) => row.text))
     })
 
     it('keeps the attach rows alone for an owner without the stored read', async () => {
@@ -1043,7 +1071,7 @@ describe('owner stream and projection cost (TAL-1723)', () => {
 
       it('opens on its newest stored rows and pages older history from the stored read', async () => {
         sidecar.respond('gateway.session', (params) => params.action === 'transcript'
-          ? { state: 'attached', reason: null, snapshot: null, receipt: null, transcript: { rows: params.cursor ? [] : stored, next_cursor: 'end', reset: false } }
+          ? { state: 'attached', reason: null, snapshot: null, receipt: null, transcript: { rows: stored, next_cursor: null, reset: true } }
           : attached(past()))
         const recent = await detail('&msg_limit=20')
         expect(texts(recent.messages)).toEqual(newest.map((row) => row.text))
