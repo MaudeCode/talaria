@@ -3047,6 +3047,17 @@
                                     "required": [
                                       "phase"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "recovering"
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
                                   }
                                 ]
                               },
@@ -3123,7 +3134,7 @@
                           },
                           "is_streaming": {
                             "type": "boolean",
-                            "description": "True only while the session's run is a live stream on this server."
+                            "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                           },
                           "is_cli_session": {
                             "type": "boolean"
@@ -3970,7 +3981,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "The live stream id; non-null only while `is_streaming` is true."
+                            "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                           },
                           "share_token": {
                             "anyOf": [
@@ -4727,6 +4738,17 @@
                                     "required": [
                                       "phase"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "recovering"
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
                                   }
                                 ]
                               },
@@ -4803,7 +4825,7 @@
                           },
                           "is_streaming": {
                             "type": "boolean",
-                            "description": "True only while the session's run is a live stream on this server."
+                            "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                           },
                           "is_cli_session": {
                             "type": "boolean"
@@ -5650,7 +5672,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "The live stream id; non-null only while `is_streaming` is true."
+                            "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                           },
                           "share_token": {
                             "anyOf": [
@@ -6226,6 +6248,17 @@
                                     "required": [
                                       "phase"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "recovering"
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
                                   }
                                 ]
                               },
@@ -6302,7 +6335,7 @@
                           },
                           "is_streaming": {
                             "type": "boolean",
-                            "description": "True only while the session's run is a live stream on this server."
+                            "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                           },
                           "is_cli_session": {
                             "type": "boolean"
@@ -7149,7 +7182,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "The live stream id; non-null only while `is_streaming` is true."
+                            "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                           },
                           "share_token": {
                             "anyOf": [
@@ -8074,6 +8107,17 @@
                                     "required": [
                                       "phase"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "phase": {
+                                        "const": "recovering"
+                                      }
+                                    },
+                                    "required": [
+                                      "phase"
+                                    ]
                                   }
                                 ]
                               },
@@ -8150,7 +8194,7 @@
                           },
                           "is_streaming": {
                             "type": "boolean",
-                            "description": "True only while the session's run is a live stream on this server."
+                            "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                           },
                           "is_cli_session": {
                             "type": "boolean"
@@ -8997,7 +9041,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "The live stream id; non-null only while `is_streaming` is true."
+                            "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                           },
                           "share_token": {
                             "anyOf": [
@@ -14604,11 +14648,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -15022,6 +15066,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -16588,7 +16643,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "The live stream id; non-null only while `is_streaming` is true."
+                      "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                     },
                     "active_turn_origin": {
                       "anyOf": [
@@ -16607,11 +16662,11 @@
                     },
                     "agent_running": {
                       "type": "boolean",
-                      "description": "True only while the session's run is a live stream on this server."
+                      "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                     },
                     "is_streaming": {
                       "type": "boolean",
-                      "description": "True only while the session's run is a live stream on this server."
+                      "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                     },
                     "read_only": {
                       "type": "boolean",
@@ -23526,11 +23581,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -23944,6 +23999,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -30525,11 +30591,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -30943,6 +31009,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -32824,6 +32901,17 @@
                                   "required": [
                                     "phase"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
                                 }
                               ]
                             },
@@ -32900,7 +32988,7 @@
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "is_cli_session": {
                           "type": "boolean"
@@ -33747,7 +33835,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "share_token": {
                           "anyOf": [
@@ -34371,6 +34459,17 @@
                                   "required": [
                                     "phase"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
                                 }
                               ]
                             },
@@ -34447,7 +34546,7 @@
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "is_cli_session": {
                           "type": "boolean"
@@ -35294,7 +35393,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "share_token": {
                           "anyOf": [
@@ -35925,6 +36024,17 @@
                                   "required": [
                                     "phase"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
                                 }
                               ]
                             },
@@ -36001,7 +36111,7 @@
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "is_cli_session": {
                           "type": "boolean"
@@ -36848,7 +36958,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "share_token": {
                           "anyOf": [
@@ -42139,11 +42249,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -42557,6 +42667,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -44466,6 +44587,17 @@
                                       "required": [
                                         "phase"
                                       ]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "phase": {
+                                          "const": "recovering"
+                                        }
+                                      },
+                                      "required": [
+                                        "phase"
+                                      ]
                                     }
                                   ]
                                 },
@@ -44542,7 +44674,7 @@
                             },
                             "is_streaming": {
                               "type": "boolean",
-                              "description": "True only while the session's run is a live stream on this server."
+                              "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                             },
                             "is_cli_session": {
                               "type": "boolean"
@@ -45389,7 +45521,7 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "The live stream id; non-null only while `is_streaming` is true."
+                              "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                             },
                             "share_token": {
                               "anyOf": [
@@ -46100,6 +46232,17 @@
                                   "required": [
                                     "phase"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
                                 }
                               ]
                             },
@@ -46176,7 +46319,7 @@
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "is_cli_session": {
                           "type": "boolean"
@@ -47023,7 +47166,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "share_token": {
                           "anyOf": [
@@ -52649,11 +52792,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -53067,6 +53210,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -55161,6 +55315,17 @@
                                   "required": [
                                     "phase"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
                                 }
                               ]
                             },
@@ -55237,7 +55402,7 @@
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "is_cli_session": {
                           "type": "boolean"
@@ -56084,7 +56249,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "share_token": {
                           "anyOf": [
@@ -56706,6 +56871,17 @@
                                   "required": [
                                     "phase"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
                                 }
                               ]
                             },
@@ -56782,7 +56958,7 @@
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "is_cli_session": {
                           "type": "boolean"
@@ -57629,7 +57805,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "share_token": {
                           "anyOf": [
@@ -63711,11 +63887,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -64129,6 +64305,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -70654,11 +70841,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -71072,6 +71259,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -77659,11 +77857,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -78077,6 +78275,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -84662,11 +84871,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -85080,6 +85289,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -91064,6 +91284,17 @@
                                   "required": [
                                     "phase"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
                                 }
                               ]
                             },
@@ -91140,7 +91371,7 @@
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "is_cli_session": {
                           "type": "boolean"
@@ -91987,7 +92218,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "share_token": {
                           "anyOf": [
@@ -92608,6 +92839,17 @@
                                   "required": [
                                     "phase"
                                   ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
                                 }
                               ]
                             },
@@ -92684,7 +92926,7 @@
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "is_cli_session": {
                           "type": "boolean"
@@ -93531,7 +93773,7 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "share_token": {
                           "anyOf": [
@@ -106965,11 +107207,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -107383,6 +107625,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -114083,11 +114336,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -114501,6 +114754,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -121905,11 +122169,11 @@
                               "type": "null"
                             }
                           ],
-                          "description": "The live stream id; non-null only while `is_streaming` is true."
+                          "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                         },
                         "is_streaming": {
                           "type": "boolean",
-                          "description": "True only while the session's run is a live stream on this server."
+                          "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                         },
                         "active_turn_origin": {
                           "anyOf": [
@@ -122323,6 +122587,17 @@
                                         "target",
                                         "done"
                                       ]
+                                    }
+                                  },
+                                  "required": [
+                                    "phase"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "phase": {
+                                      "const": "recovering"
                                     }
                                   },
                                   "required": [
@@ -129155,11 +129430,11 @@
                                   "type": "null"
                                 }
                               ],
-                              "description": "The live stream id; non-null only while `is_streaming` is true."
+                              "description": "The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering."
                             },
                             "is_streaming": {
                               "type": "boolean",
-                              "description": "True only while the session's run is a live stream on this server."
+                              "description": "True only while the session's run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`)."
                             },
                             "active_turn_origin": {
                               "anyOf": [
@@ -129573,6 +129848,17 @@
                                             "target",
                                             "done"
                                           ]
+                                        }
+                                      },
+                                      "required": [
+                                        "phase"
+                                      ]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "phase": {
+                                          "const": "recovering"
                                         }
                                       },
                                       "required": [

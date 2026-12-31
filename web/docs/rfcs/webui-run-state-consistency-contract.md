@@ -195,6 +195,9 @@ the summary without client-side parsing.
    journal in one request. Settling a dead run once reads its whole journal, a
    page at a time, so it recovers every output row while holding only those
    rows. The append-only journal stays authoritative.
+   A run without a live stream may still be starting for 30 s after its prompt,
+   so it is not settled yet: the chat reads as `recovering`, and
+   `sessions_changed` asks clients to read it again when that time ends.
 8. **Automatic turns have a distinct budget.** A process-completion wakeup turn
    (`sessions/completions.ts`) runs under its own retry and batch limits, and a
    limit exit is reported as an automatic-wakeup limit, never as a user

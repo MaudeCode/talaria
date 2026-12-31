@@ -406,6 +406,8 @@ through 100, or null when unknown) or `network_wait` (with the unreachable first
 While a call runs, `working` carries `current_tool` (TAL-2337): the call an approval holds, with the
 `pending_approval` outcome, else the latest running call the transcript shows, in the same redacted
 display fields as a Live Activity's call. Between calls it is absent and clients keep "Working".
+Session detail, list rows and `session_snapshot` report a run that lost its server as `recovering`
+(TAL-3601), with `is_streaming` true and no `active_stream_id`, until a read may recover it.
 Session detail and the journal stream's `session_snapshot` fallback include the same current
 `run_status` so an attach beyond earlier progress frames still shows the current phase.
 Older servers omit this additive field. A retained stream keeps its status with its consumed cursor;

@@ -15,7 +15,9 @@ const said = (rows: Message[]) => rows.map((m) => [m.role, stripWorkspacePrefix(
 describe('stale-stream cleanup with a run journal', () => {
   let s: TestServer
   const sidecar = new FakeSidecar()
-  beforeAll(async () => { s = await bootTestServer({ sidecar }) })
+  /** The server's clock while a test holds it still, else the real one. */
+  let clock: number | null = null
+  beforeAll(async () => { s = await bootTestServer({ sidecar, now: () => clock ?? Date.now() / 1000 }) })
   afterAll(() => s.close())
 
   /** A session whose run died with the server, its journal holding `frames`. */
@@ -62,6 +64,25 @@ describe('stale-stream cleanup with a run journal', () => {
     const { messages } = (await recovered(sid))
     expect(messages.map((m) => m.content)).toEqual(['summarize the repo', 'Checking the tree.', 'It is a mono', MARKER])
     expect(messages[1]).toMatchObject({ reasoning: 'Look at the files first.', _partial_tool_calls: [{ tid: 'call-1', done: true, snippet: 'README.md' }] })
+  })
+
+  it('a chat whose run died reads as recovering while its start is guarded, then shows the recovered turn once (TAL-3601)', async () => {
+    const startedAt = Date.now() / 1000
+    clock = startedAt + 29.95
+    onTestFinished(() => { clock = null })
+    const sid = await deadRun('deadrun3601guard', [...work, ['token', { text: 'It is a mono' }]], (session) => { session.pending_started_at = startedAt })
+    const detail = async () => (await json(await s.get(`/api/session?session_id=${sid}`))).session as Json
+    const row = async () => ((await json(await s.get('/api/sessions'))).sessions as Json[]).find((r) => r.session_id === sid)
+    const announced = s.deps.events.subscribe()
+    onTestFinished(() => { announced.close() })
+    const recovering = { is_streaming: true, active_stream_id: null, run_status: { phase: 'recovering' } }
+    expect(await detail()).toMatchObject({ ...recovering, activity_phase: 'running' })
+    expect(await row()).toMatchObject(recovering)
+    // Told to read again once the guard ends.
+    expect(await announced.next()).toMatchObject({ session_id: sid })
+    clock = startedAt + 30
+    for (let read = 0; read < 2; read += 1) expect(((await detail()).messages as Json[]).map((m) => m.content)).toEqual(['summarize the repo', 'Checking the tree.', 'It is a mono', MARKER])
+    expect(await row()).toMatchObject({ is_streaming: false, active_stream_id: null, run_status: null })
   })
 
   it('prose that never streamed and a steer keep their place among the calls', async () => {

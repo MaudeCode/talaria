@@ -621,9 +621,10 @@ function withSidebarSources(rows: Row[], params: ListParams): Row[] {
  * `active_stream_id` is a live runtime stream, and a stale id goes out as `null`; `read_only` folds the persisted flag
  * with the view-only subagent rule (a not-claimable foreign row or owner-locked sidecar arrives already marked); the
  * `can_*` flags mirror the branch, pin, archive, delete, duplicate and share gates; `sort_ts` is the time the row sorts and
- * date-buckets by (TAL-306). Clients render these as-is.
+ * date-buckets by (TAL-306). TAL-3601: a chat whose lost run waits for its recovery (`SessionService.recovering`) reads as
+ * running too, with a `recovering` run status and no stream to attach. Clients render these as-is.
  */
-export function withSessionWireFlags<T extends Row>(row: T, activeStreamIds: ReadonlySet<string>): T {
+export function withSessionWireFlags<T extends Row>(row: T, activeStreamIds: ReadonlySet<string>, recovering = false): T {
   const r: Row = row
   const streamId = str(r.active_stream_id)
   r.is_streaming = Boolean(streamId && activeStreamIds.has(streamId))
@@ -637,6 +638,12 @@ export function withSessionWireFlags<T extends Row>(row: T, activeStreamIds: Rea
   r.is_cli_session = kind === 'cli' || kind === 'claude_code'
   const subagent = kind === 'subagent' || isSubagentRow(r)
   if (subagent) { r.read_only = true; r.is_cli_session = false } else r.read_only = Boolean(r.read_only)
+  // Recovery never settles a read-only session's run.
+  if (recovering && !r.read_only) {
+    r.is_streaming = true
+    r.run_status ??= { phase: 'recovering' }
+    if ('activity_phase' in r) r.activity_phase = 'running'
+  }
   // The branch gate (`SessionService.branch`): never a subagent child, and a read-only source only when it is a cron run.
   const ownerReadOnly = r.read_only && Boolean(r.read_only_reason)
   r.can_branch = !ownerReadOnly && !subagent && (!r.read_only || str(r.source_tag || r.raw_source).trim().toLowerCase() === 'cron')
@@ -1007,6 +1014,8 @@ export interface RuntimeOverlay {
   attention: (sid: string) => Row | null
   /** The live stream's server-selected presentation, else null. */
   runStatus?: (streamId: string) => RunStatus | null
+  /** TAL-3601: the row's run is lost and waits for its recovery. */
+  recovering?: (row: Row) => boolean
 }
 
 const CRON_RUN_TS_RE = /^\d{8}_\d{6}$/
@@ -1124,8 +1133,8 @@ function sidebarSessionResponseItem(row: Row, redactEnabled: boolean, overlay: R
   if (typeof item.title === 'string') item.title = redactText(item.title, redactEnabled)
   for (const field of ['display_title', '_state_db_title', 'parent_title']) if (typeof item[field] === 'string') item[field] = redactText(item[field], redactEnabled)
   // Python reconciles stale stream state before serialising (#2157): a dead stream id is not exposed as active.
-  withSessionWireFlags(item, overlay.activeStreamIds)
-  item.run_status = item.active_stream_id ? redactedRunStatus(overlay.runStatus?.(str(item.active_stream_id)) ?? null, redactEnabled) : null
+  withSessionWireFlags(item, overlay.activeStreamIds, overlay.recovering?.(item))
+  item.run_status = item.active_stream_id ? redactedRunStatus(overlay.runStatus?.(str(item.active_stream_id)) ?? null, redactEnabled) : item.run_status ?? null
   item.attention = overlay.attention(str(row.session_id))
   item.sidebar_group = sidebarGroup(row, sourceDisplay)
   return item

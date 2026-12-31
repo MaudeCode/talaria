@@ -327,13 +327,15 @@ export type ActivityTool = z.infer<typeof ActivityToolSchema>
 /**
  * Server-selected precedence: compression, rate-limit wait, prompt reading, working. Null ends the run status. TAL-2337: while
  * the run works and a call runs, `current_tool` names it as its transcript row does (the one an approval holds carries the
- * `pending_approval` outcome); absent between calls and from an older server, which keep "Working".
+ * `pending_approval` outcome); absent between calls and from an older server, which keep "Working". TAL-3601: `recovering` is a
+ * run that lost its server, until its saved output can be put in the chat; clients show it as any phase they do not know.
  */
 export const RunStatusSchema = z.discriminatedUnion('phase', [
   z.object({ phase: z.literal('compressing') }),
   z.object({ phase: z.literal('rate_limit_wait'), wait: RateLimitWaitSchema }),
   ...ProviderPhaseSchema.options,
   z.object({ phase: z.literal('working'), current_tool: ActivityToolSchema.optional() }),
+  z.object({ phase: z.literal('recovering') }),
 ])
 export type RunStatus = z.infer<typeof RunStatusSchema>
 
@@ -701,8 +703,8 @@ export const ContextUsageFields = {
 // TAL-312: the server validates both flags on every session payload; clients render them and never re-derive them.
 /** TAL-460: who started the running turn; `background` means a background result did, and the user's next message replaces it. */
 const ActiveTurnOriginSchema = z.enum(['user', 'background']).nullable().optional().describe('Who started the running turn; null while idle.')
-const IsStreamingSchema = z.boolean().describe('True only while the session\'s run is a live stream on this server.')
-const ActiveStreamIdSchema = NullableString.optional().describe('The live stream id; non-null only while `is_streaming` is true.')
+const IsStreamingSchema = z.boolean().describe('True only while the session\'s run is a live stream on this server, or a lost one waits for its recovery (`run_status.phase` is `recovering`).')
+const ActiveStreamIdSchema = NullableString.optional().describe('The live stream id; non-null only while `is_streaming` is true, and null while the run is recovering.')
 const ReadOnlyReasonSchema = NullableString.optional().describe('Server-owned reason this session is display-only or its ownership cannot be verified.')
 const ReadOnlySchema = z.boolean().describe('The session cannot be modified from Web: a read-only import, a view-only subagent child, or a foreign session whose owner refuses claiming.')
 const CanBranchSchema = z.boolean().describe('Web may branch this session: never a subagent child or an ownership-locked session; other read-only sessions only when they are cron runs.')
