@@ -84,10 +84,10 @@ test('opening another chat before a landing completes leaves the new chat unmark
   const other = await seed(page, `${tag} other chat`, Array.from({ length: 30 }, (_, i) => ({ message_id: `${String(i)}-${i % 2 ? 'assistant' : 'user'}`, role: i % 2 ? 'assistant' : 'user', content: `${tag} other ${String(i)}. `.repeat(8) })))
   // Hold the older page the landing asks for, so it cannot complete before the other chat opens.
   const older = hold()
-  await page.route(`**/api/session?**session_id=${sid}**msg_before=**`, async (route) => { await older.gate; await route.fallback() })
+  await page.route(`**/api/session?**session_id=${sid}**before_id=**`, async (route) => { await older.gate; await route.fallback() })
   await page.goto('/')
   await settle(page)
-  const requested = page.waitForRequest((request) => request.url().includes(`session_id=${sid}`) && request.url().includes('msg_before='))
+  const requested = page.waitForRequest((request) => request.url().includes(`session_id=${sid}`) && request.url().includes('before_id='))
   await (await searchFor(page, `${tag} alpha`, sid)).click()
   await requested
   await (await searchFor(page, `${tag} other chat`, other)).click()

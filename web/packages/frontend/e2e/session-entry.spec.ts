@@ -7,9 +7,9 @@ import { expect, hold, sseFrame, test, type StartLiveStream } from './fixtures'
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'only-on-failure' })
 
 /** A synthetic overflowing transcript; every session numbers its messages from 1, so their first row keys collide. */
-const transcript = (sid: string, turns: number, from = 0) => Array.from({ length: turns }, (_, i) => [
-  { role: 'user', message_id: String((from + i) * 2 + 1), content: `${sid} question ${from + i + 1}` },
-  { role: 'assistant', message_id: String((from + i) * 2 + 2), content: `${sid} answer ${from + i + 1}. `.repeat(8) },
+const transcript = (sid: string, turns: number) => Array.from({ length: turns }, (_, i) => [
+  { role: 'user', message_id: String(i * 2 + 1), content: `${sid} question ${i + 1}` },
+  { role: 'assistant', message_id: String(i * 2 + 2), content: `${sid} answer ${i + 1}. `.repeat(8) },
 ]).flat()
 
 const distance = (page: Page) => page.locator('#messages').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
@@ -366,12 +366,16 @@ test('a message deep link wins over the entry jump to the bottom', async ({ page
   await expect(target).toBeInViewport()
 })
 
-/** A first window of the newest `turns` turns over `turns` older ones, as the server pages `msg_before`. */
-const paged = (sid: string, turns: number) => (route: Route) => {
-  const before = new URL(route.request().url()).searchParams.get('msg_before')
-  const messages = before ? transcript(sid, turns) : transcript(sid, turns, turns)
-  return route.fulfill({ json: { session: { session_id: sid, title: sid, messages, _messages_truncated: !before, _messages_offset: before ? 0 : turns * 2 } } })
+/** The page the server answers with: the `size` rows before the `before_id` row, or the newest ones. `end` is the position after its last row. */
+const pageOf = (route: Route, messages: { message_id: string }[], size = 120) => {
+  const before = new URL(route.request().url()).searchParams.get('before_id')
+  const end = before === null ? messages.length : messages.findIndex((message) => message.message_id === before)
+  const start = Math.max(0, end - size)
+  const rows = messages.slice(start, end)
+  return { older: before !== null, end, page: { messages: rows, first_id: rows[0]?.message_id ?? null, last_id: rows.at(-1)?.message_id ?? null, has_older: start > 0, _messages_truncated: start > 0, _messages_offset: start } }
 }
+/** A first window of the newest `turns` turns over `turns` older ones. */
+const paged = (sid: string, turns: number) => (route: Route) => route.fulfill({ json: { session: { session_id: sid, title: sid, ...pageOf(route, transcript(sid, turns * 2), turns * 2).page } } })
 
 test('a message deep link loads older rows until it finds its message', async ({ page }) => {
   await page.route('**/api/session?**', paged('entry-deep', 20))
@@ -403,12 +407,7 @@ test('a message deep link pages through one turn that spans several windows', as
     ...Array.from({ length: 60 }, (_, i) => ({ role: 'assistant', message_id: String(i + 2), content: `entry-long step ${i + 1}.`, _turn_id: 'long-turn' })),
     ...transcript('entry-long', 20).map((m) => ({ ...m, message_id: String(Number(m.message_id) + 61) })),
   ]
-  const size = 20
-  await page.route('**/api/session?**', (route) => {
-    const end = Number(new URL(route.request().url()).searchParams.get('msg_before') ?? messages.length)
-    const start = Math.max(0, end - size)
-    return route.fulfill({ json: { session: { session_id: 'entry-long', title: 'Long turn', messages: messages.slice(start, end), _messages_truncated: start > 0, _messages_offset: start } } })
-  })
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'entry-long', title: 'Long turn', ...pageOf(route, messages, 20).page } } }))
   await page.goto('/session/entry-long?msg=3')
   await expect(page.locator('[data-message-key="2"]')).toBeInViewport()
 })
@@ -421,12 +420,7 @@ test('a message deep link pages past a window with no visible rows', async ({ pa
     ...Array.from({ length: 20 }, (_, i) => ({ role: 'user', message_id: String(i + 3), content: `steer ${i + 1}`, _steer: true, _display: 'in_scene' })),
     ...transcript('entry-hidden', 20).map((m) => ({ ...m, message_id: String(Number(m.message_id) + 22) })),
   ]
-  const size = 20
-  await page.route('**/api/session?**', (route) => {
-    const end = Number(new URL(route.request().url()).searchParams.get('msg_before') ?? messages.length)
-    const start = Math.max(0, end - size)
-    return route.fulfill({ json: { session: { session_id: 'entry-hidden', title: 'Hidden page', messages: messages.slice(start, end), _messages_truncated: start > 0, _messages_offset: start } } })
-  })
+  await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: 'entry-hidden', title: 'Hidden page', ...pageOf(route, messages, 20).page } } }))
   await page.goto('/session/entry-hidden?msg=1')
   await expect(page.locator('[data-message-key="1"]')).toBeInViewport()
 })
@@ -450,14 +444,12 @@ for (const virtualize of [false, true]) {
     let release: (() => void) | undefined
     await page.route('**/api/settings', (route) => route.fulfill({ json: { virtualize_transcript: virtualize } }))
     await page.route('**/api/session?**', async (route) => {
-      const params = new URL(route.request().url()).searchParams
-      const end = Number(params.get('msg_before') ?? messages.length)
-      const start = Math.max(0, end - 120)
-      if (params.has('msg_before')) {
+      const { older, end, page: answer } = pageOf(route, messages)
+      if (older) {
         requests.push(end)
         await new Promise<void>((resolve) => { release = resolve })
       }
-      await route.fulfill({ json: { session: { session_id: 'history', title: 'History', messages: messages.slice(start, end), _messages_truncated: start > 0, _messages_offset: start } } })
+      await route.fulfill({ json: { session: { session_id: 'history', title: 'History', ...answer } } })
     })
     await page.goto('/session/history')
     await shows(page, 'history')
@@ -501,11 +493,9 @@ test('history errors wait for retry and resume a paged message deep link', async
   const messages = transcript('retry-history', 120)
   let requests = 0
   await page.route('**/api/session?**', (route) => {
-    const before = new URL(route.request().url()).searchParams.get('msg_before')
-    if (before && ++requests === 1) return route.fulfill({ status: 400, json: { error: 'Synthetic history failure' } })
-    const end = Number(before ?? messages.length)
-    const start = Math.max(0, end - 120)
-    return route.fulfill({ json: { session: { session_id: 'retry-history', messages: messages.slice(start, end), _messages_truncated: start > 0, _messages_offset: start } } })
+    const { older, page: answer } = pageOf(route, messages)
+    if (older && ++requests === 1) return route.fulfill({ status: 400, json: { error: 'Synthetic history failure' } })
+    return route.fulfill({ json: { session: { session_id: 'retry-history', ...answer } } })
   })
   await page.goto('/session/retry-history?msg=1')
   const retry = page.locator('[data-history-sentinel]').getByRole('button', { name: 'Retry' })
@@ -531,15 +521,13 @@ for (const [virtualize, repeats] of [[false, 1], [true, 1], [false, 50], [true, 
     let release: (() => void) | undefined
     await page.route('**/api/settings', (route) => route.fulfill({ json: { virtualize_transcript: virtualize } }))
     await page.route('**/api/session?**', async (route) => {
-      const params = new URL(route.request().url()).searchParams
-      expect(params.get('msg_limit')).toBe('120')
-      const end = Number(params.get('msg_before') ?? messages.length)
-      const start = Math.max(0, end - 120)
-      if (params.has('msg_before')) {
+      expect(new URL(route.request().url()).searchParams.get('msg_limit')).toBe('120')
+      const { older, end, page: answer } = pageOf(route, messages)
+      if (older) {
         requests.push(end)
         await new Promise<void>((resolve) => { release = resolve })
       }
-      await route.fulfill({ json: { session: { session_id: 'boundary', messages: messages.slice(start, end), _messages_offset: start, _messages_truncated: start > 0 } } })
+      await route.fulfill({ json: { session: { session_id: 'boundary', ...answer } } })
     })
     await page.goto('/session/boundary')
     await shows(page, 'boundary')
