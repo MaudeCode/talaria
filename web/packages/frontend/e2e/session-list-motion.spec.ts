@@ -1,5 +1,5 @@
 import { bootDemoServer, DEMO_SESSION_ID } from './demo-server'
-import { DUO_VIEWPORTS, expect, longPress, settle, test } from './fixtures'
+import { DUO_VIEWPORTS, expect, openSidebar, longPress, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block', reducedMotion: 'no-preference', video: 'on' })
 
@@ -29,8 +29,7 @@ test('background activity travels between groups and archive folds in the real s
   try {
     await page.goto(`${server.base}/session/${DEMO_SESSION_ID}`)
     await settle(page)
-    const hamburger = page.locator('#btnHamburger')
-    if (await hamburger.isVisible()) await hamburger.click()
+    await openSidebar(page)
     const mover = page.locator(`[data-sid="${sid}"]`)
     await expect(mover).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: info.outputPath('before.png') })
@@ -84,7 +83,7 @@ test('background activity travels between groups and archive folds in the real s
         await page.setViewportSize(viewport)
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
         // The sidebar is a rail at tablet widths; open its real drawer for the row review.
-        if (viewport.width <= 900 && await page.locator('.sidebar').getAttribute('data-mobile-open') !== '1') await hamburger.click()
+        await openSidebar(page)
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
         await page.locator('#sessionList [data-sid]').first().scrollIntoViewIfNeeded()
         await page.screenshot({ animations: 'disabled', path: info.outputPath(`${viewport.name}.png`) })

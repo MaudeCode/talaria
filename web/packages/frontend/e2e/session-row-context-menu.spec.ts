@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, longPress, settle, test, watchNativeMenu } from './fixtures'
+import { expect, openSidebar, longPress, settle, test, watchNativeMenu } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -28,8 +28,7 @@ async function boot(page: Page): Promise<{ item: Locator; writes: Record<string,
   })
   await page.goto(`/session/${CURRENT.session_id}`)
   await settle(page)
-  const hamburger = page.locator('#btnHamburger')
-  if (await hamburger.isVisible()) await hamburger.click()
+  await openSidebar(page)
   const item = page.locator('#sessionList .session-item[data-sid="row-menu"]')
   await expect(item).toBeVisible()
   return { item, writes }

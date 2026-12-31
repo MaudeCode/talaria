@@ -1,6 +1,6 @@
 import type { DelegationSettings } from '@maudecode/talaria-web-contracts'
 import type { Page } from '@playwright/test'
-import { expect, MODELS_URL, modelsAnswer, settle, test } from './fixtures'
+import { expect, openSidebar, MODELS_URL, modelsAnswer, settle, test } from './fixtures'
 
 // Service-worker requests bypass page routing; these fixtures own every response.
 test.use({ serviceWorkers: 'block' })
@@ -99,15 +99,14 @@ test('auxiliary models sit on the Models Settings page', async ({ page }, testIn
   await page.route('**/api/models', (route) => route.fulfill({ json: models }))
   await page.goto('/settings/appearance')
   await settle(page)
-  const hamburger = page.locator('#btnHamburger')
-  if (await hamburger.isVisible()) await hamburger.click()
+  await openSidebar(page)
   const entry = page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Models', exact: true })
   await expect(entry).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath(`auxiliary-sidebar-${testInfo.project.name}.png`) })
   await entry.click()
   await expect(page).toHaveURL(/\/settings\/models$/)
   await expect(taskTable(page)).toBeVisible()
-  if (await hamburger.isVisible()) await hamburger.click()
+  await openSidebar(page)
   await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Models', exact: true })).toHaveAttribute('aria-current', 'page')
   await page.goBack()
   await expect(page).toHaveURL(/\/settings\/appearance$/)

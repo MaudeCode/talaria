@@ -1,7 +1,7 @@
 import { bootTestServer } from '../../server/dist/test/harness.js'
 import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
 import { Session } from '../../server/dist/sessions/session.js'
-import { expect, openChatFilters, settle, test } from './fixtures'
+import { expect, openSidebar, openChatFilters, settle, test } from './fixtures'
 import { openStateDb } from './server'
 
 test.use({ serviceWorkers: 'block' })
@@ -30,8 +30,7 @@ test('nests subagent sessions under the chat that started them', async ({ page }
     await server.deps.settings.save({ show_cli_sessions: true })
     await page.goto(server.base)
     await settle(page)
-    const hamburger = page.locator('#btnHamburger')
-    if (await hamburger.isVisible()) await hamburger.click()
+    await openSidebar(page)
     const list = page.locator('#sessionList')
     await expect(list.locator('.session-item[data-sid="web-parent"]')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('webui-tab.png') })

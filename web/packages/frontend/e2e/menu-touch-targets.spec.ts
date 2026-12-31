@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, openChatFilters, openProjectActions, settle, test } from './fixtures'
+import { expect, openSidebar, openChatFilters, openProjectActions, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -43,8 +43,7 @@ async function bootSession(page: Page, language?: string): Promise<void> {
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: ROW.session_id, title: ROW.title, messages: [{ role: 'user', message_id: '1', content: 'question' }] } } }))
   await page.goto(`/session/${ROW.session_id}`)
   await settle(page)
-  const hamburger = page.locator('#btnHamburger')
-  if (await hamburger.isVisible()) await hamburger.click()
+  await openSidebar(page)
   // Phones hide the row's kebab (long-press opens the row's menu, TAL-699); reveal it to drive the kebab's own menu.
   if (await coarse(page)) await page.addStyleTag({ content: '.session-actions{display:flex !important;opacity:1 !important}' })
 }
@@ -67,8 +66,7 @@ test('filter and project menu rows are touch-sized under a coarse pointer and co
     await page.goto('/')
     await settle(page)
     expect(await coarse(page)).toBe(testInfo.project.name === 'mobile')
-    const hamburger = page.locator('#btnHamburger')
-    if (await hamburger.isVisible()) await hamburger.click()
+    await openSidebar(page)
     const filters = await openChatFilters(page)
     const row = filters.getByRole('menuitemradio', { name, exact: true })
     // Every row, including the choices and the checkbox.

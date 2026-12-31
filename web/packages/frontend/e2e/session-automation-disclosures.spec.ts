@@ -1,4 +1,4 @@
-import { expect, settle, test } from './fixtures'
+import { expect, openSidebar, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -21,7 +21,7 @@ test('Scheduled, Webhook and discovered-source sessions sit in collapsed disclos
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { ...chat('chat-plan', 'Plan the release', 60), messages: [] } } }))
   await page.goto('/session/chat-plan')
   await settle(page)
-  if (await page.locator('#btnHamburger').isVisible()) await page.locator('#btnHamburger').click()
+  await openSidebar(page)
 
   const scheduled = page.getByRole('button', { name: /Scheduled sessions/ })
   const webhook = page.getByRole('button', { name: /Webhook sessions/ })

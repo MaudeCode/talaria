@@ -1,6 +1,6 @@
 import type { SettingsSectionId } from '@maudecode/talaria-web-contracts'
 import type { Page } from '@playwright/test'
-import { DUO_VIEWPORTS, SETTINGS_MENU, expect, settle, test } from './fixtures'
+import { DUO_VIEWPORTS, SETTINGS_MENU, expect, openSidebar, settle, test } from './fixtures'
 import { routeProviders } from './providers'
 
 /** TAL-1867: one left column on every page, expanded or as an icon rail, tiled from 641px and a drawer below. */
@@ -994,8 +994,7 @@ test('a panel head opens its search in the row with no surface behind it', async
   for (const [path, panel, field] of [['/', '#panelChat', '#sessionSearch'], ['/settings/system', '#panelSettings', '#settingsSearch']] as const) {
     await page.goto(path)
     await settle(page)
-    const hamburger = page.locator('#btnHamburger')
-    if (await hamburger.isVisible()) await hamburger.click()
+    await openSidebar(page)
     const head = sidebar(page).locator(`${panel} .panel-search`)
     const glass = head.getByRole('button', { name: 'Search', exact: true })
     await expect(sidebar(page).locator(field), path).toBeHidden()

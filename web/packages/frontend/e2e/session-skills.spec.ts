@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { expect, openWorkspacePanel, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -49,21 +49,9 @@ test('the Skills page lists a conversation’s skill loads and refreshes counts 
     const empty = await session('No skills yet')
     await turn(sid, ['code-review', 'deploy', 'code-review', 'retired-skill'])
     await page.addInitScript((origin) => { if (location.origin === origin) localStorage.setItem('talaria-right-panel-page', 'skills') }, server.base)
-    const openPanel = async () => {
-      await page.getByText('hello', { exact: true }).waitFor()
-      // The panel's open state persists across chats: open the desktop panel when its toggle offers to, the phone
-      // drawer when its tabs are off screen.
-      if (testInfo.project.name !== 'mobile') {
-        const show = page.getByRole('button', { name: 'Show workspace panel' })
-        if (await show.isVisible()) await show.click()
-        return
-      }
-      const box = await page.getByRole('tablist', { name: 'Side panel' }).boundingBox()
-      if (!box || box.x < 0 || box.x + box.width > page.viewportSize()!.width) await page.locator('#btnTitlebarSidePanel').click()
-    }
-
     await page.goto(`${server.base}/session/${empty}`)
-    await openPanel()
+    await page.getByText('hello', { exact: true }).waitFor()
+    await openWorkspacePanel(page)
     const tabs = page.getByRole('tablist', { name: 'Side panel' })
     // Files and Skills stay separate pages with separate labels.
     await expect(tabs.getByRole('tab', { name: 'Files', exact: true })).toBeVisible()
@@ -72,7 +60,9 @@ test('the Skills page lists a conversation’s skill loads and refreshes counts 
     await expect(page.getByText('No skills used in this chat yet.')).toHaveAttribute('role', 'status')
 
     await page.goto(`${server.base}/session/${sid}`)
-    await openPanel()
+    await page.getByText('hello', { exact: true }).waitFor()
+    // The first chat's open panel persists across navigation.
+    await expect(page.locator('html')).toHaveAttribute('data-workspace-panel', 'open')
     const list = page.getByRole('list', { name: 'Skills' })
     // A narrow panel keeps every tab label whole and scrolls the selected one fully into view.
     const strip = page.getByRole('tablist', { name: 'Side panel' })

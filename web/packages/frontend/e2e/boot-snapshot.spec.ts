@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { expect, openSidebar, test } from './fixtures'
 import { deferred, sessionFixture } from '../src/test/fixtures'
 
 test.use({ serviceWorkers: 'block' })
@@ -32,8 +32,7 @@ test('a reload paints the sidebar and open session from the boot snapshot', asyn
     held = true
     await page.reload()
     await expect(page.getByText('Snapshot answer', { exact: true })).toBeVisible()
-    const hamburger = page.locator('#btnHamburger')
-    if (await hamburger.isVisible()) await hamburger.click()
+    await openSidebar(page)
     await expect(page.locator(`.session-item[data-sid="${sid}"] .session-title`)).toHaveText('Snapshot session')
   } finally {
     // Drop the held handlers first: once released they would fetch from a page that is closing.

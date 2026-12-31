@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { bootTestServer } from '../../server/dist/test/harness.js'
 import { FakeSidecar } from '../../server/dist/sidecar/fake.js'
-import { expect, openChatFilters, settle, test } from './fixtures'
+import { expect, openSidebar, openChatFilters, settle, test } from './fixtures'
 import { openStateDb } from './server'
 
 test.use({ serviceWorkers: 'block', video: 'on' })
@@ -28,8 +28,7 @@ test('a healthy sidebar skips polling and resyncs on reconnect', async ({ page, 
   try {
     await page.goto('/')
     await settle(page)
-    const hamburger = page.locator('#btnHamburger')
-    if (await hamburger.isVisible()) await hamburger.click()
+    await openSidebar(page)
     const row = page.locator('.session-item[data-sid="reconnect-sidebar"] .session-title')
     await expect(row).toHaveText('Before reconnect')
     await expect.poll(() => live.requests.length).toBe(1)
@@ -64,8 +63,7 @@ test('external Agent session updates reach the sidebar without polling', async (
     server.deps.gatewayWatchers.get('default')
     await page.goto(server.base)
     await settle(page)
-    const hamburger = page.locator('#btnHamburger')
-    if (await hamburger.isVisible()) await hamburger.click()
+    await openSidebar(page)
     await (await openChatFilters(page)).getByRole('menuitemradio', { name: /^CLI sessions/ }).click()
     const row = page.locator(`.session-item[data-sid="${sid}"] .session-title`)
     await expect(row).toHaveText('Before Agent update')

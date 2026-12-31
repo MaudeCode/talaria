@@ -98,10 +98,11 @@ def test_policy_rejects_expanding_a_reviewed_process_family(project):
 def test_layers_execute_each_case_once_and_fast_has_no_agent(project, release):
     (project / 'agent_dependency.json').write_text(json.dumps({'x-talaria': {'releaseTag': 'active'}}))
     (project / 'tests/test_layers.py').write_text(
-        "import os, subprocess, sys\n"
+        "import os, pytest, subprocess, sys\n"
         "def test_fast(): assert 'TALARIA_WEB_AGENT_DIR' not in os.environ\n"
         "def test_process(): subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
-        "def test_compatibility(): assert os.environ['TALARIA_WEB_AGENT_DIR']\n")
+        "@pytest.fixture\ndef lock_watched(): return os.environ['TALARIA_WEB_AGENT_DIR']\n"
+        "@pytest.mark.requires_agent\ndef test_compatibility(lock_watched): assert lock_watched\n")
     (project / 'tests/process_inventory.json').write_text(json.dumps({'schemaVersion': 1, 'families': {
         'tests/test_layers.py::test_process': {'layer': 'process', 'reason': 'Proves a reviewed disposable child launch.', 'cases': ['']},
         'tests/test_layers.py::test_compatibility': {'layer': 'compatibility', 'reason': 'Proves compatibility workers receive the selected Agent environment.', 'cases': ['']},
@@ -146,13 +147,18 @@ def test_policy_fails_even_when_a_boundary_catches_the_launch_error(project, pha
     assert 'unclassified process launch' in result.stdout
 
 
-def test_policy_rejects_an_unclassified_agent_skip(project):
+@pytest.mark.parametrize('declaration', [
+    pytest.param("def test_agent(lock_watched): pass", id="lock"),
+    pytest.param("@pytest.mark.requires_agent\ndef test_agent(): pass", id="marker"),
+    pytest.param("@pytest.mark.skipif(True, reason='Agent without the parked helpers')\ndef test_agent(): pass", id="skip"),
+    pytest.param("@pytest.mark.skipif(False, reason='checkout unavailable')\ndef test_agent(): pass", id="inactive"),
+])
+def test_policy_rejects_an_unclassified_agent_case(project, declaration):
     (project / 'tests/test_agent.py').write_text(
-        "import pytest\n@pytest.mark.skipif(True, reason='pinned Hermes Agent checkout with venv not found')\n"
-        "def test_agent(): pass\n")
-    result = run(project, 1)
+        "import pytest\n@pytest.fixture\ndef lock_watched(): return 1\n" + declaration + "\n")
+    result = run(project, 1, '--layer=fast')
     assert result.returncode != 0, result.stdout + result.stderr
-    assert 'unclassified Agent case' in result.stdout
+    assert 'unclassified Agent case: tests/test_agent.py::test_agent' in result.stdout
 
 
 @pytest.mark.parametrize('layer', ['process', 'fast'])
@@ -443,8 +449,10 @@ def hide_proc_children(project):
 
 # 'poll' lands SIGTERM inside Popen.poll's `except OSError` window, as a busy CI runner can.
 @pytest.mark.parametrize('failure', ['cancel', 'startup', 'poll'])
-@pytest.mark.parametrize('proc_entry', ['present', pytest.param('missing', marks=pytest.mark.skipif(sys.platform != 'linux', reason='Linux proc fallback'))])
+@pytest.mark.parametrize('proc_entry', ['present', 'missing'])
 def test_workers_and_detached_children_cleaned_on_abort(project, failure, proc_entry):
+    if proc_entry == 'missing' and sys.platform != 'linux':
+        pytest.skip('Linux proc fallback')
     review_process_cases(project, 'Proves runner cancellation/startup failure reaps actual detached children while another worker starts.',
                          'tests/test_a.py::test_child', 'tests/test_b.py::test_other')
     if proc_entry == 'missing':
@@ -606,9 +614,10 @@ def test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak(project
     assert not process_is_live(int(pidfile.read_text()))
 
 
-@pytest.mark.skipif(sys.platform != 'linux', reason='Linux subreaper ownership')
 @pytest.mark.parametrize('proc_entry', ['present', 'missing'])
 def test_exited_orphans_are_reaped_while_worker_runs(project, proc_entry):
+    if sys.platform != 'linux':
+        pytest.skip('Linux subreaper ownership')
     review_process_cases(project, 'Proves actual Linux orphan adoption and child reaping with and without the proc children entry.',
                          'tests/test_orphan.py::test_orphan')
     if proc_entry == 'missing':

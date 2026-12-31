@@ -9,11 +9,11 @@ import time
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess
+from conftest import SidecarProcess, requires_agent
 from connectors_portal import serve
 from talaria_sidecar import SIDECAR_RPC_VERSION
 
-pytestmark = pytest.mark.skipif(AGENT_DIR is None or AGENT_PYTHON is None, reason="pinned Hermes Agent checkout with venv not found")
+pytestmark = requires_agent
 
 GUEST = {"auth_method": "anonymous", "anon_token": "guest-token"}
 

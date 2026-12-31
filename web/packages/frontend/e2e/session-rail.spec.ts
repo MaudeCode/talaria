@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, settle, test } from './fixtures'
+import { expect, openSidebar, settle, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -32,13 +32,9 @@ const resolved = (page: Page, token: string) => page.evaluate((t) => {
   return color
 }, token)
 
-async function openSidebar(page: Page): Promise<void> {
+async function openRail(page: Page): Promise<void> {
   await settle(page)
-  const hamburger = page.locator('#btnHamburger')
-  if (await hamburger.isVisible()) {
-    await hamburger.click()
-    await expect(page.locator('aside.sidebar')).toHaveAttribute('data-mobile-open', '1')
-  }
+  await openSidebar(page)
   await expect(item(page, 'rail-idle')).toBeVisible()
 }
 
@@ -97,7 +93,7 @@ test('the left rail carries run and attention status, apart from selection and t
   for (const width of widths) {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/session/rail-idle')
-    await openSidebar(page)
+    await openRail(page)
     await expect(item(page, 'rail-idle')).toHaveAttribute('aria-current', 'page')
     await expectStatus(page)
 
@@ -122,7 +118,7 @@ test('the left rail carries run and attention status, apart from selection and t
 
     // Selecting the running row keeps its rail and leaves the old selection without one.
     await page.goto('/session/rail-running')
-    await openSidebar(page)
+    await openRail(page)
     await expect(running).toHaveAttribute('aria-current', 'page')
     expect(await rail(running)).toMatchObject({ content: '""', color: await resolved(page, '--accent') })
     expect(await rail(item(page, 'rail-idle'))).toMatchObject({ opacity: 0, scaleY: 0 })
@@ -139,7 +135,7 @@ test('the running rail pulses and fades status changes only when motion is allow
     await route.fulfill({ response, json: { ...(await response.json()), sessions: ROWS } })
   })
   await page.goto('/')
-  await openSidebar(page)
+  await openRail(page)
   // The project runs with reduced motion: a static rail.
   expect((await rail(item(page, 'rail-running'))).animation).toBe('none')
   await page.emulateMedia({ reducedMotion: 'no-preference' })

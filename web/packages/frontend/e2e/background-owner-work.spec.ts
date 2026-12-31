@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { expect, openWorkspacePanel, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -47,10 +47,7 @@ test('an owner chat shows its owner\'s work, reads a tail and steers a resident 
   expect(steered).toEqual({ session_id: sid, task_id: 'owner-work-resident', text: 'Look at stderr too' })
 
   await page.keyboard.press('Escape')
-  // Each width opens the side panel from its own control: the title bar, the panel toggle or the workspace control.
-  for (const toggle of [page.locator('#btnTitlebarSidePanel'), page.getByRole('button', { name: 'Side panel', exact: true }), page.getByRole('button', { name: 'Show workspace panel' })]) {
-    if (await toggle.isVisible()) { await toggle.click(); break }
-  }
+  await openWorkspacePanel(page)
   await page.getByRole('tab', { name: 'Agents', exact: true }).click()
   const agents = page.getByRole('list', { name: 'Agents' })
   await expect(agents).toContainText('Check the tests')

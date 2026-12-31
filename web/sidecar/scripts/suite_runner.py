@@ -131,6 +131,7 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     global _inventory
+    config.addinivalue_line('markers', 'requires_agent: the case needs the pinned Agent checkout and interpreter')
     config.addinivalue_line('markers', 'pm_store: the case reaches a real PM admission or venv sync and shares the warmed PM store')
     path = Path(config.rootpath) / 'tests/process_inventory.json'
     if path.exists():
@@ -199,6 +200,11 @@ def case_layer(nodeid):
     return _inventory.get(nodeid.split('[', 1)[0], {}).get('layer', 'fast')
 
 
+def needs_agent(item):
+    return (item.get_closest_marker('requires_agent') is not None
+            or not {'sidecar', 'handshaken', 'lock_watched'}.isdisjoint(item.fixturenames))
+
+
 def pytest_collection_modifyitems(items, config):
     global _selection
     if path := os.environ.get(SELECTION):
@@ -208,11 +214,11 @@ def pytest_collection_modifyitems(items, config):
     for item in items:
         family, bracket, case = item.nodeid.partition('[')
         entry = _inventory.get(family)
-        agent = ({'sidecar', 'handshaken'} & set(item.fixturenames) or any(
-            mark.kwargs.get('reason') == 'pinned Hermes Agent checkout with venv not found'
-            for mark in item.iter_markers('skipif')))
-        if agent and case_layer(item.nodeid) != 'compatibility':
-            raise ValueError(f'unclassified Agent case: {item.nodeid}')
+        # A skipif condition has already become a bool by collection. Its reason cannot prove
+        # it is independent of the Agent, even when the current checkout makes it false.
+        if case_layer(item.nodeid) != 'compatibility' and (needs_agent(item) or item.get_closest_marker('skipif')):
+            raise ValueError(f'unclassified Agent case: {item.nodeid} (use requires_agent and review compatibility coverage; '
+                             'check host-only skips at runtime)')
         if entry and ('[' + case if bracket else '') not in entry['cases']:
             raise ValueError(f'unreviewed process case: {item.nodeid}')
         target = selected if (layer == 'all' or layer == case_layer(item.nodeid)) and (

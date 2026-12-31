@@ -2,7 +2,7 @@ import type { Page, TestInfo } from '@playwright/test'
 import { ProjectStore } from '../../server/dist/projects.js'
 import { JsonDocuments } from '../../server/dist/sessions/storage/json-documents.js'
 import { openServerState } from './server'
-import { expect, openChatFilters, openProjectActions, settle, test } from './fixtures'
+import { expect, openSidebar, openChatFilters, openProjectActions, settle, test } from './fixtures'
 
 /** A project saves chat defaults, and its New chat starts on them (TAL-1032). */
 
@@ -39,11 +39,10 @@ async function boundProject(page: Page, testInfo: TestInfo, id: number, { saveDe
 
   await page.goto('/')
   await settle(page)
-  const hamburger = page.locator('#btnHamburger')
-  if (await hamburger.isVisible()) await hamburger.click()
+  await openSidebar(page)
   await (await openChatFilters(page)).getByRole('menuitemradio', { name: `Bound ${suffix}`, exact: true }).click()
   const menuItem = async (name: string) => { await (await openProjectActions(page)).getByRole('menuitem', { name }).click() }
-  return { id: projectId, suffix, hamburger, menuItem }
+  return { id: projectId, suffix, menuItem }
 }
 
 /** Opens Chat defaults and drafts both workspaces, Deep as the default, and a catalog model when the fixture catalog offers one. */
@@ -91,7 +90,7 @@ test('a project\'s New chat starts in the project and sends only the project, wh
 
   await project.menuItem('New chat')
   await expect(page).toHaveURL(new RegExp(`[?&]project=${project.id}`))
-  if (await project.hamburger.isVisible()) await page.keyboard.press('Escape')
+  if (testInfo.project.name === 'mobile') await page.keyboard.press('Escape')
   // A phone shows the composer chips once the prompt has focus.
   await page.locator('#msg').click()
   await expect(page.locator('#composerWorkspaceChip')).toContainText(`Deep ${project.suffix}`)
