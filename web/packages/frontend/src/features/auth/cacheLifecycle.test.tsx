@@ -10,6 +10,8 @@ import { BootstrapContext, loadBootstrap } from '../../app/bootstrap'
 import { readPersisted, removePersistedByPrefix, writePersisted } from '../../lib/persisted'
 import { z } from 'zod'
 import { useLogout } from './useLogout'
+import { resetConnectionsForTests, restoreSend, startTurn, teardownAll } from '../../stream/connection'
+import { getTurnIntent } from '../../stream/store'
 import { LoginPage } from './LoginPage'
 
 const snapshotKey = 'hermes-boot:queries'
@@ -61,6 +63,7 @@ afterEach(() => {
   removePersistedByPrefix('hermes-boot')
   removePersistedByPrefix('hermes-webui-session')
   removePersistedByPrefix('hermes-send:')
+  resetConnectionsForTests()
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -87,6 +90,27 @@ describe('identity-owned boot snapshots', () => {
     writePersisted('hermes-send:shared-chat', '{"text":"Not sent yet"}')
     await logout()
     expect(readPersisted('hermes-send:shared-chat')).toBeNull()
+  })
+
+  it('shows an unconfirmed message again only to the person who wrote it (TAL-3608)', async () => {
+    const signIn = async (id: string) => {
+      // A sign-in loads the page anew: memory goes, storage stays.
+      teardownAll()
+      const failed = (): [number, unknown] => [502, { error: 'Bad gateway' }]
+      configureClient({ transport: createMemoryAdapter({ routes: {
+        'GET /api/bootstrap': () => [200, { ...DEFAULT_BOOTSTRAP, auth: { ...DEFAULT_BOOTSTRAP.auth, person: { id, display_name: id } } }],
+        'POST /api/chat/start': failed, 'GET /api/session': failed,
+      } }) })
+      await loadBootstrap()
+    }
+    await signIn('oidc:author')
+    await expect(startTurn({ sessionId: 'shared-chat', message: 'Not sent yet', request: {} })).rejects.toThrow()
+    await signIn('oidc:someone-else')
+    restoreSend('shared-chat')
+    expect(getTurnIntent('shared-chat').send).toBeUndefined()
+    await signIn('oidc:author')
+    restoreSend('shared-chat')
+    expect(getTurnIntent('shared-chat').send).toMatchObject({ text: 'Not sent yet', uncertain: true })
   })
 
   it('cancels pending persistence and fences late old-query successes', async () => {

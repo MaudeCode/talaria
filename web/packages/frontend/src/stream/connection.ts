@@ -272,6 +272,9 @@ const KEPT_SEND = 'hermes-send:'
 const keptSendKey = (sessionId: string, requestId: string): string => `${KEPT_SEND}${sessionId}:${requestId}`
 /** The server confirmed or refused this send, or the user took it back, so its stored copy goes. */
 const dropKeptSend = (sessionId: string, requestId: string): void => { removePersisted(keptSendKey(sessionId, requestId)) }
+let person: string | null = null
+/** The signed-in person a stored send belongs to, as the bootstrap names them. */
+export function setSendPerson(id: string | null): void { person = id }
 /** An explicit sign-out: whoever signs in next in this browser must not see another person's unsent messages. */
 export const dropKeptSends = (): void => { removePersistedByPrefix(KEPT_SEND) }
 const setSend = (sessionId: string, send: SendIntent | undefined): void => { setTurnIntent(sessionId, { ...getTurnIntent(sessionId), send }) }
@@ -348,7 +351,7 @@ export function startTurn(input: StartTurnInput): Promise<ChatStartResponse> {
   const send: SendIntent = { queueId: input.queueId, text: input.message, attachments: request.attachments ?? [], request, ...(input.files ? { files: input.files } : {}), recover: input.recover ?? !!input.files }
   setSend(input.sessionId, send)
   // Kept until the server confirms or refuses it, so a reload meanwhile loses nothing.
-  writePersistedJson(keptSendKey(input.sessionId, request.request_id), { text: input.message, request, queueId: input.queueId, recover: input.recover } satisfies z.input<typeof KeptSendSchema>)
+  writePersistedJson(keptSendKey(input.sessionId, request.request_id), { person, text: input.message, request, queueId: input.queueId, recover: input.recover } satisfies z.input<typeof KeptSendSchema>)
   const current = () => scope === context && getTurnIntent(input.sessionId).send === send
   const shown = () => owners.get(input.sessionId) === owner
   let refused = false
@@ -417,7 +420,7 @@ export async function reloadUncertainSend(sessionId: string): Promise<void> {
 /** A send this browser kept across a reload shows again and is checked against the server (TAL-3608). Of several, one per opening. */
 export function restoreSend(sessionId: string): void {
   if (getTurnIntent(sessionId).send) return
-  const kept = persistedKeys(keptSendKey(sessionId, '')).map((key) => readPersistedJson(key, KeptSendSchema)).find((copy) => copy !== null)
+  const kept = persistedKeys(keptSendKey(sessionId, '')).map((key) => readPersistedJson(key, KeptSendSchema)).find((copy) => copy?.person === person)
   if (!kept) return
   setSend(sessionId, { text: kept.text, attachments: kept.request.attachments ?? [], request: kept.request, queueId: kept.queueId, ...(kept.recover ? { recover: true } : {}), error: m.composer_send_unconfirmed(), uncertain: true })
   void reloadUncertainSend(sessionId).catch(() => undefined)
@@ -593,4 +596,5 @@ export function resetConnectionsForTests(): void {
   teardownAll()
   queryClient = null
   delete hooks.onCompressed
+  person = null
 }

@@ -46,9 +46,11 @@ export const QueuedTurnsSchema = z.array(QueuedTurnSchema)
 
 /**
  * A started send the server has neither confirmed nor refused (`hermes-send:<sid>:<request_id>`, TAL-3608), so a reload keeps it. Its
- * `request_id` is what the server knows the message by; every resend reuses it.
+ * `request_id` is what the server knows the message by; every resend reuses it. `person` is who wrote it (`auth.person.id`,
+ * null while the server tells no people apart), so nobody else signing in on this browser sees it.
  */
 export const KeptSendSchema = z.object({
+  person: z.string().nullable(),
   text: z.string(),
   request: ChatStartRequestSchema.omit({ session_id: true, message: true }).extend({ request_id: z.uuid(), attachments: z.array(AttachmentSchema).optional() }),
   queueId: z.string().optional(),
