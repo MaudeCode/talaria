@@ -35,11 +35,10 @@ RUN set -eu \
     && toolchain= \
     && if [ "$TARGETARCH" != "$(dpkg --print-architecture)" ]; then \
          case "$TARGETARCH" in \
-           amd64) triple=x86_64-linux-gnu npm_arch=x64 ;; \
-           arm64) triple=aarch64-linux-gnu npm_arch=arm64 ;; \
+           amd64) triple=x86_64-linux-gnu toolchain=g++-x86-64-linux-gnu npm_arch=x64 ;; \
+           arm64) triple=aarch64-linux-gnu toolchain=g++-aarch64-linux-gnu npm_arch=arm64 ;; \
            *) echo "no cross toolchain for $TARGETARCH" >&2; exit 1 ;; \
          esac; \
-         toolchain="g++-$triple"; \
          echo "export CC=$triple-gcc CXX=$triple-g++ npm_config_arch=$npm_arch npm_config_cpu=$npm_arch" > /tmp/cross-env; \
        fi \
     && apt-get update \
