@@ -150,8 +150,10 @@ the active Agent even when a narrow selector happens to contain no native cases.
 `scripts/check-agent-compatibility.py --skip-docker --release TAG`
 passes the release identity to this same entry point. The active pin runs fast,
 process and compatibility work; the other supported releases run compatibility
-work. The Agent promotion probes still run for every release. CI uses these
-entry points without copying selectors.
+work. In CI's `--skip-docker` matrix, shard 1 runs the Agent probe alongside
+its suite and records both results. Either failure fails the shard. Image checks
+still run the probe first to compare observations. All runs reap child processes.
+Local runs remove disposable homes, while GitHub Actions discards them with the runner.
 The default local worker budget stays capped at four. Synthetic orchestration
 checks run with `python3 scripts/test-check-agent-compatibility.py` and
 `python3 scripts/test-check-release-agent.py` from the repository root.

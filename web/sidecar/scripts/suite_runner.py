@@ -26,6 +26,13 @@ WORKERS = "TALARIA_SIDECAR_WORKERS"
 MAX_CASE_ID = 1024
 
 
+def temporary_directory(prefix):
+    """Hosted jobs discard the filesystem after the run. Process cleanup still runs on every host."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return contextlib.nullcontext(tempfile.mkdtemp(prefix=prefix))
+    return tempfile.TemporaryDirectory(prefix=prefix)
+
+
 def worker_count(value=None):
     if value is None:
         cpu = getattr(os, "process_cpu_count", os.cpu_count)() or 1
@@ -502,7 +509,7 @@ def run(args):
     # A unique invocation directory also prevents reusing evidence on retries.
     output = Path(tempfile.mkdtemp(prefix="run-", dir=diagnostics))
     processes, streams, pm_store = [], [], None
-    with tempfile.TemporaryDirectory(prefix="talaria-pytest-state-") as directory:
+    with temporary_directory("talaria-pytest-state-") as directory:
         state = Path(directory)
 
         def launch(name, arguments, layer=None, complete=False, cases=None):
@@ -513,6 +520,7 @@ def run(args):
             env = {**os.environ, "HOME": str(home / "home"), "TMPDIR": str(home / "tmp"),
                    "PYTHONPATH": str(Path(__file__).parent) + os.pathsep + os.environ.get("PYTHONPATH", ""),
                    "TALARIA_PYTEST_MANIFEST": str(job / "manifest.json")}
+            env.pop("GITHUB_ACTIONS", None)  # Only the runner owns the hosted job's cleanup policy.
             if layer in ('fast', 'process'):
                 env.pop('TALARIA_WEB_AGENT_DIR', None)
                 env.pop('TALARIA_WEB_PYTHON', None)

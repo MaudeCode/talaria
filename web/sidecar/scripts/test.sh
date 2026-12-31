@@ -25,7 +25,9 @@ cleanup() {
     wait "$suite_pid" 2>/dev/null || true
   fi
   TMPDIR="$state" "$venv/bin/python" -I "$here/scripts/suite_runner.py" --reap-state || echo "Sidecar state sweep failed" >&2
-  rm -rf -- "$state"
+  if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
+    rm -rf -- "$state"
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -33,6 +35,7 @@ trap 'exit 143' TERM
 cd "$here"
 # GitHub's relocated Linux Python needs LD_LIBRARY_PATH; nothing else from the caller's environment leaks in.
 env -i PATH="$PATH" HOME="$state" TMPDIR="$state" ${LD_LIBRARY_PATH:+LD_LIBRARY_PATH="$LD_LIBRARY_PATH"} \
+  GITHUB_ACTIONS="${GITHUB_ACTIONS:-}" \
   TALARIA_WEB_IMPORTER_DIR="${TALARIA_WEB_IMPORTER_DIR:-}" \
   TALARIA_WEB_AGENT_DIR="${TALARIA_WEB_AGENT_DIR:-}" \
   TALARIA_WEB_PYTHON="${TALARIA_WEB_PYTHON:-}" \
