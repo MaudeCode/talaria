@@ -150,7 +150,8 @@ def build():
         subprocess.run(["npm", *args], cwd=WEB, check=True, stdout=sys.stderr)
 
     if not (WEB / "node_modules").is_dir():
-        npm("ci", "--no-audit", "--no-fund")
+        npm("ci", "--no-audit", "--no-fund", "--workspace", "packages/contracts",
+            "--workspace", "packages/server", "--include=dev")
     # A stale dist speaks an older sidecar RPC version, so both always build from this checkout.
     npm("run", "build", "-w", "packages/contracts")
     npm("run", "build", "-w", "packages/server")

@@ -25,15 +25,25 @@ case "$component" in
   contracts) exec app/scripts/validate-upstream-contract ;;
   docker) exec python3 scripts/check-docker.py "$@" ;;
   tooling)
-    python3 scripts/test-changed-components.py
-    python3 scripts/test-check-relay-local.py
-    python3 scripts/test-pre-push-hook.py
-    python3 scripts/test-phone-test-server.py
+    # Scan the tree before npm starts writing under web/packages. Only the phone
+    # tests need that install. The routing and hook tests own disposable repos.
+    node scripts/check-ui-rules.mjs --config scripts/test-rules.json
+    logs=$(mktemp -d)
+    # Even on an early failure, drain both jobs before printing their output.
+    trap 'wait; cat "$logs"/*.log >&2; rm -rf -- "$logs"' EXIT
+    python3 scripts/test-phone-test-server.py >"$logs/phone.log" 2>&1 &
+    phone=$!
+    (
+      python3 scripts/test-changed-components.py
+      python3 scripts/test-check-relay-local.py
+      python3 scripts/test-pre-push-hook.py
+    ) >"$logs/routing.log" 2>&1 &
+    routing=$!
+
     python3 scripts/test-critical-markdown-check.py
     python3 scripts/test-check-committed-images.py
     python3 scripts/check-committed-images.py
     python3 scripts/test-check-test-durations.py
-    node scripts/check-ui-rules.mjs --config scripts/test-rules.json
     python3 scripts/test-check-hosted-runners.py
     python3 scripts/check-hosted-runners.py
     python3 scripts/test-check-ephemeral-defaults.py
@@ -64,6 +74,9 @@ case "$component" in
     app/ci/check_swift_warnings_test.sh
     actionlint
     git diff --check
+    # Wait separately so neither exit status can mask a failure in the other job.
+    wait "$routing"
+    wait "$phone"
     ;;
   all)
     for selected in tooling app web relay contracts docker; do "$root/scripts/check" "$selected"; done

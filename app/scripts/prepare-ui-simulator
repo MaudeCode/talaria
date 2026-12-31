@@ -25,11 +25,20 @@ esac
 simulator_id=$1
 scripts=$(cd "$(dirname "$(realpath "$0")")" && pwd -P)
 
+# Ten hosted shards needed 13 to 46 s for notifications (TAL-2352). Allow twice the slowest.
+PREPARE_STEP_BUDGET=${PREPARE_STEP_BUDGET:-60}
+PREPARE_NOTIFICATIONS_BUDGET=${PREPARE_NOTIFICATIONS_BUDGET:-90}
+for key in PREPARE_STEP_BUDGET PREPARE_NOTIFICATIONS_BUDGET; do
+    # Keep the epoch sum within Bash's signed arithmetic range.
+    [[ ${!key} =~ ^[1-9][0-9]{0,17}$ ]] || {
+        echo "$key must be a positive integer of at most 18 digits." >&2
+        exit 64
+    }
+done
+
 prepare_step() {
-    local name=$1 started=$SECONDS exit_status=0 budget=60 best_effort=false
-    # Ten hosted shards needed 13 to 46 s here while their probe was still cut short after 5 s (TAL-2352); twice the
-    # slowest, for a runner that is starved by its own build download.
-    [[ "$name" == notifications ]] && budget=${PREPARE_NOTIFICATIONS_BUDGET:-90}
+    local name=$1 started=$SECONDS exit_status=0 budget=$PREPARE_STEP_BUDGET best_effort=false
+    [[ "$name" == notifications ]] && budget=$PREPARE_NOTIFICATIONS_BUDGET
     [[ "$name" == photo ]] && best_effort=true
     [[ "$name" == notifications && "$notifications" == false ]] && best_effort=true
     # An absolute epoch deadline for the Python supervisor; EPOCHREALTIME needs bash 5.
