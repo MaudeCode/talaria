@@ -126,6 +126,8 @@ export class SqlJournal implements JournalBackend {
       after = rows.at(-1)!.seq
       // Like reading a growing file to its end: rows appended while this page is consumed are read next.
       for (const { seq, row } of rows) yield { text: row, event: parse(row), seq }
+      // SQLite answers without leaving this turn of the event loop, so a long run would hold up every other request.
+      if (rows.length === READ_PAGE_ROWS) await nextTurn()
     }
   }
   async readRunEvents(sessionId: string, runId: string, opts: { afterSeq?: number | null; maxSeq?: number | null } = {}): Promise<JournalEvent[]> {
