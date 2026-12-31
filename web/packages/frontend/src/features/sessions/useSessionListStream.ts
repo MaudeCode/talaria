@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { keys } from '../../api/queryKeys'
 import { invalidateSessionQueries, isSessionListKey } from '../../api/sessionQueries'
-import { getStreamState, hasRecentTerminalSession } from '../../stream/store'
+import { getStreamState } from '../../stream/store'
 import { getStreamContext, useStreamContext, hasLiveConnection } from '../../stream/connection'
 import { openSessionListStream, SSE_CLOSED, SSE_OPEN, type SseHandle } from '../../api/sse'
 import { useSetting } from '../../app/settings'
@@ -13,11 +13,20 @@ import { notifyCompletion, pushEndpoint } from '../notifications/completionNotif
  * TAL-1209: refetch every query of the named session; other sessions' transcripts, status, and background work stay
  * cached, so a run's event stream does not refetch every mounted session. The sidebar rows follow `pacedListRefresh`.
  */
-function invalidateSession(qc: QueryClient, sessionId: string, reason?: string) {
-  const cachedTerminal = hasRecentTerminalSession(sessionId) && !!qc.getQueryData(keys.sessions.detail(sessionId))
-  // The sidebar can arrive first; a followed run supplies its snapshot or reconciles on stream loss.
-  const awaitingTerminal = reason === 'session_done' && hasLiveConnection(sessionId) && getStreamState().turns[sessionId]?.doneAt === null
-  void invalidateSessionQueries(qc, sessionId, { detail: !cachedTerminal && !awaitingTerminal, list: false })
+function invalidateSession(qc: QueryClient, sessionId: string, streamId?: string) {
+  void invalidateSessionQueries(qc, sessionId, { detail: !holdsSettledRun(qc, sessionId, streamId), list: false })
+}
+
+/**
+ * TAL-3606: this tab followed the run the event is about, so the run's terminal frame already gave it the settled chat, or
+ * will: the event can arrive first, and a lost stream reconciles. Any other change to the chat is read, however soon after
+ * the run it comes.
+ */
+function holdsSettledRun(qc: QueryClient, sessionId: string, streamId?: string): boolean {
+  const turn = getStreamState().turns[sessionId]
+  if (!streamId || turn?.streamId !== streamId) return false
+  if (turn.doneAt === null) return hasLiveConnection(sessionId)
+  return turn.doneSession?.session_id === sessionId && Array.isArray(turn.doneSession.messages) && !!qc.getQueryData(keys.sessions.detail(sessionId))
 }
 
 const LIST_BURST_MS = 300
@@ -70,7 +79,7 @@ export function useSessionListStream() {
           }
           // TAL-1966: a review that opened or closed changes the Decisions list.
           if (ev.data.reason === 'decision_review') void qc.invalidateQueries({ queryKey: keys.decisionReviews })
-          if (ev.data.session_id) invalidateSession(qc, ev.data.session_id, ev.data.reason)
+          if (ev.data.session_id) invalidateSession(qc, ev.data.session_id, ev.data.stream_id)
           // No id (a delete, an import, or two sessions' events coalesced): any session may have changed.
           else void qc.invalidateQueries({ queryKey: keys.sessions.all, predicate: ({ queryKey }) => !isSessionListKey(queryKey) })
           list.request()

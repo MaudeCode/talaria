@@ -91,6 +91,15 @@ replaces it. The chat stream includes it on `approval_cleared` and on the
 settled `clarify` frame. An answer elsewhere and an explicit Stop do not
 leave a notice. The next admitted turn or new prompt clears the notice.
 
+## Settled runs on the session-list stream
+
+A `sessions_changed` event that a run's settlement caused names that run in
+`stream_id` (`session_done`, `session_error`, `session_cancel` and the run's
+`web_completion`). A tab that followed the run already holds the settled chat
+from its terminal frame, so it does not read the chat again. The field is absent
+for every other change, and when another change was merged into the event, so a
+client reads the chat then, however soon after the run it comes.
+
 ## Merged sidebar stream
 
 A browser allows six concurrent HTTP/1.1 connections per origin, and every SSE

@@ -15,3 +15,18 @@ it('retains bounded playback instructions when invalidations coalesce across ses
   expect(await reconnected.next(AbortSignal.timeout(5))).toBeNull()
   reconnected.close()
 })
+
+it.each([
+  { name: 'the same run settled and completed', next: { sessionId: 'a', streamId: 'run' }, kept: 'run' },
+  { name: 'the chat also changed some other way', next: { sessionId: 'a' }, kept: undefined },
+  { name: 'another run settled', next: { sessionId: 'a', streamId: 'later' }, kept: undefined },
+  { name: 'another chat changed', next: { sessionId: 'b', streamId: 'run' }, kept: undefined },
+])('names the settled run only while it is the whole change: $name (TAL-3606)', async ({ next, kept }) => {
+  for (const order of [[{ sessionId: 'a', streamId: 'run' }, next], [next, { sessionId: 'a', streamId: 'run' }]]) {
+    const bus = new SessionEventBus()
+    const sub = bus.subscribe()
+    for (const opts of order) bus.publish('session_done', opts)
+    expect((await sub.next())?.stream_id).toBe(kept)
+    sub.close()
+  }
+})

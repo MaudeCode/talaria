@@ -863,7 +863,7 @@ export class RelayService implements NotificationChannel {
       const scope = await profileIdentity(this.deps, profile)
       const runIdentity = typeof run === 'string' ? run : run.identity
       const identity = createHash('sha256').update(JSON.stringify([scope, runIdentity])).digest('hex')
-      this.deps.events.publish('web_completion', { profile, sessionId, webAudio: { identity, scope, profile, eligible: true, expires_at: expires, notification } })
+      this.deps.events.publish('web_completion', { profile, sessionId, streamId: typeof run === 'string' ? run : undefined, webAudio: { identity, scope, profile, eligible: true, expires_at: expires, notification } })
     })().catch(() => undefined)
   }
 

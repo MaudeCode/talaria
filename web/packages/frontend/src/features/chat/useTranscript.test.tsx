@@ -32,7 +32,7 @@ const { resetStreamStoreForTests } = await import('../../stream/store')
 const { resetConnectionsForTests, configureStream, attachToStream, startTurn, teardown, teardownAll } = await import('../../stream/connection')
 const { useSessionListStream } = await import('../sessions/useSessionListStream')
 
-it.each(['before', 'after'] as const)('keeps the terminal window without a detail fetch when the sidebar arrives %s done', async (order) => {
+it.each(['before', 'after'] as const)('keeps the terminal window without a detail fetch when its own sidebar event arrives %s done, and reads any other change at once (TAL-3606)', async (order) => {
   const feeds = await import('../../api/sse')
   const qc = testQueryClient()
   const session = sessionFixture({ session_id: 'terminal', messages: [] })
@@ -52,7 +52,8 @@ it.each(['before', 'after'] as const)('keeps the terminal window without a detai
   let reading!: Promise<void>
   act(() => { reading = qc.refetchQueries({ queryKey: keys.sessions.detail('terminal') }) })
   vi.mocked(api.fetchSession).mockClear()
-  const sidebar = () => vi.mocked(feeds.openSessionListStream).mock.calls[0]![0].onEvent({ event: 'sessions_changed', data: { reason: 'session_done', session_id: 'terminal' } })
+  const changed = (data: { reason: string; stream_id?: string }) => vi.mocked(feeds.openSessionListStream).mock.calls[0]![0].onEvent({ event: 'sessions_changed', data: { session_id: 'terminal', ...data } })
+  const sidebar = () => changed({ reason: 'session_done', stream_id: 'terminal-run' })
   await act(async () => {
     streams[0]!.event(parseChatEvent('token', JSON.stringify({ text: 'Final answer' }))!, 'terminal-run:1')
     if (order === 'before') sidebar()
@@ -67,12 +68,8 @@ it.each(['before', 'after'] as const)('keeps the terminal window without a detai
   expect(result.current.session?.title).toBe('Settled title')
   expect(qc.getQueryState(keys.sessions.list({}))?.isInvalidated).toBe(true)
   expect(qc.getQueryState(keys.sessions.detail('other'))?.isInvalidated).toBe(false)
-  // Past the 5 s settle window: the whole clock moves, so no real timer runs behind it.
-  vi.useFakeTimers({ now: Date.now() + 5_001 })
-  try {
-    await act(() => Promise.resolve(vi.mocked(feeds.openSessionListStream).mock.calls[0]![0].onEvent({ event: 'sessions_changed', data: { reason: 'session_done', session_id: 'terminal' } })))
-    expect(api.fetchSession).toHaveBeenCalledTimes(1)
-  } finally { vi.useRealTimers() }
+  await act(() => Promise.resolve(changed({ reason: 'session_rename' })))
+  expect(api.fetchSession).toHaveBeenCalledTimes(1)
   await act(async () => { await attachToStream('terminal', 'next-run'); teardown('terminal') })
   vi.mocked(api.fetchSession).mockClear()
   await act(() => Promise.resolve(sidebar()))

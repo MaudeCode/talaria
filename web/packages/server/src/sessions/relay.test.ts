@@ -29,7 +29,7 @@ it('projects a live Web completion without pairing and keeps terminal failures q
     const sub = server.deps.events.subscribe()
     server.deps.notifications.noteTerminal('audio-run', 'completed')
     const event = await sub.next(AbortSignal.timeout(1500))
-    expect(event).toMatchObject({ reason: 'web_completion', web_audio: [{ eligible: true, profile: 'default', identity: expect.any(String) as string, scope: expect.any(String) as string,
+    expect(event).toMatchObject({ reason: 'web_completion', stream_id: 'audio-run', web_audio: [{ eligible: true, profile: 'default', identity: expect.any(String) as string, scope: expect.any(String) as string,
       notification: { title: 'Release', body: 'Shipped with ghp_ab...6789', url: `/session/${session.session_id}`, tag: session.session_id } }] })
     sub.close()
     const later = await server.deps.sessionStore.newSession()
