@@ -215,12 +215,10 @@ def main():
              "--source-revision", component["sourceRevision"]]
     values = {"tag": component["tag"]}
     if name == "relay":
-        # scripts/check relay without its local validation, which must follow the stamp: the tests expect the
-        # unstamped release info.
+        # CI owns the test suite and local Convex validation.
         subprocess.run(["pnpm", "install", "--frozen-lockfile"], cwd=ROOT / "relay", check=True)
-        subprocess.run(["pnpm", "check"], cwd=ROOT / "relay", check=True)
+        subprocess.run(["pnpm", "typecheck"], cwd=ROOT / "relay", check=True)
         subprocess.run([*stamp, "--deployment-id", component["deploymentId"]], cwd=ROOT, check=True)
-        subprocess.run(["python3", str(ROOT / "scripts/check-relay-local.py")], cwd=ROOT, check=True)
         values["deploymentId"] = component["deploymentId"]
     elif name == "web":
         subprocess.run([*stamp, "--tag", component["tag"]], cwd=ROOT, check=True)

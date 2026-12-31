@@ -1,5 +1,6 @@
 """Release request from the dispatched version and commit (TAL-2342): local Git only, no credentials or publication."""
 
+import json
 import subprocess
 import tempfile
 import unittest
@@ -57,8 +58,29 @@ class AutoReleaseTests(unittest.TestCase):
         self.assertEqual(request, {"sourceRevision": source, "relayDeploymentId": "synthetic-relay",
                                    "tags": {"app": "app-v1.10.1", "web": "web-v1.10.1", "relay": "relay-v0.2.0"}})
 
+    def test_contract_versions_release_app_and_relay(self):
+        self.write("contracts/versions.json", "{}")
+        self.commit("contract versions")
+        self.assertEqual(self.release()[1], ["app", "relay"])
+
+    def test_announcement_schema_releases_app_and_web(self):
+        self.write("contracts/whats-new.schema.json", "{}")
+        self.commit("announcement schema")
+        self.assertEqual(self.release()[1], ["app", "web"])
+
+    def test_fragment_entries_select_components_at_the_dispatched_revision(self):
+        entry = {"category": "Fixed", "summary": "Record the change.", "highlight": False}
+        path = "changelog.d/TAL-2.json"
+        self.write(path, json.dumps({"entries": [entry, {**entry, "components": ["web", "relay"]}]}))
+        source = self.commit("notes only")
+        self.previous["components"]["web"]["sourceRevision"] = source
+        self.write(path, '{"skip":"Later change"}')
+        self.commit("later change")
+        self.assertEqual(request_for(self.root, "v1.10.1", source, self.previous)[1], ["app", "relay"])
+
     def test_nothing_changed_and_malformed_versions_are_refused(self):
         self.write("docs.md", "outside every component")
+        self.write("changelog.d/TAL-3.json", '{"skip":"Documentation only"}')
         source = self.commit("docs only")
         with self.assertRaisesRegex(ValueError, "nothing changed"):
             self.release()
