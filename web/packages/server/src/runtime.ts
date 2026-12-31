@@ -473,6 +473,8 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
       },
       activeRunStream: (sid) => registry.activeRunStreamForSession(sid),
       journalDegraded: (streamId) => registry.degradedJournals.has(streamId),
+      turnRows: (streamId) => turns.turnRows(streamId),
+      refreshTurnRows: (streamId) => turns.refreshTurnRows(streamId),
       pendingSteers: (streamId: string): PendingSteer[] => turns.pendingSteers(streamId),
       runStatus: (streamId: string) => turns.runStatus(streamId),
       liveToolProgress: (streamId: string) => turns.liveToolProgress(streamId),

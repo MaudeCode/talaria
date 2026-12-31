@@ -805,12 +805,15 @@ const Text = z.object({ text: z.string() }).catchall(Json)
  * from the Agent's before-snapshot); the server turns its `diff` into `edit_diff` when the result has none, and never forwards it.
  */
 const ToolFrame = z.object({ event_type: z.string(), name: z.string().nullable().optional(), preview: Json.optional(), args: Loose.optional(), tid: z.string().optional(), is_error: z.boolean().optional() }).catchall(Json)
+const TurnRowsSchema = z.object({ message_uids: z.array(z.string()) })
 export const ChatStreamSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('token'), data: Text }),
   z.object({ event: z.literal('reasoning'), data: Text }),
   /** The Agent's pending steer text before a content frame (server-side steer consumption). */
   z.object({ event: z.literal('steer_pending'), data: Text }),
   z.object({ event: z.literal('interim_assistant'), data: Text }),
+  /** TAL-3604: `message_uid`s of state.db rows the Agent issued for this turn, each sent once: its prompt first, then the rows it has saved. */
+  z.object({ event: z.literal('turn_rows'), data: TurnRowsSchema }),
   /** TAL-397: the Agent's session counters, before the content frame that follows a change. */
   z.object({ event: z.literal('usage'), data: ChatUsageSchema }),
   z.object({ event: z.literal('tool'), data: ToolFrame }),
@@ -881,6 +884,8 @@ export const CHAT_METHODS = {
      */
     result: z.object({ ok: z.boolean(), reason: z.string().optional(), pending_steer: z.string().optional(), checkpoint: z.array(Loose).optional(), max_iterations_summary_request: z.string().optional() }),
   },
+  /** TAL-3604: every `turn_rows` id of a running turn so far, read after any write it was making: a state.db row read before this call is the turn's only if named. */
+  'chat.turn_rows': { params: z.object({ stream_id: z.string() }), result: TurnRowsSchema },
   'chat.steer': { params: z.object({ stream_id: z.string().optional(), session_id: z.string().optional(), text: z.string().min(1) }), result: z.object({ accepted: z.boolean(), fallback: z.string().nullable().optional() }) },
   /**
    * TAL-424: take `pending[index]` back out of the Agent's pending steer slot (Edit, Cancel). `pending` is the server's

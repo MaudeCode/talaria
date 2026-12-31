@@ -1662,7 +1662,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       })
       const start = await json(await post(fresh, '/api/chat/start', { session_id: sid, message: 'continue' }))
       await fresh.sse(`/api/chat/stream?stream_id=${String(start.stream_id)}`, (frame) => frame.event === 'stream_end')
-      const expected = ['continue', 'Verified the result.', ...(mode === 'existing' ? ['continue'] : []), 'Unrelated CLI work']
+      const expected = ['continue', ...(mode === 'existing' ? ['continue'] : []), 'Unrelated CLI work', 'Verified the result.']
       for (let reopen = 0; reopen < 2; reopen += 1) {
         fresh.deps.sessionStore.sessions.delete(sid)
         const detail = (await json(await fresh.get(`/api/session?session_id=${sid}`))).session as Json
@@ -1671,8 +1671,8 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
         if (mode === 'failed-replaced') {
           expect(shown).toHaveLength(3)
           expect(shown[0]?.content).toBe('continue')
-          expect(shown[1]?._error).toBe(true)
-          expect(shown[2]?.content).toBe('Unrelated CLI work')
+          expect(shown[1]?.content).toBe('Unrelated CLI work')
+          expect(shown[2]?._error).toBe(true)
           expect(context.filter((m) => m.content === 'Unrelated CLI work')).toHaveLength(1)
         } else {
           expect(shown.map((m) => m.content)).toEqual(expected)
@@ -1992,13 +1992,13 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     })
     const { frames } = await runTurn(s, sid, 'status')
     const settled = await served(sid)
-    expect(settled).toEqual([...before, 'status', 'status again answered', 'CLI meanwhile'])
+    expect(settled).toEqual([...before, 'status', 'CLI meanwhile', 'status again answered'])
     expect(((frames.find((f) => f.event === 'done')?.data as Json).session as Json).message_count).toBe(settled.length)
     s.deps.sessionStore.sessions.delete(sid)
     expect(await served(sid)).toEqual(settled)
     // A CLI row committed after the compaction still arrives.
     commit(sid, [['user', 'late CLI', 400]])
-    expect((await served(sid)).slice(-2)).toEqual(['CLI meanwhile', 'late CLI'])
+    expect((await served(sid)).slice(-2)).toEqual(['status again answered', 'late CLI'])
   })
 
   it("an in-place compaction adds no rows when the transcript's rows carry the Agent's message uids (TAL-3042)", async () => {
@@ -2053,7 +2053,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
       return completedTurn([...params.conversation_history, { role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'again answered' }])
     })
     await runTurn(s, sid, 'again')
-    expect(await served(sid)).toEqual([...before, 'again', 'again answered', 'CLI meanwhile'])
+    expect(await served(sid)).toEqual([...before, 'again', 'CLI meanwhile', 'again answered'])
     expect((await sent(sid)).filter((c) => c === 'u1')).toEqual(['u1'])
   })
 
@@ -2077,7 +2077,7 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     })
     const { frames } = await runTurn(s, sid, 'redo')
     const settled = await served(sid)
-    expect(settled).toEqual([...before, 'redo', 'redone', 'CLI meanwhile'])
+    expect(settled).toEqual([...before, 'redo', 'CLI meanwhile', 'redone'])
     expect(((frames.find((f) => f.event === 'done')?.data as Json).session as Json).message_count).toBe(settled.length)
     s.deps.sessionStore.sessions.delete(sid)
     const reloaded = ((await json(await s.get(`/api/session?session_id=${sid}&messages=1`))).session as Json).messages as Json[]
@@ -3171,6 +3171,7 @@ describe('session detail transcript cursor (TAL-316)', () => {
     await writeMessages(s, sid, [{ role: 'user', content: 'earlier', timestamp: 1000 }, { role: 'assistant', content: 'earlier reply', timestamp: 1001 }])
     let release: () => void = () => undefined
     sidecar.respond('chat.start', (params, emit) => new Promise((resolve) => {
+      emit({ event: 'turn_rows', data: { message_uids: ['read it', 'Reading.', 'A'] } })
       emit({ event: 'token', data: { text: 'Reading.' } })
       emit({ event: 'tool', data: { event_type: 'tool.started', name: 'read_file', args: {}, tid: 't1' } })
       emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name: 'read_file', tid: 't1', preview: 'A' } })
@@ -3183,11 +3184,11 @@ describe('session detail transcript cursor (TAL-316)', () => {
     await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'token' && (f.data as Json).text === 'Done')
     // The Agent has already written the prompt, the first prose segment and the tool round to state.db.
     const db = openStateDb(join(s.state, 'state.db'))
-    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, reasoning TEXT)')
+    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, reasoning TEXT, message_uid TEXT)')
     db.prepare('INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', 1000)
     const call = JSON.stringify([{ id: 't1', type: 'function', function: { name: 'read_file', arguments: '{}' } }])
     const rows: [string, string, number, string | null, string | null, string | null][] = [['user', 'earlier', 1000, null, null, null], ['assistant', 'earlier reply', 1001, null, null, null], ['user', 'read it', startedAt + 0.5, null, null, null], ['assistant', 'Reading.', startedAt + 1, call, null, 'Plan the read.'], ['tool', 'A', startedAt + 2, null, 't1', null]]
-    for (const [role, content, ts, toolCalls, toolCallId, reasoning] of rows) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_calls, tool_call_id, reasoning) VALUES (?, ?, ?, ?, ?, ?, ?)').run(sid, role, content, ts, toolCalls, toolCallId, reasoning)
+    for (const [role, content, ts, toolCalls, toolCallId, reasoning] of rows) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, tool_calls, tool_call_id, reasoning, message_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(sid, role, content, ts, toolCalls, toolCallId, reasoning, content)
     db.close()
     return { sid, streamId, release }
   }
@@ -3321,6 +3322,97 @@ describe('session detail transcript cursor (TAL-316)', () => {
   })
 })
 
+describe('another writer\'s state.db rows while a Web turn runs (TAL-3604)', () => {
+  let s: TestServer
+  let sidecar: FakeSidecar
+  beforeAll(async () => {
+    sidecar = new FakeSidecar()
+    s = await bootTestServer({ sidecar })
+  })
+  afterAll(() => s.close())
+
+  /** Commits one row and returns its message uid. */
+  function commit(sid: string, role: string, content: string, timestamp: number): string {
+    const db = openStateDb(join(s.state, 'state.db'))
+    try {
+      db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, message_uid TEXT)')
+      db.prepare('INSERT OR IGNORE INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', 1000)
+      const uid = `${sid}:${content}`
+      db.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid) VALUES (?, ?, ?, ?, ?)').run(sid, role, content, timestamp, uid)
+      return uid
+    } finally { db.close() }
+  }
+  const contents = async (sid: string, query = ''): Promise<unknown[]> => (((await json(await s.get(`/api/session?session_id=${sid}&messages=1${query}`))).session as Json).messages as Json[]).map((m) => m.content)
+
+  /** A chat whose next turn has saved its prompt and a first reply, all reported, and is held there. */
+  async function runningTurn(): Promise<{ sid: string; streamId: string; startedAt: number; emit: (event: string, data: Json) => void; finish: () => Promise<void> }> {
+    const sid = String((await newSession(s)).session_id)
+    await writeMessages(s, sid, [{ role: 'user', content: 'earlier', timestamp: 1000 }, { role: 'assistant', content: 'earlier reply', timestamp: 1001 }])
+    commit(sid, 'user', 'earlier', 1000)
+    commit(sid, 'assistant', 'earlier reply', 1001)
+    let release: () => void = () => undefined
+    let send: (event: string, data: Json) => void = () => undefined
+    sidecar.respond('chat.interrupt', () => ({ ok: true }))
+    sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
+      send = (event, data) => { emit({ event, data }) }
+      const now = Date.now() / 1000
+      send('turn_rows', { message_uids: [commit(sid, 'user', 'prompt', now)] })
+      send('turn_rows', { message_uids: [commit(sid, 'assistant', 'Reading.', now)] })
+      send('token', { text: 'Reading.' })
+      const turn = [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Reading.' }, { role: 'assistant', content: 'Done' }]
+      release = () => { commit(sid, 'assistant', 'Done', Date.now() / 1000); resolve(completedTurn([...params.conversation_history, ...turn])) }
+      opts.signal?.addEventListener('abort', () => { resolve({ ...completedTurn([]), status: 'cancelled' }) })
+    }))
+    const start = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'prompt' }))
+    const streamId = String(start.stream_id)
+    await s.sse(`/api/chat/stream?stream_id=${streamId}`, (f) => f.event === 'token')
+    return { sid, streamId, startedAt: Number(start.pending_started_at), emit: send, finish: async () => {
+      release()
+      await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end')
+    } }
+  }
+
+  it('shows them at once after the prompt and keeps them there when the turn settles, in full and windowed reads', async () => {
+    const { sid, startedAt, finish } = await runningTurn()
+    commit(sid, 'user', 'CLI meanwhile', startedAt + 1)
+    commit(sid, 'assistant', 'CLI reply', startedAt + 2)
+    for (const query of ['', '&msg_limit=50']) expect(await contents(sid, query)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI meanwhile', 'CLI reply'])
+    await finish()
+    for (const query of ['', '&msg_limit=50']) expect(await contents(sid, query)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI meanwhile', 'CLI reply', 'Reading.', 'Done'])
+    // The model reads them in the same order, so a later cut in the chat cuts there too.
+    expect((await s.deps.sessions.readModelContext(await s.deps.sessionStore.get(sid))).map((m) => m.content)).toEqual(await contents(sid))
+  })
+
+  it('keeps them, and none of the turn\'s own rows, when the turn is stopped', async () => {
+    const { sid, streamId, startedAt } = await runningTurn()
+    commit(sid, 'user', 'CLI meanwhile', startedAt + 1)
+    expect((await s.get(`/api/chat/cancel?stream_id=${streamId}`)).status).toBe(200)
+    await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end' || f.event === 'cancel')
+    expect(await contents(sid)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI meanwhile', 'Reading.', ''])
+  })
+
+  it('asks the Agent about a row no frame has reported yet, so the turn\'s own never shows as another writer\'s', async () => {
+    const { sid, startedAt, finish } = await runningTurn()
+    const own = commit(sid, 'assistant', 'Saved ahead of its frame', startedAt + 1)
+    commit(sid, 'user', 'CLI meanwhile', startedAt + 2)
+    sidecar.respond('chat.turn_rows', () => ({ message_uids: [own] }))
+    try {
+      for (const query of ['&msg_limit=50', '']) expect(await contents(sid, query)).toEqual(['earlier', 'earlier reply', 'prompt', 'CLI meanwhile'])
+    } finally { sidecar.respond('chat.turn_rows', undefined) }
+    await finish()
+  })
+
+  it('journals which rows are the turn\'s and sends no client the record', async () => {
+    const { sid, streamId, finish } = await runningTurn()
+    await finish()
+    const journaled = (await s.deps.journal.readRunEvents(sid, streamId)).filter((e) => e.event === 'turn_rows').flatMap((e) => (e.payload as { message_uids: string[] }).message_uids)
+    expect(journaled).toEqual([`${sid}:prompt`, `${sid}:Reading.`])
+    const frames = await s.sse(`/api/chat/stream?stream_id=${streamId}&replay=1`, (f) => f.event === 'stream_end')
+    expect(frames.map((f) => f.event)).toContain('token')
+    expect(frames.map((f) => f.event)).not.toContain('turn_rows')
+  })
+})
+
 describe('session detail keeps the running turn\'s prompt (TAL-368)', () => {
   let s: TestServer
   let sidecar: FakeSidecar
@@ -3340,6 +3432,7 @@ describe('session detail keeps the running turn\'s prompt (TAL-368)', () => {
     let release: () => void = () => undefined
     sidecar.respond('chat.interrupt', () => ({ ok: true }))
     sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
+      emit({ event: 'turn_rows', data: { message_uids: ['prompt', 'step one', 'step two', 'step three'] } })
       emit({ event: 'token', data: { text: 'Agent is still working.' } })
       const turn = [{ role: 'user', content: str(params.user_message) }, { role: 'assistant', content: 'Agent is still working.' }]
       release = () => { resolve(completedTurn(turn)) }
@@ -3390,9 +3483,9 @@ describe('session detail keeps the running turn\'s prompt (TAL-368)', () => {
   it('keeps the Agent\'s state.db prompt once, stamped as the running turn with its attachments', async () => {
     const { sid, streamId, startedAt, release } = await heldTurn('from state db', history, [{ name: 'plan.md', path: '/tmp/plan.md', mime: 'text/markdown' }])
     const db = openStateDb(join(s.state, 'state.db'))
-    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT)')
+    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, message_uid TEXT)')
     db.prepare('INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', 1000)
-    for (const [role, content, ts] of [['user', 'continue', 1000], ['assistant', 'earlier reply', 1001], ['user', '[Workspace::v1: /tmp/ws]\nfrom state db', startedAt + 0.5]] as const) db.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, role, content, ts)
+    for (const [role, content, ts] of [['user', 'continue', 1000], ['assistant', 'earlier reply', 1001], ['user', '[Workspace::v1: /tmp/ws]\nfrom state db', startedAt + 0.5]] as const) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid) VALUES (?, ?, ?, ?, ?)').run(sid, role, content, ts, ts > startedAt && role === 'user' ? 'prompt' : content)
     db.close()
     try {
       const prompts = users(await detail(sid))
@@ -3413,9 +3506,9 @@ describe('session detail keeps the running turn\'s prompt (TAL-368)', () => {
   it('keeps the prompt in a limited window of a long running turn without a journal', async () => {
     const { sid, streamId, startedAt, release } = await heldTurn('long degraded run', history)
     const db = openStateDb(join(s.state, 'state.db'))
-    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT)')
+    db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, started_at REAL); CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, message_uid TEXT)')
     db.prepare('INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)').run(sid, 'webui', 1000)
-    for (const [role, content, ts] of [['user', 'continue', 1000], ['assistant', 'earlier reply', 1001], ['user', 'long degraded run', startedAt + 0.1], ['assistant', 'step one', startedAt + 1], ['assistant', 'step two', startedAt + 2], ['assistant', 'step three', startedAt + 3]] as const) db.prepare('INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)').run(sid, role, content, ts)
+    for (const [role, content, ts] of [['user', 'continue', 1000], ['assistant', 'earlier reply', 1001], ['user', 'long degraded run', startedAt + 0.1], ['assistant', 'step one', startedAt + 1], ['assistant', 'step two', startedAt + 2], ['assistant', 'step three', startedAt + 3]] as const) db.prepare('INSERT INTO messages (session_id, role, content, timestamp, message_uid) VALUES (?, ?, ?, ?, ?)').run(sid, role, content, ts, ts > startedAt && role === 'user' ? 'prompt' : content)
     db.close()
     const findRunSummary = vi.spyOn(s.deps.journal, 'findRunSummary').mockResolvedValue(null)
     try {

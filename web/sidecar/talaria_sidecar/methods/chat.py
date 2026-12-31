@@ -81,6 +81,9 @@ class _Run:
         self.lock = threading.Lock()
         # The Agent's transcript list from before this turn: a Stop while the Agent still holds it has no checkpoint.
         self.prior_messages = None
+        # TAL-3604: the Agent's set of row ids from the turn before, until its turn setup replaces it, and the ids sent.
+        self.prior_uids = None
+        self.reported_uids: set[str] = set()
         # TAL-897: the session ended (clear/delete) or the sidecar is draining, set under both cache and run locks; an
         # agent this run binds afterwards forks no review and stays out of the cache.
         self.session_ended = False
@@ -2099,6 +2102,13 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
     last_stream_flush: float | None = None
     emit_lock = threading.Lock()
 
+    def report_turn_rows():
+        """TAL-3604: name the turn's new state.db rows, so the server tells them from another writer's."""
+        new = _turn_uids(run) - run.reported_uids
+        if new:
+            run.reported_uids |= new
+            raw_emit("turn_rows", {"message_uids": sorted(new)})
+
     def emit_frame(event, data=None):
         """Predecessor ``_webui_steer_events_before``: before content frames, report the Agent's pending steer text
         whenever it changed so the server can mark consumed steers live rather than only after ``done``. TAL-397: the
@@ -2127,6 +2137,7 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
         not end the watcher, which also delivers Stop."""
         try:
             with emit_lock:
+                report_turn_rows()
                 if stream_parts and time.monotonic() - stream_buffered_at >= _STREAM_BATCH_SECONDS:
                     flush_stream()
         except Exception:  # noqa: BLE001
@@ -2440,6 +2451,7 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
         def bind(bound) -> None:
             """Claim the agent for this run under ``_AGENT_CACHE_LOCK``, so an eviction never releases it mid-turn."""
             run.prior_messages = getattr(bound, "_session_messages", None)
+            run.prior_uids = getattr(bound, "_current_turn_uids", None)
             run.agent = bound
             if not params.get("ephemeral"):
                 _bind_prompt_cache(ctx, home, session_id, bound)
@@ -2635,6 +2647,7 @@ def start(ctx: CallContext, params: dict) -> dict:  # noqa: PLR0915 - one turn, 
     finally:
         with emit_lock:
             flush_stream()
+            report_turn_rows()
         with run.lock:
             if pending_mcp:
                 emit("notice_clear", {"key": _MCP_PENDING_KEY})
@@ -2936,6 +2949,12 @@ def refine(params: dict) -> str:
     return f"⚗ Reviewing this conversation in the background{tail} — any memory/skill updates will be reported when done."
 
 
+def _turn_uids(run: _Run) -> set[str]:
+    """TAL-3604: the ``message_uid`` of each state.db row the run's turn owns so far. Copied, as the turn adds to it."""
+    uids = getattr(run.agent, "_current_turn_uids", None)
+    return set() if uids is None or uids is run.prior_uids else {uid for uid in tuple(uids) if uid}
+
+
 def _run_for(params: dict, *, include_commands: bool = False) -> _Run | None:
     stream_id = str(params.get("stream_id") or "").strip()
     session_id = str(params.get("session_id") or "").strip()
@@ -3006,6 +3025,13 @@ def register(registry) -> None:
         if checkpoint is not None:
             result["checkpoint"] = checkpoint
         return result
+
+    @registry.method("chat.turn_rows", requires_agent=False)
+    def turn_rows_(ctx: CallContext, params: dict) -> dict:
+        run = _run_for({"stream_id": required_text(params, "stream_id")})
+        # The Agent commits rows and adds their ids under one lock: past it, every committed row is named.
+        with getattr(getattr(run, "agent", None), "_session_persist_lock", None) or contextlib.nullcontext():
+            return {"message_uids": sorted(_turn_uids(run)) if run is not None else []}
 
     @registry.method("chat.steer", requires_agent=False)
     def steer_(ctx: CallContext, params: dict) -> dict:

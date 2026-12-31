@@ -107,7 +107,7 @@ describe('absorbed durable identity (TAL-1019)', () => {
       // A genuine concurrent submission can equal the merged model prompt exactly.
       insert('independent', prompt.content, 202)
       insert('cli', 'Unrelated CLI work', 203)
-      const expected = [prompt.content, reply.content, prompt.content, 'Unrelated CLI work']
+      const expected = [prompt.content, prompt.content, 'Unrelated CLI work', reply.content]
       s.deps.sessions.settleStateDb(session, { turnId: 'turn', previousContext: [], agentRows: [prompt, reply], startId: identity === 'legacy-uid' ? null : 0, startGeneration: startRead.generation, read: await s.deps.sessions.settlementRead(session) })
       expect(session.messages.map((m) => m.content)).toEqual(expected)
       expect(session.context_messages.map((m) => m.content)).toEqual(expected)
@@ -123,10 +123,10 @@ describe('absorbed durable identity (TAL-1019)', () => {
         expect(rows.filter((m) => m._background_update)).toHaveLength(background ? 1 : 0)
         if (background) {
           expect(rows[0]?._background_update).toMatchObject({ kind: 'delegation', count: 1, lines: [{ kind: 'agent', status: 'completed', label: 'Synthetic delegated task' }] })
-          expect(rows[1]).toMatchObject({ content: reply.content, _background_reply: true })
-          expect(rows[1]).not.toHaveProperty('_background_silent')
+          expect(rows[3]).toMatchObject({ content: reply.content, _background_reply: true })
+          expect(rows[3]).not.toHaveProperty('_background_silent')
         }
-        expect(rows.slice(2).every((m) => !m._background_update && !m._background_reply)).toBe(true)
+        expect(rows.slice(1, 3).every((m) => !m._background_update && !m._background_reply)).toBe(true)
         expect(rows.every((m) => !('_state_db_message_uid' in m))).toBe(true)
         const tail = (await json(await s.get(`/api/session?session_id=${sid}&msg_limit=2`))).session as Json
         const head = (await json(await s.get(`/api/session?session_id=${sid}&msg_limit=2&msg_before=${String(tail._messages_offset)}`))).session as Json

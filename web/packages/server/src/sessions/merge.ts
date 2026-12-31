@@ -1634,28 +1634,58 @@ export function stateDbSeenId(rows: Message[]): number | null {
   return max
 }
 
-interface RunningTurn { localCount: number; turnId: string; startedAt: number; activeTurnToken: string }
+/** A Web turn still running: the state.db row uids its Agent reported (TAL-3604), and the highest row id it started from, when known. */
+export interface RunningTurn { turnId: string; activeTurnToken: string; ownUids: ReadonlySet<string>; startId: number | null }
+/** `RunningTurn` in a merged transcript whose first `localCount` rows are the session's own. */
+type PlacedTurn = RunningTurn & { localCount: number }
 
-/** TAL-316: the index of the running turn's first row in the merged transcript, or -1 when none is there yet. */
-export function runningTurnStart(rows: Message[], turn: RunningTurn): number {
-  const checkpointed = rows.findIndex((m) => m.role === 'user' && m._active_turn_token === turn.activeTurnToken)
-  return checkpointed >= 0 ? checkpointed : rows.findIndex((m, i) => m._turn_id === turn.turnId || (i >= turn.localCount && Number(m.timestamp) >= turn.startedAt))
+/** TAL-3604: a state.db row the turn's Agent wrote. It reports none of the summaries its compaction inserts. */
+export function isOwnStateDbRow(m: Message, turn: Pick<RunningTurn, 'ownUids' | 'startId'>): boolean {
+  return turn.ownUids.has(str(m._state_db_message_uid)) || (turn.ownUids.size > 0 && isLaterStateDbRow(m, turn) && isContextCompressionMarker(m))
+}
+
+/** A state.db row committed after the turn's starting read. */
+export function isLaterStateDbRow(m: Message, turn: Pick<RunningTurn, 'startId'>): boolean {
+  const id = stateDbRowId(m)
+  return turn.startId !== null && id !== null && id > turn.startId
+}
+
+function isRunningTurnRow(m: Message, i: number, turn: PlacedTurn): boolean {
+  return m._turn_id === turn.turnId || m._active_turn_token === turn.activeTurnToken || (i >= turn.localCount && isOwnStateDbRow(m, turn))
+}
+
+/** The prompt that opened a turn, among its rows. */
+const isPromptRow = (m: Message): boolean => m.role === 'user' && !m._steer && agentSteerText(m) === null && !isContextCompressionMarker(m)
+
+/** TAL-316: the index of the first row in the merged transcript from after the running turn began, or -1 when none is there yet. */
+export function runningTurnStart(rows: Message[], turn: PlacedTurn): number {
+  return rows.findIndex((m, i) => isRunningTurnRow(m, i, turn) || (i >= turn.localCount && isLaterStateDbRow(m, turn)))
 }
 
 /**
- * TAL-316: the merged transcript without the running turn's output, which the run journal replays from its start. The turn
- * begins at its checkpointed prompt, else at its first stamped row or the first state.db row appended past the sidecar
- * (`localCount`) at or after its start. The turn's prompt and the server's consumed-steer rows stay; everything else of the
- * turn goes, so the transcript holds nothing the journal delivers after sequence 0.
+ * TAL-3604: the merged transcript with the rows other writers committed while the turn runs between its prompt and its
+ * output, where its settlement keeps them.
  */
-export function withoutRunningTurnOutput(rows: Message[], turn: RunningTurn): Message[] {
+export function withRunningTurnPlaced(rows: Message[], turn: PlacedTurn): Message[] {
   const first = runningTurnStart(rows, turn)
   if (first < 0) return rows
+  const others = new Set(rows.filter((m, i) => i >= Math.max(first, turn.localCount) && !isRunningTurnRow(m, i, turn)))
+  if (!others.size) return rows
+  const rest = rows.slice(first).filter((m) => !others.has(m))
+  const output = rest.findIndex(isPromptRow) + 1
+  return [...rows.slice(0, first), ...rest.slice(0, output), ...others, ...rest.slice(output)]
+}
+
+/**
+ * TAL-316: the merged transcript without the running turn's output, which the run journal replays from its start. The turn's
+ * prompt and the server's consumed-steer rows stay; everything else of the turn goes, so the transcript holds nothing the
+ * journal delivers after sequence 0. TAL-3604: only the rows its Agent reported are its output.
+ */
+export function withoutRunningTurnOutput(rows: Message[], turn: PlacedTurn): Message[] {
   let prompt = false
   return rows.filter((m, i) => {
-    if (i < first) return true
-    if (m._steer && m._turn_id === turn.turnId) return true
-    if (prompt || m.role !== 'user' || m._steer || agentSteerText(m) !== null) return false
+    if (!isRunningTurnRow(m, i, turn) || m._steer) return true
+    if (prompt || !isPromptRow(m)) return false
     prompt = true
     return true
   })
@@ -1961,14 +1991,13 @@ export function pendingUserRow(msg: string, attachments: unknown[], startedAt: n
 
 /**
  * TAL-368: the merged transcript with the running turn's prompt, which deferred save keeps out of the sidecar until
- * settlement. A prompt already persisted for the turn (its checkpoint, a row stamped with its id, or a state.db prompt past
- * the sidecar at or after its start) stays the only one, carrying the turn's identity and pending attachments; otherwise
- * `prompt` opens the turn. Turn identity, never text, decides, so a repeated prompt stays a turn of its own. Read-only:
- * settlement writes the canonical row.
+ * settlement. A prompt already persisted for the turn (its checkpoint, a row stamped with its id, or the state.db prompt
+ * its Agent reported) stays the only one, carrying the turn's identity and pending attachments; otherwise `prompt` opens
+ * the turn. Turn identity, never text, decides, so a repeated prompt stays a turn of its own. Read-only: settlement writes
+ * the canonical row.
  */
-export function withPendingUserTurn(rows: Message[], turn: { localCount: number; turnId: string; startedAt: number; activeTurnToken: string; prompt: Message }): Message[] {
-  const inTurn = (m: Message, i: number): boolean => m._turn_id === turn.turnId || (i >= turn.localCount && Number(m.timestamp) >= turn.startedAt)
-  const persisted = rows.findIndex((m, i) => m.role === 'user' && !m._steer && agentSteerText(m) === null && (m._active_turn_token === turn.activeTurnToken || inTurn(m, i)))
+export function withPendingUserTurn(rows: Message[], turn: PlacedTurn & { prompt: Message }): Message[] {
+  const persisted = rows.findIndex((m, i) => isPromptRow(m) && isRunningTurnRow(m, i, turn))
   if (persisted >= 0) {
     const row = rows[persisted]!
     if (row._active_turn_token === turn.activeTurnToken) return rows
@@ -1981,7 +2010,7 @@ export function withPendingUserTurn(rows: Message[], turn: { localCount: number;
     if (!row.attachments && attachments) stamped.attachments = attachments
     return rows.map((m, i) => (i === persisted ? stamped : m))
   }
-  const first = rows.findIndex(inTurn)
+  const first = runningTurnStart(rows, turn)
   const at = first < 0 ? rows.length : first
   return [...rows.slice(0, at), turn.prompt, ...rows.slice(at)]
 }

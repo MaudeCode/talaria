@@ -208,6 +208,8 @@ export class StreamRegistry {
   /** The run's streamed text and reasoning so far, appended per delta. */
   readonly liveText = new Map<string, { text: string; reasoning: string }>()
   readonly liveToolCalls = new Map<string, Record<string, unknown>[]>()
+  /** TAL-3604: the state.db message uids the run's Agent reported as its own. */
+  readonly turnRowUids = new Map<string, Set<string>>()
   readonly goalRelated = new Set<string>()
   /** Runs whose journal missed a frame (an append failed), so it cannot replay the run's whole output. */
   readonly degradedJournals = new Set<string>()
@@ -223,6 +225,7 @@ export class StreamRegistry {
     this.owners.set(streamId, sessionId)
     this.liveText.set(streamId, { text: '', reasoning: '' })
     this.liveToolCalls.set(streamId, [])
+    this.turnRowUids.set(streamId, new Set())
     return channel
   }
 
@@ -308,6 +311,7 @@ export class StreamRegistry {
     this.cancelled.delete(streamId)
     this.liveText.delete(streamId)
     this.liveToolCalls.delete(streamId)
+    this.turnRowUids.delete(streamId)
     this.goalRelated.delete(streamId)
     this.degradedJournals.delete(streamId)
     return run

@@ -866,13 +866,15 @@ describe('model-facing history (Python `_sanitize_messages_for_api`)', () => {
 })
 
 describe('the running turn in a session detail (TAL-368)', () => {
+  const running = { turnId: 'run1', activeTurnToken: 'run1:100', ownUids: new Set(['u-prompt', 'u-partial']), startId: 2 }
+
   it('keeps a checkpointed prompt and the server\'s steer rows, and drops the rest of the turn', () => {
-    const turn = { localCount: 4, turnId: 'run1', startedAt: 100, activeTurnToken: 'run1:100' }
+    const turn = { ...running, localCount: 4 }
     const rows = [
-      { role: 'user', content: 'earlier', timestamp: 1 }, { role: 'assistant', content: 'earlier reply', timestamp: 2 },
-      { role: 'user', content: 'prompt', timestamp: 100, _turn_id: 'run1', _active_turn_token: 'run1:100' },
-      { role: 'user', content: 'steer', timestamp: 103, _turn_id: 'run1', _steer: { steer_id: 's1' } },
-      { role: 'user', content: 'prompt', timestamp: 101 }, { role: 'assistant', content: 'partial', timestamp: 102 },
+      { role: 'user', content: 'earlier' }, { role: 'assistant', content: 'earlier reply' },
+      { role: 'user', content: 'prompt', _turn_id: 'run1', _active_turn_token: 'run1:100' },
+      { role: 'user', content: 'steer', _turn_id: 'run1', _steer: { steer_id: 's1' } },
+      { role: 'user', content: 'prompt', _state_db_row_id: 3, _state_db_message_uid: 'u-prompt' }, { role: 'assistant', content: 'partial', _state_db_row_id: 4, _state_db_message_uid: 'u-partial' },
     ]
     expect(withoutRunningTurnOutput(rows, turn).map((m) => m.content)).toEqual(['earlier', 'earlier reply', 'prompt', 'steer'])
     // Deferred save: no checkpointed prompt, so the turn starts at its first state.db row past the sidecar.
@@ -882,12 +884,17 @@ describe('the running turn in a session detail (TAL-368)', () => {
     expect(withoutRunningTurnOutput([rows[0]!, rows[1]!], { ...turn, localCount: 2 })).toHaveLength(2)
   })
 
+  it('takes a compaction summary inserted after the turn began for its output, and an earlier one for history (TAL-3604)', () => {
+    const summary = (id: number) => ({ role: 'user', content: 'summary', _context_compression_marker: true, _state_db_row_id: id })
+    expect(withoutRunningTurnOutput([summary(2), summary(3)], { ...running, localCount: 0 })).toEqual([summary(2)])
+  })
+
   it('projects an attachment-only prompt ahead of the turn\'s first Agent row', () => {
-    const turn = { localCount: 2, turnId: 'run1', startedAt: 100, activeTurnToken: 'run1:100', prompt: { role: 'user', content: '', attachments: [{ name: 'a.png' }] } }
+    const turn = { ...running, localCount: 2, prompt: { role: 'user', content: '', attachments: [{ name: 'a.png' }] } }
     const rows = [{ role: 'user', content: 'earlier', timestamp: 1 }, { role: 'assistant', content: 'reply', timestamp: 2 }]
     expect(withPendingUserTurn(rows, turn).at(-1)).toMatchObject({ role: 'user', content: '', attachments: [{ name: 'a.png' }] })
     // An Agent row of the turn already past the sidecar: the prompt opens the turn ahead of it.
-    const withOutput = [...rows, { role: 'assistant', content: 'partial', timestamp: 101 }]
+    const withOutput = [...rows, { role: 'assistant', content: 'partial', _state_db_row_id: 4, _state_db_message_uid: 'u-partial' }]
     expect(withPendingUserTurn(withOutput, turn).map((m) => m.content)).toEqual(['earlier', 'reply', '', 'partial'])
   })
 })

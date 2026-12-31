@@ -48,7 +48,7 @@ import { turnReplyRow, turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { turnFileChanges, type TurnFilesRecord } from './file-changes.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, insertSteerRow, journalOutput, type JournalOutputReader, TOOL_PLACE, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
+import { agentSteerText, insertSteerRow, isLaterStateDbRow, isOwnStateDbRow, journalOutput, type JournalOutputReader, type RunningTurn, TOOL_PLACE, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
@@ -1306,6 +1306,8 @@ export class TurnRunner {
         onStream: (frame) => {
           timing?.observe('first_sidecar_output')
           const receivedAt = deps.now()
+          // Known at once: a detail read must not wait for the frames queued before it.
+          if (frame.event === 'turn_rows') this.noteTurnRows(streamId, (frame.data as { message_uids: string[] }).message_uids)
           streamWrites = streamWrites.then(async () => {
             const publish = put
             const emitFrame = (event: string, data: Record<string, unknown>, meta: JournalEventMeta = {}) => publish(event, data, { ...meta, createdAt: receivedAt })
@@ -2124,7 +2126,7 @@ export class TurnRunner {
   /** Every terminal path carries the same starting read's id and generation into settlement. */
   private settleStateDb(s: Session, streamId: string, agentRows: Message[] | null, opts: { previousContext?: Message[]; read: StateDbSettlementRead }): void {
     const stop = this.stopContexts.get(streamId)
-    this.deps.service().settleStateDb(s, { turnId: streamId, previousContext: stop?.previousContext ?? opts.previousContext ?? [], agentRows, startId: stop?.stateDbStartId ?? null, startGeneration: stop?.stateDbStartGeneration ?? null, read: opts.read })
+    this.deps.service().settleStateDb(s, { turnId: streamId, ownUids: this.turnRows(streamId).ownUids, previousContext: stop?.previousContext ?? opts.previousContext ?? [], agentRows, startId: stop?.stateDbStartId ?? null, startGeneration: stop?.stateDbStartGeneration ?? null, read: opts.read })
   }
 
   /**
@@ -2135,7 +2137,8 @@ export class TurnRunner {
     const stop = this.stopContexts.get(streamId)
     if (!stop) return null
     const after = stop.stateDbStartGeneration !== null && read.generation !== null && stop.stateDbStartGeneration !== read.generation ? -1 : stop.stateDbStartId
-    const stateRows = after === null ? [] : read.rows.filter((m) => typeof m._state_db_row_id === 'number' && m._state_db_row_id > after)
+    const own = { ...this.turnRows(streamId), startId: after }
+    const stateRows = read.rows.filter((m) => isLaterStateDbRow(m, own) && (!own.ownUids.size || isOwnStateDbRow(m, own)))
     return this.deps.service().unsettledTurnContext({ ...stop, streamedText: this.registry.liveText.get(streamId)?.text ?? '', agentRows, stateRows, summaryRequest })
   }
 
@@ -3161,6 +3164,25 @@ export class TurnRunner {
   private pendingSteerView(r: SteerRecord): PendingSteer {
     const open = r.state === 'pending'
     return { steer_id: r.steer_id, text: r.display_text, submitted_at: r.created_at, state: r.state, ...(r.talariaActivity ? { talaria_activity: r.talariaActivity } : {}), actions: { edit: open && !r.talariaActivity, cancel: open, send_now: open } }
+  }
+
+  /** TAL-3604: what tells the running turn's state.db rows from another writer's. */
+  turnRows(streamId: string): Pick<RunningTurn, 'ownUids' | 'startId'> {
+    return { ownUids: this.registry.turnRowUids.get(streamId) ?? new Set(), startId: this.stopContexts.get(streamId)?.stateDbStartId ?? null }
+  }
+
+  /** The Agent's answer covers every row committed before the call; without one, the frames still arrive. */
+  async refreshTurnRows(streamId: string): Promise<void> {
+    if (!this.registry.turnRowUids.has(streamId)) return
+    try {
+      const rows = await this.deps.sidecar()?.call('chat.turn_rows', { stream_id: streamId }, { timeoutMs: 5_000 })
+      if (rows) this.noteTurnRows(streamId, rows.message_uids)
+    } catch (error) { this.deps.log(`[webui] WARNING: the rows of turn ${streamId} could not be read: ${(error as Error).message}`) }
+  }
+
+  private noteTurnRows(streamId: string, uids: string[]): void {
+    const known = this.registry.turnRowUids.get(streamId)
+    for (const uid of uids) known?.add(uid)
   }
 
   /** TAL-397: the todo list the running turn last wrote, before its tool row settles; a cancelled turn keeps it too. */

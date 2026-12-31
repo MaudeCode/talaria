@@ -212,7 +212,7 @@ SCENARIOS: list[tuple[str, dict]] = [
 # plugins.catalog/install use the pinned local Git fixture in test_plugin_catalog, including typed replies and native publication.
 UNEXERCISED = {"plugins.catalog", "plugins.install", "plugins.update", "plugins.update_all", "plugins.auto_update", "plugins.auto_update_set", "models.selection_warnings", "runtime.agent_mutation", "runtime.sync_dependencies", "runtime.handshake",
                "oauth.start", "oauth.poll", "oauth.cancel", "oauth.submit_redirect", "plugins.oauth_logout", "aux.complete", "tts.synthesize", "stt.transcribe", "stt.stream", "stt.stream_audio", "display.view", "display.lease.acquire", "display.lease.release", "gateway.control", "gateway.restart", "cron.run",
-               "worktree.create", "worktree.retain", "chat.start", "chat.interrupt", "chat.steer", "chat.steer_withdraw", "chat.steer_now", "chat.evict_agent", "chat.commit_memory", "chat.refine", "chat.compress", "chat.compress_finalize", "approval.respond", "approval.pending", "approval.set_yolo", "clarify.respond", "config.set"}
+               "worktree.create", "worktree.retain", "chat.start", "chat.interrupt", "chat.steer", "chat.steer_withdraw", "chat.steer_now", "chat.turn_rows", "chat.evict_agent", "chat.commit_memory", "chat.refine", "chat.compress", "chat.compress_finalize", "approval.respond", "approval.pending", "approval.set_yolo", "clarify.respond", "config.set"}
 
 # ElevenLabs voice search needs a key and the network; test_tts_voice and the installed-Agent check cover it.
 UNEXERCISED.add("tts.voices")
