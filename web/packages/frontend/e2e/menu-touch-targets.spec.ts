@@ -29,6 +29,13 @@ async function expectRowHeights(page: Page, menu: Locator, items = menu.getByRol
   }
 }
 
+async function routeSessionList(page: Page) {
+  await page.route(/\/api\/sessions(\?|$)/, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), sessions: [ROW], has_unprojected: true } })
+  })
+}
+
 async function bootSession(page: Page, language?: string): Promise<void> {
   if (language) {
     await page.route('**/api/bootstrap', async (route) => {
@@ -36,10 +43,7 @@ async function bootSession(page: Page, language?: string): Promise<void> {
       await route.fulfill({ response, json: { ...(await response.json() as object), language } })
     })
   }
-  await page.route(/\/api\/sessions(\?|$)/, async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), sessions: [ROW] } })
-  })
+  await routeSessionList(page)
   await page.route('**/api/session?**', (route) => route.fulfill({ json: { session: { session_id: ROW.session_id, title: ROW.title, messages: [{ role: 'user', message_id: '1', content: 'question' }] } } }))
   await page.goto(`/session/${ROW.session_id}`)
   await settle(page)
@@ -58,33 +62,50 @@ async function openSessionMenu(page: Page): Promise<{ trigger: Locator; menu: Lo
   return { trigger, menu }
 }
 
+/** Chromium can round the intersection ratio below one for an unclipped row at fractional device scales.
+ * Check all four edges against both the menu scrollport and the screen, without scrolling the row into view. */
+async function expectMenuRowInView(row: Locator) {
+  await expect(row).toBeVisible()
+  await expect.poll(() => row.evaluate((item) => {
+    const menu = item.closest<HTMLElement>('[role="menu"]')!
+    const box = menu.getBoundingClientRect()
+    const left = box.left + menu.clientLeft
+    const top = box.top + menu.clientTop
+    const rect = item.getBoundingClientRect()
+    return rect.left >= Math.max(0, left) && rect.right <= Math.min(innerWidth, left + menu.clientWidth)
+      && rect.top >= Math.max(0, top) && rect.bottom <= Math.min(innerHeight, top + menu.clientHeight)
+  }), 'the entire menu row fits on screen and inside the menu').toBe(true)
+}
+
 test('filter and project menu rows are touch-sized under a coarse pointer and compact under a mouse', async ({ page }, testInfo) => {
   const name = `Touch ${testInfo.project.name}`
-  const created = await page.request.post('/api/projects/create', { data: { name } })
-  const id = ((await created.json()) as { project: { project_id: string } }).project.project_id
-  try {
-    await page.goto('/')
-    await settle(page)
-    expect(await coarse(page)).toBe(testInfo.project.name === 'mobile')
-    await openSidebar(page)
-    const filters = await openChatFilters(page)
-    const row = filters.getByRole('menuitemradio', { name, exact: true })
-    // Every row, including the choices and the checkbox.
-    await expectRowHeights(page, filters, filters.locator('[role^="menuitem"]'))
-    // A heading low in the drawer still shows the last row without scrolling the menu.
-    await expect(filters.getByRole('menuitem', { name: 'Import session from JSON' })).toBeInViewport({ ratio: 1 })
-    await row.click()
-    const menu = await openProjectActions(page)
-    // Rename and the destructive Delete share the ordinary action row.
-    await expectRowHeights(page, menu)
-    // Escape steps back through the submenu, then closes the menu.
-    await page.keyboard.press('Escape')
-    await expect(menu).toHaveCount(0)
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('menu')).toHaveCount(0)
-  } finally {
-    await page.request.post('/api/projects/delete', { data: { project_id: id } })
-  }
+  // Keep the tall menu and its Unassigned row independent of projects and chats left by other specs.
+  await routeSessionList(page)
+  const projects = ['Release planning workspace', 'Design feedback workspace', name].map((label, index) => ({
+    project_id: `touch-${String(index)}`, name: label, profile: 'default',
+  }))
+  await page.route(/\/api\/projects(\?|$)/, (route) => route.fulfill({ json: { projects, active_profile: 'default', all_profiles: false, other_profile_count: 0 } }))
+  await page.goto('/')
+  await settle(page)
+  expect(await coarse(page)).toBe(testInfo.project.name === 'mobile')
+  await openSidebar(page)
+  const filters = await openChatFilters(page)
+  const row = filters.getByRole('menuitemradio', { name, exact: true })
+  await expect(row).toBeVisible()
+  // Every row, including the choices and the checkbox.
+  await expectRowHeights(page, filters, filters.locator('[role^="menuitem"]'))
+  // A heading low in the drawer still shows the last row without scrolling the menu.
+  await expectMenuRowInView(filters.getByRole('menuitem', { name: 'Import session from JSON' }))
+  expect(await filters.evaluate((menu) => menu.scrollTop)).toBe(0)
+  await row.click()
+  const menu = await openProjectActions(page)
+  // Rename and the destructive Delete share the ordinary action row.
+  await expectRowHeights(page, menu)
+  // Escape steps back through the submenu, then closes the menu.
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
 })
 
 test('session menu rows stay touch-sized when disabled, and a long menu scrolls inside a short viewport', async ({ page }, testInfo) => {
