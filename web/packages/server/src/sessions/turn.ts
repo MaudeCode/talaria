@@ -1183,6 +1183,17 @@ export class TurnRunner {
     const toolIds = new WeakMap<Record<string, unknown>, string>()
     let mintedToolIds = 0
     const mintToolId = (): string => `tool-${streamId}-${String(++mintedToolIds)}`
+    // TAL-3616: after a compaction the Agent can hand out the id of a call it dropped. Every call keeps an id of its own
+    // here, so the later one gets a minted id, by the Agent's: from its start on, that id's frames mean this call.
+    const reusedIds = new Map<string, string>()
+    const withOwnCallId = (event: string, data: Record<string, unknown>): Record<string, unknown> => {
+      const tid = str(data.tid)
+      if (event === 'tool' && tid && liveToolCalls.some((call) => call.tid === tid)) reusedIds.set(tid, mintToolId())
+      const own = reusedIds.get(tid || str(data.tool_call_id))
+      return own ? { ...data, [tid ? 'tid' : 'tool_call_id']: own } : data
+    }
+    // The Agent's settled rows name only the latest call with an id, so there the two trade ids.
+    const settledCallId = (id: unknown): string => reusedIds.get(str(id)) ?? [...reusedIds].find(([, own]) => own === id)?.[0] ?? str(id)
     // When the server received each call's start frame: its completion's `duration` is measured from it.
     const toolStartedAt = new WeakMap<Record<string, unknown>, number>()
     let finalStreamedText = ''
@@ -1293,7 +1304,7 @@ export class TurnRunner {
           streamWrites = streamWrites.then(async () => {
             const publish = put
             const emitFrame = (event: string, data: Record<string, unknown>, meta: JournalEventMeta = {}) => publish(event, data, { ...meta, createdAt: receivedAt })
-            const data = isDict(frame.data) ? frame.data : {}
+            const data = withOwnCallId(frame.event, isDict(frame.data) ? frame.data : {})
             if ((frame.event === 'notice' || frame.event === 'notice_clear') && str(data.key).startsWith('startup-warning.')) {
               try {
                 await deps.notifications.agentWarning(notificationScope, str(data.key), frame.event === 'notice' ? { text: str(data.text), level: data.level } : null)
@@ -1558,10 +1569,13 @@ export class TurnRunner {
       // lands during it takes the cancel path instead of racing this writeback. TAL-3598: so does the read of a compacted
       // turn's journal, which holds the work the Agent summarized.
       const settlement = await deps.service().settlementRead(s)
-      const compactedRun = result.compressed && !opts.ephemeral ? await deps.journal.readRunEvents(sessionId, streamId).catch((error: unknown) => {
+      const journaled = result.compressed && !opts.ephemeral ? await deps.journal.readRunEvents(sessionId, streamId).catch((error: unknown) => {
         deps.log(`[webui] WARNING: run journal read failed for compacted turn ${streamId}: ${(error as Error).message}`)
         return []
-      }) : undefined
+      }) : []
+      // TAL-3616: a journal that missed a frame may lack a call the Agent still holds, so its rows settle the turn alone.
+      const compactedRun = this.registry.degradedJournals.has(streamId) ? []
+        : journaled.map((e) => (reusedIds.size && isDict(e.payload) && e.payload.id ? { ...e, payload: { ...e.payload, id: settledCallId(e.payload.id) } } : e))
       await this.countTurnFiles(streamId)
       if (this.registry.cancelled.has(streamId) || result.status === 'cancelled') {
         // The Stop's pre-interrupt snapshot is the boundary, even when its reply lands after this result (the sidecar
@@ -1601,7 +1615,7 @@ export class TurnRunner {
       // ends on a final answer (the current user row or trailing tool activity makes it "lacking").
       let merged: Message[] | undefined
       const mergedDisplay = (): Message[] => (merged ??= mergeDisplayMessagesAfterAgentResult(previousMessages, turnRows, msgText, { source: opts.source ?? 'webui', activeTurnToken, now: deps.now(), turnId: streamId, attachments: opts.attachments ?? [],
-        promptless: result.current_turn_index === undefined && result.current_turn_output_index !== undefined && turnRows[0] !== recoveredPrompt, ...(compactedRun ? { compacted: { events: compactedRun, calls: compactedCalls } } : {}) }))
+        promptless: result.current_turn_index === undefined && result.current_turn_output_index !== undefined && turnRows[0] !== recoveredPrompt, ...(compactedRun.length ? { compacted: { events: compactedRun, calls: compactedCalls } } : {}) }))
       // TAL-512: a btw answer must be a reply this turn added: everything before it is the parent's replayed history.
       const assistantAdded = assistantReplyAdded(turnRows) || (!opts.ephemeral && !sessionLacksFinalAssistantAnswer(mergedDisplay()))
       const lastErr = result.error ?? capturedTerminalError ?? ''
@@ -1663,6 +1677,8 @@ export class TurnRunner {
       // The Agent's last pending-steer text settles the remaining steers before the turn is written back.
       await this.steerRewrites.get(streamId)
       const { events: steerEvents, leftovers } = this.finalizeSteers(streamId, result.pending_steer, 'followup')
+      for (const call of liveToolCalls) call.tid = settledCallId(call.tid)
+      for (const steer of this.consumedSteers.get(streamId) ?? []) steer.after_tool_call_id &&= settledCallId(steer.after_tool_call_id)
       s.messages = withoutToolImages(mergedDisplay())
       s.context_messages = dedupeContext(context)
       // The settled turn's own figures: a compaction it waited on (TAL-1005) installed an estimate its prompt now supersedes.
