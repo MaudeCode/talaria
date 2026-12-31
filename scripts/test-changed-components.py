@@ -823,6 +823,18 @@ class RealDiffTests(unittest.TestCase):
                 self.write(workflow, contents)
                 self.assertEqual(self.classify(base, self.commit(name)), {suite, "tooling"})
 
+    def test_web_workflow_fallback_keeps_agent_image_verification(self):
+        workflow = ".github/workflows/web-verify.yml"
+        original = ("jobs:\n  agent-image:\n    runs-on: ubuntu-latest\n"
+                    "  frontend-checks:\n    runs-on: ubuntu-latest\n    outputs:\n      report: old\n")
+        self.write(workflow, original)
+        base = self.commit("fixture Web workflow")
+        # The frontend job has a route, but its report output has no narrower rule.
+        mixed = original.replace("ubuntu-latest", "ubuntu-24.04", 1).replace("report: old", "report: new")
+        self.write(workflow, mixed)
+        self.assertEqual(self.classify(base, self.commit("change image runner and frontend output")),
+                         {"tooling", "web_agent_image", "web_server", "web_frontend", "web_sidecar"})
+
     def test_check_diff_rejects_whitespace_errors_in_the_checked_range(self):
         self.write("README.md", "base\n")
         base = self.commit("base")

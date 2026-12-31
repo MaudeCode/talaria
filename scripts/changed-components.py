@@ -514,8 +514,9 @@ def workflow_overrides(base, head, paths):
         # Call arguments with no narrower rule use their caller's route.
         keys = {("job", part[1]) if part[0] in ("with", "job-input") and part not in routes else part
                 for part in changed}
-        if keys <= routes.keys():
-            overrides[path] = set().union({"tooling"}, *(routes[part] for part in keys))
+        # An unmapped part adds the workflow default without dropping other parts' required suites.
+        fallback = path_suites(path)
+        overrides[path] = {"tooling"}.union(*(routes.get(part, fallback) for part in keys))
     return overrides
 
 
