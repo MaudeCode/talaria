@@ -63,6 +63,18 @@ it('keeps the server-recovered final answer when done replaces the live row (TAL
   expect(await screen.findByText('Unique final answer')).toBeVisible()
 })
 
+it('keeps every row mounted when a row lands above it, because its key is its message_id alone (TAL-3606)', () => {
+  const messages = [{ message_id: 'a', role: 'user' as const, content: 'First' }, { message_id: 'b', role: 'assistant' as const, content: 'Second' }]
+  const input = { ...props(), truncated: false }
+  const view = render(<Transcript {...input} rows={projectMessages(messages, 5)} />)
+  const keyed = () => [...view.container.querySelectorAll<HTMLElement>('[data-message-key]')]
+  const before = keyed()
+  view.rerender(<Transcript {...input} rows={projectMessages([{ message_id: 'x', role: 'user', content: 'Inserted' }, ...messages], 5)} />)
+  expect(keyed().map((row) => row.dataset.messageKey)).toEqual(['x', 'a', 'b'])
+  expect(keyed().slice(1)).toEqual(before)
+  expect(before.every((row) => row.isConnected)).toBe(true)
+})
+
 it('owns virtualizer scroll listeners only while the virtualized window is active', () => {
   const added = vi.spyOn(HTMLElement.prototype, 'addEventListener')
   const removed = vi.spyOn(HTMLElement.prototype, 'removeEventListener')
