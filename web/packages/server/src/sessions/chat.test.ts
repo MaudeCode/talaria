@@ -6135,15 +6135,6 @@ describe('chat streams, cancel, and error settlement', () => {
     expect((await messagesOf(sid)).some((m) => m._partial)).toBe(true)
   })
 
-  it('tools plus partial text both survive', async () => {
-    const sid = await newSession(s)
-    cancellable([{ event: 'tool', data: { event_type: 'tool.started', name: 'read_file', preview: null, args: { path: 'x' }, tid: 'call-3' } }, { event: 'token', data: { text: 'after tool' } }])
-    await cancelTurn(sid)
-    const partial = (await messagesOf(sid)).find((m) => m._partial)
-    expect(partial).toMatchObject({ content: 'after tool' })
-    expect(JSON.stringify(partial)).toContain('read_file')
-  })
-
   it('cancel with nothing streamed leaves one cancel marker and no partial', async () => {
     const sid = await newSession(s)
     cancellable([{ event: 'status', data: { text: 'starting' } }])
@@ -6427,7 +6418,7 @@ describe('chat streams, cancel, and error settlement', () => {
     const cancel = (await frames(streamId, (f) => f.event === 'cancel')).find((f) => f.event === 'cancel')?.data as Json
     // The terminal snapshot and a reload keep the visible work.
     for (const rows of [(cancel.session as Json).messages as Json[], await messagesOf(sid)]) {
-      expect(rows.find((m) => m._partial)).toMatchObject({ content: 'The rollout issue is worker-2, and I was preparing the fix.' })
+      expect(rows.findLast((m) => m._partial)).toMatchObject({ content: 'The rollout issue is worker-2, and I was preparing the fix.' })
     }
     const history = await nextHistory(sid)
     expect(history).toEqual([...earlier, { role: 'user', content: prompt }, toolCall, toolResult, { role: 'assistant', content: 'The rollout issue is worker-2, and I was preparing the fix.' }])

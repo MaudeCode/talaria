@@ -31,7 +31,7 @@ import { approvalExplanationMessages, approvalExplanationText } from './approval
 import { PendingPrompts, approvalAllows, approvalInclude, clarifyReply, isVaultPrompt, skipAnswers, vaultReply } from './pending.js'
 import type { JournalEventMeta } from './storage/backend.js'
 import { materializeTurnAttachments, type BlobStore } from './storage/blobs.js'
-import type { RunJournal, RunJournalWriter } from './journal.js'
+import type { JournalEvent, RunJournal, RunJournalWriter } from './journal.js'
 import { COMPRESSION_RECOVERY_ACTION_START_FOCUSED, COMPRESSION_RECOVERY_TERMINAL_STATE, CONTEXT_USAGE_FIELDS, Session, contextUsage, forgetModelFigures, promptCacheHitPercent, titleFrom, type Message } from './session.js'
 import { anchorMessageKey, markerSummary, insertCompactionRow, visibleMessagesForAnchor } from './compress.js'
 import { LiveActivityGroups } from './activity-groups.js'
@@ -47,7 +47,7 @@ import { turnReplyRow, turnSpokenAnswer, turnTerminalState } from './anchor.js'
 import { turnFileChanges, type TurnFilesRecord } from './file-changes.js'
 import { persistentStateChanges, persistentStateSnapshot } from './state-saved.js'
 import { agentBuildParams, webuiEphemeralSystemPrompt, workspaceSystemMessage } from './turn-context.js'
-import { agentSteerText, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, rowAnsweredIds, rowCallIds, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
+import { agentSteerText, asRefusedAsk, assistantReplyAdded, attachedFilesPrompt, buildPartialMessage, dedupeContext, checkpointTurnStart, extractToolCallsFromMessages, finalAnswerOf, journalOutputRows, hasNativeImages, isContextCompressionMarker, isConversationalAssistant, withFinalAssistantAnswer, mergeDisplayMessagesAfterAgentResult, messageText, pendingUserRow, rowAnsweredIds, rowCallIds, sanitizeMessagesForApi, withDataUseRequirements, sessionLacksFinalAssistantAnswer, splitDisplayText, splitInlineThinking, stateDbSeenId, joinReasoning, reasoningFieldsText, toolOutcome, turnRowsStart, withoutBinaryText, withoutMaxIterationSummaryRequest, withNativeImagesRestored, withNestedJson, withoutNativeImages, withoutToolImages } from './merge.js'
 import { isAutomaticSource, isSilentReply, mayBecomeSilentReply, turnOrigin, recordBackgroundReview, recordBackgroundUpdate, type BackgroundUpdate } from './background-updates.js'
 import { countExchanges, fallbackTitleFromExchange, firstExchangeSnippets, sentMessageSnippets, isGenericFallbackTitle, latestExchangeSnippets, looksInvalidGeneratedTitle, looksLikeDefaultCliTitle, sanitizeGeneratedTitle, titleExchange, titleLanguageMismatch, titlePrompts } from './titles.js'
 import { type GitRunner, WORKSPACE_BUSY_MESSAGE } from '../workspace/git.js'
@@ -1566,16 +1566,13 @@ export class TurnRunner {
         catch (error) { deps.log(`[webui] persistent state change detection failed for ${sessionId}: ${(error as Error).message}`) }
       }
       // TAL-1162: the settlement's one state.db read runs on the worker before the gates below decide, so a Stop that
-      // lands during it takes the cancel path instead of racing this writeback. TAL-3598: so does the read of a compacted
-      // turn's journal, which holds the work the Agent summarized.
+      // lands during it takes the cancel path instead of racing this writeback. So does the read of the run's journal, which
+      // holds the work a compacting Agent summarized (TAL-3598) and the order a failed turn streamed in (TAL-3599).
       const settlement = await deps.service().settlementRead(s)
-      const journaled = result.compressed && !opts.ephemeral ? await deps.journal.readRunEvents(sessionId, streamId).catch((error: unknown) => {
-        deps.log(`[webui] WARNING: run journal read failed for compacted turn ${streamId}: ${(error as Error).message}`)
-        return []
-      }) : []
-      // TAL-3616: a journal that missed a frame may lack a call the Agent still holds, so its rows settle the turn alone.
-      const compactedRun = this.registry.degradedJournals.has(streamId) ? []
-        : journaled.map((e) => (reusedIds.size && isDict(e.payload) && e.payload.id ? { ...e, payload: { ...e.payload, id: settledCallId(e.payload.id) } } : e))
+      const recoverAnswer = result.status === 'completed' && !result.failed && !result.partial && !result.compression_exhausted && !result.error && !capturedTerminalError
+      const run = !opts.ephemeral && result.status !== 'cancelled' && !this.registry.cancelled.has(streamId) && (result.compressed || !recoverAnswer || !result.final_response.trim()) ? await this.runEvents(sessionId, streamId) : []
+      // TAL-3616: the Agent's rows name a reused id's latest call by it, so here the two trade ids.
+      const compactedRun = result.compressed ? run.map((e) => (reusedIds.size && isDict(e.payload) && e.payload.id ? { ...e, payload: { ...e.payload, id: settledCallId(e.payload.id) } } : e)) : []
       await this.countTurnFiles(streamId)
       if (this.registry.cancelled.has(streamId) || result.status === 'cancelled') {
         // The Stop's pre-interrupt snapshot is the boundary, even when its reply lands after this result (the sidecar
@@ -1598,7 +1595,6 @@ export class TurnRunner {
       }
       s = current
       // Recover before display, context, state.db reconciliation and terminal classification read the result.
-      const recoverAnswer = result.status === 'completed' && !result.failed && !result.partial && !result.compression_exhausted && !result.error && !capturedTerminalError
       const recoveredPrompt = pendingUserRow(msgText, opts.attachments ?? [], s.pending_started_at, opts.source ?? 'webui', streamId)
       if (typeof userMessage === 'string') recoveredPrompt.api_content = userMessage
       else recoveredPrompt.content = userMessage
@@ -1633,7 +1629,7 @@ export class TurnRunner {
         followUp = leftovers
         // TAL-2057: the provider's safety filter refused the turn; the sidecar took it out of the Agent's context.
         const refusedNotice = result.failure_reason === 'content_policy_blocked' ? result.content_refused_notice ?? '' : null
-        await this.persistError(s, settlement, streamId, classification.label, payload, resultMessages, result.provider, refusedNotice)
+        await this.persistError(s, settlement, run, streamId, classification.label, payload, resultMessages, result.provider, refusedNotice)
         // TAL-512: a btw error carries no session: its journaled frame must not keep a copy of the parent conversation.
         if (!opts.ephemeral) payload.session = (await this.publicTerminalSession(s, streamId))
         payload.session_id = s.session_id
@@ -1728,16 +1724,9 @@ export class TurnRunner {
       s.process_wakeup_pause = null
       const attachments = opts.attachments ?? []
       if (attachments.length) {
-        for (let i = s.messages.length - 1; i >= 0; i -= 1) {
-          const m = s.messages[i]!
-          if (m.role === 'user') {
-            const content = messageText(m.content)
-            const base = msgText.includes('\n\n[Attached files:') ? (msgText.split('\n\n[Attached files:')[0] ?? '').trim() : msgText
-            // An attachment-only prompt has no text to match: only this turn's own row takes its files.
-            if (msgText ? content.includes(base.slice(0, 60)) || msgText.includes(content.slice(0, 60)) : m._turn_id === streamId) m.attachments = [...attachments]
-            break
-          }
-        }
+        // TAL-3599: by row id; an earlier prompt or a steer can read the same.
+        const prompt = s.messages.find((m) => m.message_id === promptMessageId(streamId))
+        if (prompt) prompt.attachments = [...attachments]
       }
       const prevAssistants = previousMessages.filter((m) => m.role === 'assistant').length
       const reasoning = live.reasoning
@@ -1891,6 +1880,7 @@ export class TurnRunner {
       }
       // TAL-1162: the error's settlement read runs on the worker before the gates below decide.
       const settlement = await deps.service().settlementRead(s)
+      const run = opts.ephemeral || this.registry.cancelled.has(streamId) ? [] : await this.runEvents(sessionId, streamId)
       await this.countTurnFiles(streamId)
       if (this.registry.cancelled.has(streamId)) {
         await this.finalizeCancelled(s, streamId, opts.ephemeral)
@@ -1909,7 +1899,7 @@ export class TurnRunner {
         try { current = (await deps.store.get(sessionId)) } catch { current = s }
         if (current.active_stream_id === streamId) {
           for (const [event, data] of this.takeSteerEventsBefore(streamId, 'apperror')) (await put(event, data))
-          await this.persistError(current, settlement, streamId, classification.label, payload)
+          await this.persistError(current, settlement, run, streamId, classification.label, payload)
           if (!opts.ephemeral) payload.session = (await this.publicTerminalSession(current, streamId))
         }
       } catch (persistError) {
@@ -2015,13 +2005,13 @@ export class TurnRunner {
 
   /** Python `_materialize_pending_user_turn_before_error` + error message append + save. */
   /** `runtimeProvider`: the provider the Agent resolved for the turn, when it reported one. */
-  /** `read`: the settlement's one state.db read, taken before the caller's gates decided (TAL-1162). */
+  /** `read` and `run`: the settlement's one state.db read and the run's journal, taken before the caller's gates decided (TAL-1162). */
   /**
    * `refusedNotice` (TAL-2057): the provider's safety filter refused the turn, which would refuse every later one while it
    * stays in the model context. Like the Agent's own retention, the prompt stays on screen as a `content_refused` ask
    * with this notice and leaves the context, and no error reply or partial follows it.
    */
-  private async persistError(s: Session, read: StateDbSettlementRead, streamId: string, label: string, payload: Record<string, unknown>, agentRows: Message[] = [], runtimeProvider = '', refusedNotice: string | null = null): Promise<void> {
+  private async persistError(s: Session, read: StateDbSettlementRead, run: JournalEvent[], streamId: string, label: string, payload: Record<string, unknown>, agentRows: Message[] = [], runtimeProvider = '', refusedNotice: string | null = null): Promise<void> {
     const startedAt = s.pending_started_at
     // TAL-576: an automatic wakeup with no usable credentials pauses the next ones instead of failing each.
     if (s.pending_user_source === 'process_wakeup' && payload.type === 'credential_pool_empty') {
@@ -2036,7 +2026,7 @@ export class TurnRunner {
     if (refusedNotice !== null) {
       const ask = s.messages.findLast((m) => m.role === 'user' && m._turn_id === streamId && !isDict(m._steer))
       if (ask) asRefusedAsk(ask, refusedNotice)
-    } else this.appendErrorReply(s, streamId, label, payload, duration)
+    } else this.appendErrorReply(s, run, streamId, label, payload, duration)
     this.keepLiveState(s, streamId)
     this.persistConsumedSteers(s, streamId, startedAt, this.deps.now())
     this.stampTurnFiles(s, streamId)
@@ -2060,8 +2050,8 @@ export class TurnRunner {
   }
 
   /** The turn's partial output and Web's error reply naming the failure, which `payload` (the live frame) also carries. */
-  private appendErrorReply(s: Session, streamId: string, label: string, payload: Record<string, unknown>, duration: number | null): void {
-    this.appendPartialSnapshot(s, streamId)
+  private appendErrorReply(s: Session, run: JournalEvent[], streamId: string, label: string, payload: Record<string, unknown>, duration: number | null): void {
+    this.appendPartialRows(s, run, streamId)
     const hint = str(payload.hint)
     const errorMessage: Message = { role: 'assistant', content: `**${label}:** ${str(payload.message) || label}${hint ? `\n\n*${hint}*` : ''}`, timestamp: Math.trunc(this.deps.now()), _error: true, _turn_id: streamId }
     if (duration !== null) errorMessage._turnDuration = Math.round(duration * 1000) / 1000
@@ -2124,14 +2114,30 @@ export class TurnRunner {
     return true
   }
 
-  private appendPartialSnapshot(s: Session, streamId: string): void {
-    const live = this.registry.liveText.get(streamId)
-    const partial = buildPartialMessage(live?.text ?? '', live?.reasoning ?? '', this.registry.liveToolCalls.get(streamId) ?? [], this.deps.now())
-    if (!partial) return
-    partial._turn_id = streamId
+  /** A run's journaled events for its settlement; none when they cannot be read or miss a frame, and with it maybe a call (TAL-3616). */
+  private async runEvents(sessionId: string, streamId: string): Promise<JournalEvent[]> {
+    try {
+      const events = await this.deps.journal.readRunEvents(sessionId, streamId)
+      return this.registry.degradedJournals.has(streamId) || events.some((e, i) => e.seq !== i + 1) ? [] : events
+    } catch (error) {
+      this.deps.log(`[webui] WARNING: run journal read failed for ${streamId}: ${(error as Error).message}`)
+      return []
+    }
+  }
+
+  /**
+   * TAL-3599: a stopped or failed turn's output as rows in the order it streamed, from its journal (`run`). Without a
+   * complete journal there is no such order, so what the live stream holds is kept as one row.
+   */
+  private appendPartialRows(s: Session, run: JournalEvent[], streamId: string): void {
     // TAL-3597: once per turn; an earlier turn's partial with the same text is another row.
     if (s.messages.some((m) => m._partial && m._turn_id === streamId)) return
-    s.messages.push(partial)
+    const { text, reasoning } = this.registry.liveText.get(streamId) ?? { text: '', reasoning: '' }
+    const calls = this.registry.liveToolCalls.get(streamId) ?? []
+    const { rows } = journalOutputRows(run, streamId, { text, reasoning, calls })
+    if (rows.length) { s.messages.push(...rows); return }
+    const partial = buildPartialMessage(text, reasoning, calls, this.deps.now())
+    if (partial) s.messages.push({ ...partial, _turn_id: streamId })
   }
 
   /**
@@ -2166,6 +2172,8 @@ export class TurnRunner {
     // TAL-921: one state.db read builds the context and settles the turn. TAL-1162: it runs on the state.db worker, before
     // any gate below decides.
     const read = await this.deps.service().settlementRead(current)
+    // Only while the turn is unsettled: the worker's pass after a settled Stop must not hold the next prompt back.
+    const run = !ephemeral && current.active_stream_id === streamId ? await this.runEvents(s.session_id, streamId) : []
     if (this.registry.writebackOwners.get(s.session_id) !== streamId) return false
     if (current.active_stream_id !== null && current.active_stream_id !== streamId) return false
     const stop = this.stopContexts.get(streamId)
@@ -2218,7 +2226,7 @@ export class TurnRunner {
     if (context) current.context_messages = dedupeContext(context)
     clearPendingTurn(current)
     if (!quiet) {
-      this.appendPartialSnapshot(current, streamId)
+      this.appendPartialRows(current, run, streamId)
       // TAL-1628: the server's shutdown ends the turn as interrupted. TAL-2270: its row shows as a Talaria activity.
       const notice = this.shutdownStops.get(streamId)
       if (notice) {

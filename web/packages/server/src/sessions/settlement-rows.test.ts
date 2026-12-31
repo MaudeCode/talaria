@@ -2,6 +2,8 @@
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SidecarParams } from '@maudecode/talaria-web-contracts'
+import { SidecarError } from '../sidecar/client.js'
+import type { JournalEvent } from './journal.js'
 import { FakeSidecar } from '../sidecar/fake.js'
 import { bootTestServer, chatResult, json, openStateDb, post, type TestServer } from '../test/harness.js'
 import { runTurn } from '../test/turns.js'
@@ -35,6 +37,13 @@ describe('settling a turn by row id', () => {
       return chatResult(messages, reply(params, messages))
     })
   }
+  type Emit = Parameters<NonNullable<ReturnType<typeof sidecar.responderFor<'chat.start'>>>>[1]
+  const work = (emit: Emit, tid: string, output = 'pending') => {
+    emit({ event: 'tool', data: { event_type: 'tool.started', name: 'read_file', preview: 'log', args: { path: 'log' }, tid } })
+    emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name: 'read_file', preview: output, raw_result: output, args: { path: 'log' }, tid, is_error: false } })
+  }
+  const call = (tid: string): Row => ({ role: 'assistant', content: '', tool_calls: [{ id: tid, type: 'function', function: { name: 'read_file', arguments: '{"path":"log"}' } }] })
+  const result = (tid: string, content = 'pending'): Row => ({ role: 'tool', tool_call_id: tid, content })
   const shown = (rows: Row[]) => rows.map((m) => `${str(m.role)}:${str(m.content)}`)
   /** The chat as storage holds it, dropped from memory first; no two rows may share an id. */
   const saved = async (sid: string): Promise<{ messages: Row[]; context: string[] }> => {
@@ -42,6 +51,13 @@ describe('settling a turn by row id', () => {
     const { messages, context_messages } = await s.deps.sessionStore.get(sid)
     expect(new Set(messages.map((m) => m.message_id)).size).toBe(messages.length)
     return { messages, context: shown(context_messages) }
+  }
+  /** What a client shows, as `role:content` with each call's result, and which rows it shows on their own. */
+  const displayed = async (sid: string) => {
+    const { messages } = (await json(await s.get(`/api/session?session_id=${sid}`))).session as { messages: Row[] }
+    const calls = (m: Row) => ((m.tool_calls ?? []) as Row[]).map((tc) => ` [${str(tc.id)}=${str(tc.result)}]`).join('')
+    const shownRows = messages.filter((m) => m.role !== 'tool')
+    return { all: shownRows.map((m) => `${str(m.role)}:${str(m.content)}${calls(m)}`), own: shownRows.filter((m) => m._display === 'row').map((m) => str(m.role)) }
   }
 
   it.each(['deferred', 'eager'] as const)('keeps an identical exchange sent twice (%s save)', async (mode) => {
@@ -87,13 +103,15 @@ describe('settling a turn by row id', () => {
     expect(context).toEqual(['user:', expect.stringMatching(/^user:.*two\.txt/s), 'assistant:Read it.'])
   })
 
-  const stopTurn = async (sid: string, message: string, partial: string): Promise<void> => {
+  /** Stops a turn that streamed `before` and then the text `partial`. */
+  const stopTurn = async (sid: string, message: string, partial: string, before: (emit: Emit) => void = () => undefined): Promise<void> => {
     sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
       opts.signal?.addEventListener('abort', () => { resolve(chatResult([...params.conversation_history, { role: 'user', content: params.user_message }], { status: 'cancelled' })) })
+      before(emit)
       emit({ event: 'token', data: { text: partial } })
     }))
     const { stream_id: streamId } = await json(await post(s, '/api/chat/start', { session_id: sid, message }))
-    await s.sse(`/api/chat/stream?stream_id=${str(streamId)}&replay=1`, (f) => f.event === 'token')
+    await s.sse(`/api/chat/stream?stream_id=${str(streamId)}&replay=1`, (f) => f.event === 'token' && partial.startsWith(str((f.data as Row).text)))
     expect((await json(await s.get(`/api/chat/cancel?stream_id=${str(streamId)}`))).cancelled).toBe(true)
     await s.deps.turns.finished(str(streamId))
   }
@@ -115,17 +133,70 @@ describe('settling a turn by row id', () => {
     expect(context).toEqual([...stopped.context, 'user:continue', 'assistant:Finished.'])
   })
 
+  // TAL-3599: one joined block used to hide which text came before the call and which after it.
+  it.each([
+    ['stopped', 'cancelled'], ['failed by the Agent', 'error'], ['failed by a lost sidecar', 'error'],
+  ])('saves the text, the call with its result and the later text of a turn %s in the order they streamed', async (end, outcome) => {
+    const sid = await chat()
+    // The open bracket could still become an audio tag, so the live stream holds it back.
+    const last = 'The cause is [the log'
+    const before = (emit: Emit) => {
+      emit({ event: 'token', data: { text: 'Checking the log.' } })
+      work(emit, 'c1')
+    }
+    if (end === 'stopped') await stopTurn(sid, 'explain', last, before)
+    else {
+      sidecar.respond('chat.start', (params, emit) => {
+        before(emit)
+        emit({ event: 'token', data: { text: last } })
+        if (end === 'failed by a lost sidecar') throw new SidecarError('boom', { condition: 'sidecar_error' })
+        return chatResult([...params.conversation_history, { role: 'user', content: params.user_message }], { status: 'error', failed: true, error: 'boom' })
+      })
+      const { stream_id: streamId } = await json(await post(s, '/api/chat/start', { session_id: sid, message: 'explain' }))
+      await s.deps.turns.finished(str(streamId))
+    }
+    const { messages } = await saved(sid)
+    expect(messages.slice(1).map((m) => [((m._partial_tool_calls ?? []) as Row[]).map((tc) => [tc.tid, tc.snippet]), m._partial, m._terminal_state])).toEqual([
+      [[['c1', 'pending']], true, undefined], [[], true, undefined], [[], undefined, outcome],
+    ])
+    const { all } = await displayed(sid)
+    expect(all.slice(1, 3)).toEqual(['assistant:Checking the log. [c1=pending]', `assistant:${last}`])
+  })
+
+  it.each([
+    ['a middle row', (rows: JournalEvent[]) => rows.filter((e) => (e.payload as Row).text !== 'Middle. ')],
+    ['its last rows', (rows: JournalEvent[]) => rows.slice(0, rows.findIndex((e) => e.event === 'reasoning'))],
+  ])('keeps all a stopped turn streamed when its journal lost %s (TAL-3599)', async (_lost, damage) => {
+    const { journal } = s.deps
+    const read = journal.readRunEvents.bind(journal)
+    vi.spyOn(journal, 'readRunEvents').mockImplementation(async (...args) => damage(await read(...args)))
+    const sid = await chat()
+    await stopTurn(sid, 'explain', 'Last.', (emit) => {
+      for (const text of ['First. ', 'Middle. ']) emit({ event: 'token', data: { text } })
+      emit({ event: 'reasoning', data: { text: 'Why.' } })
+    })
+    expect((await saved(sid)).messages.filter((m) => m._partial).map((m) => [m.content, m.reasoning])).toEqual([['First. Middle. Last.', 'Why.']])
+  })
+
+  it('attaches a turn\'s files to the prompt that sent them, not to an earlier prompt or a steer with the same text (TAL-3599)', async () => {
+    const text = 'Compare the attached report with the numbers from last week'
+    const sid = await chat([{ role: 'user', content: text }, { role: 'assistant', content: 'Which report?' }])
+    sidecar.respond('chat.steer', () => ({ accepted: true, fallback: null }))
+    sidecar.respond('chat.start', async (params, emit) => {
+      work(emit, 'c1')
+      await post(s, '/api/chat/steer', { session_id: sid, text, steer_id: 'steer-files' })
+      emit({ event: 'steer_pending', data: { text: '' } })
+      return chatResult([...params.conversation_history, { role: 'user', content: params.user_message }, call('c1'), result('c1'), { role: 'user', content: text, display_kind: 'steer' }, { role: 'assistant', content: 'They match.' }], { current_turn_index: params.conversation_history.length })
+    })
+    await runTurn(s, sid, text, { body: { attachments: [{ name: 'report.txt', path: `${s.workspace}/report.txt`, mime: 'text/plain', size: 1, is_image: false }] } })
+    const { messages } = await saved(sid)
+    expect(messages.filter((m) => m.role === 'user').map((m) => [m.content, Boolean(m._steer), (m.attachments as Row[] | undefined)?.map((a) => a.name)])).toEqual([[text, false, undefined], [text, false, ['report.txt']], [text, true, undefined]])
+  })
+
   describe('compacted mid-turn (TAL-3598)', () => {
     const history: Row[] = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello.' }]
     const marker: Row = { role: 'user', content: '[CONTEXT COMPACTION] earlier work' }
     const answer: Row = { role: 'assistant', content: 'Fixed.' }
-    const call = (tid: string): Row => ({ role: 'assistant', content: '', tool_calls: [{ id: tid, type: 'function', function: { name: 'read_file', arguments: '{"path":"log"}' } }] })
-    const result = (tid: string, content = 'pending'): Row => ({ role: 'tool', tool_call_id: tid, content })
-    type Emit = Parameters<NonNullable<ReturnType<typeof sidecar.responderFor<'chat.start'>>>>[1]
-    const work = (emit: Emit, tid: string, output = 'pending') => {
-      emit({ event: 'tool', data: { event_type: 'tool.started', name: 'read_file', preview: 'log', args: { path: 'log' }, tid } })
-      emit({ event: 'tool_complete', data: { event_type: 'tool.completed', name: 'read_file', preview: output, raw_result: output, args: { path: 'log' }, tid, is_error: false } })
-    }
     const compact = (emit: Emit) => {
       emit({ event: 'compressing', data: { session_id: 'x', message: 'Compressing context' } })
       emit({ event: 'compression_finished', data: { session_id: 'x' } })
@@ -133,13 +204,6 @@ describe('settling a turn by row id', () => {
     /** A turn that streams `stream` and hands back `rows`, the Agent's compacted list. */
     const compacted = (rows: Row[], turn: Reply, stream: (emit: Emit) => void | Promise<void>) => {
       sidecar.respond('chat.start', async (_params, emit) => { await stream(emit); return chatResult(rows, { compressed: true, context_messages: structuredClone(rows), ...turn }) })
-    }
-    /** What a client shows, as `role:content` with each call's result, and which rows it shows on their own. */
-    const displayed = async (sid: string) => {
-      const { messages } = (await json(await s.get(`/api/session?session_id=${sid}`))).session as { messages: Row[] }
-      const calls = (m: Row) => ((m.tool_calls ?? []) as Row[]).map((tc) => ` [${str(tc.id)}=${str(tc.result)}]`).join('')
-      const shownRows = messages.filter((m) => m.role !== 'tool')
-      return { all: shownRows.map((m) => `${str(m.role)}:${str(m.content)}${calls(m)}`), own: shownRows.filter((m) => m._display === 'row').map((m) => str(m.role)) }
     }
     const opening = ['user:hi', 'assistant:Hello.', 'user:fix it']
     const twoCalls = (emit: Emit) => {

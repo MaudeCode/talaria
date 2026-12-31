@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A stopped or failed reply keeps its text and tool calls in the order you saw them, attached files stay with the message that sent them, and a reply the agent repeats no longer disappears from its activity.",
+      "highlight": false,
+      "components": [
+        "web"
+      ],
+      "announce": false
+    }
+  ]
+}

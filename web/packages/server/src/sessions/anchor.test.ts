@@ -119,6 +119,14 @@ describe('anchorActivitySceneTransportPreview', () => {
     expect(stored.final_answer).toBe('<think>plan</think>Done. <tool_call>{}</tool_call>')
   })
 
+  it('drops a stored scene\'s closing answer row, never an equal reply with work after it (TAL-3599)', () => {
+    const reply = (row_id: string) => ({ row_id, role: 'prose', text: 'Done.' })
+    const tool = { role: 'tool', tool_call_id: 't', status: 'completed', tool: { name: 'read_file' } }
+    const shown = (...activity_rows: Json[]) => (anchorActivitySceneTransportPreview({ version: 'activity_scene_v1', final_answer: 'Done.', activity_rows }).activity_rows as Json[]).map((r) => r.row_id)
+    expect(shown(reply('first'), tool, reply('answer'))).toEqual(['first', 'tool:t'])
+    expect(shown(reply('first'), tool)).toEqual(['first', 'tool:t'])
+  })
+
   it('reads a completed scene whose stored answer was only markup as one that did not reply (TAL-302)', () => {
     const work = { row_id: 'r', order_index: 0, role: 'reasoning', text: 'step' }
     const emptied = anchorActivitySceneTransportPreview({ version: 'activity_scene_v1', final_answer: '<think>plan</think>', terminal_state: 'completed', expanded_by_default: false, activity_rows: [work] })
@@ -236,6 +244,19 @@ describe('buildTurnScene', () => {
     expect((scene.activity_rows as Json[])[0]?.titles).toEqual(['Planning'])
     expect(((scene.activity_rows as Json[])[5]?.tool as Json).is_error).toBe(true)
     expect(scene).toMatchObject({ final_answer: 'Both checked.', terminal_state: 'completed', expanded_by_default: false, turn_duration: 4.5 })
+  })
+
+  it('keeps a reply the Agent gave before its equal final answer, which shows once below the work (TAL-3599)', () => {
+    const rows = hydrateAnchorActivityScenes(withTurnIds<Json>([
+      { role: 'user', content: 'Check' },
+      { role: 'assistant', message_id: 'm1', content: 'All good.', tool_calls: [{ id: 'a', name: 'read_file' }] },
+      { role: 'tool', tool_call_id: 'a', content: 'A' },
+      { role: 'assistant', message_id: 'm2', content: 'All good.' },
+      { role: 'assistant', message_id: 'm3', content: 'All good.' },
+    ]), {}) as Json[]
+    const scene = rows.at(-1)!._anchor_activity_scene as Json
+    expect((scene.activity_rows as Json[]).map((r) => r.row_id)).toEqual(['m1:prose', 'tool:a', 'm2:prose'])
+    expect(scene.final_answer).toBe('All good.')
   })
 
   it('reads Codex commentary from a turn persisted before the settle path kept it', () => {
