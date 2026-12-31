@@ -267,6 +267,19 @@ describe('queued messages', () => {
     expect((await session(sid)).message_queue).toMatchObject({ entries: [], refused: null })
   })
 
+  it('leaves a removed message out when its add is repeated, and still takes one whose add was not saved', async () => {
+    const { sid } = await busyChat()
+    const [removed, unsaved] = [randomUUID(), randomUUID()]
+    await add(sid, 'removed', { request_id: removed })
+    await call('remove', { session_id: sid, id: removed })
+    vi.spyOn(s.deps.sessionStore, 'save').mockRejectedValueOnce(new Error('disk full'))
+    expect((await add(sid, 'unsaved', { request_id: unsaved })).status).toBe(500)
+    await add(sid, 'unsaved', { request_id: unsaved })
+    expect(texts(await queueOf(await add(sid, 'removed', { request_id: removed })))).toEqual(['unsaved'])
+    await finish()
+    expect(prompts).toEqual(['hold first', 'unsaved'])
+  })
+
   it('refuses to queue or edit in more than one chat may store, and keeps what waits', async () => {
     const { sid } = await busyChat()
     const [waiting] = (await queueOf(await add(sid, 'waiting'))).entries

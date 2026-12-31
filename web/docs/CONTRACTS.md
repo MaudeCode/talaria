@@ -462,7 +462,7 @@ A chat's queued messages live in its session record (`message_queue`, TAL-3609).
 `POST /api/chat/queue/{add,edit,move,remove}` changes them under the session lock, and each answers with the whole
 queue. The session view and the session stream's `message_queue` event carry the same object. Its `revision` rises
 with every change, so a client keeps the copy with the higher one. `add` takes the message's own `request_id`, and a
-repeated one is the same message, waiting or sent. Interrupts wait ahead of ordinary messages, in the order they came.
+repeated one is the same message, waiting, sent or removed. Interrupts wait ahead of ordinary messages, in the order they came.
 A chat's queue holds 1 MiB as stored; an `add` or `edit` past that answers 413 `message_queue_full`.
 
 The server alone sends them. When a turn settles it starts the next entry with that entry's `request_id`, and the step
