@@ -294,7 +294,8 @@ function interruptedFrame(sessionId: string, streamId: string, dropped: number, 
 }
 
 /**
- * Before sending the live frame `seq`, send what `sub`'s bounded queue dropped while its writer waited for a slow reader:
+ * Before sending the live frame `seq`, send what `sub`'s bounded queue dropped while its writer waited for a slow reader, or
+ * what it missed before it resumed:
  * `backfill` gets the journal range (rows at or below `floor` were already sent), then the newest copy of each dropped
  * refetch signal follows. When the journal cannot cover the run frames, the interrupted recovery frame is sent instead and
  * this returns false, ending the stream.
@@ -312,7 +313,7 @@ async function recoverDropped(ctx: RequestContext, sse: SseWriter, sub: StreamSu
     // One summary read serves the coverage check and the backfill.
     const summary = gap.unjournaled || from === null || seq === null ? null : await ctx.deps.journal.findRunSummary(streamId)
     if (gap.unjournaled || from === null || seq === null || !(await journalCoversGap(ctx, streamId, summary, afterSeq, seq - 1))) {
-      sse.event('apperror', interruptedFrame(sessionId, streamId, gap.dropped, 'The live stream fell behind a slow connection and the run journal cannot backfill the dropped frames.'))
+      sse.event('apperror', interruptedFrame(sessionId, streamId, gap.dropped, 'The live stream lost frames that the run journal cannot backfill.'))
       return false
     }
     await backfill({ afterSeq, maxSeq: seq - 1 }, summary)
@@ -382,6 +383,8 @@ export async function handleChatStream(ctx: RequestContext): Promise<void> {
   if (!sse) return
   // A `Last-Event-ID` resume (EventSource's own reconnect) outranks `tail`: the client has seen frames up to that id.
   const [sub, snapshot] = channel.subscribeWithSnapshot({ tail: tail && !cursor.requested })
+  // Other viewers got frames without an id that this cursor cannot cover: recovered before the next journaled frame.
+  if (cursor.requested && snapshot.missed_events) sub.gap = { firstEventId: `${streamId}:${String((sameRunSeq(snapshot.last_event_id, streamId) ?? 0) + 1)}`, unjournaled: false, dropped: snapshot.missed_events, signals: new Map() }
   sse.start()
   try {
     let replayCutoffSeq: number | null = null

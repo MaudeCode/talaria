@@ -34,6 +34,8 @@ export interface SubscribeSnapshot {
   offline_dropped_events: number
   offline_first_event_id: string | null
   last_event_id: string | null
+  /** Run frames after `last_event_id` that went live without an id, because the journal failed, and that this subscriber does not get. */
+  missed_events: number
 }
 
 /**
@@ -51,6 +53,9 @@ const SUBSCRIBER_QUEUE_MAXSIZE = OFFLINE_BUFFER_MAXLEN
 /** A frame's journal sequence, or null for a frame without an id. */
 const frameSeq = ([, , eventId]: StreamItem): number | null => parseRunJournalEventId(eventId)[1]
 
+/** Whether a frame has no id because the journal could not store it: every other frame without one is progress, a refetch signal or an outcome. */
+const lostId = ([event, , eventId]: StreamItem): boolean => eventId === null && event !== 'tool_progress' && !REFETCH_SIGNALS.has(event) && !SETTLED_EVENTS.has(event)
+
 export class StreamChannel {
   private readonly toolProgress = new Map<string, StreamItem>()
   private readonly subscribers = new Set<StreamSubscriber>()
@@ -64,6 +69,8 @@ export class StreamChannel {
   private offlineUnnamed = false
   /** A journaled frame followed the newest `inFlight` run: the next delta starts another, so no run's id covers a frame sent after it. */
   private inFlightEnded = false
+  /** Run frames without an id since `lastEventId`: each took one sequence of the journal. */
+  private unnamed = 0
   /**
    * TAL-2694: the streamed output the persisted rows may not hold yet, each run of reasoning or token deltas merged into
    * one frame. The Agent saves an assistant row before its tools run, so a tool frame starts a new segment; a reasoning or
@@ -91,13 +98,14 @@ export class StreamChannel {
     const sub: StreamSubscriber = { queue: [...queue, ...this.toolProgress.values()], wake: null, closed: false, gap: null }
     // A resume takes the frames before this one from the journal. A frame that went live without an id leaves a hole here.
     let first: StreamItem | null = null
+    let missed = this.unnamed
     for (const frame of offline.toReversed()) {
       const seq = frameSeq(frame)
-      if (seq === null) continue
+      if (seq === null) { if (!first && lostId(frame)) missed -= 1; continue }
       if (first && seq !== frameSeq(first)! - 1) break
       first = frame
     }
-    const snapshot: SubscribeSnapshot = { offline_buffered_events: offline.length, offline_dropped_events: opts.tail ? 0 : this.offlineDropped, offline_first_event_id: first?.[2] ?? null, last_event_id: this.lastEventId }
+    const snapshot: SubscribeSnapshot = { offline_buffered_events: offline.length, offline_dropped_events: opts.tail ? 0 : this.offlineDropped, offline_first_event_id: first?.[2] ?? null, last_event_id: this.lastEventId, missed_events: missed }
     this.subscribers.add(sub)
     return [sub, snapshot]
   }
@@ -133,6 +141,7 @@ export class StreamChannel {
     this.offlineDropped = 0
     this.toolProgress.clear()
     this.lastEventId = item[2]
+    this.unnamed = 0
     for (const sub of this.subscribers) { sub.queue.length = 0; sub.gap = null }
     this.put(item)
     // An attached viewer has it, and the next snapshot replaces it, so a later attach waits for that one.
@@ -166,7 +175,8 @@ export class StreamChannel {
     else if (item[0] === 'tool_complete' && data?.id) this.toolProgress.delete(data.id)
     else if (SETTLED_EVENTS.has(item[0])) this.toolProgress.clear()
     this.trackInFlight(item)
-    if (item[2]) this.lastEventId = item[2]
+    if (item[2]) { this.lastEventId = item[2]; this.unnamed = 0 }
+    else if (lostId(item)) this.unnamed += 1
     this.retain(item, this.subscribers.size > 0)
     for (const sub of this.subscribers) {
       if (sub.queue.length >= SUBSCRIBER_QUEUE_MAXSIZE) {

@@ -421,6 +421,24 @@ it.each([
   expect(await resume(3, 'live:4')).toEqual([['token', 'live:4']])
 })
 
+it.each([
+  { journal: 'stored later', stored: true, expected: [['token', 'live:2'], ['token', 'live:3']] },
+  { journal: 'never stored', stored: false, expected: [['apperror', null]] },
+])('a viewer that resumes between an unnamed frame and the next named one misses nothing in silence when the frame was $journal (TAL-3607)', async ({ stored, expected }) => {
+  const s = server = await bootTestServer()
+  const sid = (await s.deps.sessionStore.newSession()).session_id
+  const channel = liveRun(s, sid, 'live')
+  const row = (seq: number) => journalEvent(sid, 'live', seq, 'token', { text: String(seq) }, { createdAt: seq })
+  await s.deps.sessionStore.deps.storage.journals.importRun(sid, 'live', { rows: stored ? [row(1), row(2), row(3)] : [row(1), row(3)], summary: null })
+  const [viewer] = channel.subscribeWithSnapshot()
+  for (const id of ['live:1', null]) channel.put(['token', { text: id }, id])
+  const subscribe = channel.subscribeWithSnapshot.bind(channel)
+  vi.spyOn(channel, 'subscribeWithSnapshot').mockImplementationOnce((...args) => { const result = subscribe(...args); queueMicrotask(() => { channel.put(['token', { text: '3' }, 'live:3']) }); return result })
+  const frames = await s.sse('/api/chat/stream?stream_id=live&after_seq=1', (f) => f.event === 'apperror' || f.id === 'live:3', { timeoutMs: 2000 })
+  expect(frames.filter((f) => f.event !== 'run_status').map((f) => [f.event, f.id])).toEqual(expected)
+  channel.unsubscribe(viewer)
+})
+
 it('an attach refused for the stream limit leaves the frames for its retry (TAL-3607)', async () => {
   const s = server = await bootTestServer()
   const sid = (await s.deps.sessionStore.newSession()).session_id
