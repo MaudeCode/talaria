@@ -11,7 +11,7 @@ import { openChatStream, SSE_CLOSED, type SseHandle } from '../api/sse'
 import { keys } from '../api/queryKeys'
 import { fetchTranscriptWindow, invalidateSessionQueries } from '../api/sessionQueries'
 import type { ChatEvent } from '@maudecode/talaria-web-contracts'
-import type { ChatStartRequest, ChatStartResponse, Session, Attachment } from '@maudecode/talaria-web-contracts'
+import type { ChatStartRequest, ChatStartResponse, QueuedMessage, Session, Attachment } from '@maudecode/talaria-web-contracts'
 import { forgetOwnSteer, resetComposerReturns, returnStoppedSteer, returnToComposer } from '../features/composer/composerReturn'
 import { resetStagedFiles } from '../features/composer/useDraft'
 import { RELAY_CLOSE_EVENTS } from '@maudecode/talaria-web-contracts'
@@ -22,7 +22,7 @@ import { m } from '../paraglide/messages.js'
 import type { PendingFile } from '../features/composer/Attachments'
 import { endFirstSend, getFirstSend } from '../features/chat/firstSend'
 import { isApiError, isDefiniteRefusal } from '../schemas/common'
-import { KeptSendSchema } from '../schemas/persisted'
+import { KeptSendSchema, type KeptSend } from '../schemas/persisted'
 import { randomUuid } from '../lib/randomHex'
 import { persistedKeys, readPersistedJson, removePersisted, removePersistedByPrefix, writePersistedJson } from '../lib/persisted'
 
@@ -288,13 +288,21 @@ let person: string | null = null
 export function setSendPerson(id: string | null): void { person = id }
 /** An explicit sign-out: whoever signs in next in this browser must not see another person's unsent messages. */
 export const dropKeptSends = (): void => { removePersistedByPrefix(KEPT_SEND) }
-/** This tab's messages on their way to the server's queue (TAL-3609); their queue rows show them, not a restored send. */
+/** The kept messages this tab is adding to the server's queue now (TAL-3609). */
 const queuing = new Set<string>()
-/** Keeps a message being queued like a started send, until the returned function reports the server's answer. */
-export function keepQueuedSend(sessionId: string, text: string, request: z.input<typeof KeptSendSchema>['request']): () => void {
-  queuing.add(request.request_id)
-  writePersistedJson(keptSendKey(sessionId, request.request_id), { person, text, request } satisfies z.input<typeof KeptSendSchema>)
-  return () => { queuing.delete(request.request_id); dropKeptSend(sessionId, request.request_id) }
+let queuedAt = 0
+/** Keeps a message being added to the server's queue. The returned function ends that, and `keep` leaves it for the chat's next opening. */
+export function keepQueuedSend(sessionId: string, { request_id, text, attachments, interrupt }: QueuedMessage): (keep?: boolean) => void {
+  queuing.add(request_id)
+  queuedAt = Math.max(queuedAt + 1, Date.now())
+  writePersistedJson(keptSendKey(sessionId, request_id), { person, text, request: { request_id, attachments }, queued: { interrupt, at: queuedAt } } satisfies z.input<typeof KeptSendSchema>)
+  return (keep = false) => { queuing.delete(request_id); if (!keep) dropKeptSend(sessionId, request_id) }
+}
+const keptSends = (sessionId: string): KeptSend[] => persistedKeys(keptSendKey(sessionId, '')).flatMap((key) => readPersistedJson(key, KeptSendSchema) ?? []).filter((kept) => kept.person === person)
+/** The messages an earlier page never saw reach the server's queue, oldest first. */
+export function keptQueuedSends(sessionId: string): QueuedMessage[] {
+  return keptSends(sessionId).flatMap(({ text, request, queued }) => (queued && !queuing.has(request.request_id) ? [{ text, request, queued }] : [])).toSorted((a, b) => a.queued.at - b.queued.at)
+    .map(({ text, request, queued }) => ({ id: request.request_id, request_id: request.request_id, text, attachments: request.attachments ?? [], interrupt: queued.interrupt }))
 }
 const setSend = (sessionId: string, send: SendIntent | undefined): void => { setTurnIntent(sessionId, { ...getTurnIntent(sessionId), send }) }
 
@@ -307,12 +315,12 @@ window.addEventListener('storage', (ev) => {
 })
 
 /**
- * TAL-3608: the session holds the message this `request_id` started, as a row, as the running turn it was admitted into, or in its queue.
+ * TAL-3608: the session holds the message this `request_id` started, as a row or as the running turn it was admitted into.
  * A row older than the newest window reads as not held; the resend that offers is safe, since the server answers a
  * repeated `request_id` with the turn it already ran.
  */
 const holdsSend = (session: Session, requestId: string): boolean =>
-  (!!session.active_stream_id && session.active_submission_id === requestId) || !!session.messages?.some((row) => row.request_id === requestId) || !!session.message_queue?.entries.some((entry) => entry.request_id === requestId)
+  (!!session.active_stream_id && session.active_submission_id === requestId) || !!session.messages?.some((row) => row.request_id === requestId)
 
 /** An unconfirmed send that `session` shows as delivered is done: its row or turn takes over. */
 export function confirmSend(sessionId: string, session: Session): boolean {
@@ -443,7 +451,7 @@ export async function reloadUncertainSend(sessionId: string): Promise<void> {
 /** A send this browser kept across a reload shows again and is checked against the server (TAL-3608). Of several, one per opening. */
 export function restoreSend(sessionId: string): void {
   if (getTurnIntent(sessionId).send) return
-  const kept = persistedKeys(keptSendKey(sessionId, '')).map((key) => readPersistedJson(key, KeptSendSchema)).find((copy) => copy?.person === person && !queuing.has(copy.request.request_id))
+  const kept = keptSends(sessionId).find((copy) => !copy.queued)
   if (!kept) return
   setSend(sessionId, { text: kept.text, attachments: kept.request.attachments ?? [], request: kept.request, ...(kept.recover ? { recover: true } : {}), error: m.composer_send_unconfirmed(), uncertain: true })
   void reloadUncertainSend(sessionId).catch(() => undefined)

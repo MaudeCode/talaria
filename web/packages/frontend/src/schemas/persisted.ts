@@ -38,11 +38,14 @@ export const LegacyQueueSchema = z.array(z.object({ text: z.string(), attachment
 /**
  * A started send the server has neither confirmed nor refused (`hermes-send:<sid>:<request_id>`, TAL-3608), so a reload keeps it. Its
  * `request_id` is what the server knows the message by; every resend reuses it. `person` is who wrote it (`auth.person.id`,
- * null while the server tells no people apart), so nobody else signing in on this browser sees it.
+ * null while the server tells no people apart), so nobody else signing in on this browser sees it. `queued` marks a message on its way
+ * to the server's queue (TAL-3609), and `at` its place among them.
  */
 export const KeptSendSchema = z.object({
   person: z.string().nullable(),
   text: z.string(),
   request: ChatStartRequestSchema.omit({ session_id: true, message: true }).extend({ request_id: z.uuid(), attachments: z.array(AttachmentSchema).optional() }),
   recover: z.boolean().optional(),
+  queued: z.object({ interrupt: z.boolean(), at: z.number() }).optional(),
 })
+export type KeptSend = z.infer<typeof KeptSendSchema>

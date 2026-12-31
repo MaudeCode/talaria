@@ -17,6 +17,10 @@ import { SessionNotFound } from './store.js'
 
 /** One marker per chat with messages waiting, so a restarted server finds them without reading every chat. */
 const MARKERS = 'message-queues'
+/** What one chat's waiting messages may add to its record, as stored; every save of the chat writes them. */
+const MAX_QUEUE_SIZE = 1_048_576
+/** A server closing down waits this long for a send under way; one still being prepared is refused by then and stays queued. */
+const CLOSE_WAIT_MS = 1_000
 
 export class MessageQueues {
   private readonly drains = new Map<string, Promise<void>>()
@@ -46,7 +50,7 @@ export class MessageQueues {
       // The same message again, waiting or already sent.
       if (admittedStart(s, request_id) || entries.some((e) => e.id === entry.id)) return
       const at = interrupt ? entries.findIndex((e) => !e.interrupt) : -1
-      setMessageQueue(s, entries.toSpliced(at < 0 ? entries.length : at, 0, entry))
+      setMessageQueue(s, fitting(entries.toSpliced(at < 0 ? entries.length : at, 0, entry)))
     }, () => updateDocument(this.documents, MARKERS, sid, () => ({ value: {}, result: undefined })))
     void this.drain(sid, false)
     return this.publish(s)
@@ -58,7 +62,7 @@ export class MessageQueues {
     const editor = serverOwner ? {} : this.sender(false)
     return this.change(sid, id, (entries, entry) => {
       if (!next && !entry.attachments.length) throw new HttpFailure(400, 'message is required')
-      return entries.map((e) => (e === entry ? { ...e, text: next, ...editor } : e))
+      return fitting(entries.map((e) => (e === entry ? { ...e, text: next, ...editor } : e)))
     })
   }
 
@@ -150,9 +154,9 @@ export class MessageQueues {
       }
       if (!messageQueueView(s)) return
       const { entries: [next], refused } = messageQueue(s)
-      if (!next) { await this.unmark(sid); return }
-      // The running turn sends it when it settles.
+      // The running turn sends it when it settles, and may still give back the message it took.
       if ((refused && !retry) || deps.registry.activeRunStreamForSession(sid)) return
+      if (!next) { await this.unmark(sid); return }
       const target = { profile: s.profile ?? 'default', project_id: s.project_id }
       try {
         const started = await this.startTurn(s, next)
@@ -171,10 +175,11 @@ export class MessageQueues {
     }
   }
 
-  /** Records why the message whose turn was withdrawn could not run. */
-  async refuse(sid: string, reason: string): Promise<void> {
+  /** The turn `requestId` started was withdrawn: records why on the message it came from. A turn sent another way says nothing about the next message. */
+  async refuse(sid: string, requestId: string | undefined, reason: string): Promise<void> {
     const s = await this.deps().sessionStore.get(sid).catch(() => null)
     const next = s && messageQueue(s).entries[0]
+    if (next?.request_id !== requestId) return this.drain(sid)
     if (next && await this.edited(sid, next, (entries) => entries, reason)) this.publish(await this.deps().sessionStore.get(sid))
   }
 
@@ -222,7 +227,17 @@ export class MessageQueues {
 
   /** Resolves once no send is under way. */
   async settled(): Promise<void> { while (this.drains.size) await Promise.all(this.drains.values()) }
-  async close(): Promise<void> { this.stopped = true; await this.settled() }
+  async close(): Promise<void> {
+    this.stopped = true
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([this.settled(), new Promise<void>((resolve) => { timer = setTimeout(resolve, CLOSE_WAIT_MS) })])
+    clearTimeout(timer)
+  }
+}
+
+const fitting = (entries: StoredQueuedMessage[]): StoredQueuedMessage[] => {
+  if (JSON.stringify(entries).length > MAX_QUEUE_SIZE) throw new HttpFailure(413, 'Too much is queued in this chat. Wait for a message to be sent, or remove one.', { code: 'message_queue_full' })
+  return entries
 }
 
 const taken = (): HttpFailure => new HttpFailure(409, 'This message was already sent or removed', { code: 'queued_message_taken' })

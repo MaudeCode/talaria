@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query'
 vi.mock(import('../../api/endpoints'), async (original) => ({ ...await original(), fetchMessageQueue: vi.fn(), queueMessage: vi.fn(), editQueuedMessage: vi.fn(), moveQueuedMessage: vi.fn(), removeQueuedMessage: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { onReturnToComposer } from './composerReturn'
+import { teardownAll } from '../../stream/connection'
 import { receiveQueue, useMessageQueue, writeQueue } from './queue'
 
 const sid = 'queue-chat'
@@ -16,6 +17,7 @@ const id = (n: number) => `00000000-0000-4000-8000-00000000000${String(n)}`
 const message = (n: number, text: string, interrupt = false): QueuedMessage => ({ id: id(n), request_id: id(n), text, attachments: [], interrupt })
 const queue = (revision: number, entries: QueuedMessage[], refused: MessageQueue['refused'] = null): MessageQueue => ({ revision, entries, refused })
 const answer = (value: MessageQueue) => ({ session_id: sid, queue: value })
+const lost = () => new ApiError({ kind: 'network', path: '/api/chat/queue/edit', message: 'Lost' })
 const refusal = () => new ApiError({ kind: 'http', status: 409, path: '/api/chat/queue/edit', message: 'This message was already sent or removed' })
 
 function openChat(message_queue?: MessageQueue) {
@@ -76,6 +78,51 @@ it('adds a message again under its own id until the server answers', async () =>
     expect(vi.mocked(api.queueMessage).mock.calls.map(([body]) => body.request_id)).toEqual([id(1), id(1)])
     expect(chat.texts()).toEqual(['once'])
   } finally { vi.useRealTimers() }
+})
+
+it.each([
+  ['edits its message', 'theirs', 'theirs', 1],
+  ['leaves the message alone', 'first', 'mine', 2],
+] as const)('sends an edit whose answer was lost again unless someone else %s meanwhile', async (_name, meanwhile, final, posts) => {
+  const chat = openChat(queue(1, [message(1, 'first')]))
+  act(() => { receiveQueue(chat.qc, sid, queue(1, [message(1, 'first')])) })
+  vi.useFakeTimers()
+  try {
+    vi.mocked(api.editQueuedMessage).mockRejectedValueOnce(lost()).mockResolvedValue(answer(queue(4, [message(1, 'mine')])))
+    vi.mocked(api.fetchMessageQueue).mockResolvedValue(answer(queue(3, [message(1, meanwhile)])))
+    await act(async () => { const written = writeQueue(chat.qc, sid, { kind: 'edit', id: id(1), text: 'mine' }); await vi.runAllTimersAsync(); expect(await written).toBe(true) })
+    expect(chat.texts()).toEqual([final])
+    expect(api.editQueuedMessage).toHaveBeenCalledTimes(posts)
+  } finally { vi.useRealTimers() }
+})
+
+it('adds the messages an earlier page never saw arrive again, in order and as they were', async () => {
+  vi.mocked(api.queueMessage).mockReturnValue(new Promise(() => undefined))
+  const before = openChat()
+  act(() => { for (const entry of [message(2, 'plain'), message(1, 'now', true)]) void writeQueue(before.qc, sid, { kind: 'add', entry }) })
+  await waitFor(() => { expect(api.queueMessage).toHaveBeenCalledOnce() })
+  before.unmount()
+  teardownAll()
+  const sent: QueuedMessage[] = []
+  vi.mocked(api.queueMessage).mockImplementation(({ request_id, text, attachments = [], interrupt = false }) => { sent.push({ id: request_id, request_id, text, attachments, interrupt }); return Promise.resolve(answer(queue(sent.length, [...sent]))) })
+  openChat()
+  await waitFor(() => { expect(localStorage).toHaveLength(0) })
+  expect(sent).toEqual([message(2, 'plain'), message(1, 'now', true)])
+})
+
+it('keeps a message refused while its chat is closed for the next opening', async () => {
+  vi.mocked(api.queueMessage).mockRejectedValue(refusal())
+  vi.mocked(api.fetchMessageQueue).mockResolvedValue(answer(queue(1, [])))
+  const closed = openChat()
+  await act(async () => { expect(await writeQueue(closed.qc, sid, { kind: 'add', entry: message(1, 'refused away') })).toBe(false) })
+  closed.unmount()
+  teardownAll()
+  const returned = vi.fn()
+  const stop = onReturnToComposer(sid, returned)
+  openChat()
+  await waitFor(() => { expect(returned).toHaveBeenCalledExactlyOnceWith('refused away', 'return', []) })
+  expect(localStorage).toHaveLength(0)
+  stop()
 })
 
 it('keeps the newest queue whichever way it arrives, and names why its next message was refused', async () => {

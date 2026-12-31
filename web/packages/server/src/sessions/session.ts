@@ -159,6 +159,8 @@ const MESSAGE_QUEUE_KEY = 'message_queue'
 /** Besides what clients see: who sent it, for the turn it starts, and the prompts its client can answer. */
 export interface StoredQueuedMessage extends QueuedMessage { server_owner: boolean; person: PersonAccess | null; notification_owner: string | null; connect_card: boolean; skill_secret: boolean }
 export interface StoredMessageQueue { revision: number; entries: StoredQueuedMessage[]; refused: MessageQueue['refused'] }
+/** Never one a client may already hold: a change this server showed but could not save is gone after a restart. */
+const nextRevision = (revision: number): number => Math.max(revision + 1, Date.now())
 /** The chat's queue without the messages a turn took; only the next message's refusal counts. */
 export function messageQueue(s: Pick<Session, 'extra'>): StoredMessageQueue {
   const kept = s.extra[MESSAGE_QUEUE_KEY] as StoredMessageQueue | undefined
@@ -169,11 +171,11 @@ export function messageQueue(s: Pick<Session, 'extra'>): StoredMessageQueue {
 export function setMessageQueue(s: Pick<Session, 'extra'>, entries: readonly StoredQueuedMessage[], refused: MessageQueue['refused'] = null): void {
   const kept = s.extra[MESSAGE_QUEUE_KEY] as StoredMessageQueue | undefined
   const taken = (kept?.entries ?? []).filter((entry) => admittedTurn(s, entry.request_id))
-  s.extra[MESSAGE_QUEUE_KEY] = { revision: (kept?.revision ?? 0) + 1, entries: [...taken, ...entries], refused }
+  s.extra[MESSAGE_QUEUE_KEY] = { revision: nextRevision(kept?.revision ?? 0), entries: [...taken, ...entries], refused }
 }
 /** Raises the queue's revision when an admission or its withdrawal took a message out or brought one back. */
 function noteQueueChange(s: Pick<Session, 'extra'>, before: StoredMessageQueue): void {
-  if (messageQueue(s).entries.length !== before.entries.length) s.extra[MESSAGE_QUEUE_KEY] = { ...(s.extra[MESSAGE_QUEUE_KEY] as StoredMessageQueue), revision: before.revision + 1 }
+  if (messageQueue(s).entries.length !== before.entries.length) s.extra[MESSAGE_QUEUE_KEY] = { ...(s.extra[MESSAGE_QUEUE_KEY] as StoredMessageQueue), revision: nextRevision(before.revision) }
 }
 /** The queue as clients see it; null for a chat that never queued a message. */
 export function messageQueueView(s: Pick<Session, 'extra'>): MessageQueue | null {

@@ -156,7 +156,7 @@ export interface TurnRunnerDeps {
   /** TAL-3609: sends the session's next queued message; it resolves once that turn is admitted or refused. */
   drainQueue?: (sessionId: string) => Promise<void>
   /** TAL-3609: a queued message's turn was admitted, then refused before it ran, so the message is waiting again. */
-  queueRefused?: (sessionId: string, reason: string) => Promise<void>
+  queueRefused?: (sessionId: string, requestId: string | undefined, reason: string) => Promise<void>
   /** TAL-576: the profile's authoritative config file (`AgentConfig.path`); `<home>/config.yaml` when absent. */
   configPath?: (profileHome: string) => string
   /** The profile's config.yaml (turn budgets, reasoning effort, personality, delivery context); null when unavailable. */
@@ -1961,7 +1961,7 @@ export class TurnRunner {
         await settleFailure()
         await opts.onFailed?.(failure)
       }
-      if (!opts.ephemeral) await (ownershipRefused ? deps.queueRefused?.(sessionId, str(failure.apperror?.message)) : deps.drainQueue?.(sessionId))
+      if (!opts.ephemeral) await (ownershipRefused ? deps.queueRefused?.(sessionId, opts.requestId, str(failure.apperror?.message)) : deps.drainQueue?.(sessionId))
       // TAL-1005: a Stop or an error after the turn ran on a compaction's result left that job's estimate under a context
       // its prompt and work may have grown; the idle trigger judges the context measured again.
       if (!succeeded && !ownershipRefused && !opts.ephemeral) void deps.service().remeasureContext(sessionId).then((measured) => { if (measured) void deps.service().ensureCompacted(sessionId) })

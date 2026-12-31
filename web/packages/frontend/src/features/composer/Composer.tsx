@@ -62,6 +62,9 @@ function busyChords(platform: string, sendKey: string) {
   if (mac) return { send: ctrlSend ? '⌘Enter' : 'Enter', alternate: '⌃Enter', interrupt: ctrlSend ? '⌥⌘Enter' : '⌥Enter' }
   return { send: ctrlSend ? 'Ctrl+Enter' : 'Enter', alternate: ctrlSend ? 'Ctrl+Shift+Enter' : 'Ctrl+Enter', interrupt: ctrlSend ? 'Ctrl+Alt+Enter' : 'Alt+Enter' }
 }
+/** The tray's own file behind each queued attachment, so a refused message brings back the file and not just its name. */
+const queuedFiles = new WeakMap<QueuedMessage['attachments'][number], PendingFile>()
+
 /** TAL-2155: moves this chat's draft text and staged files to the composer of another chat, which adopts them. */
 export interface DraftHandover { handTo: (sessionId: string) => void }
 
@@ -634,6 +637,7 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
   /** Queues `text` with the staged files and empties the box. */
   const queueDraft = (text: string, interrupt = false) => {
     const id = randomUuid()
+    for (const f of files) if (f.upload) queuedFiles.set(f.upload, f)
     const accepted = onQueue({ id, request_id: id, text, interrupt, attachments: files.flatMap((f) => (f.status === 'done' && f.upload ? [f.upload] : [])) })
     setText('')
     setFiles([])
@@ -665,7 +669,10 @@ export function Composer(input: ComposerProps | RoomComposerProps) {
       } else {
         setText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n\n${returned}` : returned))
         if (attachments?.length && sessionId) {
-          const restored: PendingFile[] = attachments.flatMap(({ path, rollback_token: _receipt, ...attachment }) => {
+          const restored: PendingFile[] = attachments.flatMap((sent) => {
+            const staged = queuedFiles.get(sent)
+            if (staged) return [staged]
+            const { path, rollback_token: _receipt, ...attachment } = sent
             if (!path) return []
             const filename = attachment.filename ?? attachment.name ?? path
             const mime = attachment.mime ?? 'application/octet-stream'

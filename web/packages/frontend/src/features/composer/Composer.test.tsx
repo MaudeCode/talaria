@@ -704,6 +704,20 @@ describe('Composer', () => {
     expect(screen.getByRole('list', { name: 'Attachments' })).not.toHaveTextContent('one.txt')
   })
 
+  it('gives a refused queued message its own file back, which removing still deletes on the server', async () => {
+    vi.mocked(api.uploadFile).mockResolvedValue({ filename: 'plan.txt', path: '/synthetic/plan.txt', size: 4, mime: 'text/plain', rollback_token: 'plan-receipt' })
+    vi.mocked(api.rollbackUpload).mockResolvedValue({ ok: true, rolled_back: 1, failed: 0 })
+    const queue = vi.fn<(entry: QueuedMessage) => void>()
+    const { container } = renderComposer(writable, running(), queue, { default_message_mode: 'queue' })
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['plan'], 'plan.txt', { type: 'text/plain' })] } })
+    await waitFor(() => expect(api.uploadFile).toHaveBeenCalled())
+    await userEvent.type(screen.getByRole('textbox'), 'Read this{Enter}')
+    await waitFor(() => expect(queue).toHaveBeenCalledOnce())
+    act(() => { returnToComposer('s1', 'Read this', 'return', queue.mock.calls[0]![0].attachments) })
+    await userEvent.click(await screen.findByRole('button', { name: /Remove.*plan\.txt/ }))
+    expect(api.rollbackUpload).toHaveBeenCalledExactlyOnceWith('s1', ['plan-receipt'])
+  })
+
   it('keeps Stopping through an early terminal event and leaves a failed Stop retryable', async () => {
     const cancel = deferred<Awaited<ReturnType<typeof api.cancelChat>>>()
     vi.mocked(api.cancelChat).mockReturnValue(cancel.promise)

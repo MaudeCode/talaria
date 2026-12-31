@@ -147,24 +147,79 @@ describe('queued messages', () => {
     expect(prompts).toEqual(['hold first', 'second', 'third'])
   })
 
+  /** Another client takes the chat over between the next turn's admission and the Agent's start; `during` runs in between. */
+  const takeOver = (during: () => Promise<unknown>): (() => void) => {
+    let owned: { mockRestore: () => void } | undefined
+    vi.spyOn(s.deps.sessions, 'waitForSessionOpen').mockImplementationOnce(async () => {
+      await during()
+      owned = vi.spyOn(s.deps.sessions, 'readOnlyReason').mockResolvedValue('Another client owns this chat')
+    })
+    return () => { owned!.mockRestore() }
+  }
+
   it('puts a message back when its turn is refused after another was queued behind it', async () => {
     const { sid } = await busyChat()
     await add(sid, 'second')
-    const { sessions } = s.deps
-    let owned: { mockRestore: () => void } | undefined
-    // Another client takes the chat over between the turn's admission and the Agent's start.
-    vi.spyOn(sessions, 'waitForSessionOpen').mockImplementationOnce(async () => {
-      expect(texts(await queueOf(await add(sid, 'third')))).toEqual(['third'])
-      owned = vi.spyOn(sessions, 'readOnlyReason').mockResolvedValue('Another client owns this chat')
-    })
+    const giveBack = takeOver(async () => { expect(texts(await queueOf(await add(sid, 'third')))).toEqual(['third']) })
     await finish()
-    owned!.mockRestore()
+    giveBack()
     const kept = (await session(sid)).message_queue!
     expect(texts(kept)).toEqual(['second', 'third'])
     expect(kept.refused).toEqual({ entry_id: kept.entries[0]!.id, reason: 'Another client owns this chat' })
     await queueOf(await call('retry', { session_id: sid }))
     await settle()
     expect(prompts).toEqual(['hold first', 'second', 'third'])
+  })
+
+  it('sends a message whose turn was refused when the server starts again', async () => {
+    const { sid } = await busyChat()
+    await add(sid, 'only')
+    const giveBack = takeOver(() => Promise.resolve())
+    await finish()
+    giveBack()
+    expect(texts((await session(sid)).message_queue)).toEqual(['only'])
+    await s.deps.messageQueues.start()
+    await settle()
+    expect(prompts).toEqual(['hold first', 'only'])
+  })
+
+  it('does not blame a waiting message for the refusal of a turn sent another way', async () => {
+    const { sid } = await busyChat()
+    await finish()
+    const refuse = vi.spyOn(s.deps.messageQueues, 'refuse')
+    const giveBack = takeOver(() => add(sid, 'waiting'))
+    // The chat is free again once the refused turn has ended.
+    refuse.mockImplementationOnce((...args) => { giveBack(); refuse.mockRestore(); return s.deps.messageQueues.refuse(...args) })
+    await post(s, '/api/chat/start', { session_id: sid, message: 'sent directly' })
+    await settle()
+    expect(prompts).toEqual(['hold first', 'waiting'])
+    expect((await session(sid)).message_queue).toMatchObject({ entries: [], refused: null })
+  })
+
+  it('numbers a change above one it showed but could not save, after a crash too', async () => {
+    const crashed = await restarted()
+    try {
+      const { sid } = await busyChat(crashed)
+      await finish()
+      vi.spyOn(crashed.deps.sessionStore, 'save').mockRejectedValueOnce(new Error('disk full'))
+      expect((await add(sid, 'unsaved', {}, crashed)).status).toBe(500)
+      const shown = (await queueOf(await crashed.get(`/api/chat/queue?session_id=${sid}`))).revision
+      expect((await queueOf(await add(sid, 'saved'))).revision).toBeGreaterThan(shown)
+      await settler(s)()
+    } finally { await crashed.close() }
+  })
+
+  it('closes without waiting for a message still being prepared, which stays queued', async () => {
+    const server = await restarted()
+    const { sid } = await busyChat(server)
+    await add(sid, 'still preparing', {}, server)
+    const preparing = vi.spyOn(server.deps.profiles, 'beginWrite').mockReturnValue(new Promise(() => undefined))
+    release()
+    await vi.waitFor(() => { expect(preparing).toHaveBeenCalled() })
+    await server.deps.messageQueues.close()
+    expect(texts((await session(sid, server)).message_queue)).toEqual(['still preparing'])
+    vi.restoreAllMocks()
+    await server.close()
   })
 
   it('sends interrupts first, in their own order, once the turn they stop has ended', async () => {
@@ -197,6 +252,16 @@ describe('queued messages', () => {
     expect(exported.message_queue).toEqual(added)
     await finish()
     expect((await session(sid)).message_queue).toMatchObject({ entries: [], refused: null })
+  })
+
+  it('refuses to queue or edit in more than one chat may store, and keeps what waits', async () => {
+    const { sid } = await busyChat()
+    const [waiting] = (await queueOf(await add(sid, 'waiting'))).entries
+    const huge = 'x'.repeat(1_048_576)
+    expect((await add(sid, huge)).status).toBe(413)
+    expect((await call('edit', { session_id: sid, id: waiting!.id, text: huge })).status).toBe(413)
+    expect(texts((await session(sid)).message_queue)).toEqual(['waiting'])
+    await finish()
   })
 
   it.each([

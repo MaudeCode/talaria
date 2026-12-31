@@ -6,9 +6,9 @@ import { keys } from '../../api/queryKeys'
 import { readPersistedJson, removePersisted } from '../../lib/persisted'
 import { randomUuid } from '../../lib/randomHex'
 import { LegacyQueueSchema } from '../../schemas/persisted'
-import { getStreamContext, keepQueuedSend, outcomeUnknown, reconnectDelay } from '../../stream/connection'
+import { getStreamContext, keepQueuedSend, keptQueuedSends, outcomeUnknown, reconnectDelay, useStreamContext } from '../../stream/connection'
 import { showErrorToast } from '../toast/errorToast'
-import { returnToComposer } from './composerReturn'
+import { composerMounted, returnToComposer } from './composerReturn'
 
 /** What a queue row shows. */
 export type QueueRow = Pick<QueuedMessage, 'id' | 'text' | 'attachments'>
@@ -50,6 +50,10 @@ export function receiveQueue(qc: QueryClient, sid: string, queue: MessageQueue):
   update(qc, sid, (known) => ({ ...known, server: newer(queue, known.server) }))
 }
 
+/** What this browser last heard the server holds, from the chat's read or its queue. */
+const heldQueue = (qc: QueryClient, sid: string): MessageQueue | null =>
+  newer(qc.getQueryData<{ session: Session }>(keys.sessions.detail(sid))?.session.message_queue, qc.getQueryData<ChatQueue>(keys.messageQueue(sid))?.server ?? null)
+
 const post = (session_id: string, write: QueueWrite) => {
   switch (write.kind) {
     case 'add': return api.queueMessage({ session_id, request_id: write.entry.request_id, text: write.entry.text, attachments: write.entry.attachments, interrupt: write.entry.interrupt })
@@ -61,20 +65,31 @@ const post = (session_id: string, write: QueueWrite) => {
 
 /**
  * Changes a chat's queue: the change shows at once, and the server's answer replaces it. One chat's changes reach the
- * server in order. A lost answer is asked for again, since a repeated change leaves the queue the same. Resolves with
- * whether the server took it; a refused change is undone, and a refused message returns to the composer.
+ * server in order. A change whose answer was lost is sent again, but an edit or a move only while the queue still shows
+ * what it changed, so another client's newer one stays. Resolves with whether the server took it; a refused change is
+ * undone, and a refused message returns to the composer, or waits for the chat's next opening when no composer shows it.
  */
 export async function writeQueue(qc: QueryClient, sid: string, write: QueueWrite): Promise<boolean> {
   const scope = getStreamContext()
   const current = () => scope === getStreamContext()
   const added = write.kind === 'add' ? write.entry : null
-  // Until the server answers, a reload finds the message as an unconfirmed send (TAL-3608).
-  const answered = added && keepQueuedSend(sid, added.text, { request_id: added.request_id, attachments: added.attachments })
+  // Until the server answers, a reload adds the message again.
+  const answered = added && keepQueuedSend(sid, added)
   update(qc, sid, (queue) => ({ ...queue, writes: [...queue.writes, write] }))
   const settle = (server: MessageQueue | null) => { update(qc, sid, (queue) => ({ server: newer(server, queue.server), writes: queue.writes.filter((w) => w !== write) })) }
+  const touched = (queue: MessageQueue | null) => (write.kind === 'edit' ? queue?.entries.find((e) => e.id === write.id)?.text : queue?.entries.map((e) => e.id).join())
+  let before: { value: string | undefined } | undefined
+  const send = async () => {
+    if (before && (write.kind === 'edit' || write.kind === 'move')) {
+      const read = await api.fetchMessageQueue(sid)
+      if (touched(read.queue) !== before.value) return read
+    }
+    before ??= { value: touched(heldQueue(qc, sid)) }
+    return post(sid, write)
+  }
   try {
     const { queue } = await qc.getMutationCache().build(qc, {
-      mutationFn: () => post(sid, write), scope: { id: `message-queue:${sid}` }, networkMode: 'always',
+      mutationFn: send, scope: { id: `message-queue:${sid}` }, networkMode: 'always',
       retry: (_count: number, error: unknown) => current() && outcomeUnknown(error), retryDelay: (attempt: number) => reconnectDelay(attempt),
     }).execute(undefined)
     if (!current()) { settle(null); return false }
@@ -86,8 +101,9 @@ export async function writeQueue(qc: QueryClient, sid: string, write: QueueWrite
   } catch (error) {
     settle(null)
     if (!current()) return false
-    answered?.()
-    if (added) returnToComposer(sid, added.text, 'return', added.attachments)
+    const composer = composerMounted(sid)
+    answered?.(!composer)
+    if (added && composer) returnToComposer(sid, added.text, 'return', added.attachments)
     showErrorToast(error)
     void api.fetchMessageQueue(sid).then(({ queue }) => { if (current()) receiveQueue(qc, sid, queue) }).catch(() => undefined)
     return false
@@ -117,9 +133,12 @@ export function useMessageQueue(session: Pick<Session, 'session_id' | 'composer_
   const sid = session?.session_id ?? ''
   const { data } = useQuery({ queryKey: keys.messageQueue(sid), queryFn: () => none, initialData: none, enabled: false, gcTime: Infinity, structuralSharing: false })
   const legacyId = composerStateId(session)
+  const context = useStreamContext()
   useEffect(() => {
-    if (sid && legacyId) moveLegacyQueue(qc, sid, legacyId)
-  }, [qc, sid, legacyId])
+    if (!sid || !legacyId) return
+    for (const entry of keptQueuedSends(sid)) void writeQueue(qc, sid, { kind: 'add', entry })
+    moveLegacyQueue(qc, sid, legacyId)
+  }, [qc, sid, legacyId, context])
   const server = newer(session?.message_queue, data.server)
   const queued = data.writes.reduce(shown, server?.entries ?? noEntries)
   return { queued, refused: server?.refused && server.refused.entry_id === queued[0]?.id ? server.refused.reason : null }
