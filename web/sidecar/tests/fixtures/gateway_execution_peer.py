@@ -1,17 +1,18 @@
 """Diagnostic creation modes on a real disposable owner, a loopback provider and pre-import witnesses.
 
-A sitecustomize audit hook in every owner/worker interpreter records opens under the sentinel
+A sitecustomize audit hook in every managed worker records opens under the sentinel
 roots, imports of sentinel modules and process launches. The worker's records prove what safe
 mode never touched; the provider's requests and the witness files are the positive controls.
 
 Usage: gateway_execution_peer.py SCENARIO, one of SCENARIOS, each on its own disposable owner (TAL-2493).
 """
 import asyncio
-from contextlib import ExitStack, contextmanager
+from contextlib import closing
 from http.server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import threading
 import time
@@ -19,7 +20,7 @@ import time
 STARTED = time.monotonic()
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
-from peer_phases import POLL_SECONDS, Phases, held_request, report_modes
+from peer_phases import POLL_SECONDS, Phases, held_request, report_modes, setup_owner_env
 
 SCENARIOS = ["controls", "restart-config", "restart-safe", "safe", "safe-sibling", "safe-error"]
 # The MCP sentinel witnesses a safe worker's launches. Every owner boot waits out its connect timeout, so only the
@@ -31,8 +32,8 @@ from conftest import SidecarProcess, owner_plugins
 PHASES = Phases(STARTED)
 
 
-def daemon(*args, **kwargs):
-    return PHASES.daemon(owner_daemon, *args, **kwargs)
+def daemon(home, env, *, warm_sidecars=()):
+    return PHASES.daemon(owner_daemon, agent, home, env, barrier=False, warm_sidecars=warm_sidecars)
 
 
 WITNESS_HOOK = '''
@@ -65,7 +66,7 @@ def _hook(event, args):
     elif event == "import" and args and isinstance(args[0], str) and "sentinel" in args[0]:
         _record("import", args[0])
 
-if _log and _roots:
+if _worker and _log and _roots:
     sys.addaudithook(_hook)
 '''
 SENTINELS = ("CONFIG_SENTINEL", "SOUL_SENTINEL", "MEMORY_SENTINEL", "USER_SENTINEL", "RULES_SENTINEL")
@@ -190,19 +191,10 @@ def released(home: Path):
 
 
 def receipt_policy(home: Path, sid: str) -> dict:
-    import sqlite3
-    from contextlib import closing
     with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
         (raw,) = db.execute("SELECT value FROM state_meta WHERE key = ?", ("gateway.local_policy.v1:" + sid,)).fetchone()
     policy = json.loads(raw)["policy"]
     return {key: policy[key] for key in ("safe_mode", "ignore_user_config")}
-
-
-@contextmanager
-def daemons(*owners):
-    """One disposable owner per (home, env), started in order."""
-    with ExitStack() as stack:
-        yield [stack.enter_context(daemon(agent, home, env, barrier=False)) for home, env in owners]
 
 
 class Owner:
@@ -225,11 +217,11 @@ class Owner:
         return settle(lambda action, s: self.call(action, s, target), sid)
 
 
-def natives(ids, workspace, owners):
+def natives(ids, workspace, owners, **options):
     async def create():
         for name, target, desc in owners:
             async with websocket(target, desc) as native:
-                created = await rpc(native, "session.create", request_id="positive-" + name, source="cli", cwd=str(workspace))
+                created = await rpc(native, "session.create", request_id="positive-" + name, source="cli", cwd=str(workspace), **options)
                 ids[name] = created["result"]["session_id"]
     asyncio.run(create())
 
@@ -238,7 +230,7 @@ def probe_controls(home: Path, workspace: Path, witness: Path, peer, env):
     """Positive controls: the ordinary owner reads the profile; ignore_config drops only its config."""
     owner, audit, ids = Owner(home, workspace, peer), Witness(witness / "audit.jsonl"), {}
     try:
-        with daemons((home, env)) as [(_, desc)]:
+        with daemon(home, env) as (_, desc):
             probed = owner.sidecar.result("gateway.create", {"profile_home": str(home), "probe": True})
             assert probed == {"state": "attached", "reason": None, "snapshot": None, "receipt": None}, probed
             natives(ids, workspace, [("normal", home, desc)])
@@ -247,8 +239,9 @@ def probe_controls(home: Path, workspace: Path, witness: Path, peer, env):
             assert sentinels_in(request_for(peer, "NORMAL_CONTROL")) == set(SENTINELS), request_for(peer, "NORMAL_CONTROL")
             assert (witness / "plugin-imported").exists()
             config_only = owner.create("ignore_config", "diagnostic-config")
-            assert config_only["state"] == "attached", config_only
+            assert config_only["state"] == "attached" and config_only["snapshot"]["messages"] == [], config_only
             ids["config"] = config_only["snapshot"]["session_id"]
+            assert receipt_policy(home, ids["config"]) == {"safe_mode": False, "ignore_user_config": True}
             owner.turn(ids["config"], "CONFIG_ONLY_CONTROL")
             assert sentinels_in(request_for(peer, "CONFIG_ONLY_CONTROL")) == set(SENTINELS) - {"CONFIG_SENTINEL"}
             config_events = audit.take()
@@ -262,41 +255,54 @@ def probe_controls(home: Path, workspace: Path, witness: Path, peer, env):
 
 def probe_restart(home: Path, workspace: Path, witness: Path, peer, env, mode: str):
     """One diagnostic session's frozen policy across an owner restart."""
+    # Controls and safe prove Web creation. Seed the frozen policy on the first
+    # owner directly while the sidecar and replacement import their gateway code.
+    safe, ids = mode == "safe", {}
+    # The first owner only creates the session. The successor delegates its
+    # first and only turn to a fresh managed worker with its own imports.
+    env = setup_owner_env(env)
     owner, audit = Owner(home, workspace, peer), Witness(witness / "audit.jsonl")
-    call, safe = owner.call, mode == "safe"
+    call = owner.call
     try:
-        with daemons((home, env)):
-            created = owner.create(mode, "diagnostic-" + mode)
-            assert created["state"] == "attached" and created["snapshot"]["messages"] == [], created
-            sid = created["snapshot"]["session_id"]
-
-        # The frozen policy survives an owner restart. v0.22.1 binds DEFAULT_CONFIG's voice.record_key
-        # as a launch-only secret, so a restarted owner refuses a bypass turn before any worker starts
-        # (launch_credentials_unavailable). Either way nothing runs under a weaker policy.
-        with daemons((home, env)):
-            text, expected = ("SAFE_AFTER_RESTART", set()) if safe else ("CONFIG_AFTER_RESTART", set(SENTINELS) - {"CONFIG_SENTINEL"})
-            assert receipt_policy(home, sid) == {"safe_mode": safe, "ignore_user_config": True}
-            submitted = call("submit", sid, request_id="restart-" + mode, text=text)
-            assert submitted["receipt"], submitted
-            end = time.monotonic() + 60
-            while True:
-                current = call("snapshot", sid)
-                pending = current["snapshot"]["pending"]
-                if not current["snapshot"]["running"] and all(p["status"] in {"unknown", "terminal"} for p in pending):
-                    break
-                assert time.monotonic() < end, current
-                time.sleep(POLL_SECONDS)
-            if request_for(peer, text):
-                assert sentinels_in(request_for(peer, text)) == expected, request_for(peer, text)
-            else:
-                assert [p["status"] for p in pending] == ["unknown"], pending
-                discarded = call("discard", sid, admission_id=pending[0]["admission_id"],
-                                 execution_generation=pending[0]["execution_generation"])
-                assert discarded["state"] == "attached", discarded
-                settle(call, sid)
-            events = audit.take()
-            gone({e["pid"] for e in events if e["worker"]})
-            assert not any(path.endswith(("config.yaml", ".env")) for path in worker_opened(events)), events
+        with PHASES.successor(agent, home, env) as activate:
+            with daemon(home, env, warm_sidecars=(owner.sidecar,)) as (first, desc):
+                natives(ids, workspace, [(mode, home, desc)], model="owner-fixture", provider="custom", base_url=peer.url,
+                        safe_mode=safe, ignore_user_config=True, toolsets=[])
+            sid = ids[mode]
+            with activate(first):
+                text, expected = ("SAFE_AFTER_RESTART", set()) if safe else ("CONFIG_AFTER_RESTART", set(SENTINELS) - {"CONFIG_SENTINEL"})
+                assert receipt_policy(home, sid) == {"safe_mode": safe, "ignore_user_config": True}
+                submitted = call("submit", sid, request_id="restart-" + mode, text=text)
+                assert submitted["receipt"], submitted
+                end = time.monotonic() + 60
+                # Each Web snapshot opens a new owner connection. Read the durable
+                # admission while the worker runs, then verify settlement over Web.
+                with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
+                    while True:
+                        row = db.execute("SELECT status FROM session_admissions WHERE target_session_id=? AND request_id=?",
+                                         (sid, "restart-" + mode)).fetchone()
+                        if row and row[0] in {"unknown", "terminal"}:
+                            current = call("snapshot", sid)
+                            assert current["state"] == "attached", current
+                            pending = current["snapshot"]["pending"]
+                            if not current["snapshot"]["running"] and all(p["status"] in {"unknown", "terminal"} for p in pending):
+                                break
+                        assert time.monotonic() < end, row
+                        time.sleep(POLL_SECONDS)
+                requests = request_for(peer, text)
+                if requests:
+                    assert sentinels_in(requests) == expected, requests
+                else:
+                    assert [p["status"] for p in pending] == ["unknown"], pending
+                    discarded = call("discard", sid, admission_id=pending[0]["admission_id"],
+                                     execution_generation=pending[0]["execution_generation"])
+                    assert discarded["state"] == "attached", discarded
+                    settle(call, sid)
+                events = audit.take()
+                workers = {e["pid"] for e in events if e["worker"]}
+                assert not requests or workers, "provider received a turn without a managed worker witness"
+                gone(workers)
+                assert not any(path.endswith(("config.yaml", ".env")) for path in worker_opened(events)), events
         print(json.dumps({"scenario": "restart-" + mode, "session": sid, "provider_requests": len(peer.requests)}))
     finally:
         peer.release.set()
@@ -309,12 +315,13 @@ def probe_safe(home: Path, workspace: Path, witness: Path, peer, env):
     owner, audit, ids = Owner(home, workspace, peer), Witness(witness / "audit.jsonl"), {}
     call, create, turn = owner.call, owner.create, owner.turn
     try:
-        with daemons((home, env)) as [(_, desc)]:
+        with daemon(home, env) as (_, desc):
             natives(ids, workspace, [("normal", home, desc)])
             audit.take()
             safe = create("safe", "diagnostic-safe")
             assert safe["state"] == "attached" and safe["snapshot"]["messages"] == [], safe
             ids["safe"] = safe["snapshot"]["session_id"]
+            assert receipt_policy(home, ids["safe"]) == {"safe_mode": True, "ignore_user_config": True}
             again = create("safe", "diagnostic-safe")
             assert again["snapshot"]["session_id"] == ids["safe"], again
             conflict = create("ignore_config", "diagnostic-safe")
@@ -347,11 +354,11 @@ def probe_safe(home: Path, workspace: Path, witness: Path, peer, env):
         owner.sidecar.close()
 
 
-def probe_safe_sibling(home: Path, alpha: Path, workspace: Path, witness: Path, peer, env, alpha_env):
+def probe_safe_sibling(home: Path, alpha: Path, workspace: Path, witness: Path, peer, env):
     """A sibling profile's own owner keeps its behavior, environment and credential while a safe turn is running."""
     owner, audit, ids = Owner(home, workspace, peer), Witness(witness / "audit.jsonl"), {}
     try:
-        with daemons((home, env), (alpha, alpha_env)) as [_, (_, alpha_desc)]:
+        with PHASES.siblings(owner_daemon, agent, home, env, alpha) as [_, (_, alpha_desc)]:
             natives(ids, workspace, [("alpha", alpha, alpha_desc)])
             safe = owner.create("safe", "diagnostic-safe")
             assert safe["state"] == "attached" and safe["snapshot"]["messages"] == [], safe
@@ -378,7 +385,7 @@ def probe_safe_error(home: Path, workspace: Path, witness: Path, peer, env):
     owner, audit = Owner(home, workspace, peer), Witness(witness / "audit.jsonl")
     turn = owner.turn
     try:
-        with daemons((home, env)):
+        with daemon(home, env):
             safe = owner.create("safe", "diagnostic-safe")
             assert safe["state"] == "attached" and safe["snapshot"]["messages"] == [], safe
             sid = safe["snapshot"]["session_id"]
@@ -402,7 +409,7 @@ def main():
     home.mkdir(mode=0o700, exist_ok=True)
     root = home.parent
     alpha, workspace, witness, hooks = home / "profiles/alpha", root / "workspace", root / "witness", root / "hooks"
-    for path in (alpha, workspace, witness, hooks):
+    for path in (workspace, witness, hooks):
         path.mkdir(parents=True, exist_ok=True)
     (hooks / "sitecustomize.py").write_text(WITNESS_HOOK)
     peer = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
@@ -413,19 +420,20 @@ def main():
     [scenario] = sys.argv[1:]
     assert scenario in SCENARIOS, scenario
     write_profile(home, workspace, peer.url, witness, mcp=scenario in MCP_SCENARIOS)
-    write_profile(alpha, workspace, peer.url, witness, "ALPHA_", mcp=scenario in MCP_SCENARIOS)
+    if scenario == "safe-sibling":
+        alpha.mkdir(parents=True)
+        write_profile(alpha, workspace, peer.url, witness, "ALPHA_", mcp=False)
     env = child_env()
     env.update(HOME=os.environ["HOME"], HERMES_HOME=str(home), PYTHONPATH=f"{hooks}{os.pathsep}{agent}",
                OPENAI_API_KEY="loopback-only", OPENAI_BASE_URL=peer.url, HERMES_STATE_DB_GUARD_BYPASS="1",
                HERMES_DISABLE_LAZY_INSTALLS="1", PYTEST_CURRENT_TEST="talaria execution mode fixture", TIRITH_ENABLED="0",
                AWS_EC2_METADATA_DISABLED="true", TALARIA_WITNESS_LOG=str(witness / "audit.jsonl"),
                TALARIA_WITNESS_ROOTS=os.pathsep.join([str(home), str(workspace)]))
-    alpha_env = dict(env, HERMES_HOME=str(alpha), OPENAI_API_KEY="alpha-only")
     ran = []
     try:
         with PHASES.probe(scenario):
             if scenario == "safe-sibling":
-                probe_safe_sibling(home, alpha, workspace, witness, peer, env, alpha_env)
+                probe_safe_sibling(home, alpha, workspace, witness, peer, env)
             else:
                 {"controls": probe_controls, "restart-config": lambda *a: probe_restart(*a, "ignore_config"),
                  "restart-safe": lambda *a: probe_restart(*a, "safe"), "safe": probe_safe,

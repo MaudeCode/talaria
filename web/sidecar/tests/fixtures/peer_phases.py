@@ -1,14 +1,26 @@
 """What a real-owner peer did and where its time went: ``MODES {...}`` on stdout, ``PHASES {...}`` on stderr (TAL-1780)."""
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 import json
+from pathlib import Path
+import subprocess
 import sys
 import time
 
 # Each poll is a full reconnect through a sidecar and the owner. Tighter polling only takes CPU from the turn being
 # waited for, most of all with parallel peers on a small CI runner.
 POLL_SECONDS = .25
+PEER_DAEMON = str(Path(__file__).with_name("gateway_peer_daemon.py"))
 # The one-shot note an owner since v1.0.5 appends to a CLI-launched chat's first turn Talaria submits (TAL-3237).
 SURFACE_NOTE = "\n\n[System: This conversation is now being answered on a different interface: "
+
+
+def setup_owner_env(env):
+    """An owner that never runs inference itself needs no first-turn tool and SDK warmup.
+
+    Platform recovery and plugin catalog loading still run on every boot.
+    """
+    return dict(env, HERMES_STARTUP_WARMUP_TIMEOUT="0")
 
 
 def held_request(handler):
@@ -34,13 +46,85 @@ class Phases:
         self.probes = {}
 
     @contextmanager
-    def daemon(self, factory, *args, **kwargs):
+    def daemon(self, factory, agent, home, env, *, warm_sidecars=(), **kwargs):
         """``local_recovery_probe.daemon`` with its boot and stop charged to startup and teardown."""
+        probes = []
+        for index, sidecar in enumerate(warm_sidecars):
+            # The first gateway RPC imports the Agent lazily. Probe an empty
+            # home so the read can't race this owner's publication or attach.
+            empty = home.parent / f"unserved-{index}"
+            empty.mkdir()
+            probe = sidecar.request("gateway.create", {"profile_home": str(empty), "probe": True})
+            probes.append((sidecar, probe))
+        with self.daemons(factory(agent, home, env, **kwargs)) as [owner]:
+            for sidecar, probe in probes:
+                reply = sidecar.next_message()
+                assert reply and reply["id"] == probe and reply["result"]["state"] == "stopped", reply
+            yield owner
+
+    @contextmanager
+    def successor(self, agent, home, env):
+        """Import a fresh gateway while the first boots. Only the handoff starts it."""
+        from local_recovery_probe import control
+        from tests.waiting import wait_until
+
+        with (home / "successor.log").open("w") as log, subprocess.Popen(
+            [sys.executable, PEER_DAEMON, "--successor"], cwd=agent, env=env,
+            stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+        ) as proc:
+            def ready():
+                if proc.poll() is not None:
+                    raise AssertionError((home / "successor.log").read_text())
+                try:
+                    desc = control(home, "identify")
+                except (OSError, ValueError):
+                    return False
+                return desc.get("pid") == proc.pid and desc.get("state") == "ready"
+
+            def stop():
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=10)
+
+            @contextmanager
+            def activate(previous):
+                assert previous.poll() is not None, "previous gateway is still running"
+                proc.stdin.write(b"1")
+                proc.stdin.close()
+                wait_until(ready, timeout=120, interval=.05, what="replacement gateway ready")
+                try:
+                    yield proc
+                finally:
+                    stop()
+
+            try:
+                yield lambda previous: self.daemons(activate(previous))
+            finally:
+                stop()  # Also covers a failed first boot or handoff.
+
+    def siblings(self, factory, agent, home, env, alpha):
+        """Two standalone profiles sharing the same disposable host."""
+        alpha_env = dict(env, HERMES_HOME=str(alpha), OPENAI_API_KEY="alpha-only")
+        return self.daemons(factory(agent, home, env, barrier=True, fixture=PEER_DAEMON),
+                            factory(agent, alpha, alpha_env, barrier=True, fixture=PEER_DAEMON))
+
+    @contextmanager
+    def daemons(self, *contexts):
+        """Boot independent owners together and charge the group once, in wall time."""
         entered = time.monotonic()
-        with factory(*args, **kwargs) as owner:
+        with ExitStack() as stack:
+            if len(contexts) == 1:
+                owners = [stack.enter_context(contexts[0])]
+            else:
+                # Give each boot its own registered cleanup. Join even a late success
+                # before unwinding the stacks if a sibling fails to enter.
+                slots = [stack.enter_context(ExitStack()) for _ in contexts]
+                with ThreadPoolExecutor(max_workers=len(contexts)) as pool:
+                    boots = [pool.submit(slot.enter_context, context) for slot, context in zip(slots, contexts)]
+                owners = [boot.result() for boot in boots]
             self.startup += time.monotonic() - entered
             try:
-                yield owner
+                yield owners
             finally:
                 stopping = time.monotonic()
         self.teardown += time.monotonic() - stopping

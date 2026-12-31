@@ -102,7 +102,7 @@ def test_real_native_owner_shared_admission_and_detach(request, shared_owner, mo
 
 
 @requires_agent
-@pytest.mark.parametrize("mode", ["recovery", "secure", "profiles", "dedicated", "replay", "restart", "reasoning", "reasoning-restart",
+@pytest.mark.parametrize("mode", ["recovery", "secure", "profiles", "profiles-restart", "dedicated", "replay", "restart", "reasoning", "reasoning-restart",
                                   "session-open"])
 def test_real_native_owner_on_its_own_daemon(request, tmp_path, mode):
     run_owner_peer(request, tmp_path, "gateway_session_peer.py", [mode])
@@ -123,6 +123,28 @@ def test_diagnostic_creation_refuses_without_starting(tmp_path):
         assert result["state"] == "stopped", result
         assert result["snapshot"] is None and result["receipt"] is None
     assert not (home / "gateway.pid").exists() and not (home / "state.db").exists()
+
+
+def test_owner_boot_failure_stops_the_sibling():
+    from contextlib import contextmanager
+    from fixtures.peer_phases import Phases
+
+    events = []
+
+    @contextmanager
+    def boot(name):
+        events.append(("start", name))
+        try:
+            if name == "broken":
+                raise RuntimeError("owner boot failed")
+            yield
+        finally:
+            events.append(("stop", name))
+
+    with pytest.raises(RuntimeError, match="owner boot failed"):
+        with Phases(time.monotonic()).daemons(boot("broken"), boot("sibling")):
+            pytest.fail("served a partially booted group")
+    assert [action for action, name in events if name == "sibling"] == ["start", "stop"]
 
 
 @requires_agent
