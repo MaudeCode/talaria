@@ -801,7 +801,7 @@ export class SessionService {
    */
   stateDbRead(s: Session): Promise<StateDbRead> {
     if (isSubagentView(s)) return Promise.resolve(failedStateDbRead())
-    return stateDbSessionReadAsync(failedStateDbRead(), 'stateDbSessionRead', this.stateDbPath(s.profile), s.session_id, { stitch: false, lineage: stateDbReadLineage(s) })
+    return stateDbSessionReadAsync({ ...failedStateDbRead(), reason: TRANSCRIPT_UNREADABLE }, 'stateDbSessionRead', this.stateDbPath(s.profile), s.session_id, { stitch: false, lineage: stateDbReadLineage(s) })
   }
 
   /** `stateDbRead`'s projection of the rows past `afterId` alone (the detail's page tail), on the state.db worker. */
@@ -2916,8 +2916,6 @@ export class SessionService {
         const held = (await this.heldCut(s, keep, read.rows))
         if (held && held.confirm_token !== hold.confirmToken) return held
       }
-      // A cut inside the state.db continuation keeps the continuation's rows before it: the boundary below hides every
-      // row this read saw, so those rows join the stored transcript and model history first.
       const transcript = keep >= s.messages.length ? merged : s.messages
       const row = transcript[keep]
       // TAL-2952: the prompt of the turn the cut lands in, which Regenerate resends.
@@ -2927,10 +2925,7 @@ export class SessionService {
       const restored = await Promise.all(attachments.map((attachment) => this.restoreEditAttachment(sid, attachment)))
       const last_user_attachments = restored.filter((attachment) => attachment !== null)
       const dropped_attachment_count = attachments.length - last_user_attachments.length
-      if (keep > s.messages.length) {
-        if (s.context_messages.length) s.context_messages = this.modelContext(s, read.rows)
-        s.messages = transcript
-      }
+      this.adoptContinuation(s, merged, read, keep)
       truncateSessionAtKeep(s, keep, this.deps.now())
       this.markStateDbSeen(s, read, { boundary: true })
       await this.store.save(s)
@@ -2939,6 +2934,22 @@ export class SessionService {
     if (!result.ok) return result
     await this.deps.runtime.evictAgent(sid)
     return { ...result, session: (await this.publicSession(s)) }
+  }
+
+  /** TAL-3602: the rows the chat shows, state.db continuation included. An unreadable state.db is no evidence there is none. */
+  private shownTranscript(s: Session, read: StateDbRead): Message[] {
+    if (read.reason !== null) throw new HttpFailure(503, read.reason)
+    return this.mergedTranscript(s, s.messages, read.rows)
+  }
+
+  /**
+   * A cut inside the state.db continuation keeps the continuation's rows before it: the boundary the cut records hides every
+   * row its read saw, so those rows join the stored transcript and model history first.
+   */
+  private adoptContinuation(s: Session, merged: Message[], read: StateDbRead, keep: number): void {
+    if (keep <= s.messages.length) return
+    if (s.context_messages.length) s.context_messages = this.modelContext(s, read.rows)
+    s.messages = merged
   }
 
   /**
@@ -3514,7 +3525,7 @@ export class SessionService {
     const retried = await this.withMutationLock(sid, async () => {
       const s = (await this.mutationTarget(sid, 'modified'))
       const read = await this.stateDbRead(s)
-      const history = s.messages
+      const history = this.shownTranscript(s, read)
       const lastUser = findLastUserIndex(history)
       if (lastUser === null) return { error: 'No previous message to retry.' }
       // What a client resends (TAL-515): the files that reached the model, which only ever got attachments with a path,
@@ -3525,6 +3536,7 @@ export class SessionService {
       const lastUserPrompt = stripWorkspacePrefix(lastUserAttachments.length ? stripAttachedFilesMarker(lastUserText) : lastUserText, true)
       if (!lastUserPrompt && !lastUserAttachments.length) return { error: 'The last message has nothing to resend.' }
       const removed = history.length - lastUser
+      this.adoptContinuation(s, history, read, lastUser)
       shrinkTo(s, lastUser, this.deps.now())
       this.markStateDbSeen(s, read, { boundary: true })
       await this.store.save(s)
@@ -3559,13 +3571,14 @@ export class SessionService {
     const undone = await this.withMutationLock(sid, async () => {
       const s = (await this.mutationTarget(sid, 'modified'))
       const read = await this.stateDbRead(s)
-      const history = s.messages
+      const history = this.shownTranscript(s, read)
       const lastUser = findLastUserIndex(history)
       if (lastUser === null) return { error: 'Nothing to undo.' }
       const removedText = str(redactText(extractText(normalizeUserDisplay(history[lastUser])?.content), this.deps.redactEnabled()))
       const removed = history.length - lastUser
       const since = undoSpanStart(history.slice(0, lastUser + 1))
       const span = since !== null && s.workspace ? { profile_home: this.deps.profileHome(s.profile ?? this.deps.activeProfile()), workspace: s.workspace, since } : null
+      this.adoptContinuation(s, history, read, lastUser)
       shrinkTo(s, lastUser, this.deps.now())
       this.markStateDbSeen(s, read, { boundary: true })
       await this.store.save(s)

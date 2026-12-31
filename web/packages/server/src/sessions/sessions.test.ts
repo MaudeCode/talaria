@@ -1762,6 +1762,29 @@ describe('state.db rows past the last read merge by row id (TAL-493)', () => {
     expect(await reopened(sid)).toEqual(['u1', 'a1'])
   })
 
+  // TAL-3602: the last exchange can be one the Agent recorded from the CLI.
+  it.each(['undo', 'retry'])('%s removes only the last CLI exchange, also after a reload', async (action) => {
+    const sid = await seeded(FOUR.slice(0, 2))
+    commit(sid, [['user', 'cli 1', 104], ['assistant', 'cli answer 1', 105], ['user', 'cli 2', 106], ['assistant', 'cli answer 2', 107]])
+    const kept = ['u1', 'a1', 'cli 1', 'cli answer 1']
+    const res = await post(s, `/api/session/${action}`, { session_id: sid })
+    expect(await json(res)).toMatchObject({ ok: true, removed_count: 2, ...(action === 'retry' ? { last_user_prompt: 'cli 2' } : { removed_preview: 'cli 2' }) })
+    expect(await reopened(sid)).toEqual(kept)
+    expect(await sent(sid)).toEqual(kept)
+    // The next ones remove the first CLI exchange, then the Web exchange.
+    expect(await json(await post(s, `/api/session/${action}`, { session_id: sid }))).toMatchObject({ ok: true, removed_count: 2 })
+    expect(await reopened(sid)).toEqual(['u1', 'a1'])
+    expect(await json(await post(s, `/api/session/${action}`, { session_id: sid }))).toMatchObject({ ok: true, removed_count: 2 })
+    expect(await reopened(sid)).toEqual([])
+  })
+
+  it.each(['undo', 'retry'])('refuses %s when the state.db read fails, since the last exchange can be in it', async (action) => {
+    const sid = await seeded(FOUR)
+    const read = vi.spyOn(s.deps.sessions, 'stateDbRead').mockResolvedValueOnce({ rows: [], idCapable: false, ok: false, reason: 'state.db is busy', generation: null })
+    try { expect((await post(s, `/api/session/${action}`, { session_id: sid })).status).toBe(503) } finally { read.mockRestore() }
+    expect(await reopened(sid)).toEqual(['u1', 'a1', 'u2', 'a2'])
+  })
+
   it('a clear covers every row it read; a row committed after it appears', async () => {
     const sid = await seeded(FOUR)
     expect((await post(s, '/api/session/clear', { session_id: sid })).status).toBe(200)
