@@ -240,16 +240,28 @@ function publicFramePayload(ctx: RequestContext, event: string, payload: unknown
   return event === 'tool_progress' ? frame : withDisplaySettings(frame, frame.name, frame.is_error === true)
 }
 
-/** `summary` is the run's journal summary, resolved once by the caller. */
+/**
+ * `summary` is the run's journal summary, resolved once by the caller. A missing range ends the replay with the
+ * interrupted recovery frame (TAL-3607): rows a failed write or a crash lost would otherwise be skipped in silence.
+ */
 async function replayRunJournal(ctx: RequestContext, sse: SseWriter, streamId: string, summary: RunSummary | null, afterSeq: number | null, opts: { maxSeq?: number | null; includeStale?: boolean } = {}): Promise<{ found: boolean; terminal: boolean; lastSeq: number | null }> {
   if (!summary) return { found: false, terminal: false, lastSeq: null }
   let terminal = false
   let lastSeq: number | null = null
   const maxSeq = opts.maxSeq ?? null
+  let next = (afterSeq ?? 0) + 1
+  const lost = (dropped: number): { found: true; terminal: true; lastSeq: number | null } => {
+    sse.event('apperror', interruptedFrame(summary.session_id, streamId, dropped, 'The run journal lost part of this reply.'))
+    return { found: true, terminal: true, lastSeq }
+  }
+  // The client received frames live that were never stored, so the journal's end is not where it left off.
+  if (maxSeq === null && next > (summary.last_seq || 0) + 1) return lost(next - 1 - (summary.last_seq || 0))
   const prompts = new PromptReplayFilter((prompt) => ctx.deps.journal.iterRunEvents(summary.session_id, streamId, { afterSeq: prompt.seq, maxSeq }), summary.terminal ? null : streamId)
   try {
     for await (const entry of ctx.deps.journal.iterRunEvents(summary.session_id, streamId, { afterSeq, maxSeq })) {
       if (!(await sse.ready())) return { found: true, terminal, lastSeq }
+      if (entry.seq > next) return lost(entry.seq - next)
+      next = entry.seq + 1
       lastSeq = entry.seq
       if (!(await prompts.visible(entry))) continue
       sse.event(entry.event || 'message', publicFramePayload(ctx, entry.event, entry.payload, entry.redacted), entry.event_id)
@@ -258,6 +270,7 @@ async function replayRunJournal(ctx: RequestContext, sse: SseWriter, streamId: s
   } finally {
     await prompts.close()
   }
+  if (maxSeq === null && next <= (summary.last_seq || 0)) return lost((summary.last_seq || 0) + 1 - next)
   if ((opts.includeStale ?? true) && !summary.terminal) {
     const stale = (await ctx.deps.journal.staleInterruptedEvent(summary.session_id, streamId, afterSeq, ctx.deps.auth.now()))
     if (stale) sse.event(stale.event, stale.payload, stale.event_id)
@@ -281,7 +294,8 @@ function interruptedFrame(sessionId: string, streamId: string, dropped: number, 
 }
 
 /**
- * Before sending the live frame `seq`, send what `sub`'s bounded queue dropped while its writer waited for a slow reader:
+ * Before sending the live frame `seq`, send what `sub`'s bounded queue dropped while its writer waited for a slow reader, or
+ * what it missed before it resumed:
  * `backfill` gets the journal range (rows at or below `floor` were already sent), then the newest copy of each dropped
  * refetch signal follows. When the journal cannot cover the run frames, the interrupted recovery frame is sent instead and
  * this returns false, ending the stream.
@@ -299,7 +313,7 @@ async function recoverDropped(ctx: RequestContext, sse: SseWriter, sub: StreamSu
     // One summary read serves the coverage check and the backfill.
     const summary = gap.unjournaled || from === null || seq === null ? null : await ctx.deps.journal.findRunSummary(streamId)
     if (gap.unjournaled || from === null || seq === null || !(await journalCoversGap(ctx, streamId, summary, afterSeq, seq - 1))) {
-      sse.event('apperror', interruptedFrame(sessionId, streamId, gap.dropped, 'The live stream fell behind a slow connection and the run journal cannot backfill the dropped frames.'))
+      sse.event('apperror', interruptedFrame(sessionId, streamId, gap.dropped, 'The live stream lost frames that the run journal cannot backfill.'))
       return false
     }
     await backfill({ afterSeq, maxSeq: seq - 1 }, summary)
@@ -358,18 +372,19 @@ export async function handleChatStream(ctx: RequestContext): Promise<void> {
   if (!channel) {
     const summary = await streamRunSummary(ctx, streamId, resolved, sessionHint)
     if (!summary) { (await ctx.json({ error: 'stream not found' }, { status: 404 })); return }
-    let afterSeq = cursor.afterSeq
-    if (afterSeq !== null && afterSeq > (summary.last_seq || 0)) afterSeq = 0
     const sse = (await claimOrReject(ctx, true, null))
     if (!sse) return
     sse.start()
-    try { await replayRunJournal(ctx, sse, streamId, summary, afterSeq) } finally { sse.end() }
+    try { await replayRunJournal(ctx, sse, streamId, summary, cursor.afterSeq) } finally { sse.end() }
     return
   }
+  // Claimed before subscribing, so a refused client never counts as a viewer that received the run's frames.
+  const sse = (await claimOrReject(ctx, true, null))
+  if (!sse) return
   // A `Last-Event-ID` resume (EventSource's own reconnect) outranks `tail`: the client has seen frames up to that id.
   const [sub, snapshot] = channel.subscribeWithSnapshot({ tail: tail && !cursor.requested })
-  const sse = (await claimOrReject(ctx, true, null))
-  if (!sse) { channel.unsubscribe(sub); return }
+  // Other viewers got frames without an id that this cursor cannot cover: recovered before the next journaled frame.
+  if (cursor.requested && snapshot.missed_events) sub.gap = { firstEventId: `${streamId}:${String((sameRunSeq(snapshot.last_event_id, streamId) ?? 0) + 1)}`, unjournaled: false, dropped: snapshot.missed_events, signals: new Map() }
   sse.start()
   try {
     let replayCutoffSeq: number | null = null
@@ -416,6 +431,9 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
   if (!(await ctx.deps.sessions.sessionIdVisible(sid))) { (await ctx.json({ error: 'Session not found' }, { status: 404 })); return }
   const knownRaw = ctx.query.get('known_count') ?? ''
   const knownCount = knownRaw !== '' && /^-?\d+$/.test(knownRaw) ? Number.parseInt(knownRaw, 10) : null
+  // TAL-3607: the transcript this viewer shows. A client that names none is taken to hold what the first look finds.
+  let shown = ctx.query.get('known_revision') || null
+  let looked: Awaited<ReturnType<typeof ctx.deps.sessions.viewedRevision>> = null
   const sse = (await claimOrReject(ctx, false))
   if (!sse) return
   const profile = ctx.deps.activeProfile()
@@ -428,6 +446,19 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
   let releaseObservation: () => void = () => undefined
   let nativeEnded = false
   const observationEnded = () => { nativeEnded = true; sub.wake?.() }
+  let looking = false
+  /** Reports the transcript once its revision differs from the one this viewer shows. The feed goes on while a look waits for state.db. */
+  const look = async (): Promise<void> => {
+    if (looking) return
+    looking = true
+    // A chat that cannot be read now is looked at again on the next idle tick.
+    const next = await ctx.deps.sessions.viewedRevision(sid, looked).catch(() => null)
+    looking = false
+    if (!next) return
+    looked = next
+    if (shown !== null && shown !== next.revision) sse.event('session-updated', { session_id: sid, revision: next.revision, source: 'transcript' })
+    shown = next.revision
+  }
   try {
     sse.start()
     const openProvenance = checkSameOriginBrowserRequest({
@@ -450,7 +481,7 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
       try { pendingStartedAt = (await ctx.deps.sessionStore.get(sid, { metadataOnly: true })).pending_started_at } catch { pendingStartedAt = null }
       const run = ctx.deps.registry.activeRuns.get(recover)
       sse.event('server_turn_started', { session_id: sid, stream_id: recover, turn_id: recover, pending_started_at: pendingStartedAt, source: 'subscribe_recovery', recovered: true, ...(run?.origin === 'background' && run.voiceTurn ? { voice_turn: true } : {}) })
-    } else if (knownCount !== null) {
+    } else if (shown === null && knownCount !== null) {
       let persisted: number | null = null
       try {
         const s = (await ctx.deps.sessionStore.get(sid, { metadataOnly: true }))
@@ -458,12 +489,13 @@ export async function handleSessionStream(ctx: RequestContext): Promise<void> {
       } catch { persisted = null }
       if (persisted !== null && persisted > knownCount) sse.event('session-updated', { session_id: sid, message_count: persisted, known_count: knownCount, source: 'subscribe_recovery' })
     }
+    void look()
     for (;;) {
       if (!(await sse.ready())) return
       if (nativeEnded) return
-      const item = await nextItem(sub, sse.waitMs())
+      const item = await nextItem(sub, sse.waitMs(ctx.deps.sessionCheckMs))
       if (sse.isClosed || nativeEnded || controller.signal.aborted) return
-      if (!item) { sse.comment('keepalive'); continue }
+      if (!item) { void look(); sse.comment('keepalive'); continue }
       sse.event(item[0], item[1], item[2])
     }
   } finally {

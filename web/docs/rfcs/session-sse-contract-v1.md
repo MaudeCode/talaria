@@ -2,7 +2,7 @@
 
 - **Status:** Implemented
 - **Created:** 2026-07-04
-- **Updated:** 2026-10-23
+- **Updated:** 2026-12-31
 
 ## Endpoints
 
@@ -16,8 +16,8 @@
 Web's transcript hook and App's existing session-event transport keep the viewed
 session's stream open. `session-updated`, `server_turn_started`,
 `bg_task_complete`, and `process_complete` invalidate authoritative session detail.
-Web sends the cached server-owned `message_count` as `known_count` when available,
-including zero, so subscribe recovery can signal missed persisted messages. Its
+Web sends the `revision` of its cached page as `known_revision`, so the stream can
+report any transcript that differs from it; `known_count` stays for older clients. Its
 first `initial` leaves the ordinary mount fetch/cache policy in charge; subsequent
 `initial` frames resync once per reconnect. Window focus does not refetch the open
 transcript. Cancelled detail, list and search queries abort their HTTP transport
@@ -309,15 +309,27 @@ carry `is_error` and `duration`.
 ## Replay source
 
 The durable run journal (`packages/server/src/sessions/journal.ts`) is the
-replay source. The in-memory stream channel holds only recent state and is
-never a replay source.
+replay source. The in-memory stream channel holds only a run's newest frames.
+Every attach to a live run starts from them, and none takes them from the next
+one (TAL-3607).
 
 If the journal writer cannot initialize or append (for example, a transient
 filesystem failure), the active chat still receives the live event, but that
 frame has no `event_id` and is not claimed as replayable. The server logs the
 degraded journal once per run; reconnect recovery uses the session snapshot or
-settled transcript for the uncommitted gap. A journal failure never attaches a
-cursor to an event that was not flushed to the journal.
+settled transcript for the uncommitted gap. SQLite and Postgres acknowledge a
+row once its commit succeeded; the rows of a failed commit keep their sequences,
+stay held and are tried again, so a later replay finds them. Every frame but a
+token waits for that acknowledgement. A token goes live at once with the id its
+row takes (TAL-3140), so a crash can leave a client with a cursor past the last
+stored row.
+
+A chat replay never skips a missing range in silence (TAL-3607). When rows after
+the cursor were never stored or are gone, or the cursor is past the last stored
+row, it ends with an `apperror` of `type: "interrupted"` and
+`recovery_control: true`, and the client restores the saved transcript. That frame
+has no `id`. A browser's `EventSource` repeats the previous id on such a frame, so a
+client takes an id equal to the previous frame's as none, never as a duplicate.
 
 Settled journals older than `TALARIA_WEB_RUN_JOURNAL_RETENTION_DAYS` (14), or
 past a session's soft live budget (40 journals, 256 MiB), are archived as

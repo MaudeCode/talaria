@@ -5,17 +5,24 @@ vi.unmock('./sse')
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('sends the cached persisted count, including zero, without inventing a missing count', () => {
+it('sends the revision of the cached transcript, and asks for the current one when nothing is cached', () => {
   const urls: URL[] = []
   vi.stubGlobal('EventSource', class extends EventTarget {
     constructor(url: string) { super(); urls.push(new URL(url)) }
     close = vi.fn()
   })
   const cb = { onEvent: vi.fn() }
-  openSessionStream('windowed', cb, 241).close()
-  openSessionStream('empty', cb, 0).close()
+  openSessionStream('cached', cb, 'r1').close()
   openSessionStream('uncached', cb).close()
-  expect(urls.map((url) => url.searchParams.get('known_count'))).toEqual(['241', '0', null])
+  expect(urls.map((url) => url.searchParams.get('known_revision'))).toEqual(['r1', 'none'])
+})
+
+it('gives a chat frame that came without an id none, though the browser repeats the previous one (TAL-3607)', () => {
+  vi.stubGlobal('EventSource', RotatingSource)
+  const ids: string[] = []
+  openChatStream('run', null, { onEvent: (_event, id) => ids.push(id) })
+  for (const lastEventId of ['', 'run:1', 'run:1', 'run:1', 'run:2']) RotatingSource.last.dispatchEvent(new MessageEvent('token', { data: '{"text":"a"}', lastEventId }))
+  expect(ids).toEqual(['', 'run:1', '', '', 'run:2'])
 })
 
 it('sends tail=1 only for a live-tail attach, never beside a resume cursor (TAL-2644)', () => {

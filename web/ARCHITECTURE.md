@@ -218,7 +218,7 @@ transaction under `pg_advisory_xact_lock`, so servers starting together migrate 
 Each write is one transaction, and a session or document write locks its row only while `expected` still names its
 revision, so a stale writer on any pool gets `RevisionConflict`. A GIN `pg_trgm` index over the JavaScript-lowercased
 search text serves content search: one `DISTINCT ON (session_id)` statement with escaped `LIKE` terms, decided by the
-shared matcher. `terminal-only` journal writers commit held rows as one multi-row insert; reads that depend on a run's
+shared matcher. Journal writers commit held rows as one multi-row insert and acknowledge each only then; reads that depend on a run's
 archive and its live rows ask for both in one statement. Tests run it against PGlite over its wire protocol
 (`test/postgres.ts`), and `TALARIA_STORAGE=postgres` runs of the server suite share one embedded instance with a schema
 per booted server.

@@ -202565,7 +202565,7 @@
     },
     "/api/chat/stream": {
       "get": {
-        "summary": "Live agent-turn relay (SSE). Journal-backed frames carry `id: <stream_id>:<seq>`; resume with `after_event_id`, `after_seq`, or `Last-Event-ID`.",
+        "summary": "Live agent-turn relay (SSE). Journal-backed frames carry `id: <stream_id>:<seq>`; resume with `after_event_id`, `after_seq`, or `Last-Event-ID`. A replay that reaches frames the journal does not hold ends with an `apperror` of `type: interrupted`, sent without an id: reload the saved transcript.",
         "tags": [
           "chat"
         ],
@@ -202619,7 +202619,7 @@
             "name": "tail",
             "in": "query",
             "required": false,
-            "description": "`1` attaches a live run at its live tail: the output frames the run buffered while no client was attached are skipped (the session detail's persisted rows hold them when `transcript_seq` is null), and its prompts, status and outcome still arrive. The output streamed since the last `tool` frame, which those rows may not hold yet, arrives first, each run of `reasoning` or `token` deltas merged into one frame. A finished run replays its journal as without it; a `Last-Event-ID` resume outranks it.",
+            "description": "`1` attaches a live run at its live tail: the buffered output frames are skipped (the session detail's persisted rows hold them when `transcript_seq` is null), and its prompts, status and outcome still arrive. The output streamed since the last `tool` frame, which those rows may not hold yet, arrives with them, each run of `reasoning` or `token` deltas merged into one frame that carries its last delta's id. Attaching leaves the buffer as it is, so every client starts from the same frames (TAL-3607). A finished run replays its journal as without it; a `Last-Event-ID` resume outranks it.",
             "schema": {
               "type": "string"
             }
@@ -202670,10 +202670,19 @@
             }
           },
           {
+            "name": "known_revision",
+            "in": "query",
+            "required": false,
+            "description": "The `revision` of the transcript the client shows (TAL-3607). `session-updated` follows with the new `revision` whenever the chat's differs, at connect and while the stream is open: a message added outside Web, a clear, an undo or an edit. A client that shows no transcript yet sends `none` and receives the current one. Without the parameter the stream reports only changes made after it opened. A running turn's own stream reports its rows.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "known_count",
             "in": "query",
             "required": false,
-            "description": "Last message count the tab rendered; a higher persisted count triggers `session-updated`.",
+            "description": "Older clients: the last message count the tab rendered; a higher persisted count triggers `session-updated` at connect. Ignored beside `known_revision`.",
             "schema": {
               "type": "string"
             }

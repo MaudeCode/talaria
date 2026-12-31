@@ -8,7 +8,7 @@ import type { Message } from '../session.js'
 import { RevisionConflict } from './backend.js'
 import { gunzipSync } from 'node:zlib'
 import { keepRecent } from '../../test/storage.js'
-import { runDocumentBackendConformance, runJournalBackendConformance, runSessionBackendConformance } from './conformance.js'
+import { runDocumentBackendConformance, runJournalBackendConformance, runSessionBackendConformance, runSqlJournalConformance } from './conformance.js'
 import { PostgresStorage } from './postgres.js'
 import { MIGRATIONS, postgresOptions, SCHEMA_VERSION, TRIGRAM_EXTENSION_SQL } from './postgres-db.js'
 import { sessionSearchTerms } from './search-text.js'
@@ -36,6 +36,7 @@ async function fixture(schema = testSchema(), env: Record<string, string | undef
 
 runSessionBackendConformance('Postgres', async () => { const test = await fixture(); return { storage: test.storage, failNextWrite: test.failNextWrite, cleanup: () => dropTestSchema(postgres.url, test.schema) } })
 runDocumentBackendConformance('Postgres', async () => { const test = await fixture(); return { backend: test.storage.documents, failNextWrite: test.failNextWrite, cleanup: test.cleanup } })
+runSqlJournalConformance('Postgres', async () => { const test = await fixture(); return { journals: test.storage.journals, cleanup: test.cleanup } })
 runJournalBackendConformance('Postgres', async (env = keepRecent(0)) => {
   const test = await fixture(undefined, env)
   const reopened: PostgresStorage[] = []

@@ -88,7 +88,7 @@ import { SessionChannels, StreamRegistry } from './sessions/streams.js'
 import { TalkCheckins } from './sessions/talk-checkins.js'
 import { messageText, withDataUseRequirements } from './sessions/merge.js'
 import { PendingPrompts } from './sessions/pending.js'
-import { SSE_STREAM_LEASE_MS, StreamSlots } from './api/sse-routes.js'
+import { SSE_HEARTBEAT_INTERVAL_MS, SSE_STREAM_LEASE_MS, StreamSlots } from './api/sse-routes.js'
 import { ScreenService, UNAVAILABLE_SCREEN } from './tools/screen.js'
 import { AgentConfig, agentApprovals, chatKeepsPhoneNumbers, showReasoning, coerceProviderCostBudgetValue, dict as asDict, modelBaseUrl, parseProviderQualifiedModel, profileReasoningEffort } from './config/agent-config.js'
 import { ProviderCatalog } from './providers/catalog.js'
@@ -1209,6 +1209,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     groups: new Groups(() => deps),
     streamSlots,
     streamLeaseMs: SSE_STREAM_LEASE_MS,
+    sessionCheckMs: SSE_HEARTBEAT_INTERVAL_MS,
     commandSlots: new StreamSlots(() => 2),
     profileHome,
     agentConfig,

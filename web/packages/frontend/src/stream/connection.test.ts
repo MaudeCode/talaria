@@ -1,5 +1,5 @@
 import { deferred, sessionFixture, testQueryClient } from '../test/fixtures'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { type QueryClient, QueryObserver } from '@tanstack/react-query'
 import ownerFixture from '../../../../../contracts/fixtures/gateway-owner.json'
 import { ChatStartResponseSchema } from '@maudecode/talaria-web-contracts'
@@ -221,13 +221,26 @@ describe('stream attach cursor (TAL-316)', () => {
     expect(opened.map((o) => o.replay)).toEqual([null])
   })
 
-  // The browser would reopen the same `tail=1` URL and skip what the run buffered while the connection was down.
-  it.each([['', null], ['run-a:4', { afterSeq: 4, afterEventId: 'run-a:4' }]] as const)('a dropped live-tail attach that received "%s" reopens without tail from %j', async (lastEventId, replay) => {
-    await attachToStream(SID, 'run-a')
+  // The browser would reopen the same `tail=1` URL and skip what the run buffered while the connection was down. Without a
+  // journaled id the server cannot tell what the turn shows, so its output starts over from where a fresh detail says the
+  // transcript ends (TAL-3607).
+  it.each([
+    ['', undefined, 'tail', 'Live on'],
+    ['', { stream_id: 'run-a', seq: 2 }, { afterSeq: 2, afterEventId: '' }, 'Live on'],
+    ['run-a:4', undefined, { afterSeq: 4, afterEventId: 'run-a:4' }, 'LiveLive on'],
+  ] as const)('a dropped live-tail attach that received "%s", with transcript_seq %j now, reopens from %j', async (lastEventId, transcriptSeq, replay, shown) => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    if (!lastEventId) vi.mocked(api.fetchSession).mockResolvedValueOnce({ session: sessionFixture({ session_id: SID, active_stream_id: 'run-a', ...(transcriptSeq ? { transcript_seq: transcriptSeq } : {}) }) })
+    await attachToStream(SID, 'run-a', { pending_steers: [{ steer_id: 's1', text: 's1', submitted_at: 1, state: 'pending', actions: { edit: true, cancel: true, send_now: true } }] })
     opened[0]!.onEvent(token('Live'), lastEventId)
     opened[0]!.onError(0)
     expect(opened[0]!.close).toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(500)
     expect(opened.map((o) => o.replay)).toEqual(['tail', replay])
+    opened[1]!.onEvent(token('Live on'), '')
+    expect(liveText(getStreamState().turns[SID]!)).toBe(shown)
+    expect(getStreamState().turns[SID]!.pendingSteers.map((p) => p.steerId)).toEqual(['s1'])
   })
 
   it('an in-page reconnect keeps its own same-stream cursor, and replayed events render once', async () => {

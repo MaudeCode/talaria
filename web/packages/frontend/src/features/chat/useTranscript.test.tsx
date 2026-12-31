@@ -79,8 +79,8 @@ it.each(['before', 'after'] as const)('keeps the terminal window without a detai
 beforeEach(() => { vi.resetAllMocks(); streams.length = 0; resetStreamStoreForTests() })
 afterEach(() => { cleanup(); vi.useRealTimers(); resetConnectionsForTests(); focusManager.setFocused(undefined) })
 
-function historyHook(loadOnMount = false) {
-  const session = sessionFixture({ session_id: 'history', message_count: 241, messages: [{ message_id: '241', role: 'user', content: 'latest' }], _messages_offset: 240, _messages_truncated: true })
+function historyHook(loadOnMount = false, revision?: string) {
+  const session = sessionFixture({ session_id: 'history', message_count: 241, revision, messages: [{ message_id: '241', role: 'user', content: 'latest' }], _messages_offset: 240, _messages_truncated: true })
   const qc = testQueryClient({ staleTime: Infinity })
   qc.setQueryData(keys.sessions.detail('history'), { session })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
@@ -477,9 +477,9 @@ it('refreshes idle notice detail and retires the viewed-session feed on session 
   const feeds = await import('../../api/sse')
   const { teardownAll } = await import('../../stream/connection')
   vi.mocked(api.fetchSession).mockImplementation((sid) => Promise.resolve({ session: sessionFixture({ session_id: sid, notices: [{ key: 'plugin', level: 'info', text: 'Plugin finished', expires_at: null }] }) }))
-  const { result, rerender, unmount } = historyHook()
+  const { result, rerender, unmount } = historyHook(false, 'r1')
   const open = vi.mocked(feeds.openSessionStream)
-  expect(open).toHaveBeenCalledWith('history', expect.any(Object), 241, false)
+  expect(open).toHaveBeenCalledWith('history', expect.any(Object), 'r1', false)
   const first = open.mock.calls[0]![1]
   const closed = open.mock.results[0]!.value.close
   act(() => { first.onEvent({ event: 'session-updated', data: { session_id: 'history' } }) })
@@ -508,6 +508,38 @@ it('skips the first initial on fresh cached detail and resyncs once per reconnec
   expect(api.fetchSession).not.toHaveBeenCalled()
   await act(async () => { feed.onEvent({ event: 'initial', data: { session_id: 'history' } }); await Promise.resolve() })
   expect(api.fetchSession).toHaveBeenCalledTimes(1)
+})
+
+it('rereads the transcript for a reported revision it does not show, and not for its own (TAL-3607)', async () => {
+  const feeds = await import('../../api/sse')
+  vi.mocked(api.fetchSession).mockResolvedValue({ session: sessionFixture({ session_id: 'history', revision: 'r2', messages: [] }) })
+  historyHook(false, 'r1')
+  const feed = vi.mocked(feeds.openSessionStream).mock.calls[0]![1]
+  const report = (revision: string) => act(async () => { feed.onEvent({ event: 'session-updated', data: { session_id: 'history', revision } }); await Promise.resolve() })
+  await report('r1')
+  expect(api.fetchSession).not.toHaveBeenCalled()
+  await report('r2')
+  await waitFor(() => { expect(api.fetchSession).toHaveBeenCalledTimes(1) })
+  await report('r2')
+  expect(api.fetchSession).toHaveBeenCalledTimes(1)
+})
+
+it.each([['the reported revision', 'r2', 1], ['an older one', 'r1', 2]] as const)('lets a first read under way answer: with %s it is shown after %s and %d read(s) (TAL-3607)', async (_name, first, reads) => {
+  const feeds = await import('../../api/sse')
+  const reading = deferred<Awaited<ReturnType<typeof api.fetchSession>>>()
+  const detail = (revision: string) => ({ session: sessionFixture({ session_id: 'first-read', revision, messages: [] }) })
+  vi.mocked(api.fetchSession).mockReturnValueOnce(reading.promise).mockResolvedValue(detail('r2'))
+  const qc = testQueryClient()
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useTranscript('first-read'), { wrapper })
+  await waitFor(() => { expect(api.fetchSession).toHaveBeenCalledTimes(1) })
+  await act(async () => {
+    vi.mocked(feeds.openSessionStream).mock.calls[0]![1].onEvent({ event: 'session-updated', data: { session_id: 'first-read', revision: 'r2' } })
+    reading.resolve(detail(first))
+    await Promise.resolve()
+  })
+  await waitFor(() => { expect(result.current.session?.revision).toBe('r2') })
+  expect(api.fetchSession).toHaveBeenCalledTimes(reads)
 })
 
 it('does not refetch stale transcript detail on window focus with its feed open', async () => {

@@ -173,7 +173,7 @@ export const SessionStreamEventSchema = z.discriminatedUnion('event', [
   z.object({ event: z.literal('server_turn_started'), data: ServerTurn.extend({ session_id: z.string() }) }),
   z.object({ event: z.literal('talk_checkin'), data: TalkCheckinSchema }),
   z.object({ event: z.literal('speech_failed'), data: SpeechFailedSchema }),
-  z.object({ event: z.enum(SESSION_STREAM_EVENT_NAMES).exclude(['server_turn_started', 'talk_checkin', 'speech_failed']), data: z.looseObject({ session_id: z.string() }) }),
+  z.object({ event: z.enum(SESSION_STREAM_EVENT_NAMES).exclude(['server_turn_started', 'talk_checkin', 'speech_failed']), data: z.looseObject({ session_id: z.string(), revision: z.string().optional().describe('TAL-3607: on a `session-updated` for a changed transcript, the `revision` its pages now carry; a client that already holds it has nothing to reread.') }) }),
 ])
 export type SessionStreamEvent = z.infer<typeof SessionStreamEventSchema>
 

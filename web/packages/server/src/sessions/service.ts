@@ -800,8 +800,10 @@ export class SessionService {
   }
 
   /** The Agent's state.db rows for this session (empty for subagent views, which never merge). */
-  async stateDbRows(s: Session): Promise<Message[]> {
-    return (await this.stateDbRead(s)).rows
+  async stateDbRows(s: Session, unreadable?: () => void): Promise<Message[]> {
+    const read = await this.stateDbRead(s)
+    if (read.reason !== null) unreadable?.()
+    return read.rows
   }
 
   /**
@@ -1349,7 +1351,8 @@ export class SessionService {
     return (await this.backgroundLinked(s, hydrateAnchorActivityScenes(withToolCallOutcomes((await this.backgroundUpdates(s, withMarkerKinds(withTurnIds(withAttachmentObjects(rows), baseIndex, initialTurn), s), reviewRows)), calls, s.active_stream_id, baseIndex), s.anchor_activity_scenes, { activeTurnId: s.active_stream_id, ...(await this.sceneDisplay(s.profile)), runningScene: !journaled, clipToolResults: true, baseIndex, refCounts: refs }))) as Message[]
   }
 
-  private async limitedDetail(s: Session, index: SessionPrefixIndex, limit: number, before: PageBefore, pending: ReturnType<SessionService['pendingTurn']>, journaled: Awaited<ReturnType<SessionService['journaledActiveTurn']>>, retried = false) {
+  /** The rows after the settled local prefix, with what the whole transcript sums to, `complete` unless state.db could not be read; null when the session changed during the read. */
+  private async pageTail(s: Session, index: SessionPrefixIndex, pending: ReturnType<SessionService['pendingTurn']>, journaled: Awaited<ReturnType<SessionService['journaledActiveTurn']>>, retried = false) {
     let prefixEnd = s.messages.length
     const turn = pending ?? journaled ?? this.runningTurn(s)
     if (turn) prefixEnd = Math.min(prefixEnd, index.turns.get(turn.turnId)?.first ?? prefixEnd)
@@ -1358,6 +1361,7 @@ export class SessionService {
     const dbPath = this.stateDbPath(s.profile)
     const key = JSON.stringify([index.revision, index.length, statSignature(dbPath), statSignature(`${dbPath}-wal`), s.active_stream_id, pending, journaled, turn?.startId, turn?.ownUids.size, s.state_db_seen_id, s.state_db_seen_boundary, s.state_db_seen_stamp, s.updated_at, this.deps.activeProfile(), this.compactionWaiters.has(s.active_stream_id ?? '')])
     let cached = this.pageTails.get(index)
+    let complete = true
     if (cached?.key !== key || cached.contextRows !== s.context_messages || cached.contextLength !== s.context_messages.length) {
       const streaming = Boolean(s.active_stream_id && !this.compactionWaiters.has(s.active_stream_id))
       const contextKey = JSON.stringify([index.revision, s.active_stream_id, index.length, streaming])
@@ -1396,7 +1400,7 @@ export class SessionService {
         }
       }
       if (appended === null) {
-        stateRows = await this.stateDbRows(s)
+        stateRows = await this.stateDbRows(s, () => { cacheable = complete = false })
         if (changed()) { if (!retried) return null; cacheable = false }
         effectiveSeenId = currentStateDbSeenId(s, stateRows)
         appended = this.appendedTranscript(s, s.messages, stateRows).slice(s.messages.length)
@@ -1421,6 +1425,38 @@ export class SessionService {
         summary: { total: prefixEnd + tail.length, last: Math.max(index.summary(prefixEnd).maxTimestamp, tailIndex.summary().maxTimestamp), todo: tailIndex.summary().todo ?? index.summary(prefixEnd).todo, revision: tailIndex.summary().revision } }
       if (cacheable) this.pageTails.set(index, cached)
     }
+    return { prefixEnd, cached, complete }
+  }
+
+  /**
+   * TAL-3607: the `revision` a page of this chat carries now, for its viewers' session streams. `stored` identifies what
+   * was read: an unchanged one answers `known` without another read. Null while a run or the Agent's owner publishes the
+   * chat, whose own frames report it, and when the chat could not be read or changed meanwhile.
+   */
+  async viewedRevision(sid: string, known: { stored: string; revision: string } | null): Promise<{ stored: string; revision: string } | null> {
+    sid = await this.resolveSessionId(sid)
+    let header: Session | null = null
+    try { header = await this.store.get(sid, { metadataOnly: true }) } catch (error) { if (!(error instanceof SessionNotFound)) throw error }
+    const dbPath = this.stateDbPath(header?.profile)
+    const local = await this.store.backend.revision(sid)
+    const stored = JSON.stringify([sid, local, statSignature(dbPath), statSignature(`${dbPath}-wal`)])
+    if (header?.active_stream_id) return null
+    // A Claude Code transcript is a file of its own, whose reader keeps it until it changes.
+    if (known?.stored === stored && !isClaudeCodeSessionId(sid)) return known
+    if (await this.readOnlyReason(header ?? sid) === CANONICAL_READ_ONLY_REASON) return null
+    if (!header) {
+      const read = await (await this.foreignSession(sid, false)).reads.transcript()
+      return read.ok ? { stored, revision: transcriptRevision(read.rows) } : null
+    }
+    const s = await this.store.get(sid)
+    const tail = s.active_stream_id ? null : await this.pageTail(s, this.prefixIndex(s, local), null, null)
+    return tail?.complete ? { stored, revision: tail.cached.summary.revision } : null
+  }
+
+  private async limitedDetail(s: Session, index: SessionPrefixIndex, limit: number, before: PageBefore, pending: ReturnType<SessionService['pendingTurn']>, journaled: Awaited<ReturnType<SessionService['journaledActiveTurn']>>, retried = false) {
+    const read = await this.pageTail(s, index, pending, journaled, retried)
+    if (!read) return null
+    const { prefixEnd, cached } = read
     const { tail, index: tailIndex } = cached
     const total = prefixEnd + tail.length
     const held = typeof before === 'string' ? index.messageIds.get(before) : undefined

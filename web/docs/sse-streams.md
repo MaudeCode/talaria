@@ -285,9 +285,21 @@ sequence, starting at 1. Payloads are unchanged. The cursor is opaque to clients
   starts a new incarnation.
 - An unknown, malformed, evicted, future or foreign-incarnation cursor replays
   nothing and falls back to the existing recovery: `server_turn_started` for an
-  active run, otherwise `session-updated` from `known_count`. A connection with no
+  active run, otherwise `session-updated` from `known_revision`, or from an older
+  client's `known_count`. A connection with no
   cursor receives no old frames.
 - Recovery frames carry no `id:` line, so they do not move a client's cursor.
+
+The stream also reports a changed transcript (TAL-3607). A client sends the
+`revision` of the page it shows as `known_revision`, or `none` before it shows
+one, which reports the current revision once. At connect and on every idle
+tick the server compares it with the `revision` a page would carry now, and any
+difference sends `session-updated` with the new `revision` and
+`source: "transcript"`. A clear, an undo or an edit counts as much as a message
+added outside Web. The comparison reads nothing while neither the chat nor its
+profile's `state.db` was written, and it pauses while a run or the Agent's owner
+publishes the chat through its own stream. Web skips the reread when its cached
+page already carries the reported revision.
 
 ## Session-list cursors
 

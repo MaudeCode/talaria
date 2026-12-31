@@ -1809,8 +1809,13 @@ export class GatewaySessions {
         if (data.session) safe = { ...safe, session: keepConnection(safe.session as Row, data.session as Row) }
         // Progress is ephemeral, just like direct turns; a reload gets the channel's latest value after journal replay.
         if (event === 'tool_progress') { channel.put([event, safe, null, this.deps.redactEnabled()]); return safe }
-        const record = await writer.appendSseEvent(event, safe)
-        channel.put([event, safe, record.event_id])
+        // As a direct turn's: a frame the journal could not store still goes live, without an id.
+        const id = await writer.appendSseEvent(event, safe).then((record) => record.event_id, (error: unknown) => {
+          registry.degradedJournals.add(watch.stream)
+          this.deps.log(`[webui] WARNING: run journal append failed for ${watch.stream}/${event}: ${error instanceof Error ? error.message : String(error)}`)
+          return null
+        })
+        channel.put([event, safe, id])
         return safe
       }
       const clearTools = async () => {

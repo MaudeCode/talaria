@@ -192,6 +192,8 @@ export interface AppDeps {
   streamSlots: StreamSlots
   /** How long a feed with no natural end runs before it ends cleanly (`SSE_STREAM_LEASE_MS`). */
   streamLeaseMs: number
+  /** How often an idle session stream looks for a change of its chat (`SSE_HEARTBEAT_INTERVAL_MS`). */
+  sessionCheckMs: number
   commandSlots: StreamSlots
   // ── settings, profiles, providers, onboarding (checkpoint 7a) ──
   /** Home directory for a logical profile name (root aliases and invalid names clamp to the base home). */
