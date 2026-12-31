@@ -54,6 +54,8 @@ describe('legacy chat endpoints', () => {
     const streaming = new Promise<void>((resolve) => { emitted = resolve })
     sidecar.respond('chat.interrupt', () => ({ ok: true }))
     sidecar.respond('chat.start', (params, emit, opts) => new Promise((resolve) => {
+      emit({ event: 'token', data: { text: 'Checking.' } })
+      emit({ event: 'tool', data: { event_type: 'tool.started', name: 'read_file', preview: null, args: { path: 'log' }, tid: 'c1' } })
       emit({ event: 'token', data: { text: 'half an answer' } })
       emitted()
       opts.signal?.addEventListener('abort', () => { resolve({ ...completed([{ role: 'user', content: str(params.user_message) }]), status: 'cancelled' }) })
@@ -64,11 +66,11 @@ describe('legacy chat endpoints', () => {
       await Promise.race([streaming, pending.then(async (response) => { throw new Error(`Chat ended before streaming: ${response.status} ${await response.clone().text()}`) })])
       streamId = (await s.deps.sessionStore.get(sid)).active_stream_id
       expect(streamId).not.toBeNull()
-      await s.sse(`/api/chat/stream?stream_id=${String(streamId)}`, (f) => f.event === 'token')
+      await s.sse(`/api/chat/stream?stream_id=${String(streamId)}`, (f) => f.event === 'token' && (f.data as Json).text === 'half an answer')
       expect(await json(await s.get(`/api/chat/cancel?stream_id=${String(streamId)}`))).toMatchObject({ cancelled: true })
       const cancelled = await pending
       expect(cancelled.status).toBe(200)
-      expect(await json(cancelled)).toMatchObject({ answer: 'half an answer', status: 'partial', result: { final_response: 'half an answer', completed: false, interrupted: true } })
+      expect(await json(cancelled)).toMatchObject({ answer: 'Checking.\n\nhalf an answer', status: 'partial', result: { final_response: 'Checking.\n\nhalf an answer', completed: false, interrupted: true } })
     } finally {
       if (streamId && s.deps.registry.activeRuns.has(streamId)) await s.deps.turns.cancel(streamId)
       await pending.catch(() => undefined)

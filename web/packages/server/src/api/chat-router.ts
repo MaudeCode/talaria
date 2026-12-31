@@ -193,7 +193,7 @@ async function syncChat(ctx: RequestContext, body: Record<string, unknown>): Pro
     const answer = ended && 'answer' in ended ? ended.answer : ''
     return { answer, status: 'done', session, result: { final_response: answer, completed: true, interrupted: false } }
   }
-  const partial = s.messages.filter((m) => m._turn_id === streamId && m._partial).map((m) => messageText(m.content)).join('').trim()
+  const partial = s.messages.filter((m) => m._turn_id === streamId && m._partial).map((m) => messageText(m.content)).filter(Boolean).join('\n\n')
   const cancelled = ended?.cancelled ?? false
   if (cancelled || (ended?.apperror && partial)) return { answer: partial, status: 'partial', session, result: { final_response: partial, completed: false, interrupted: cancelled } }
   if (ended?.apperror) {

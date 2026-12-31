@@ -1280,9 +1280,11 @@ export function buildPartialMessage(contentText: string, reasoningText: string, 
  * TAL-536: a dead run's journaled output as partial rows, in order: each row is a stretch of reasoning and prose with the
  * tool calls that followed it, the shape a Stop's snapshot keeps. A run that ended in `done` gets its answer as a settled
  * row: its last prose row, else the one the `done` frame's session carries (an answer that never streamed, like the
- * tool-limit summary). `answered` says the run finished with one.
+ * tool-limit summary). `answered` says the run finished with one. TAL-3599: a run whose worker still holds its call records
+ * passes them as `live`, in the order the calls started: they carry each result, also one that landed after a Stop closed
+ * the journal, and a call the journal never got ends the last row.
  */
-export function journalOutputRows(events: JournalEvent[], turnId: string): { rows: Message[]; answered: boolean } {
+export function journalOutputRows(events: JournalEvent[], turnId: string, live: Record<string, unknown>[] = []): { rows: Message[]; answered: boolean } {
   const rows: Message[] = []
   const calls: Record<string, unknown>[] = []
   let text = ''
@@ -1310,16 +1312,18 @@ export function journalOutputRows(events: JournalEvent[], turnId: string): { row
     else if (said) { text = [text.trim(), said].filter(Boolean).join('\n\n'); interim = true }
     else if (e.event === 'reasoning') reasoning += str(p.text)
     else if (e.event === 'tool') {
-      const call = { name: p.name, args: p.args ?? {}, tid: str(p.id), done: false }
+      const own = live[calls.length]
+      const call = { ...(own ?? { name: p.name, args: p.args ?? {}, done: false }), tid: str(own?.tid) || str(p.id) }
       calls.push(call)
       tools.push(call)
     } else if (e.event === 'tool_complete') {
       // The record is shared with the row that holds it, so a completion after its row closed still lands.
       const call = calls[completedToolIndex(calls, str(p.id), p.name)]
-      if (call) Object.assign(call, { done: true, snippet: p.preview, is_error: p.is_error === true, duration: p.duration ?? null, ...(isDict(p.result_view) ? { result_view: p.result_view } : {}), ...(isDict(p.edit_diff) ? { edit_diff: p.edit_diff } : {}) })
+      if (call && !live.length) Object.assign(call, { done: true, snippet: p.preview, is_error: p.is_error === true, duration: p.duration ?? null, ...(isDict(p.result_view) ? { result_view: p.result_view } : {}), ...(isDict(p.edit_diff) ? { edit_diff: p.edit_diff } : {}) })
     } else continue
     at = e.created_at || at
   }
+  if (at) tools.push(...live.slice(calls.length))
   flush()
   const done = selectAuthoritativeTerminalEvent(events)
   if (done?.event !== 'done') return { rows, answered: false }
