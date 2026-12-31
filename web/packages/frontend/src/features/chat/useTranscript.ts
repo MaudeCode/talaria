@@ -10,7 +10,8 @@ import { keys } from '../../api/queryKeys'
 import { invalidateSessionQueries } from '../../api/sessionQueries'
 import { TRANSCRIPT_WINDOW } from '@maudecode/talaria-web-contracts'
 import { SessionSchema, type Message, type Session } from '@maudecode/talaria-web-contracts'
-import { attachToStream, confirmSend, hasLiveConnection, reconcileSession, restoreSend, discardSession, getStreamContext, teardown, useStreamContext } from '../../stream/connection'
+import { isApiError } from '../../schemas/common'
+import { attachToStream, confirmSend, hasLiveConnection, reconcileSession, reconnectDelay, restoreSend, discardSession, getStreamContext, teardown, useStreamContext } from '../../stream/connection'
 import { discardStagedFiles } from '../composer/useDraft'
 import { getStreamState, useLiveTurn } from '../../stream/store'
 import type { LiveTurn } from '../../stream/reducer'
@@ -117,7 +118,8 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
   }, [pageScope])
   const loadingOlder = pageState.scope === pageScope && pageState.loading
   const olderError = pageState.scope === pageScope && pageState.error
-  const attachedStream = useRef<string | null>(null)
+  /** The stream this view attached to, and how often attaching has failed; a new session starts over. */
+  const attachment = useRef<{ streamId: string | null; failures: number }>({ streamId: null, failures: 0 })
   // Owners can change row metadata; reasoning visibility changes direct history too. Keep every loaded
   // page in the tail's invalidation family without dropping scroll history. An advance keeps `base`, so it
   // rereads nothing: rows it carried over are newer than this read and follow it.
@@ -147,7 +149,7 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     if (sessionId) writePersisted('hermes-webui-session', sessionId)
   }, [sessionId])
 
-  useEffect(() => { attachedStream.current = null }, [sessionId])
+  useEffect(() => { attachment.current = { streamId: null, failures: 0 } }, [sessionId])
 
   // TAL-3608: a send this browser never saw confirmed shows again, until the session is seen to hold it.
   useEffect(() => { if (sessionId) restoreSend(sessionId) }, [sessionId, streamContext])
@@ -167,9 +169,22 @@ export function useTranscript(sessionId: string | null, equalLive?: (previous: L
     const streamId = session.active_stream_id
     if (!streamId) return
     if (live?.streamId === streamId && hasLiveConnection(sessionId)) return
-    if (attachedStream.current === streamId) return
-    attachedStream.current = streamId
-    void attachToStream(sessionId, streamId, session).catch(() => undefined)
+    const attached = attachment.current
+    if (attached.streamId === streamId) return
+    let retired = false
+    let retry: number | undefined
+    // TAL-3608: only an attach that worked marks the stream, and a failed one runs again after the reconnect backoff.
+    const attach = () => {
+      void attachToStream(sessionId, streamId, session).then(() => {
+        attached.streamId = streamId
+        attached.failures = 0
+      }, (error: unknown) => {
+        if (retired || (isApiError(error) && error.kind === 'unauthorized')) return
+        retry = window.setTimeout(attach, reconnectDelay(attached.failures++))
+      })
+    }
+    attach()
+    return () => { retired = true; window.clearTimeout(retry) }
   }, [sessionId, session, live])
 
   useEffect(() => {
