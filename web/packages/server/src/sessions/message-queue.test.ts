@@ -147,6 +147,19 @@ describe('queued messages', () => {
     expect(prompts).toEqual(['hold first', 'second', 'third'])
   })
 
+  it('tries a message once when a turn settles, though what refused it clears right after', async () => {
+    const { sid } = await busyChat()
+    await add(sid, 'second')
+    const busy = vi.spyOn(s.deps.git, 'workspaceBusy').mockReturnValue(true)
+    const emit = s.deps.channels.emit.bind(s.deps.channels)
+    vi.spyOn(s.deps.channels, 'emit').mockImplementation((...args) => { if (args[1] === 'message_queue') busy.mockReturnValue(false); return emit(...args) })
+    await finish()
+    expect(prompts).toEqual(['hold first'])
+    const kept = (await session(sid)).message_queue!
+    expect(kept).toMatchObject({ entries: [{ text: 'second' }], refused: { reason: expect.stringContaining('Git') as string } })
+    await queueOf(await call('remove', { session_id: sid, id: kept.entries[0]!.id }))
+  })
+
   /** Another client takes the chat over between the next turn's admission and the Agent's start; `during` runs in between. */
   const takeOver = (during: () => Promise<unknown>): (() => void) => {
     let owned: { mockRestore: () => void } | undefined

@@ -703,7 +703,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     events,
     onTerminal: (streamId, phase) => { notifications.noteTerminal(streamId, phase) },
     onTurnStart: () => { completions.wake() },
-    drainQueue: (sessionId) => deps.messageQueues.drain(sessionId),
+    drainQueue: (sessionId, retry) => deps.messageQueues.drain(sessionId, retry),
     queueRefused: (sessionId, requestId, reason) => deps.messageQueues.refuse(sessionId, requestId, reason),
     onTurnEnd: (sessionId) => { void completions.drainDeferred(sessionId) },
     onBackgroundWork: (sessionId, profile, spokenIds) => {
