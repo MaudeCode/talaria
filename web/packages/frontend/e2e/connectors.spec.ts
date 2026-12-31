@@ -318,7 +318,7 @@ test('a canonical owner\'s connection card restores on attach and answers throug
   await expect(card.locator('[data-connect-target="gmail"]')).toContainText('Skipped')
   await expect(card.getByRole('button', { name: 'Continue' })).toBeEnabled()
   answer()
-  await expect.poll(() => reads.length, { timeout: 5000 }).toBeGreaterThan(0)
+  await expect.poll(() => reads.length).toBeGreaterThan(0)
   expect(reads.every((search) => search.includes(`session_id=${sid}`) && search.includes('authority_epoch=1'))).toBe(true)
   await page.screenshot({ path: testInfo.outputPath(`native-card-${testInfo.project.name}-moved.png`) })
   await card.getByRole('button', { name: 'Continue' }).click()

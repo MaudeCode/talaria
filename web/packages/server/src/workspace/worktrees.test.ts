@@ -416,22 +416,22 @@ describe('hardened worktree Git calls', () => {
     const probe = (argv: string[]): string | null => argv.includes('list') ? 'listed' : argv.includes('--absolute-git-dir') ? 'status' : argv.some((arg) => arg.includes('@{u}')) ? 'upstream' : null
     const started = new Set<string>()
     const held: (() => void)[] = []
-    let concurrent = false
-    // Each probe's first spawn waits until all three have started; a serial caller only gets it back from the fallback timer.
+    // Keep the first spawn of each kind pending until all three probes have started.
     vi.mocked(execFile).mockImplementation((...args: Parameters<typeof execFile>) => {
       const kind = probe(args[1] as string[])
       if (!kind || started.has(kind)) return original.execFile(...args)
       started.add(kind)
       held.push(() => { original.execFile(...args) })
-      if (held.length === 3) { concurrent = true; for (const release of held.splice(0)) release() }
-      else setTimeout(() => { for (const release of held.splice(0)) release() }, 300)
       return undefined as unknown as ChildProcess
     })
+    const status = worktreeStatusForSession(session, unlocked)
     try {
-      expect(await worktreeStatusForSession(session, unlocked)).toMatchObject({ path: worktree, listed: true, dirty: false, ahead_behind: { available: true, upstream: 'main' } })
-    } finally { vi.mocked(execFile).mockImplementation(original.execFile) }
-    expect(started).toEqual(new Set(['listed', 'status', 'upstream']))
-    expect(concurrent).toBe(true)
+      await vi.waitFor(() => { expect(started).toEqual(new Set(['listed', 'status', 'upstream'])) })
+    } finally {
+      vi.mocked(execFile).mockImplementation(original.execFile)
+      for (const release of held) release()
+    }
+    expect(await status).toMatchObject({ path: worktree, listed: true, dirty: false, ahead_behind: { available: true, upstream: 'main' } })
   })
 
   it('copies the status metadata without synchronous file I/O', async () => {

@@ -1,4 +1,4 @@
-import type { BrowserContext } from '@playwright/test'
+import type { BrowserContext, Locator } from '@playwright/test'
 import { expect, settle, test } from './fixtures'
 
 // Service-worker requests bypass page routing; these tests own every API answer.
@@ -6,9 +6,20 @@ test.use({ serviceWorkers: 'block' })
 
 /** Every API request in the context fails without an HTTP answer while `down` is set; otherwise the real server answers. */
 async function serveApi(context: BrowserContext) {
-  const api = { down: false }
+  const start = Date.now()
+  await context.clock.install({ time: start })
+  const api = { down: false, pause: () => context.clock.pauseAt(start + 60_000) }
   await context.route('**/api/**', (route) => (api.down ? route.abort('connectionrefused') : route.fallback()))
   return api
+}
+
+/** Render both tabs without letting either reach its next automatic health check. */
+async function expectBroadcast(context: BrowserContext, overlays: Locator[], stopped: boolean) {
+  let frames = 0
+  await expect.poll(async () => {
+    if (frames++ < 30) await context.clock.runFor(16)
+    return Promise.all(overlays.map((overlay) => overlay.isVisible()))
+  }).toEqual([stopped, stopped])
 }
 
 /** The refused requests are these tests' subject; their console noise is expected. */
@@ -25,16 +36,20 @@ test('an unreachable server covers every open tab and clears in all of them on r
   await expect(overlay).toHaveCount(0)
 
   api.down = true
-  await expect(overlay).toBeVisible({ timeout: 25_000 })
-  await expect(otherOverlay).toBeVisible({ timeout: 25_000 })
+  await api.pause()
+  await expect.poll(async () => {
+    await context.clock.runFor(1_000)
+    return Promise.all([overlay.isVisible(), otherOverlay.isVisible()])
+  }).toEqual([true, true])
   await expect(overlay.getByRole('button', { name: 'Retry' })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('server-stopped.png') })
 
-  // One tab's successful retry tells the other at once, well before its own backed-off probe.
   api.down = false
   await overlay.getByRole('button', { name: 'Retry' }).click()
-  await expect(overlay).toHaveCount(0, { timeout: 1_500 })
-  await expect(otherOverlay).toHaveCount(0, { timeout: 1_500 })
+  await expectBroadcast(context, [overlay, otherOverlay], false)
+  await context.clock.resume()
+  await expect(overlay).toHaveCount(0)
+  await expect(otherOverlay).toHaveCount(0)
   dropRefused(errors)
 })
 
@@ -47,9 +62,8 @@ test('stopping the server from Settings shows the overlay in every open tab at o
   await Promise.all([settle(page), settle(other)])
 
   await page.getByRole('button', { name: 'Stop server', exact: true }).click()
+  await api.pause()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop server', exact: true }).click()
-  // Faster than either tab's own 10 s health cadence could notice.
-  await expect(page.getByRole('alertdialog', { name: 'Server stopped' })).toBeVisible({ timeout: 2_000 })
-  await expect(other.getByRole('alertdialog', { name: 'Server stopped' })).toBeVisible({ timeout: 2_000 })
+  await expectBroadcast(context, [page, other].map((tab) => tab.getByRole('alertdialog', { name: 'Server stopped' })), true)
   dropRefused(errors)
 })

@@ -8,8 +8,7 @@ import { bootTestServer, type SseFrame, type TestServer } from '../test/harness.
 import { TerminalRegistry, type PtyModuleLike } from '../tools/terminal.js'
 
 const LEASE_MS = 150
-/** Far past the lease, so a stream that ignores it fails its assertion rather than the test's timeout. */
-const ENDS_WITHIN = { timeout: 3_000, interval: 10 }
+const LEASE_POLL = { interval: 10 }
 
 /** A proxy that keeps reading after its browser left: it never closes the socket, so only the server can end the stream. */
 function abandoned(port: number, path: string): { socket: Socket; readonly text: string; readonly ended: boolean; readonly closed: boolean } {
@@ -45,7 +44,7 @@ const lastId = (frames: SseFrame[]): string => {
   return id!
 }
 const sessionUrl = (sid: string): string => `/api/session/stream?session_id=${sid}`
-const untilLease = (s: TestServer, path: string, headers: Record<string, string> = {}): Promise<SseFrame[]> => s.sse(path, () => false, { headers, timeoutMs: 1_500 })
+const untilLease = (s: TestServer, path: string, headers: Record<string, string> = {}): Promise<SseFrame[]> => s.sse(path, () => false, { headers })
 
 describe('every feed with no natural end stops at its lease', () => {
   let s: TestServer
@@ -84,7 +83,7 @@ describe('every feed with no natural end stops at its lease', () => {
     const reader = open(s, path())
     await vi.waitFor(() => { expect(reader.text).toContain('HTTP/1.1 200') })
     expect(/^connection: close\r$/im.test(reader.text)).toBe(close)
-    await vi.waitFor(() => { expect(reader.ended).toBe(true) }, ENDS_WITHIN)
+    await vi.waitFor(() => { expect(reader.ended).toBe(true) }, LEASE_POLL)
     await vi.waitFor(() => { expect(s.deps.streamSlots.active).toBe(0) })
   })
 
@@ -94,7 +93,7 @@ describe('every feed with no natural end stops at its lease', () => {
     try {
       const reader = open(s, sessionUrl(sid))
       await vi.waitFor(() => { expect(observe).toHaveBeenCalledTimes(1) })
-      await vi.waitFor(() => { expect(reader.ended).toBe(true) }, ENDS_WITHIN)
+      await vi.waitFor(() => { expect(reader.ended).toBe(true) }, LEASE_POLL)
       await vi.waitFor(() => {
         expect(release).toHaveBeenCalledTimes(1)
         expect(s.deps.channels.subscriberCount(sid)).toBe(0)
@@ -118,9 +117,9 @@ describe('every feed with no natural end stops at its lease', () => {
       await vi.waitFor(() => {
         expect(s.deps.channels.subscriberCount(sid)).toBe(0)
         expect(s.deps.streamSlots.active).toBe(0)
-      }, ENDS_WITHIN)
+      }, LEASE_POLL)
       reader.socket.resume()
-      await vi.waitFor(() => { expect(reader.closed).toBe(true) }, ENDS_WITHIN)
+      await vi.waitFor(() => { expect(reader.closed).toBe(true) }, LEASE_POLL)
       expect(reader.text.endsWith('0\r\n\r\n')).toBe(false)
     } finally { flood.mockRestore() }
   })
@@ -134,7 +133,7 @@ describe('every feed with no natural end stops at its lease', () => {
       await vi.waitFor(() => { expect(channel.subscriberCount).toBe(1); expect(s.deps.streamSlots.active).toBe(3) })
       // A leased feed opened after them ends first; it is the clock the excluded streams must outlive.
       const leased = open(s, '/api/sessions/events')
-      await vi.waitFor(() => { expect(leased.ended).toBe(true) }, ENDS_WITHIN)
+      await vi.waitFor(() => { expect(leased.ended).toBe(true) }, LEASE_POLL)
       expect([chat.ended, approval.ended, clarify.ended]).toEqual([false, false, false])
       channel.put(['token', { text: 'after the lease' }, 'run-outlives-lease:1'])
       await vi.waitFor(() => { expect(chat.text).toContain('after the lease') })
@@ -154,7 +153,7 @@ describe('a full budget', () => {
     const refused = await s.get('/api/sessions/events')
     expect(refused.status).toBe(503)
     expect(await refused.json()).toMatchObject({ condition: 'client_stream_limit' })
-    await vi.waitFor(() => { expect(reader.ended).toBe(true) }, ENDS_WITHIN)
+    await vi.waitFor(() => { expect(reader.ended).toBe(true) }, LEASE_POLL)
     const controller = new AbortController()
     try { expect((await s.get('/api/sessions/events', { signal: controller.signal })).status).toBe(200) }
     finally { controller.abort() }
@@ -174,7 +173,7 @@ describe('the session stream bridges a rotation', () => {
     sid = (await s.deps.sessionStore.newSession()).session_id
     // Only this connection needs time to receive a live frame; the replays below end at the short lease.
     s.deps.streamLeaseMs = 30_000
-    const first = s.sse(sessionUrl(sid), (frame) => frame.event === 'bg_task_complete', { timeoutMs: 3_000 })
+    const first = s.sse(sessionUrl(sid), (frame) => frame.event === 'bg_task_complete')
     await vi.waitFor(() => { expect(s.deps.channels.subscriberCount(sid)).toBe(1) })
     s.deps.streamLeaseMs = LEASE_MS
     emit('bg_task_complete', 1)

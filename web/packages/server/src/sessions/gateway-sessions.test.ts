@@ -367,8 +367,8 @@ describe('canonical owner attachment', () => {
       type: 'notification.show', session_id: sid, replay_epoch: snap.replay_epoch, seq, payload: { key: 'plugin-message:fixture:job', text, level: 'success' }, ...stamps,
     } }) }
     try {
-      await vi.waitFor(() => { expect(viewers).toBe(2) }, { timeout: 10_000 })
-      await vi.waitFor(() => { expect(sidecar.calls.filter((call) => call.method === 'gateway.session' && (call.params as { action: string }).action === 'watch')).toHaveLength(1) }, { timeout: 10_000 })
+      await vi.waitFor(() => { expect(viewers).toBe(2) })
+      await vi.waitFor(() => { expect(sidecar.calls.filter((call) => call.method === 'gateway.session' && (call.params as { action: string }).action === 'watch')).toHaveLength(1) })
       await vi.waitFor(() => { expect(emit).toBeDefined() })
       expect(s.deps.registry.activeRunStreamForSession(sid)).toBeNull()
       for (const event of nativeNotices.events) emit!({ event: 'event', data: event })

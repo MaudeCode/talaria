@@ -2,10 +2,9 @@ import { spawnSync } from 'node:child_process'
 import { readZip } from '../workspace/unzip.js'
 import { collectFolder, folderZipMaxBytes, folderZipMaxFiles } from './raw-routes.js'
 import { loopTurnsDuring } from '../test/sync-fs.js'
-import { homedir } from 'node:os'
 import { readdirSync, rmSync } from 'node:fs'
 import { appendFileSync, chmodSync, closeSync, existsSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { basename, join, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bootTestServer, type TestServer, post, json } from '../test/harness.js'
 import { FakeSidecar } from '../sidecar/fake.js'
@@ -348,6 +347,13 @@ describe('raw byte routes', () => {
     }
   })
 
+  // Siblings of the server's workspace and Hermes home are outside both roots. A temp root
+  // containing Hermes home is itself excluded from the media policy's allowed roots.
+  function outsideFiles(...names: string[]): string[] {
+    const dir = realpathSync(tempDir('talaria-media-test-', dirname(s.state)))
+    return names.map((name) => { writeFileSync(join(dir, name), 'png'); return join(dir, name) })
+  }
+
   it('serves media only from allowed roots and denies Hermes state files', async () => {
     let res = await s.get(`/api/media?path=${encodeURIComponent(join(ws, 'photo.png'))}`)
     expect(res.status).toBe(200)
@@ -369,17 +375,14 @@ describe('raw byte routes', () => {
     expect((await s.get('/api/media')).status).toBe(400)
     expect((await s.get(`/api/media?path=${encodeURIComponent(join(ws, 'missing.png'))}`)).status).toBe(404)
     // A session's assistant MEDIA: token grants a path outside the roots (but never a user-authored one).
-    // Anything under HERMES_HOME or the private temp root is already allowed; ~/.cache is outside every root.
-    mkdirSync(join(homedir(), '.cache'), { recursive: true })
-    const outside = tempDir('talaria-media-test-', join(homedir(), '.cache'))
-    writeFileSync(join(outside, 'shot.png'), 'png')
+    const [shot] = outsideFiles('shot.png') as [string]
     const session = (await s.deps.sessionStore.get(sid))
-    session.messages = [{ role: 'user', content: `MEDIA:${join(outside, 'shot.png')}` }]
+    session.messages = [{ role: 'user', content: `MEDIA:${shot}` }]
     await s.deps.sessionStore.save(session)
-    expect((await s.get(`/api/media?session_id=${sid}&path=${encodeURIComponent(join(outside, 'shot.png'))}`)).status).toBe(403)
-    session.messages = [{ role: 'assistant', content: `Here: MEDIA:${join(outside, 'shot.png')}` }]
+    expect((await s.get(`/api/media?session_id=${sid}&path=${encodeURIComponent(shot)}`)).status).toBe(403)
+    session.messages = [{ role: 'assistant', content: `Here: MEDIA:${shot}` }]
     await s.deps.sessionStore.save(session)
-    expect((await s.get(`/api/media?session_id=${sid}&path=${encodeURIComponent(join(outside, 'shot.png'))}`)).status).toBe(200)
+    expect((await s.get(`/api/media?session_id=${sid}&path=${encodeURIComponent(shot)}`)).status).toBe(200)
     // There is no snapshot store: a `snap=` digest is ignored and the live file is served.
     res = await s.get(`/api/media?path=${encodeURIComponent(join(ws, 'photo.png'))}&snap=${'a'.repeat(64)}`)
     expect(res.status).toBe(200)
@@ -404,11 +407,6 @@ describe('raw byte routes', () => {
       await store().save(session)
       store().sessions.delete(id)
       return id
-    }
-    function outsideFiles(...names: string[]): string[] {
-      mkdirSync(join(homedir(), '.cache'), { recursive: true })
-      const dir = tempDir('talaria-media-test-', join(homedir(), '.cache'))
-      return names.map((name) => { writeFileSync(join(dir, name), 'png'); return join(dir, name) })
     }
     /** Whether each storage read of `id` from here on was metadata-only. */
     function storageReads(id: string): () => boolean[] {

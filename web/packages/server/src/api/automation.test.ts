@@ -16,6 +16,7 @@ import { ExtensionService, normalizeLoopbackOrigin, normalizeProxyPath, isSafeRe
 import type { PtyModuleLike, PtyProcessLike } from '../tools/terminal.js'
 import { TerminalRegistry, type TerminalItem, type TerminalSession } from '../tools/terminal.js'
 import { crc32 } from '../workspace/zip.js'
+import { deferred } from '../test/deferred.js'
 import { tempDir } from '../test/temp-dir.js'
 
 useJsonStorage()
@@ -221,7 +222,7 @@ describe('crons, kanban, extensions, terminal', () => {
       expect(await json(response)).toMatchObject({ ok: true, status: 'running' })
       expect(s.deps.sessions.deps.runtime.runningCronJobs.has(snapshot.id)).toBe(true)
       rejectRecovery!(new SidecarError('Manual task execution is unverified', { condition: 'cron_execution_unverified' }))
-      expect((await feed.next(AbortSignal.timeout(2000)))?.reason).toBe('cron_complete')
+      expect((await feed.next())?.reason).toBe('cron_complete')
       expect(s.deps.sessions.deps.runtime.runningCronJobs.has(snapshot.id)).toBe(false)
     }
     expect(recoveries).toBe(2)
@@ -251,15 +252,21 @@ describe('crons, kanban, extensions, terminal', () => {
     expect(body.active_profile).toBe('default')
     expect((body.jobs as Json[])[0]).toMatchObject({ id: 'job1', owner_profile: 'default', read_only: false })
     sidecar.respond('cron.status', (params) => (params.job_id ? { job_id: params.job_id, running: false, elapsed: 0 } : { running: {} }))
-    sidecar.respond('cron.run', (params, emit) => { emit({ event: 'started', data: { job_id: params.job_id } }); return new Promise((resolve) => setTimeout(() => { resolve({ job_id: params.job_id, status: 'completed', success: true, error: null, delivery_error: null }) }, 50)) })
+    const complete = deferred()
     const feed = s.deps.events.subscribe()
+    onTestFinished(() => { complete.resolve(); feed.close() })
+    sidecar.respond('cron.run', async (params, emit) => {
+      emit({ event: 'started', data: { job_id: params.job_id } })
+      await complete.promise
+      return { job_id: params.job_id, status: 'completed', success: true, error: null, delivery_error: null }
+    })
     res = await post(s, '/api/crons/run', { job_id: 'job1' })
     expect(await json(res)).toEqual({ ok: true, job_id: 'job1', status: 'running' })
     // While the run is live the session list stamps `cron_running`; completion publishes `cron_complete`.
     expect(s.deps.sessions.deps.runtime.runningCronJobs.has('job1')).toBe(true)
     expect(s.deps.updates.blockedResponse('webui')).toMatchObject({ restart_blocked: true, active_cron_jobs: 1 })
-    const event = await feed.next(AbortSignal.timeout(2000))
-    feed.close()
+    complete.resolve()
+    const event = await feed.next()
     expect(event?.reason).toBe('cron_complete')
     expect(s.deps.sessions.deps.runtime.runningCronJobs.has('job1')).toBe(false)
     expect(s.deps.updates.blockedResponse('webui')).toBeNull()
@@ -453,7 +460,7 @@ describe('crons, kanban, extensions, terminal', () => {
     // Every read below 901 answers one event, so each stream stops at its first `events` frame.
     const open = async (url: string, lastEventId?: string): Promise<{ hello: number; firstRead: number }> => {
       const before = reads.length
-      const frames = await s.sse(url, (f: SseFrame) => f.event === 'events', { timeoutMs: 5_000, ...(lastEventId === undefined ? {} : { headers: { 'last-event-id': lastEventId } }) })
+      const frames = await s.sse(url, (f: SseFrame) => f.event === 'events', lastEventId === undefined ? {} : { headers: { 'last-event-id': lastEventId } })
       expect(frames.find((f) => f.event === 'events')?.id).toBe('901')
       return { hello: (frames[0]?.data as Json).cursor as number, firstRead: reads[before]! }
     }
@@ -509,10 +516,10 @@ describe('crons, kanban, extensions, terminal', () => {
       const events = seq === 2 && since < 7 ? [{ id: 7, task_id: 't_1', run_id: null, kind: 'created', payload: null, created_at: 1 }] : []
       return { events, cursor: events.length ? 7 : since, latest_event_id: 7, read_only: false }
     })
-    const frames = await s.sse('/api/kanban/events/stream?since=3', (f: SseFrame) => f.event === 'events', { timeoutMs: 5_000 })
+    const frames = await s.sse('/api/kanban/events/stream?since=3', (f: SseFrame) => f.event === 'events')
     expect(frames[0]).toMatchObject({ event: 'hello', data: { cursor: 3, board: null } })
     // `hello` reports the normalised slug (Python `_resolve_board`), not the raw query text.
-    const normalised = await s.sse('/api/kanban/events/stream?board=Default', (f: SseFrame) => f.event === 'hello', { timeoutMs: 5_000 })
+    const normalised = await s.sse('/api/kanban/events/stream?board=Default', (f: SseFrame) => f.event === 'hello')
     expect(normalised[0]).toMatchObject({ event: 'hello', data: { board: 'default' } })
     // Path parameters win over same-named body keys; `reason` falls back to `block_reason` when empty.
     sidecar.respond('kanban.task_action', (params) => ({ task: { id: params.task_id, title: 'T', status: 'blocked', priority: 1, block_reason: params.reason, claim_live: false, has_completion_evidence: false, agent_move_targets: null }, read_only: false }))
@@ -864,7 +871,7 @@ describe('crons, kanban, extensions, terminal', () => {
     proc.emit('login shell says bye\n')
     proc.exit(3)
     // Late attach: the closed terminal is still there with its backlog and exit code.
-    const frames = await s.sse(`/api/terminal/output?session_id=${sid}`, (f: SseFrame) => f.event === 'terminal_closed', { timeoutMs: 5_000 })
+    const frames = await s.sse(`/api/terminal/output?session_id=${sid}`, (f: SseFrame) => f.event === 'terminal_closed')
     expect(frames.map((f) => f.event)).toEqual(['output', 'terminal_closed'])
     expect(frames[1]?.data).toEqual({ exit_code: 3 })
     expect((await post(s, '/api/terminal/input', { session_id: sid, data: 'x' })).status).toBe(404)
@@ -875,6 +882,19 @@ describe('crons, kanban, extensions, terminal', () => {
     expect(registry.get(sid)).toBeNull()
     expect((await s.get(`/api/terminal/output?session_id=${sid}`)).status).toBe(404)
   })
+
+  /** Wait for this viewer to attach before driving the pty, including on a reconnect. */
+  async function liveOutput(sid: string, attached: () => void, onOutput?: () => void, headers?: Record<string, string>) {
+    const term = s.deps.terminals.get(sid)!
+    await vi.waitFor(() => { expect(term.unwatchedSince).not.toBeNull() })
+    const frames = s.sse(`/api/terminal/output?session_id=${sid}`, (frame) => {
+      if (frame.event === 'output') onOutput?.()
+      return frame.event === 'terminal_closed'
+    }, headers ? { headers } : {})
+    await vi.waitFor(() => { expect(term.unwatchedSince).toBeNull() })
+    attached()
+    return frames
+  }
 
   it('the output stream does not accumulate abort listeners across wakes', async () => {
     const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
@@ -887,8 +907,14 @@ describe('crons, kanban, extensions, terminal', () => {
     try {
       // Hundreds of output chunks each wake the loop once; the abort listener must be removed on every wake.
       const chunks = 300
-      setTimeout(() => { for (let i = 0; i < chunks; i += 1) proc.emit(`line ${String(i)}\n`); setTimeout(() => { proc.exit(0) }, 50) }, 20)
-      const frames = await s.sse(`/api/terminal/output?session_id=${sid}`, (f: SseFrame) => f.event === 'terminal_closed', { timeoutMs: 10_000 })
+      let sent = 0
+      // Each received frame releases one write, so a single queued burst cannot satisfy the test.
+      const next = () => {
+        if (sent === chunks) proc.exit(0)
+        else proc.emit(`line ${String(sent++)}\n`)
+      }
+      const frames = await liveOutput(sid, next, next)
+      expect(frames.at(-1)?.event).toBe('terminal_closed')
       expect(frames.filter((f) => f.event === 'output').length).toBe(chunks)
       // Node emits the listener warning on a later macrotask.
       await new Promise((r) => setImmediate(r))
@@ -904,13 +930,11 @@ describe('crons, kanban, extensions, terminal', () => {
     mkdirSync(s.workspace, { recursive: true })
     expect((await post(s, '/api/terminal/start', { session_id: sid })).status).toBe(200)
     const proc = pty.spawned.at(-1)!
-    const stream = s.sse(`/api/terminal/output?session_id=${sid}`, (f: SseFrame) => f.event === 'terminal_closed', { timeoutMs: 20_000 })
-    const term = (s.deps as { terminals: TerminalRegistry }).terminals.get(sid)!
-    await vi.waitFor(() => { expect(term.unwatchedSince).toBeNull() })
-    // The burst lands in one tick, so everything sits in this viewer's queue before its stream writes a frame.
-    for (let i = 1; i <= 50; i += 1) proc.emit('x'.repeat(100_000))
-    proc.exit(0)
-    const frames = await stream
+    const frames = await liveOutput(sid, () => {
+      // The burst lands in one tick, before this viewer's stream writes a frame.
+      for (let i = 1; i <= 50; i += 1) proc.emit('x'.repeat(100_000))
+      proc.exit(0)
+    })
     const outputs = frames.filter((f) => f.event === 'output')
     expect(frames.at(-1)?.event).toBe('terminal_closed')
     expect(utf8Bytes(outputs.map((f) => (f.data as Json).text))).toBeLessThanOrEqual(TERMINAL_BACKLOG_BYTES)
@@ -954,10 +978,9 @@ describe('crons, kanban, extensions, terminal', () => {
     expect(proc.written).toEqual(['ls\n'])
     res = await post(s, '/api/terminal/resize', { session_id: sid, rows: 30, cols: 100 })
     expect(proc.size).toEqual({ cols: 100, rows: 30 })
-    const frames = await s.sse(`/api/terminal/output?session_id=${sid}`, (f: SseFrame) => f.event === 'output' && String((f.data as Json).text).includes('ls'), { timeoutMs: 5_000 })
+    const frames = await s.sse(`/api/terminal/output?session_id=${sid}`, (f: SseFrame) => f.event === 'output' && String((f.data as Json).text).includes('ls'))
     expect(frames[0]).toMatchObject({ event: 'output', id: '1', data: { text: 'echo:ls\n' } })
-    setTimeout(() => { proc.emit('more'); proc.exit(0) }, 20)
-    const tail = await s.sse(`/api/terminal/output?session_id=${sid}`, (f: SseFrame) => f.event === 'terminal_closed', { timeoutMs: 5_000, headers: { 'last-event-id': '1' } })
+    const tail = await liveOutput(sid, () => { proc.emit('more'); proc.exit(0) }, undefined, { 'last-event-id': '1' })
     expect(tail.map((f) => f.event)).toEqual(['output', 'terminal_closed'])
     expect(tail[1]?.data).toEqual({ exit_code: 0 })
     res = await post(s, '/api/terminal/input', { session_id: sid, data: 'x' })
@@ -1033,8 +1056,7 @@ describe('crons, kanban, extensions, terminal', () => {
     mkdirSync(s.workspace, { recursive: true })
     expect((await post(s, '/api/terminal/start', { session_id: sid })).status).toBe(200)
     const proc = pty.spawned.at(-1)!
-    setTimeout(() => { proc.exit(0, 1) }, 20)
-    const frames = await s.sse(`/api/terminal/output?session_id=${sid}`, (f: SseFrame) => f.event === 'terminal_closed', { timeoutMs: 5_000 })
+    const frames = await liveOutput(sid, () => { proc.exit(0, 1) })
     expect(frames.at(-1)?.data).toEqual({ exit_code: -1 })
     await post(s, '/api/terminal/close', { session_id: sid })
     const original = sidecar.responderFor('config.get')

@@ -33,13 +33,18 @@ const handshake = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../.
  * An in-process child that answers the handshake with the fixture plus `overrides`; no process starts. It exits 0 when
  * its stdin ends, unless `drainsForever`, and records each signal it is killed with.
  */
-const fakeChild = (overrides: Record<string, unknown>, { drainsForever = false } = {}) => {
+const fakeChild = (overrides: Record<string, unknown>, { drainsForever = false, onRuntime }: {
+  drainsForever?: boolean
+  onRuntime?: (method: string, reply: (changes?: Record<string, unknown>) => void) => void
+} = {}) => {
   const signals: unknown[] = []
   const child = Object.assign(new EventEmitter(), { signals, stdout: new PassThrough(), stderr: new PassThrough(), kill: (signal: unknown) => { signals.push(signal); child.emit('exit', null, signal); return true } })
   const stdin = new Writable({
     write(chunk, _encoding, callback) {
       const req = JSON.parse(String(chunk)) as { id: number; method: string }
-      if (req.method === 'runtime.handshake') child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { ...handshake, ...overrides } }) + '\n')
+      const reply = (changes = {}) => { child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { ...handshake, ...overrides, ...changes } }) + '\n') }
+      if (onRuntime) onRuntime(req.method, reply)
+      else if (req.method === 'runtime.handshake') reply()
       callback()
     },
     final(callback) { callback(); if (!drainsForever) { child.stdout.end(); child.emit('exit', 0, null) } },
@@ -121,7 +126,7 @@ describe('SidecarClient handshake recovery', () => {
 
 describe('SidecarClient version mismatch', () => {
   let client: SidecarClient | null = null
-  afterEach(async () => { await client?.close(); client = null })
+  afterEach(async () => { spawnBoundary.next = null; await client?.close(); client = null })
 
   it('a decoded RPC version mismatch parks the client as incompatible instead of restarting forever', async () => {
     const dir = tempDir('talaria-sidecar-ver-')
@@ -176,15 +181,21 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('a delayed runtime status cannot replace a newer readiness verdict', async () => {
-    const dir = tempDir('talaria-sidecar-status-')
-    const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
-    const script = `const fs=require('fs');const value=JSON.parse(fs.readFileSync(process.argv[1],'utf8'))['runtime.handshake'][0].result;let count=0;require('readline').createInterface({input:process.stdin}).on('line',line=>{const req=JSON.parse(line);const send=result=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result})+'\\n');if(req.method==='runtime.handshake')send(value);if(req.method==='runtime.status'){if(++count===1)setTimeout(()=>send(value),80);else send({...value,stale:true,agent_source_changed:true})}})`
-    client = new SidecarClient({ python: process.execPath, command: [process.execPath, '-e', script, fixture], agentDir: '', sidecarDir: dir, hermesHome: dir, log: () => undefined })
+    let release: (() => void) | undefined
+    spawnBoundary.next = () => fakeChild({}, { onRuntime(method, reply) {
+      if (method === 'runtime.handshake') reply()
+      else if (method === 'runtime.status') {
+        if (!release) release = reply
+        else reply({ stale: true, agent_source_changed: true })
+      }
+    } })
+    client = new SidecarClient({ python: 'fake-python', agentDir: '', sidecarDir: '', hermesHome: '', log: () => undefined })
     await client.start()
     const earlier = client.call('runtime.status', {})
-    await client.call('runtime.status', {})
-    expect(client.status).toBe('incompatible')
-    await earlier
+    try {
+      await client.call('runtime.status', {})
+      expect(client.status).toBe('incompatible')
+    } finally { release?.(); await earlier }
     expect(client.status).toBe('incompatible')
     expect(client.describe?.stale).toBe(true)
   })
@@ -243,15 +254,23 @@ describe('SidecarClient version mismatch', () => {
   })
 
   it('a closed client cannot publish a late handshake or notify recovery', async () => {
-    const dir = tempDir('talaria-sidecar-closed-handshake-')
-    const fixture = resolve(import.meta.dirname, '../../../contracts/fixtures/sidecar/runtime.json')
-    const script = `const fs=require('fs');const value=JSON.parse(fs.readFileSync(process.argv[1],'utf8'))['runtime.handshake'][0].result;require('readline').createInterface({input:process.stdin}).on('line',line=>{const req=JSON.parse(line);if(req.method==='runtime.handshake')setTimeout(()=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:value})+'\\n'),80)})`
-    client = new SidecarClient({ python: process.execPath, command: [process.execPath, '-e', script, fixture], agentDir: '', sidecarDir: dir, hermesHome: dir, log: () => undefined })
+    let handshakeReply!: () => void
+    const child = fakeChild({}, { drainsForever: true, onRuntime(method, reply) {
+      if (method === 'runtime.handshake') handshakeReply = reply
+    } })
+    spawnBoundary.next = () => child
+    client = new SidecarClient({ python: 'fake-python', agentDir: '', sidecarDir: '', hermesHome: '', log: () => undefined })
     const listener = vi.fn()
     client.onHandshake(listener)
     const pending = expect(client.start()).rejects.toMatchObject({ condition: 'sidecar_unavailable' })
-    await client.close()
-    await pending
+    const closing = client.close()
+    try {
+      handshakeReply()
+      await pending
+    } finally {
+      child.emit('exit', 0, null)
+      await closing
+    }
     expect(client.status).toBe('stopped')
     expect(client.describe).toBeNull()
     expect(listener).not.toHaveBeenCalled()
@@ -362,7 +381,7 @@ describe.skipIf(!agentAvailable)('SidecarClient against the pinned Agent', () =>
     await client.start()
     // A handshake for an RPC version the sidecar does not speak makes it exit 3, as a version mismatch at startup does.
     await expect(client.call('runtime.handshake', { rpc_version: 999_999 })).rejects.toMatchObject({ condition: 'sidecar_rpc_version_mismatch' })
-    await expect.poll(() => client?.status, { timeout: 5_000 }).toBe('incompatible')
+    await expect.poll(() => client?.status).toBe('incompatible')
     await expect(client.call('rpc.methods', {})).rejects.toBeInstanceOf(SidecarError)
   })
 })

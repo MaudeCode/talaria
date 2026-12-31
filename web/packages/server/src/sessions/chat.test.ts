@@ -4820,7 +4820,7 @@ describe('chat turns through the sidecar', () => {
     const frames = await s.sse(`/api/chat/stream?stream_id=${String(failed.stream_id)}&replay=1`, (f) => f.event === 'apperror' || f.event === 'done')
     expect(frames.find((f) => f.event === 'done')?.data).toBeUndefined()
     expect(str((frames.find((f) => f.event === 'apperror')?.data as Json | undefined)?.message)).toContain('401 invalid api key')
-    await expect.poll(leftovers, { timeout: 2000 }).toEqual([])
+    await expect.poll(leftovers).toEqual([])
     // The run journal keeps the error for a late subscriber, but no copy of the parent conversation.
     const journaled = JSON.stringify((await s.deps.journal.readRunEvents(String(failed.session_id), String(failed.stream_id))))
     expect(journaled).toContain('apperror')
@@ -4834,12 +4834,12 @@ describe('chat turns through the sidecar', () => {
     const streamedFrames = await s.sse(`/api/chat/stream?stream_id=${String(streamed.stream_id)}&replay=1`, (f) => f.event === 'apperror' || f.event === 'done')
     expect(streamedFrames.find((f) => f.event === 'done')?.data).toBeUndefined()
     expect(streamedFrames.some((f) => f.event === 'apperror')).toBe(true)
-    await expect.poll(leftovers, { timeout: 2000 }).toEqual([])
+    await expect.poll(leftovers).toEqual([])
     // A sidecar that throws mid-turn.
     sidecar.respond('chat.start', () => { throw new SidecarError('provider exploded', { condition: 'sidecar_error' }) })
     const thrown = await json(await post(s, '/api/btw', { session_id: sid, question: 'side question' }))
     await s.sse(`/api/chat/stream?stream_id=${String(thrown.stream_id)}&replay=1`, (f) => f.event === 'apperror')
-    await expect.poll(leftovers, { timeout: 2000 }).toEqual([])
+    await expect.poll(leftovers).toEqual([])
     // Admission refused.
     const turns = s.deps.turns as unknown as { deps: { profileDeleting: ((profile: string | null) => boolean) | undefined } }
     const original = turns.deps.profileDeleting

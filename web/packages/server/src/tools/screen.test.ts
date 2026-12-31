@@ -196,7 +196,7 @@ describe('screen viewer bridge (TAL-2380)', () => {
     await viewer.greeted
     await s.get('/api/screen/lease', { method: 'POST', body: JSON.stringify({ view_id: 'browser-view-1', action: 'acquire' }), headers: { 'content-type': 'application/json', cookie: login } })
     expect((await s.get('/api/auth/logout', { method: 'POST', headers: { cookie: login } })).status).toBe(200)
-    await vi.waitFor(() => { expect(viewer.seen.closeCode).toBe(4401) }, { timeout: 2_000 })
+    await vi.waitFor(() => { expect(viewer.seen.closeCode).toBe(4401) })
     await ended
     expect(holder.holder).toBe('agent')
   })

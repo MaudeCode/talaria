@@ -1161,14 +1161,14 @@ describe('wakeups pause while the credential pool is empty (TAL-576)', () => {
       // A transient load failure on resume keeps the held copy.
       const load = vi.spyOn(s.deps.sessionStore, 'get').mockImplementationOnce(() => { throw new Error('EIO') })
       await resumed.drainOnce()
-      await expect.poll(() => logged, { timeout: 10_000 }).toContainEqual(expect.stringContaining(`wakeup retained for session ${sid}: session unavailable; retrying`))
+      await expect.poll(() => logged).toContainEqual(expect.stringContaining(`wakeup retained for session ${sid}: session unavailable; retrying`))
       load.mockRestore()
       expect(prompts).toEqual([])
       expect(heldIds(sid)).toEqual([`${sid}_2`])
       // The failure armed the standard 30 s retry, which delivers the wakeup and releases the held copy.
       await vi.advanceTimersByTimeAsync(30_000)
-      await expect.poll(() => prompts, { timeout: 10_000 }).toEqual([expect.stringContaining(`Background process ${sid}_2 completed`)])
-      await expect.poll(heldIndex, { timeout: 10_000 }).not.toContain(sid)
+      await expect.poll(() => prompts).toEqual([expect.stringContaining(`Background process ${sid}_2 completed`)])
+      await expect.poll(heldIndex).not.toContain(sid)
       expect(heldIds(sid)).toEqual([])
     } finally {
       resumed.stop()
@@ -1236,8 +1236,8 @@ describe('wakeups pause while the credential pool is empty (TAL-576)', () => {
       // An unreadable store is unknown, not empty: once it reads again, the recheck delivers what it holds.
       writeFileSync(path, JSON.stringify({ [sid]: [{ process_id: `${sid}_r`, wakeup_prompt: '[IMPORTANT: rechecked]', event: { type: 'watch_disabled' } }] }))
       await vi.advanceTimersByTimeAsync(300_000)
-      await expect.poll(() => prompts, { timeout: 10_000 }).toEqual(['[IMPORTANT: rechecked]'])
-      await expect.poll(heldIndex, { timeout: 10_000 }).not.toContain(sid)
+      await expect.poll(() => prompts).toEqual(['[IMPORTANT: rechecked]'])
+      await expect.poll(heldIndex).not.toContain(sid)
     } finally {
       drain.stop()
       vi.useRealTimers()

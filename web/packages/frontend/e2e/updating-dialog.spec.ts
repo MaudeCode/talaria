@@ -83,6 +83,8 @@ function dropExpectedFailures(errors: string[]) {
 const WEB_ID = '00000000-0000-4000-8000-000000000101'
 
 test('a dropped Web update keeps the dialog reconnecting, then shows the server outcome without a second apply', async ({ page, context, errors }, testInfo) => {
+  const start = Date.now()
+  await page.clock.install({ time: start })
   const server = await serveNotifications(page)
   await serveUpdatesCheck(page, { web: 1, agent: 1 })
   const applies: unknown[] = []
@@ -125,12 +127,17 @@ test('a dropped Web update keeps the dialog reconnecting, then shows the server 
 
   // Browser offline, then online: the server's record answers at once, and the dialog never guessed success meanwhile.
   await context.setOffline(true)
+  await page.clock.pauseAt(start + 60_000)
+  const reads = server.reads
   server.up = true
   server.tabUpdate = ready(WEB_ID)
   await expect(dialog.getByRole('status')).toContainText('Reconnecting')
   await expect(dialog).not.toContainText(STEPS.webui.done)
   await context.setOffline(false)
-  await expect(dialog).toContainText(STEPS.webui.done, { timeout: 1_900 })
+  // The periodic read cannot run while the clock is paused. Going online must fetch the record.
+  await expect.poll(() => server.reads).toBe(reads + 1)
+  await page.clock.resume()
+  await expect(dialog).toContainText(STEPS.webui.done)
   await expect(dialog.getByRole('status')).not.toContainText('Reconnecting')
   await expect(dialog.getByRole('button')).toHaveCount(1)
   await expect(dialog.getByRole('button', { name: 'Reload', exact: true })).toHaveText('')

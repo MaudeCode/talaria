@@ -50,7 +50,7 @@ const settled = async (s: TestServer): Promise<SkillReplayJob> => vi.waitFor(asy
   const [job] = await list(s)
   if (!job || job.active) throw new Error('replay still active')
   return job
-}, { timeout: 5000, interval: 20 })
+}, { interval: 20 })
 const caseCalls = (sidecar: FakeSidecar) => sidecar.calls.filter((c) => c.method === 'skills.replay_case').map((c) => c.params as SidecarParams<'skills.replay_case'>)
 
 it('plans with the reserved budget and stays unavailable without a backend', async () => {
