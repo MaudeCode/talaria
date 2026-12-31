@@ -461,13 +461,25 @@ export class SqlJournal implements JournalBackend {
   }
 }
 
+/** The rows held for the next commit, and what every caller waiting for one of them learns from it. */
+interface Batch { rows: JournalEvent[]; written: Promise<void>; settle: (failed: Error | null) => void }
+const newBatch = (): Batch => {
+  let settle!: Batch['settle']
+  const written = new Promise<void>((resolve, reject) => { settle = (failed) => { if (failed) reject(failed); else resolve() } })
+  // Whoever waits for a row hears of its failure; rows held over from an earlier commit have nobody waiting.
+  written.catch(() => undefined)
+  return { rows: [], written, settle }
+}
+
 /**
- * `eager` commits every row before `append` resolves. `terminal-only` holds rows and commits them together on the
- * terminal row or after 250 ms, whichever comes first; SQLite syncs a commit to disk only when it holds the terminal
- * row or the writer is `eager`, like the JSON adapter's terminal fsync. Commits run one at a time, in order.
+ * A row is acknowledged once the commit that holds it succeeded (TAL-3607). An appended row commits at once, together
+ * with the rows held before it. A `terminal-only` writer holds a staged row for the next commit, at most 250 ms; SQLite
+ * syncs a commit to disk only when it holds the terminal row or the writer is `eager`, like the JSON adapter's terminal
+ * fsync. Commits run one at a time, in order; the rows of a failed one stay held, and are tried again after another
+ * 250 ms at the latest.
  */
 export class SqlJournalWriter implements JournalWriter {
-  private buffer: JournalEvent[] = []
+  private batch = newBatch()
   private timer: NodeJS.Timeout | null = null
   private closed = false
   private flushing: Promise<void> = Promise.resolve()
@@ -482,26 +494,34 @@ export class SqlJournalWriter implements JournalWriter {
     const name = eventName.trim()
     if (!name) throw new Error('event_name is required')
     const event = journalEvent(this.sessionId, this.runId, this.seq + 1, name, payload, { terminal, createdAt: meta.createdAt ?? this.now(), redacted: meta.redacted })
-    this.buffer.push(event)
+    const batch = this.batch
+    batch.rows.push(event)
     this.seq += 1
-    if (this.durability === 'eager' || event.terminal) {
-      return { event, written: this.flush().then(() => event, (error: unknown) => {
-        // The failed row was never written: drop it and reuse its seq, unless a later row already follows it.
-        if (reuseOnFailure && this.buffer.at(-1) === event && this.seq === event.seq) { this.buffer.pop(); this.seq -= 1 }
-        throw error
-      }) }
-    }
-    this.timer ??= setTimeout(() => { this.timer = null; this.flush().catch(() => { /* the next append or read retries */ }) }, TERMINAL_ONLY_FLUSH_MS).unref()
-    return { event, written: Promise.resolve(event) }
+    if (reuseOnFailure || this.durability === 'eager' || event.terminal) this.flush().catch(() => undefined)
+    else this.flushSoon()
+    return { event, written: batch.written.then(() => event, (error: unknown) => {
+      // The failed row was never written: drop it and reuse its seq, unless a later row already follows it.
+      if (reuseOnFailure && this.batch.rows.at(-1) === event && this.seq === event.seq) { this.batch.rows.pop(); this.seq -= 1 }
+      throw error
+    }) }
   }
-  /** Commits held rows after any commit already under way; on failure they stay held for the next attempt. */
+  private flushSoon(): void {
+    this.timer ??= setTimeout(() => { this.timer = null; this.flush().catch(() => undefined) }, TERMINAL_ONLY_FLUSH_MS).unref()
+  }
+  /** Commits held rows after any commit already under way. */
   flush(): Promise<void> {
     const pending = this.flushing.then(async () => {
       if (this.timer) { clearTimeout(this.timer); this.timer = null }
-      if (!this.buffer.length) return
-      const rows = this.buffer
-      this.buffer = []
-      try { await this.journal.commit(this.sessionId, this.runId, rows, this.durability === 'eager' || rows.some((row) => row.terminal)) } catch (error) { this.buffer = [...rows, ...this.buffer]; throw error }
+      const { rows, settle } = this.batch
+      if (!rows.length) return
+      this.batch = newBatch()
+      try { await this.journal.commit(this.sessionId, this.runId, rows, this.durability === 'eager' || rows.some((row) => row.terminal)) } catch (error) {
+        this.batch.rows.unshift(...rows)
+        if (!this.closed) this.flushSoon()
+        settle(error instanceof Error ? error : new Error(String(error)))
+        throw error
+      }
+      settle(null)
     })
     this.flushing = pending.catch(() => undefined)
     return pending

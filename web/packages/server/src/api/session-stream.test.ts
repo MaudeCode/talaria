@@ -64,7 +64,7 @@ describe('session stream revisions', () => {
     const stream = await follow(sid, known ? `&known_revision=${await revision(sid)}` : '')
     const expected: unknown[] = []
     expect(stream.updates).toEqual(expected)
-    for (const change of [() => { addAgentRow(sid, 'typed in the CLI') }, () => post('/api/session/undo', sid), () => post('/api/session/clear', sid)]) {
+    for (const change of [async () => { addAgentRow(sid, 'typed in the CLI'); await Promise.resolve() }, () => post('/api/session/undo', sid), () => post('/api/session/clear', sid)]) {
       await change()
       expected.push({ session_id: sid, revision: await revision(sid), source: 'transcript' })
       await vi.waitFor(() => { expect(stream.updates).toEqual(expected) })

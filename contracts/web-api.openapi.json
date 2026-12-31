@@ -202565,7 +202565,7 @@
     },
     "/api/chat/stream": {
       "get": {
-        "summary": "Live agent-turn relay (SSE). Journal-backed frames carry `id: <stream_id>:<seq>`; resume with `after_event_id`, `after_seq`, or `Last-Event-ID`.",
+        "summary": "Live agent-turn relay (SSE). Journal-backed frames carry `id: <stream_id>:<seq>`; resume with `after_event_id`, `after_seq`, or `Last-Event-ID`. A replay that reaches frames the journal does not hold ends with an `apperror` of `type: interrupted`, sent without an id: reload the saved transcript.",
         "tags": [
           "chat"
         ],

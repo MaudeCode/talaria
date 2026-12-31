@@ -989,6 +989,7 @@ export class TurnRunner {
     const output = journalOutput(streamId)
     this.outputs.set(streamId, output)
     let tokenWrites: Promise<void> = Promise.resolve()
+    let journalError: unknown = null
     const send = (outgoing?: Outgoing): void => {
       if (outgoing) outbox.push(outgoing)
       for (let next = outbox[0]; next?.ready; next = outbox[0]) {
@@ -1077,7 +1078,9 @@ export class TurnRunner {
       const item: StreamItem = [event, data, null, meta.redacted]
       const journalFailed = (error: unknown): null => {
         this.registry.degradedJournals.add(streamId)
-        deps.log(`[webui] WARNING: run journal append failed for ${streamId}/${event}: ${(error as Error).message}`)
+        // One failed commit fails every frame it held: it is reported once.
+        if (error !== journalError) deps.log(`[webui] WARNING: run journal append failed for ${streamId}/${event}: ${(error as Error).message}`)
+        journalError = error
         return null
       }
       if (writer && event === 'token') {

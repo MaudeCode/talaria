@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { Message } from '../session.js'
 import { gunzipSync } from 'node:zlib'
 import { keepRecent } from '../../test/storage.js'
-import { runDocumentBackendConformance, runJournalBackendConformance, runSessionBackendConformance } from './conformance.js'
+import { runDocumentBackendConformance, runJournalBackendConformance, runSessionBackendConformance, runSqlJournalConformance } from './conformance.js'
 import { sessionSearchTerms } from './search-text.js'
 import { SESSION_SQL, SqliteStorage } from './sqlite.js'
 import { SCHEMA_VERSION } from './sqlite-db.js'
@@ -24,6 +24,7 @@ function fixture(env = keepRecent(0)) {
 
 runSessionBackendConformance('SQLite', () => { const test = fixture(); return { storage: test.storage, failNextWrite: test.failNextWrite, cleanup: () => { rmSync(test.dir, { recursive: true, force: true }) } } })
 runDocumentBackendConformance('SQLite', () => { const test = fixture(); return { backend: test.storage.documents, failNextWrite: test.failNextWrite, cleanup: test.cleanup } })
+runSqlJournalConformance('SQLite', () => { const test = fixture(); return { journals: test.storage.journals, cleanup: test.cleanup } })
 runJournalBackendConformance('SQLite', (env = keepRecent(0)) => {
   const test = fixture(env)
   const reopened: SqliteStorage[] = []

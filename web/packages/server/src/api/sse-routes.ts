@@ -240,16 +240,28 @@ function publicFramePayload(ctx: RequestContext, event: string, payload: unknown
   return event === 'tool_progress' ? frame : withDisplaySettings(frame, frame.name, frame.is_error === true)
 }
 
-/** `summary` is the run's journal summary, resolved once by the caller. */
+/**
+ * `summary` is the run's journal summary, resolved once by the caller. A missing range ends the replay with the
+ * interrupted recovery frame (TAL-3607): rows a failed write or a crash lost would otherwise be skipped in silence.
+ */
 async function replayRunJournal(ctx: RequestContext, sse: SseWriter, streamId: string, summary: RunSummary | null, afterSeq: number | null, opts: { maxSeq?: number | null; includeStale?: boolean } = {}): Promise<{ found: boolean; terminal: boolean; lastSeq: number | null }> {
   if (!summary) return { found: false, terminal: false, lastSeq: null }
   let terminal = false
   let lastSeq: number | null = null
   const maxSeq = opts.maxSeq ?? null
+  let next = (afterSeq ?? 0) + 1
+  const lost = (dropped: number): { found: true; terminal: true; lastSeq: number | null } => {
+    sse.event('apperror', interruptedFrame(summary.session_id, streamId, dropped, 'The run journal lost part of this reply.'))
+    return { found: true, terminal: true, lastSeq }
+  }
+  // The client received frames live that were never stored, so the journal's end is not where it left off.
+  if (maxSeq === null && next > (summary.last_seq || 0) + 1) return lost(next - 1 - (summary.last_seq || 0))
   const prompts = new PromptReplayFilter((prompt) => ctx.deps.journal.iterRunEvents(summary.session_id, streamId, { afterSeq: prompt.seq, maxSeq }), summary.terminal ? null : streamId)
   try {
     for await (const entry of ctx.deps.journal.iterRunEvents(summary.session_id, streamId, { afterSeq, maxSeq })) {
       if (!(await sse.ready())) return { found: true, terminal, lastSeq }
+      if (entry.seq > next) return lost(entry.seq - next)
+      next = entry.seq + 1
       lastSeq = entry.seq
       if (!(await prompts.visible(entry))) continue
       sse.event(entry.event || 'message', publicFramePayload(ctx, entry.event, entry.payload, entry.redacted), entry.event_id)
@@ -258,6 +270,7 @@ async function replayRunJournal(ctx: RequestContext, sse: SseWriter, streamId: s
   } finally {
     await prompts.close()
   }
+  if (maxSeq === null && next <= (summary.last_seq || 0)) return lost((summary.last_seq || 0) + 1 - next)
   if ((opts.includeStale ?? true) && !summary.terminal) {
     const stale = (await ctx.deps.journal.staleInterruptedEvent(summary.session_id, streamId, afterSeq, ctx.deps.auth.now()))
     if (stale) sse.event(stale.event, stale.payload, stale.event_id)
@@ -358,12 +371,10 @@ export async function handleChatStream(ctx: RequestContext): Promise<void> {
   if (!channel) {
     const summary = await streamRunSummary(ctx, streamId, resolved, sessionHint)
     if (!summary) { (await ctx.json({ error: 'stream not found' }, { status: 404 })); return }
-    let afterSeq = cursor.afterSeq
-    if (afterSeq !== null && afterSeq > (summary.last_seq || 0)) afterSeq = 0
     const sse = (await claimOrReject(ctx, true, null))
     if (!sse) return
     sse.start()
-    try { await replayRunJournal(ctx, sse, streamId, summary, afterSeq) } finally { sse.end() }
+    try { await replayRunJournal(ctx, sse, streamId, summary, cursor.afterSeq) } finally { sse.end() }
     return
   }
   // Claimed before subscribing, so a refused client never counts as a viewer that received the run's frames.

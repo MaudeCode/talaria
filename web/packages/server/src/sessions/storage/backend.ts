@@ -98,7 +98,7 @@ export interface JournalWriter {
   readonly runId: string
   append(row: JournalInput, opts: { terminal: boolean }): Promise<JournalEvent>
   appendSseEvent(event: string, payload: unknown, meta?: JournalEventMeta): Promise<JournalEvent>
-  /** Takes the row's place and id now, in order with every other append; `written` settles as `appendSseEvent` would (TAL-3140). */
+  /** Takes the row's place and id now, in order with every other append; `written` settles once the row is stored or failed to be, as `appendSseEvent` does (TAL-3140, TAL-3607). */
   stageSseEvent(event: string, payload: unknown, meta?: JournalEventMeta): StagedJournalEvent
   close(): Promise<void>
 }

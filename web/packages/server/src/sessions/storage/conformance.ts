@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Session, type Message } from '../session.js'
 import { ShareStore } from '../shares.js'
 import { RevisionConflict, type StorageBackend } from './backend.js'
+import type { SqlJournal } from './sql-journal.js'
 import { sessionSearchEntry, sessionSearchMatches, sessionSearchMessageText, sessionSearchTerms } from './search-text.js'
 import { keepRecent } from '../../test/storage.js'
 
@@ -506,6 +507,49 @@ export function runJournalBackendConformance(name: string, make: (env?: Record<s
       expect(await backend.readRunEvents('a', 'run')).toEqual([])
       expect((await backend.readSessionRunEvents('a', 'run:1')).status).toBe('cursor_pruned')
       expect((await backend.readRunEvents('b', 'run')).map((e) => e.seq)).toEqual([1, 2, 3, 4])
+    })
+  })
+}
+
+/** TAL-3607: what the SQLite and Postgres journals add to the shared contract, because their writer holds rows before it commits them. */
+export function runSqlJournalConformance(name: string, make: () => { journals: SqlJournal; cleanup(): void | Promise<void> } | Promise<{ journals: SqlJournal; cleanup(): void | Promise<void> }>): void {
+  describe(`${name} journal acknowledgement`, () => {
+    let journals: SqlJournal
+    let cleanup: () => void | Promise<void>
+    beforeEach(async () => { ({ journals, cleanup } = await make()) })
+    afterEach(async () => { vi.restoreAllMocks(); await cleanup() })
+    const seqs = (commit: { mock: { calls: Parameters<SqlJournal['commit']>[] } }) => commit.mock.calls.map(([, , rows]) => rows.map((row) => row.seq))
+
+    it('a frame is acknowledged only once its commit succeeded', async () => {
+      const writer = await journals.open('session', 'run', { durability: 'terminal-only' })
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const write = journals.commit.bind(journals)
+      const commit = vi.spyOn(journals, 'commit').mockImplementationOnce(async (...args) => { await held; await write(...args) })
+      const acknowledged: number[] = []
+      const note = (row: { seq: number }) => { acknowledged.push(row.seq) }
+      const staged = writer.stageSseEvent('token', { text: 'a' }).written.then(note)
+      const appended = writer.appendSseEvent('tool', { id: 't' }).then(note)
+      try {
+        await vi.waitFor(() => { expect(seqs(commit)).toEqual([[1, 2]]) })
+        expect(acknowledged).toEqual([])
+      } finally { release() }
+      await Promise.all([staged, appended])
+      expect(acknowledged).toEqual([1, 2])
+      await writer.close()
+    })
+
+    it('a failed timer commit acknowledges nothing, is reported to its frame and is retried without another append or read', async () => {
+      const writer = await journals.open('session', 'run', { durability: 'terminal-only' })
+      const commit = vi.spyOn(journals, 'commit').mockRejectedValueOnce(new Error('injected commit failure'))
+      await expect(writer.stageSseEvent('token', { text: 'a' }).written).rejects.toThrow('injected commit failure')
+      await vi.waitFor(() => { expect(seqs(commit)).toEqual([[1], [1]]) })
+      await commit.mock.results[1]!.value
+      const next = writer.stageSseEvent('token', { text: 'b' })
+      await next.written
+      expect(next.event.seq).toBe(2)
+      expect((await journals.readRunEvents('session', 'run')).map((row) => row.seq)).toEqual([1, 2])
+      await writer.close()
     })
   })
 }
