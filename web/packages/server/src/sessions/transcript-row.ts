@@ -5,13 +5,14 @@ import { str } from '../util.js'
 type Row = Record<string, unknown>
 
 /**
- * A row's display decided by its kind alone: a tool result or a steer shows inside its turn's scene; a row without a
- * role, a silent background row or a hidden row never shows. `null`: its content decides.
+ * A row's display decided by its kind alone: a tool result, a steer or the work a turn did before it was compacted
+ * (TAL-3598) shows inside its turn's scene; a row without a role, a silent background row or a hidden row never shows.
+ * `null`: its content decides.
  */
 export function kindDisplay(row: Row): 'in_scene' | 'hidden' | null {
   if (row.role === 'tool' || row._steer) return 'in_scene'
   if (!row.role || row._background_silent || row.display_kind === 'hidden') return 'hidden'
-  return null
+  return row._before_compaction ? 'in_scene' : null
 }
 
 /**

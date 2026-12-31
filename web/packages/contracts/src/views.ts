@@ -645,8 +645,8 @@ export const MessageSchema = z.looseObject({
   _background_silent: z.boolean().optional(),
   /**
    * TAL-600: how clients show the row, on every row the server sends: `row` on its own, `in_scene` only inside its turn's
-   * activity scene (a tool result or a consumed steer), `hidden` not at all (a silent background reply, or a row with
-   * nothing to show).
+   * activity scene (a tool result, a consumed steer or, TAL-3598, what the turn did before it was compacted), `hidden` not at
+   * all (a silent background reply, or a row with nothing to show).
    */
   _display: z.enum(['row', 'hidden', 'in_scene']).optional(),
 })

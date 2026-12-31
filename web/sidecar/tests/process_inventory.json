@@ -645,6 +645,13 @@
         ""
       ]
     },
+    "tests/test_chat_turn.py::test_a_turn_whose_prompt_was_compacted_away_reports_where_its_other_rows_start": {
+      "layer": "compatibility",
+      "reason": "TAL-3598: session_rules.results.result_turn_start finds a turn's remaining rows by the ids the Agent issued once a compaction summarized the prompt. Only the installed release holds that rule; the compacted result it reads is synthetic.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_chat_turn.py::test_the_real_agent_keeps_the_sent_history_as_its_transcript_prefix": {
       "layer": "compatibility",
       "reason": "Supported-Agent API compatibility: the real installed release must hand back server-shaped history rows unchanged, or chat.start silently loses its new-rows-only reply. Uses the real installed release, not a fabricated API response.",

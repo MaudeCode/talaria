@@ -260,6 +260,26 @@ def test_the_real_agent_keeps_the_sent_history_as_its_transcript_prefix(tmp_path
     assert [(row["role"], row["content"]) for row in reply["messages"]] == [("user", "next"), ("assistant", "fresh answer")]
 
 
+@requires_agent
+def test_a_turn_whose_prompt_was_compacted_away_reports_where_its_other_rows_start(tmp_path) -> None:
+    """TAL-3598: the Agent's own rule finds the rows by the ids it issued for the turn, never by their text."""
+    home = tmp_path / "hermes"
+    home.mkdir()
+    rows = [
+        {"role": "user", "content": "next", "message_uid": "old-1"},
+        {"role": "user", "content": "[CONTEXT COMPACTION] summary"},
+        {"role": "assistant", "content": "still working", "message_uid": "turn-2"},
+        {"role": "assistant", "content": "fresh answer", "message_uid": "turn-3"},
+    ]
+    result = {"final_response": "fresh answer", "messages": rows, "current_turn_message_uid": "turn-1", "current_turn_message_uids": ["turn-1", "turn-2", "turn-3"]}
+    probe = REAL_AGENT_PROBE.replace("class StubbedProvider(AIAgent):", f"class StubbedProvider(AIAgent):\n    def run_conversation(self, **_):\n        return json.loads({json.dumps(result)!r})")
+    run = subprocess.run([AGENT_PYTHON, "-c", probe, str(AGENT_DIR), "[]"], env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    assert run.returncode == 0, run.stderr[-4000:]
+    reply = json.loads(run.stdout.strip().splitlines()[-1])
+    assert "current_turn_index" not in reply
+    assert reply["current_turn_output_index"] == 2
+
+
 # TAL-2694: the pinned Agent's tool round with only the provider stubbed; each frame records the session's state.db rows.
 SAVED_ROW_PROBE = r'''
 import json, os, sqlite3, sys

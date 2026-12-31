@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { isDict, oneLine, str } from '../util.js'
 import { compactionRow, isCompactionRow, isContextCompressionMarker, messageText } from './merge.js'
 import type { Message, Session } from './session.js'
+import { stateDbUids } from './state-db-identity.js'
 
 const hasPartType = (content: unknown, types: string[]): boolean => Array.isArray(content) && content.some((p) => isDict(p) && types.includes(str(p.type)))
 const plainText = (content: unknown): string => (Array.isArray(content) ? content.filter((p) => isDict(p) && p.type === 'text').map((p) => str((p as Message).text ?? (p as Message).content)).join('\n') : str(content)).trim()
@@ -50,14 +51,18 @@ export function keyMatches(stored: Record<string, unknown>, row: Record<string, 
 /**
  * TAL-1566: records one compaction as its transcript row, after row `after` (-1: first), the rest of that row's turn and
  * tool results, and any compaction already there, so it falls between turns in the order compactions ran. The row takes its neighbour's time so timestamps stay in order, and
- * recorded tool calls past it keep naming their own rows.
+ * recorded tool calls past it keep naming their own rows. TAL-3598: after a turn's work from before the compaction, it
+ * falls inside that turn. `stored` holds the Agent's own summary rows, which the row stands for: no later state.db read
+ * shows them again.
  */
-export function insertCompactionRow(s: Pick<Session, 'messages' | 'tool_calls'>, after: number, summary: string, now: number, id: string = randomUUID()): void {
-  const turn = s.messages[after]?._turn_id
+export function insertCompactionRow(s: Pick<Session, 'messages' | 'tool_calls'>, after: number, summary: string, now: number, opts: { id?: string; stored?: Message[] } = {}): void {
+  const turn = s.messages[after]?._before_compaction ? undefined : s.messages[after]?._turn_id
   let at = after + 1
   while (at < s.messages.length && (s.messages[at]!.role === 'tool' || isCompactionRow(s.messages[at]) || (turn && s.messages[at]!._turn_id === turn))) at += 1
   const timestamp = s.messages[at - 1]?.timestamp ?? s.messages[at]?.timestamp ?? now
-  s.messages = [...s.messages.slice(0, at), compactionRow(summary, timestamp, id), ...s.messages.slice(at)]
+  const uids = (opts.stored ?? []).flatMap((m) => stateDbUids(m))
+  const row = { ...compactionRow(summary, timestamp, opts.id ?? randomUUID()), ...(uids.length ? { _absorbed_message_uids: uids } : {}) }
+  s.messages = [...s.messages.slice(0, at), row, ...s.messages.slice(at)]
   for (const call of s.tool_calls) if (typeof call.assistant_msg_idx === 'number' && call.assistant_msg_idx >= at) call.assistant_msg_idx += 1
 }
 
@@ -76,7 +81,7 @@ export function withLegacyCompactionRow(s: Pick<Session, 'session_id' | 'message
   const match = isDict(key) ? candidates.findLast((index) => { const row = anchorMessageKey(messages[index]); return row !== null && keyMatches(key, row) }) : undefined
   const visibleIdx = s.compression_anchor_visible_idx
   const after = match ?? (typeof visibleIdx === 'number' && Number.isInteger(visibleIdx) && visibleIdx >= 0 && candidates.length ? candidates[Math.min(visibleIdx, candidates.length - 1)]! : -1)
-  insertCompactionRow(s, after, text, 0, `legacy-${s.session_id}`)
+  insertCompactionRow(s, after, text, 0, { id: `legacy-${s.session_id}` })
 }
 
 /** TAL-540, Python `_compression_summary_from_messages`: an auto-compression's anchor summary is its newest marker's text. */
