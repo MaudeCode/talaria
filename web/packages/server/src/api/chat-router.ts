@@ -265,7 +265,7 @@ export const chatRouter = os.router({
     queue: {
       read: os.chat.queue.read.handler(async ({ input, context: { ctx } }) => ctx.deps.messageQueues.read(await queueTarget(ctx, input))),
       add: os.chat.queue.add.handler(async ({ input, context: { ctx } }) => { await queueTarget(ctx, input); return ctx.deps.messageQueues.add(input, await requestCanManageServer(ctx)) }),
-      edit: os.chat.queue.edit.handler(async ({ input, context: { ctx } }) => { await queueTarget(ctx, input); return ctx.deps.messageQueues.edit(input) }),
+      edit: os.chat.queue.edit.handler(async ({ input, context: { ctx } }) => { await queueTarget(ctx, input); return ctx.deps.messageQueues.edit(input, await requestCanManageServer(ctx)) }),
       move: os.chat.queue.move.handler(async ({ input, context: { ctx } }) => { await queueTarget(ctx, input); return ctx.deps.messageQueues.move(input) }),
       remove: os.chat.queue.remove.handler(async ({ input, context: { ctx } }) => { await queueTarget(ctx, input); return ctx.deps.messageQueues.remove(input) }),
       retry: os.chat.queue.retry.handler(async ({ input, context: { ctx } }) => ctx.deps.messageQueues.retry(await queueTarget(ctx, input))),

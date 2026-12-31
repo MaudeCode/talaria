@@ -147,6 +147,26 @@ describe('queued messages', () => {
     expect(prompts).toEqual(['hold first', 'second', 'third'])
   })
 
+  it('puts a message back when its turn is refused after another was queued behind it', async () => {
+    const { sid } = await busyChat()
+    await add(sid, 'second')
+    const { sessions } = s.deps
+    let owned: { mockRestore: () => void } | undefined
+    // Another client takes the chat over between the turn's admission and the Agent's start.
+    vi.spyOn(sessions, 'waitForSessionOpen').mockImplementationOnce(async () => {
+      expect(texts(await queueOf(await add(sid, 'third')))).toEqual(['third'])
+      owned = vi.spyOn(sessions, 'readOnlyReason').mockResolvedValue('Another client owns this chat')
+    })
+    await finish()
+    owned!.mockRestore()
+    const kept = (await session(sid)).message_queue!
+    expect(texts(kept)).toEqual(['second', 'third'])
+    expect(kept.refused).toEqual({ entry_id: kept.entries[0]!.id, reason: 'Another client owns this chat' })
+    await queueOf(await call('retry', { session_id: sid }))
+    await settle()
+    expect(prompts).toEqual(['hold first', 'second', 'third'])
+  })
+
   it('sends interrupts first, in their own order, once the turn they stop has ended', async () => {
     const { sid, stream } = await busyChat()
     await add(sid, 'ordinary')
@@ -179,12 +199,19 @@ describe('queued messages', () => {
     expect((await session(sid)).message_queue).toMatchObject({ entries: [], refused: null })
   })
 
-  it.each([true, false])('runs a queued message with its own sender\'s workspace rights (server owner: %s)', async (owner) => {
+  it.each([
+    ['the server owner queued', true, undefined, true],
+    ['someone else queued', false, undefined, false],
+    ['the server owner queued and someone else edited', true, false, false],
+    ['someone else queued and the server owner edited', false, true, false],
+  ] as const)('runs a message %s with no more than its writers\' workspace rights', async (_name, sender, editor, rights) => {
     const { sid } = await busyChat()
-    await s.deps.messageQueues.add({ session_id: sid, request_id: randomUUID(), text: 'hold for its rights' }, owner)
+    const id = randomUUID()
+    await s.deps.messageQueues.add({ session_id: sid, request_id: id, text: editor === undefined ? 'hold for its rights' : 'first wording' }, sender)
+    if (editor !== undefined) await s.deps.messageQueues.edit({ session_id: sid, id, text: 'hold for its rights' }, editor)
     release()
     await vi.waitFor(() => { expect(prompts).toEqual(['hold first', 'hold for its rights']) })
-    expect([...s.deps.registry.activeRuns.values()].filter((run) => run.session_id === sid)).toMatchObject([{ workspaceServerOwner: owner }])
+    expect([...s.deps.registry.activeRuns.values()].filter((run) => run.session_id === sid)).toMatchObject([{ workspaceServerOwner: rights }])
     await finish()
   })
 })

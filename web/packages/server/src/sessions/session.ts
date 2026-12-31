@@ -165,9 +165,11 @@ export function messageQueue(s: Pick<Session, 'extra'>): StoredMessageQueue {
   const entries = (kept?.entries ?? []).filter((entry) => !admittedTurn(s, entry.request_id))
   return { revision: kept?.revision ?? 0, entries, refused: kept?.refused?.entry_id === entries[0]?.id ? kept?.refused ?? null : null }
 }
-/** Any change to the queue ends the wait after a refusal, unless it records one. */
+/** Any change to the queue ends the wait after a refusal, unless it records one. It keeps a taken message, first, for `withdrawTurn`. */
 export function setMessageQueue(s: Pick<Session, 'extra'>, entries: readonly StoredQueuedMessage[], refused: MessageQueue['refused'] = null): void {
-  s.extra[MESSAGE_QUEUE_KEY] = { revision: messageQueue(s).revision + 1, entries, refused }
+  const kept = s.extra[MESSAGE_QUEUE_KEY] as StoredMessageQueue | undefined
+  const taken = (kept?.entries ?? []).filter((entry) => admittedTurn(s, entry.request_id))
+  s.extra[MESSAGE_QUEUE_KEY] = { revision: (kept?.revision ?? 0) + 1, entries: [...taken, ...entries], refused }
 }
 /** Raises the queue's revision when an admission or its withdrawal took a message out or brought one back. */
 function noteQueueChange(s: Pick<Session, 'extra'>, before: StoredMessageQueue): void {

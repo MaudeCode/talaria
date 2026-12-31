@@ -466,7 +466,7 @@ repeated one is the same message, waiting or sent. Interrupts wait ahead of ordi
 
 The server alone sends them. When a turn settles it starts the next entry with that entry's `request_id`, and the step
 that admits the turn also takes the entry out of the queue, so a restart in between neither loses nor repeats it. The
-turn has the workspace rights of whoever queued the message. When a start is refused the queue stays, `refused` names the
+turn has the workspace rights of whoever queued the message, or fewer when someone with fewer edited it. When a start is refused the queue stays, `refused` names the
 entry and the reason, and the server waits for a queue change, `POST /api/chat/queue/retry`, the next settled turn or a
 restart. Changing an entry that was already sent answers 409 `queued_message_taken`. For a chat an Agent process owns,
 `add` hands the message to that owner's queue, which `owner_attachment.admissions` shows. `contracts/fixtures/message-queue.json`

@@ -284,7 +284,9 @@ use as a session workspace:
   (`sessions/session.ts` `QueuedInstruction`), so a non-owner's never starts a
   turn in a workspace they may not use, after a restart included. So does a
   message waiting in a chat's queue (`StoredQueuedMessage`, TAL-3609), which
-  also runs as the person who queued it. Neither is shown to clients.
+  also runs as the person who queued it, or as the last person to edit it who
+  does not manage the server: an edit never adds rights. Neither is shown to
+  clients.
 
 **Path resolution and anchored opens.**
 

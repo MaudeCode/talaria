@@ -40,8 +40,7 @@ export class MessageQueues {
       await startSessionChat(deps, { session_id: sid, message: text, attachments, request_id, connect_card, skill_secret }, {}, undefined, undefined, serverOwner)
       return this.response(sid, null)
     }
-    const request = deps.requestScope.getStore()
-    const entry: StoredQueuedMessage = { id: request_id, request_id, text, attachments, interrupt, connect_card, skill_secret, server_owner: serverOwner, person: request?.personAccess ?? null, notification_owner: request?.notificationOwner ?? null }
+    const entry: StoredQueuedMessage = { id: request_id, request_id, text, attachments, interrupt, connect_card, skill_secret, ...this.sender(serverOwner) }
     const s = await deps.sessions.changeMessageQueue(sid, (s) => {
       const { entries } = messageQueue(s)
       // The same message again, waiting or already sent.
@@ -53,11 +52,13 @@ export class MessageQueues {
     return this.publish(s)
   }
 
-  async edit({ session_id: sid, id, text }: MessageQueueEditRequest): Promise<MessageQueueResponse> {
+  /** The words are the editor's, so the message runs as them, unless they manage this server: an edit never adds rights. */
+  async edit({ session_id: sid, id, text }: MessageQueueEditRequest, serverOwner: boolean): Promise<MessageQueueResponse> {
     const next = text.trim()
+    const editor = serverOwner ? {} : this.sender(false)
     return this.change(sid, id, (entries, entry) => {
       if (!next && !entry.attachments.length) throw new HttpFailure(400, 'message is required')
-      return entries.map((e) => (e === entry ? { ...e, text: next } : e))
+      return entries.map((e) => (e === entry ? { ...e, text: next, ...editor } : e))
     })
   }
 
@@ -101,6 +102,12 @@ export class MessageQueues {
     })
     void this.drain(sid, false)
     return this.publish(s)
+  }
+
+  /** Who this request's message runs as. */
+  private sender(serverOwner: boolean): Pick<StoredQueuedMessage, 'server_owner' | 'person' | 'notification_owner'> {
+    const request = this.deps().requestScope.getStore()
+    return { server_owner: serverOwner, person: request?.personAccess ?? null, notification_owner: request?.notificationOwner ?? null }
   }
 
   private response(sid: string, s: Session | null): MessageQueueResponse {
