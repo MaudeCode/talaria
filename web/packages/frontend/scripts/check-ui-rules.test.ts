@@ -200,6 +200,7 @@ it.each<[rule: string, file: string, defect: string, line: number, clean: string
   ['clock-sidecar-short-wait a wait on another thread', sidecarTest, 'await asyncio.to_thread(peer.blocked.wait, 25)\n', 1, 'await asyncio.to_thread(peer.blocked.wait, STEP_CEILING)\nawait asyncio.to_thread(read, 25)\n'],
   ['clock-sidecar-short-wait a hand-written poll', sidecarTest, 'deadline = time.monotonic() + 5\n', 1, 'wait_for(path.exists)\n'],
   ['clock-sidecar-short-wait a file\'s own ceiling', sidecarTest, 'WAIT = 5\nassert ready.wait(WAIT)\n', 1, 'OPEN_TURN_WAIT_S = 5\n'],
+  ['hosted-stop-on-failure', hosted, '    func testOne() async throws {\n        continueAfterFailure = false\n', 2, '    func testOne() async throws {\n        try requireTrue(opened)\n'],
   ['clock-shell-sleep', 'app/scripts/test-demo', 'start &\n  sleep 2\n', 2, 'start &\nwait_until "the record" test -e record\n'],
   ['host-home-write a directory', serverTest, "mkdirSync(join(homedir(), '.cache'), { recursive: true })\n", 1, "mkdirSync(join(tmpdir(), 'x'))\nexpect(path(home)).toBe(join(homedir(), 'x.yaml'))\n"],
   ['host-home-write a temporary directory', serverTest, "const dir = tempDir('media-', join(homedir(), '.cache'))\n", 1, "const dir = tempDir('media-')\n"],

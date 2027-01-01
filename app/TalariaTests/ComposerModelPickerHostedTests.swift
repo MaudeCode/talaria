@@ -8,7 +8,6 @@ import XCTest
 @MainActor
 final class ComposerModelPickerHostedTests: APIClientTestCase {
     func testModelButtonOpensOptionsBeforeTheCatalogAndKeepsSelectionOpen() async throws {
-        continueAfterFailure = false
         let fixture = try FixtureApp(for: self)
         let summary = try await fixture.session()
         let model = ChatViewModel(
@@ -20,35 +19,39 @@ final class ComposerModelPickerHostedTests: APIClientTestCase {
         _ = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
         let button = try await requireElement(in: window, label: "Select model")
         attachHostedScreenshot(window, name: "composer-single-model-button")
-        XCTAssertNil(HostedAccessibility.element(in: window, label: "Select reasoning effort"), "Model and effort must share one strip control")
-        XCTAssertTrue(HostedAccessibility.activate(button))
+        try requireTrue(HostedAccessibility.element(in: window, label: "Select reasoning effort") == nil, "Model and effort must share one strip control")
+        try requireTrue(HostedAccessibility.activate(button))
         let opened = await awaitCondition {
             HostedAccessibility.element(in: window, label: "Options") != nil
         }
-        XCTAssertTrue(opened, "One tap on the model button must open the sheet with Options before the catalog")
+        try requireTrue(opened, "One tap on the model button must open the sheet with Options before the catalog")
         let effort = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "composer-model-effort" }
         let heading = try await requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("Fixture Provider") == true }
-        XCTAssertLessThan(effort.accessibilityFrame.minY, heading.accessibilityFrame.minY)
+        try requireTrue(effort.accessibilityFrame.minY < heading.accessibilityFrame.minY, "Options must sit above the catalog")
         let search = try XCTUnwrap(window.firstView(ofType: UITextField.self) { $0.placeholder == "Search models" })
-        XCTAssertTrue(search.becomeFirstResponder())
+        try requireTrue(search.becomeFirstResponder())
         search.text = "Alternative"
         search.sendActions(for: .editingChanged)
         _ = try await requireElement(in: window, label: "Clear model search")
         let row = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-model-option-fixture-alternative" }
-        XCTAssertTrue(HostedAccessibility.activate(row))
+        try requireTrue(HostedAccessibility.activate(row))
         let selected = await awaitCondition {
             HostedAccessibility.element(in: window, identifier: "settings-model-option-fixture-alternative")?.accessibilityTraits.contains(.selected) == true
         }
-        XCTAssertTrue(selected, "The optimistic selection must update inside the still-open sheet")
-        XCTAssertEqual(window.firstView(ofType: UITextField.self) { $0.placeholder == "Search models" }?.text, "Alternative",
-                       "Selecting a model must preserve the open picker's search")
+        try requireTrue(selected, "The optimistic selection must update inside the still-open sheet")
+        let keptSearch = window.firstView(ofType: UITextField.self) { $0.placeholder == "Search models" }?.text
+        try requireTrue(keptSearch == "Alternative", "Selecting a model must preserve the open picker's search, observed \(keptSearch ?? "none")")
         _ = try await requireElement(in: window, label: "Options")
         attachHostedScreenshot(window, name: "composer-model-selected-sheet-stays-open")
-        XCTAssertTrue(HostedAccessibility.activate(effort))
+        // The selection shows at once, and the reasoning button stays disabled until the server confirms it.
+        let currentEffort = try await requireEnabledElement(in: window, "The reasoning button never came back") {
+            HostedAccessibility.identifier(of: $0) == "composer-model-effort"
+        }
+        try requireTrue(HostedAccessibility.activate(currentEffort), "The reasoning button must open its choices")
         let high = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "composer-effort-high" }
-        XCTAssertTrue(HostedAccessibility.activate(high))
+        try requireTrue(HostedAccessibility.activate(high))
         let effortChanged = await awaitCondition { model.selectedReasoningEffort == "high" }
-        XCTAssertTrue(effortChanged)
+        try requireTrue(effortChanged)
         attachHostedScreenshot(window, name: "composer-effort-selected")
     }
 
@@ -77,7 +80,6 @@ final class ComposerModelPickerHostedTests: APIClientTestCase {
 
     /// Settings and the already-mounted composer share the profile's authoritative favorites.
     func testComposerReadsAndWritesTheSettingsProfileFavorites() async throws {
-        continueAfterFailure = false
         let fixture = try FixtureApp(for: self)
         let legacyKey = "talaria.favoriteModels"
         let saved = UserDefaults.standard.object(forKey: legacyKey)
@@ -86,21 +88,21 @@ final class ComposerModelPickerHostedTests: APIClientTestCase {
         let window = try hostWindow(fixture.chat(try await fixture.session()))
         _ = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
         let modelButton = try await requireElement(in: window, label: "Select model")
-        XCTAssertTrue(HostedAccessibility.activate(modelButton))
+        try requireTrue(HostedAccessibility.activate(modelButton))
         let serverStarVisible = await awaitCondition {
             HostedAccessibility.element(in: window, label: "Remove Fixture Model from favorites") != nil
         }
-        XCTAssertTrue(serverStarVisible, "The composer must show the server favorite even when this device has no legacy favorites")
+        try requireTrue(serverStarVisible, "The composer must show the server favorite even when this device has no legacy favorites")
         let persisted = expectation(description: "Composer preference write acknowledged")
         let observer = NotificationCenter.default.addObserver(forName: SettingsModelPickerViewModel.preferencesDidChange, object: nil, queue: .main) { _ in persisted.fulfill() }
         defer { NotificationCenter.default.removeObserver(observer) }
         let unfavorite = try await requireElement(in: window, label: "Remove Fixture Model from favorites")
-        XCTAssertTrue(HostedAccessibility.activate(unfavorite))
+        try requireTrue(HostedAccessibility.activate(unfavorite))
         _ = try await requireElement(in: window, label: "Add Fixture Model to favorites")
         await fulfillment(of: [persisted], timeout: 10)
         NotificationCenter.default.removeObserver(observer)
         let afterComposerWrite = try await fixture.client.settingsModelPicker(search: "", provider: "", favorites: false, showHidden: true, live: false)
-        XCTAssertEqual(afterComposerWrite.favorites, [], "Composer writes must reach the same server profile as Settings")
+        try requireTrue(afterComposerWrite.favorites == [], "Composer writes must reach the same server profile as Settings")
         let settings = SettingsModelPickerViewModel(client: fixture.client, favorites: .shared)
         await settings.load()
         let model = try XCTUnwrap(settings.groups.first?.models.first { $0.id == "fixture-model" })
@@ -216,7 +218,6 @@ final class ComposerModelPickerHostedTests: APIClientTestCase {
     }
 
     func testEffortRecoveryUpdatesTheVisibleChoiceAfterReadback() async throws {
-        continueAfterFailure = false
         let fixture = try FixtureApp(for: self)
         let catalog = String(decoding: try sharedContractFixture("settings-model-picker"), as: UTF8.self)
         let server = URL(string: "https://effort-recovery-\(UUID().uuidString.lowercased()).example.test")!
@@ -245,26 +246,25 @@ final class ComposerModelPickerHostedTests: APIClientTestCase {
             ChatView(session: summary, server: client.baseURL, onAPIError: { _ in }, loadsInitialMessages: false, viewModel: model)
         }.environment(\.scenePhase, .active).modelContainer(fixture.cache))
         let button = try await requireElement(in: window, label: "Select model")
-        XCTAssertTrue(HostedAccessibility.activate(button))
+        try requireTrue(HostedAccessibility.activate(button))
         let effort = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "composer-model-effort" }
-        XCTAssertTrue(HostedAccessibility.activate(effort))
+        try requireTrue(HostedAccessibility.activate(effort))
         let high = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "composer-effort-high" }
-        XCTAssertTrue(HostedAccessibility.activate(high))
+        try requireTrue(HostedAccessibility.activate(high))
         let failedRead = await awaitCondition { !model.isUpdatingComposerConfiguration && model.composerConfigurationErrorMessage != nil }
-        XCTAssertTrue(failedRead)
-        XCTAssertTrue(HostedAccessibility.element(in: window, identifier: "composer-effort-high")?.accessibilityTraits.contains(.selected) == true)
+        try requireTrue(failedRead)
+        try requireTrue(HostedAccessibility.element(in: window, identifier: "composer-effort-high")?.accessibilityTraits.contains(.selected) == true)
         attachHostedScreenshot(window, name: "effort-unknown-readback-failed")
         recovered.value = true
         await model.refreshModelCatalogForPickerOpen()
         let rendered = await awaitCondition {
             HostedAccessibility.element(in: window, identifier: "composer-effort-low")?.accessibilityTraits.contains(.selected) == true
         }
-        XCTAssertTrue(rendered, "The visible choice must converge on the server field when read-back recovers")
+        try requireTrue(rendered, "The visible choice must converge on the server field when read-back recovers")
         attachHostedScreenshot(window, name: "effort-readback-recovered")
     }
 
     func testGuardedModelSelectionPresentsConfirmationAfterPickerDismisses() async throws {
-        continueAfterFailure = false
         let fixture = try FixtureApp(for: self)
         var catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("settings-model-picker")) as? [String: Any])
         var groups = try XCTUnwrap(catalog["groups"] as? [[String: Any]])
@@ -302,14 +302,14 @@ final class ComposerModelPickerHostedTests: APIClientTestCase {
             ChatView(session: summary, server: server, onAPIError: { _ in }, loadsInitialMessages: false, viewModel: model)
         }.environment(\.scenePhase, .active).modelContainer(fixture.cache))
         let button = try await requireElement(in: window, label: "Select model")
-        XCTAssertTrue(HostedAccessibility.activate(button))
+        try requireTrue(HostedAccessibility.activate(button))
         _ = try await requireElement(in: window, label: "Options")
         let row = try await requireElement(in: window) {
             HostedAccessibility.identifier(of: $0) == "settings-model-option-guarded"
         }
-        XCTAssertTrue(HostedAccessibility.activate(row))
+        try requireTrue(HostedAccessibility.activate(row))
         let warned = await awaitCondition { model.modelSwitchConfirmation != nil }
-        XCTAssertTrue(warned, "The selected model must reach the server's confirmation boundary")
+        try requireTrue(warned, "The selected model must reach the server's confirmation boundary")
         var alert: UIAlertController?
         let presented = await awaitCondition {
             var top = window.rootViewController
@@ -317,12 +317,12 @@ final class ComposerModelPickerHostedTests: APIClientTestCase {
             alert = top as? UIAlertController
             return alert?.title == "Change Model?" && alert?.isBeingPresented == false
         }
-        XCTAssertTrue(presented, "A guarded selection must dismiss the picker and present its actionable confirmation")
+        try requireTrue(presented, "A guarded selection must dismiss the picker and present its actionable confirmation")
         let confirmation = try XCTUnwrap(alert)
         attachHostedScreenshot(window, name: "composer-guarded-model-confirmation")
         await tapAlert("Change Model", in: confirmation)
         let applied = await awaitCondition { model.selectedModelID == "guarded" && model.modelSwitchConfirmation == nil }
-        XCTAssertTrue(applied)
+        try requireTrue(applied)
         XCTAssertEqual(updates.value, 2)
         attachHostedScreenshot(window, name: "composer-guarded-model-confirmed")
     }

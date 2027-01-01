@@ -1200,20 +1200,19 @@ final class ChatHostedTests: XCTestCase {
     }
 
     func testWorkingAndQueueShareOneRowWithIndependentActions() async throws {
-        continueAfterFailure = false
         let window = try await hostChatWithTwoQueuedMessages()
         let queue = try await requireElement(in: window, label: "2 queued")
         let status = try await requireElement(in: window) { $0.accessibilityLabel?.hasSuffix("is working on the response") == true }
         settle(0.3)
         attachHostedScreenshot(window, name: "working-queue-phone")
-        XCTAssertEqual(status.accessibilityFrame.midY, queue.accessibilityFrame.midY, accuracy: 1,
-                       "Working and the queue must be segments of one row")
-        XCTAssertLessThan(status.accessibilityFrame.maxX, queue.accessibilityFrame.minX)
-        XCTAssertFalse(status.accessibilityTraits.contains(.button))
-        XCTAssertTrue(queue.accessibilityTraits.contains(.button))
-        XCTAssertGreaterThanOrEqual(queue.accessibilityFrame.height, 44)
+        let frames = (status: status.accessibilityFrame, queue: queue.accessibilityFrame)
+        try requireTrue(abs(frames.status.midY - frames.queue.midY) <= 1, "Working and the queue must be segments of one row: \(frames)")
+        try requireTrue(frames.status.maxX < frames.queue.minX, "Working must lead the queue: \(frames)")
+        try requireTrue(!status.accessibilityTraits.contains(.button), "Working is a status, not a button")
+        try requireTrue(queue.accessibilityTraits.contains(.button))
+        try requireTrue(frames.queue.height >= 44, "The queue segment is \(frames.queue.height) pt tall")
         HostedAccessibility.activate(status)
-        XCTAssertNil(window.rootViewController?.presentedViewController)
+        try requireTrue(window.rootViewController?.presentedViewController == nil, "Working must open nothing")
         HostedAccessibility.activate(queue)
         _ = try await requireElement(in: window, label: "First queued message")
         _ = try await requireElement(in: window, label: "Second queued message")
@@ -1230,7 +1229,6 @@ final class ChatHostedTests: XCTestCase {
 
     /// Removing queued messages drains the row's queue segment and leaves the run working; a new message queues again.
     func testRemovingEveryQueuedMessageLeavesTheRunWorking() async throws {
-        continueAfterFailure = false
         let window = try await hostChatWithTwoQueuedMessages()
         HostedAccessibility.activate(try await requireElement(in: window, label: "2 queued"))
         _ = try await requireElement(in: window, label: "First queued message")
@@ -1240,7 +1238,7 @@ final class ChatHostedTests: XCTestCase {
                 $0.accessibilityTraits.contains(.button) && $0.accessibilityFrame.height > 0
                     && window.bounds.contains(window.convert($0.accessibilityFrame, from: nil))
             }, "The queue has no visible Remove button")
-            XCTAssertTrue(HostedAccessibility.activate(remove))
+            try requireTrue(HostedAccessibility.activate(remove))
             if remaining == 1 {
                 // List retains removed rows in its hosted AX cache. Observe the live count and
                 // reopen the sheet before targeting its remaining row.
@@ -1248,14 +1246,14 @@ final class ChatHostedTests: XCTestCase {
                 HostedAccessibility.activate(try await requireElement(in: window, label: "Done"))
             }
             let closed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
-            XCTAssertTrue(closed)
+            try requireTrue(closed)
             if remaining == 1 {
                 HostedAccessibility.activate(try await requireElement(in: window, label: "1 queued"))
                 _ = try await requireElement(in: window, label: "Second queued message")
             }
         }
         let drained = await awaitNoElement(in: window) { $0.accessibilityLabel == "1 queued" || $0.accessibilityLabel == "2 queued" }
-        XCTAssertTrue(drained)
+        try requireTrue(drained)
         _ = try await requireElement(in: window) { $0.accessibilityLabel?.hasSuffix("is working on the response") == true }
         try await sendFromComposer("/queue Re-added message", in: window)
         _ = try await requireElement(in: window, label: "1 queued")
@@ -2466,19 +2464,18 @@ final class ChatHostedTests: XCTestCase {
     }
 
     private func assertOwnerChatRecovery(size: CGSize, name: String) async throws {
-        continueAfterFailure = false
         let window = try await hostFixtureChat([UITestFixtureURLProtocol.ownerChatArgument], size: size)
         let chip = try await requireElement(in: window, label: "Outcome unknown")
         _ = try await requireElement(in: window, label: "Retry or discard the unknown input first.")
         let options = HostedAccessibility.element(in: window, label: "Composer options")
-        XCTAssertTrue(options.map { $0.accessibilityTraits.contains(.notEnabled) } ?? true, "An owner chat still takes no files")
+        try requireTrue(options.map { $0.accessibilityTraits.contains(.notEnabled) } ?? true, "An owner chat still takes no files")
         let modelPicker = try await requireElement(in: window, label: "Select model")
         let workspacePicker = try await requireElement(in: window, label: "Choose workspace path")
-        XCTAssertFalse(modelPicker.accessibilityTraits.contains(.notEnabled), "An attached owner accepts model changes")
-        XCTAssertFalse(workspacePicker.accessibilityTraits.contains(.notEnabled), "An attached owner accepts workspace changes")
-        XCTAssertTrue(HostedAccessibility.activate(modelPicker))
+        try requireTrue(!modelPicker.accessibilityTraits.contains(.notEnabled), "An attached owner accepts model changes")
+        try requireTrue(!workspacePicker.accessibilityTraits.contains(.notEnabled), "An attached owner accepts workspace changes")
+        try requireTrue(HostedAccessibility.activate(modelPicker))
         let reasoning = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "composer-model-effort" }
-        XCTAssertTrue(reasoning.accessibilityTraits.contains(.notEnabled), "Reasoning remains with its owner")
+        try requireTrue(reasoning.accessibilityTraits.contains(.notEnabled), "Reasoning remains with its owner")
         attachHostedScreenshot(window, name: "older-owner-effort-unavailable-\(name)")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Done"))
         settle(0.3)
@@ -2489,25 +2486,25 @@ final class ChatHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "owner-workspace-picker-\(name)")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Done"))
         let pickerClosed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
-        XCTAssertTrue(pickerClosed)
+        try requireTrue(pickerClosed)
 
         HostedAccessibility.activate(chip)
         _ = try await requireElement(in: window, label: UITestFixtureURLProtocol.ownerUnknownText)
         _ = try await requireElement(in: window, label: "Then post the summary in #ops")
-        XCTAssertEqual(elements(named: "Retry", in: window).count, 1, "Only the unknown input offers Retry")
-        XCTAssertEqual(elements(named: "Discard", in: window).count, 1)
-        XCTAssertEqual(elements(named: "Cancel", in: window).count, 1, "Only the queued input offers Cancel")
+        try requireTrue(elements(named: "Retry", in: window).count == 1, "Only the unknown input offers Retry")
+        try requireTrue(elements(named: "Discard", in: window).count == 1, "Only the unknown input offers Discard")
+        try requireTrue(elements(named: "Cancel", in: window).count == 1, "Only the queued input offers Cancel")
         settle(0.3)
         attachHostedScreenshot(window, name: "owner-inputs-\(name)")
 
         HostedAccessibility.activate(try XCTUnwrap(elements(named: "Retry", in: window).first))
         let closed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
-        XCTAssertTrue(closed, "Retry leaves the sheet for the composer")
+        try requireTrue(closed, "Retry leaves the sheet for the composer")
         _ = try await requireElement(in: window, label: "1 queued")
-        let draft = await composerTextView(in: window)
-        XCTAssertEqual(draft?.text, UITestFixtureURLProtocol.ownerUnknownText, "Retry returns the text to review, unsent")
+        let draft = await composerTextView(in: window)?.text
+        try requireTrue(draft == UITestFixtureURLProtocol.ownerUnknownText, "Retry returns the text to review, unsent, observed \(draft ?? "no editor")")
         let unknownGone = await awaitNoElement(in: window) { $0.accessibilityLabel == "Retry or discard the unknown input first." }
-        XCTAssertTrue(unknownGone)
+        try requireTrue(unknownGone)
         settle(0.3)
         attachHostedScreenshot(window, name: "owner-retried-\(name)")
     }

@@ -497,6 +497,16 @@
       ],
       "message": "test-audit host: write only under a directory the test made in os.tmpdir() (tempDir), never in the account's home (docs/testing.md)"
     },
+    "hosted-stop-on-failure": {
+      "paths": [
+        "app/TalariaTests/",
+        "app/TalariaKit/Tests/"
+      ],
+      "patterns": [
+        "\\bcontinueAfterFailure\\s*=\\s*false\\b"
+      ],
+      "message": "test-audit host: continueAfterFailure = false hangs the run at an async test's first failure until the shard is killed; end the test with a throwing check instead (requireTrue, requireElement, XCTUnwrap) (docs/testing.md)"
+    },
     "ready-send": {
       "paths": [
         "app/TalariaTests/"

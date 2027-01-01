@@ -68,7 +68,6 @@ extension KanbanFeatureStateTests {
     }
 
     func testSearchAsksTheServerAndKeepsTheCardsUntilItAnswers() async throws {
-        continueAfterFailure = false
         let (state, client) = try await loadedBoardViewState()
         state.selectedStatus = "todo"
 
