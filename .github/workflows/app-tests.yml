@@ -12,7 +12,8 @@
 #       TAL-1550). Manual runs and labelled pull requests run it in full.
 #       build: plus the App build for testing alone, beside the package tests: two macOS jobs. Other pull requests run
 #       it (TAL-1896).
-#       contracts: the package tests alone; a contract-only change leaves the App sources alone.
+#       contracts: the package tests alone; a change to contracts, or to package tests the Xcode project does not
+#       compile (TAL-3644), leaves the App sources alone.
 #     ref: optional commit to check out (default: the triggering commit).
 #     package_tests: false leaves out the full package suite (default true).
 #     package_lane, hosted_lane: full | explicit | empty (default full), and plan: the App test plan JSON of

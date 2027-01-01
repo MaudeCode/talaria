@@ -15,8 +15,9 @@
 # the one that passed. Re-run a run to repeat a green commit on purpose (TAL-3522).
 #
 # App changes run the TalariaKit package tests with `swift test` and build the App, its extensions and test bundle for
-# testing. The simulator-hosted unit tests (TalariaTests) run in up to four simulator jobs split by class (TAL-1896) on
-# main pushes, a full run and pull requests labelled hosted-tests. A pull request or a main push runs only the App tests its diff
+# testing. Changes to package tests that the Xcode project does not compile select contract_decode instead of app, so
+# only the package tests run (TAL-3644). The simulator-hosted unit tests (TalariaTests) run in up to four simulator
+# jobs split by class (TAL-1896) on main pushes, a full run and pull requests labelled hosted-tests. A pull request or a main push runs only the App tests its diff
 # reaches (TAL-2390, TAL-2544): the router's App test plan narrows each target to explicit identifiers, or leaves it
 # out, and anything it cannot bound runs that target in full. A pull request's explicit hosted identifiers run without
 # the label; a full hosted target still needs it. Pull requests and main pushes run each planned test once.
@@ -169,9 +170,9 @@ jobs:
             # the current base branch, as release-fragment validation also uses.
             # The App test and browser plans read this checkout, the merge commit the jobs test, and explain themselves
             # in the summary. Without plans, as on a manual run of the branch, every suite the diff reaches runs in full.
-            plans=()
+            plans=(--tested-worktree)
             if [[ "${FULL_CI:-}" != true ]]; then
-              plans+=(--app-plan --browser-plan --agent-image-plan --tested-worktree)
+              plans+=(--app-plan --browser-plan --agent-image-plan)
               if [[ "${FULL_HOSTED}" != true ]]; then plans+=(--unlabelled-pr); fi
             fi
             python3 scripts/changed-components.py --base="refs/remotes/origin/${PR_BASE_REF}" --head="$PR_HEAD" --merge-base \

@@ -1425,6 +1425,80 @@ final class APIClientSessionListTests: XCTestCase {
             "TalariaKitTests": ("explicit", ["TalariaKitTests/APIClientSessionListTests", *CONTRACT_PROOF[1:]]),
             "TalariaTests": ("empty", [])})
 
+    def ci_outputs(self, head, *options, base=None):
+        result = subprocess.run([sys.executable, str(SCRIPT), f"--base={base or self.base}", f"--head={head}", "--merge-base",
+                                 "--app-plan", *options], cwd=self.root, env=self.env, text=True, capture_output=True, check=True)
+        return dict(line.split("=", 1) for line in result.stdout.splitlines())
+
+    def test_package_tests_alone_skip_the_app_build(self):
+        tests, kit, project = "app/TalariaKit/Tests/TalariaKitTests/", "app/TalariaKit/", app_plan.PROJECT
+        leaf, reached = tests + "LeafTests.swift", ["TalariaKitTests/LeafTests/testOne"]
+        edited = {leaf: SOURCES[leaf].replace("XCTAssertEqual(value, 2)", "XCTAssertEqual(value, 1 + 1)")}
+        package, full = {"contract_decode"}, ["TalariaKitTests"]
+        listed = self.project(HOSTED_SOURCES)
+        # The base's project, the changed files (None: deleted), the selected suites and the package tests that run.
+        for name, base_project, changes, suites, lane in (
+            ("one package test", listed, edited, package, reached),
+            ("beside documentation", listed, {**edited, "README.md": "Changed.\n"}, package, reached),
+            # No test reaches these; the contract proof keeps the job compiling the package.
+            ("a deleted package test", listed, {tests + "UsesFixtureTests.swift": None}, package, CONTRACT_PROOF),
+            ("a comment", listed, {leaf: SOURCES[leaf] + "// done\n"}, package, CONTRACT_PROOF),
+            ("a file the project compiles", listed, {tests + "Support/SharedFixture.swift": "enum SharedFixture {}\n"},
+             {"app"} | CONTRACT_SUITES, None),
+            ("the package manifest", listed, {kit + "Package.swift": "let package = 1\n"}, {"app"} | CONTRACT_SUITES, full),
+            ("a package source", listed, {kit + "Sources/TalariaKit/Unmapped.swift": "struct Unmapped { let x = 1 }\n"}, {"app"}, full),
+            ("beside an App source", listed, {**edited, "app/Talaria/View.swift": "struct View { let x = 1 }\n"}, {"app"}, reached),
+            ("beside the project", listed, {**edited, project: listed + "\n"}, {"app"}, reached),
+            ("a folder the project names", self.project([*HOSTED_SOURCES, "../" + tests.removeprefix("app/")]), edited, {"app"}, None),
+            ("no project", None, edited, {"app"}, None),
+            ("an unreadable project", "<<<<<<<\n", edited, {"app"}, None),
+        ):
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", self.base)
+                if base_project != listed:
+                    self.apply({project: base_project})
+                    self.commit("project")
+                self.apply(changes)
+                outputs = self.ci_outputs(self.commit("change"), base="HEAD~1")
+                self.assertEqual({suite for suite in ALL if outputs[suite] == "true"}, suites)
+                if lane:
+                    self.assertEqual(json.loads(outputs["app_plan"])["lanes"][app_plan.PACKAGE]["identifiers"], lane)
+
+    def apply(self, changes):
+        for path, text in changes.items():
+            if text is None:
+                (self.root / path).unlink()
+            else:
+                self.write(path, text)
+
+    def test_the_project_the_jobs_build_decides_whether_a_package_test_needs_the_app(self):
+        # main started compiling the file after the pull request branched: its head's project does not name it, and the
+        # merge its jobs test does.
+        leaf = "app/TalariaKit/Tests/TalariaKitTests/LeafTests.swift"
+        self.write(leaf, SOURCES[leaf] + "// done\n")
+        head = self.commit("change")
+        self.write(app_plan.PROJECT, self.project([*HOSTED_SOURCES, "../" + leaf.removeprefix("app/")]))
+        self.commit("merge")
+        self.assertEqual(self.ci_outputs(head)["app"], "false")
+        self.assertEqual(self.ci_outputs(head, "--tested-worktree")["app"], "true")
+
+    def test_a_pass_without_the_app_build_never_covers_one(self):
+        leaf = "app/TalariaKit/Tests/TalariaKitTests/LeafTests.swift"
+        self.write(leaf, SOURCES[leaf].replace("XCTAssertEqual(value, 2)", "XCTAssertEqual(value, 1 + 1)"))
+        outputs = self.ci_outputs(self.commit("change"))
+        needs = {job: {"result": "skipped"} for job in routing.JOBS}
+        needs.update(changes={"result": "success", "outputs": outputs}, tooling={"result": "success"})
+        with self.assertRaises(ValueError):
+            routing.check_results(needs)
+        needs["app"]["result"] = "success"
+        routing.check_results(needs)
+        with mock.patch.dict(os.environ, GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1"):
+            receipt = ci_passes.record(outputs, ALL, PassTests.tree)
+        self.assertEqual(receipt["suites"], {"contract_decode": "lean"})
+        # The same tree on main, whose longer range also holds an App change.
+        plan = json.loads(outputs["app_plan"])
+        self.assertEqual(PassTests().reuse(receipt, plan, selected={"app"}), {"app_package"})
+
     def test_ci_outputs_carry_each_lane_and_the_plan(self):
         self.edit("app/Talaria/View.swift", "{}", "{ let x = 1 }")
         head = self.commit("view")
