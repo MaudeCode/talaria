@@ -16,8 +16,9 @@ expect.poll = (callback, options) => poll(callback, { timeout: waitTimeout, ...o
 afterAll(() => {
   vi.waitFor = viWaitFor
   expect.poll = poll
-  vi.useRealTimers()
+  // Unstub first: a requestAnimationFrame stub installed over fake timers restores the fake clock's function.
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 // Component tests own synthetic session data. Feed behavior is exercised by the
