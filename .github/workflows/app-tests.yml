@@ -28,6 +28,7 @@
 #       A hosted lane that selects tests only a native iPhone Duo runs also gets the "App native Duo tests" shard
 #       (TAL-1456, ci/hosted-test-shard): those tests on an iPhone Duo at setup-xcode's IOS_SIMULATOR_DUO_OS, beside the
 #       lane's iPhone 17 shards. A runner image without a compatible Duo skips it with its reason in the summary.
+#     changed_files: a pull request's changed paths as JSON, for the per-test run-time budget (TAL-2611).
 #     diagnostic: true for a focused diagnostic (app-test-diagnostics.yml): its failing tests post commit statuses under
 #       its own run's name, never a CI shard's. repetitions: its attempts (default 1); more than one runs the hosted
 #       lane on one simulator with -test-iterations and -run-tests-until-failure.
@@ -69,6 +70,11 @@ on:
       plan:
         type: string
         default: ""
+      # A pull request's changed paths as JSON. scripts/check-test-durations.py reads them from the environment, in the
+      # composite actions too (TAL-2611).
+      changed_files:
+        type: string
+        default: ""
       repetitions:
         type: number
         default: 1
@@ -91,6 +97,7 @@ env:
   # A subset of the package tests in the build job renames it, so it never reports under the full suite's name.
   BUILD_JOB: ${{ inputs.mode == 'hosted' && inputs.hosted_lane == 'full' && inputs.package_lane == 'explicit' && 'App build and selected package tests' || 'App build' }}
   BUILD_ARTIFACT: app-test-build
+  TALARIA_CHANGED_FILES: ${{ inputs.changed_files }}
 
 jobs:
   app-build:

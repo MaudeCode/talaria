@@ -1,4 +1,5 @@
 {
-  "budgetSeconds": 30,
+  "warnSeconds": 30,
+  "failSeconds": 60,
   "overBudget": {}
 }

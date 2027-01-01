@@ -76,6 +76,9 @@ RESULT_CHECKS = {
 }
 # The exit status of a check whose jobs did not pass; any other failure is this script's own error.
 CHECKS_FAILED = 3
+# Linux caps one environment variable at 128 KiB, and the gate's CI_NEEDS also carries this list. A longer one is left
+# out, which holds every test to the run-time budget of a changed one (TAL-2611).
+CHANGED_FILES_LIMIT = 48 * 1024
 WORKFLOWS = {
     # CI owns the App jobs and the Web contract probe; workflow_overrides narrows a change to the jobs it touches.
     "ci.yml": {"app", "app_checks", "app_macos_tooling", "web_sidecar", "tooling"} | CONTRACT_SUITES,
@@ -782,6 +785,8 @@ def main():
                         help="For a PR without hosted-tests, run edited hosted methods once when the full target was selected.")
     parser.add_argument("--browser-plan", action="store_true",
                         help="Also print the pull request's Playwright plan (TAL-2391): none, the changed specs or full.")
+    parser.add_argument("--changed-files", action="store_true",
+                        help="Also print the diff's paths as JSON for check-test-durations.py; empty when they cannot be listed.")
     parser.add_argument("--agent-image-plan", action="store_true",
                         help="Also print the base commit for Agent image comparison, or 'all' for a full run.")
     parser.add_argument("--no-suites", action="store_true",
@@ -849,7 +854,7 @@ def main():
         print("\n".join(f"{suite}=false" for suite in sorted(SUITES)))
         return
     selected, app_plan, browser_plan = set(scope_suites), None, None
-    image_base = "all"
+    image_base, changed = "all", ""
     try:
         if args.local:
             base = git("merge-base", revision(args.base or "origin/main"), "HEAD").decode().strip()
@@ -858,6 +863,7 @@ def main():
             base, head = diff_refs(args.base, args.head, args.merge_base)
         if args.local or args.base:
             paths = changed_paths(base, head)
+            changed = json.dumps(sorted(paths), separators=(",", ":"))
             deleted = git_deleted_workflows(base, head)
             classify = diff_classifier(base, head, paths, deleted, args.tested_worktree)
             selected = affected(paths, classify) & scope_suites
@@ -888,6 +894,8 @@ def main():
         selected -= reused
     for suite in sorted(SUITES):
         print(f"{suite}={str(suite in selected).lower()}")
+    if args.changed_files:
+        print(f"changed_files={changed if len(changed) <= CHANGED_FILES_LIMIT else ''}")
     if args.agent_image_plan:
         print(f"web_agent_image_base={image_base}")
     if args.browser_plan:

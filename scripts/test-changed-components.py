@@ -1251,13 +1251,31 @@ print(json.dumps({routes!r}[sys.argv[-1].removeprefix("repos/MaudeCode/talaria/a
         self.assertEqual(full["web_sidecar"], "true")
         self.assertEqual((lean["web_agent_image_base"] == "all", "app_plan" in lean), (False, True))
         # Without a plan or an image base, ci.yml runs both App targets in full and checks every Agent image.
-        self.assertEqual(set(full), ALL)
+        self.assertEqual(set(full), ALL | {"changed_files"})
         environment = {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
         with mock.patch.dict(os.environ, environment):
             receipt = ci_passes.record(full, ALL, RAW_MERGE, "[]")
         self.assertEqual(receipt["image_base"], "all")
         self.assertEqual({target: lane["mode"] for target, lane in receipt["lanes"].items()},
                          {app_plan.PACKAGE: "full", app_plan.HOSTED: "full"})
+
+    def test_a_pull_request_lists_its_changed_files_or_nothing(self):
+        # check-test-durations.py holds the tests in these files to the lower limit, and every test without them (TAL-2611).
+        self.write("README.md", "start")
+        self.git("update-ref", "refs/remotes/origin/main", self.commit("base"))
+        self.write("relay/tests/a.test.ts", "")
+        head = self.commit("a test")
+        (self.root / "scripts").symlink_to(SCRIPT.parent)
+        event = {"GITHUB_EVENT_NAME": "pull_request", "FULL_HOSTED": "false", "GITHUB_STEP_SUMMARY": str(self.root / "summary")}
+        for base, full, listed in (("main", "false", '["relay/tests/a.test.ts"]'), ("main", "true", '["relay/tests/a.test.ts"]'),
+                                   ("missing", "false", "")):
+            with self.subTest(base=base, full=full):
+                found = self.classify_step(**event, PR_HEAD=head, PR_BASE_REF=base, FULL_CI=full)
+                self.assertEqual(found["changed_files"], listed)
+        # Too long for one environment variable.
+        for index in range(300):
+            self.write(f"docs/{index}-{'x' * 200}.md", "")
+        self.assertEqual(self.outputs(head, self.commit("many files"), "--changed-files")["changed_files"], "")
 
     def test_only_a_run_of_main_calls_the_experimental_publication(self):
         # The daily full run on main publishes what no single push's checks cover (TAL-3594), unless it tested nothing

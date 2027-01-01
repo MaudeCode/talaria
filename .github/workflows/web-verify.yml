@@ -36,6 +36,11 @@ on:
       browser_spec_batches:
         type: string
         default: "[]"
+      # A pull request's changed paths as JSON. scripts/check-test-durations.py reads them from the environment, in the
+      # composite actions too (TAL-2611).
+      changed_files:
+        type: string
+        default: ""
       agent_image_base:
         description: Exact diff base, or 'all' when CI cannot bound the diff. Empty skips the image job.
         type: string
@@ -43,6 +48,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  TALARIA_CHANGED_FILES: ${{ inputs.changed_files }}
 
 defaults:
   run:
