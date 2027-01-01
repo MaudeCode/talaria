@@ -241,7 +241,7 @@ The Nightly channel sits between Experimental and Stable. `nightly.yml` has no G
 service (`MaudeCode/pipeline`) dispatches it daily on `main`, and that service holds the schedule. A
 manual dispatch on `main` works the same way.
 
-For each run, `nightly.py select` picks the newest `main` commit whose push CI passed after the `nightly` git tag, and does
+For each run, `nightly.py select` picks the newest `main` commit whose push runs of both `ci.yml` and `app-main-ci.yml` passed after the `nightly` git tag, and does
 nothing new when there is none, or while a production cutover is queued or running. Before any new publication,
 it compares the selected commit's `.github/workflows` tree with a fresh fetch of `main`. If they differ, selection
 fails before the Web promotion or TestFlight upload because the workflow token may be unable to move the tag.

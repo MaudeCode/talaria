@@ -63,15 +63,23 @@ JOBS = {"app": {"app", "contract_decode"}, "app-checks": {"app_checks"}, "app-ma
         "web": {"web_server", *FRONTEND, "web_sidecar"},
         "web-agent-image": {"web_agent_image"},
         "web-docker": {"docker"}, "relay": {"relay"}, "contracts": {"contracts"}}
+APP_SUITES = JOBS["app"]
+# Classification scopes: ci.yml main pushes leave App build/package/hosted suites to app-main-ci.yml (TAL-3640).
+SCOPES = {"all": SUITES, "app": APP_SUITES, "non-app": SUITES - APP_SUITES}
 # The jobs the Experimental Web artifact depends on: CI publishes it once these pass, without waiting on the App or Relay.
 WEB_ARTIFACT_JOBS = ("web", "web-agent-image", "web-docker", "contracts")
-# --check-results: the jobs each mode checks and what it prints when they pass.
-RESULT_CHECKS = {"all": (tuple(JOBS), "CI Gate passed."), "web": (WEB_ARTIFACT_JOBS, "Web checks passed.")}
+# --check-results: the jobs, owned suites, tooling requirement and pass message for each gate mode.
+RESULT_CHECKS = {
+    "all": (tuple(JOBS), SUITES, True, "CI Gate passed."),
+    "web": (WEB_ARTIFACT_JOBS, SUITES, True, "Web checks passed."),
+    "app": (("app",), APP_SUITES, False, "App CI Gate passed."),
+}
 # The exit status of a check whose jobs did not pass; any other failure is this script's own error.
 CHECKS_FAILED = 3
 WORKFLOWS = {
     # CI owns the App jobs and the Web contract probe; workflow_overrides narrows a change to the jobs it touches.
     "ci.yml": {"app", "app_checks", "app_macos_tooling", "web_sidecar", "tooling"} | CONTRACT_SUITES,
+    "app-main-ci.yml": {"app", "contract_decode", "tooling"},
     "app-tests.yml": {"app", "contract_decode", "tooling"},
     "app-test-diagnostics.yml": {"tooling"},
     "web-verify.yml": {"web_server", *FRONTEND, "web_sidecar", "tooling"},
@@ -512,6 +520,17 @@ def workflow_parts(text):
 
 WORKFLOW_PARTS = {
     ".github/workflows/ci.yml": CI_PARTS,
+    ".github/workflows/app-main-ci.yml": {
+        ("key", "concurrency"): {"tooling"},
+        ("job", "changes"): {"tooling"},
+        ("job", "gate"): {"tooling"},
+        ("output", "changes", "required"): {"tooling"},
+        ("output", "changes", "reused"): {"tooling"},
+        ("output", "changes", "contract_decode"): {"contract_decode"},
+        ("job", "app"): WORKFLOWS["app-tests.yml"],
+        ("job-input", "app", "mode"): {"tooling"},
+        ("job-input", "app", "hosted_lane"): {"tooling"},
+    },
     ".github/workflows/app-tests.yml": {
         ("job", "app-build"): {"app"},
         # Contracts mode exercises the standalone package job without building the hosted App.
@@ -640,33 +659,35 @@ def selected_checks(selected, package, hosted):
     return checks
 
 
-def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset(), base=None):
+def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset(), base=None, *,
+                  suites=SUITES, require_tooling=True):
     """Each job passed when its run selected one of its suites. A main run tests only the changes since the last run
     that completed, so Experimental Web also names the suites its unpublished range since `base` reaches: the run must
     have selected each, or a docs-only push after a failed Web change would publish that change untested (TAL-3161).
     The Agent image job verifies only the releases since its own base, so the changes from `base` to that one must
     reach no Agent image (TAL-3594)."""
-    if needs["changes"]["result"] != "success" or needs["tooling"]["result"] != "success":
-        raise ValueError("Path detection and release metadata validation must succeed")
+    if needs["changes"]["result"] != "success" or (require_tooling and needs["tooling"]["result"] != "success"):
+        raise ValueError("Path detection and release metadata validation must succeed" if require_tooling
+                         else "Path detection must succeed")
     outputs = needs["changes"].get("outputs", {})
     reused = set(json.loads(outputs.get("reused") or "[]"))
     if reused or outputs.get("required"):
         required = set(json.loads(outputs.get("required") or "[]"))
-        running = {suite for suite in SUITES if outputs.get(suite) != "false"}
+        running = {suite for suite in suites if outputs.get(suite) != "false"}
         running = selected_checks(running, outputs.get("app_package"), outputs.get("app_hosted"))
-        if (not required <= SUITES | {"app_package", "app_hosted"} or required != running | reused
-                or running & reused):
+        allowed_required = suites | ({"app_package", "app_hosted"} if suites & APP_SUITES else set())
+        if (not required <= allowed_required or required != running | reused or running & reused):
             raise ValueError("Selected suites must run or be explicitly reused")
     for job in jobs:
-        suites = JOBS[job]
-        selected = {suite for suite in suites if outputs.get(suite) != "false"}
+        job_suites = JOBS[job]
+        selected = {suite for suite in job_suites if outputs.get(suite) != "false"}
         allowed = {"success"} if selected else {"success", "skipped"}
         if needs[job]["result"] not in allowed:
             raise ValueError(f"Required check {job} did not pass")
-        if unchecked := sorted(suites & set(unpublished) - selected - reused):
+        if unchecked := sorted(job_suites & set(unpublished) - selected - reused):
             raise ValueError(f"Check {job} did not run {', '.join(unchecked)}, which the unpublished changes reach")
         image_base = outputs.get("web_agent_image_base", "all")
-        if ("web_agent_image" in suites & set(unpublished) and image_base != "all" and not covers(image_base, base or "")
+        if ("web_agent_image" in job_suites & set(unpublished) and image_base != "all" and not covers(image_base, base or "")
                 and "web_agent_image" in unpublished_suites(base or "", image_base)):
             raise ValueError(f"Check {job} verified only the Agent images since {image_base}, not every unpublished one")
 
@@ -676,9 +697,11 @@ def main():
     parser.add_argument("--base")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--merge-base", action="store_true")
+    parser.add_argument("--scope", choices=tuple(SCOPES), default="all",
+                        help="Limit suite selection to this workflow's owned suites (all, app, or non-app).")
     parser.add_argument("--check-results", nargs="?", const="all", choices=tuple(RESULT_CHECKS),
-                        help="Check CI_NEEDS: every job (the CI Gate) or only the Experimental Web artifact's. With "
-                             "--base, the run must also have selected every suite the diff from it reaches.")
+                        help="Check CI_NEEDS: every job (the CI Gate), App main CI's gate, or only Experimental Web's. "
+                             "With --base, the run must also have selected every suite the diff from it reaches.")
     parser.add_argument("--check-diff", action="store_true")
     parser.add_argument("--web-artifact", action="store_true", help="Print whether the diff changes the packed Web artifact.")
     parser.add_argument("--web-check-fingerprint", action="store_true",
@@ -700,14 +723,18 @@ def main():
                         help="Read test identifiers and the Xcode project from the checked-out working tree (CI's tested checkout) "
                              "rather than --head.")
     args = parser.parse_args()
-    if args.reuse and (args.app_plan != "outputs" or not args.agent_image_plan):
-        parser.error("--reuse needs --app-plan and --agent-image-plan")
+    scope_suites = SCOPES[args.scope]
+    if args.reuse:
+        if (scope_suites & APP_SUITES) and args.app_plan != "outputs":
+            parser.error("--reuse needs --app-plan when App suites are in scope")
+        if "web_agent_image" in scope_suites and not args.agent_image_plan:
+            parser.error("--reuse needs --agent-image-plan when web_agent_image is in scope")
     os.chdir(git("rev-parse", "--show-toplevel").decode().strip())
-    if args.app_plan or args.browser_plan:
+    if args.app_plan or args.browser_plan or args.reuse:
         # The App and browser test plans beside this router (TAL-2390, TAL-2391); loaded only when asked, so the router
         # runs on its own.
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        global app_test_plan, web_browser_plan
+        global app_test_plan, ci_passes, web_browser_plan
         import app_test_plan
         import ci_passes
         import web_browser_plan
@@ -718,12 +745,12 @@ def main():
         print(web_check_fingerprint())
         return
     if args.check_results:
-        jobs, passed = RESULT_CHECKS[args.check_results]
+        jobs, check_suites, require_tooling, passed = RESULT_CHECKS[args.check_results]
         # --base names the newest published build: the run's checks must cover every change since it.
         unpublished = set() if args.base is None else unpublished_suites(args.base, args.head)
         try:
             needs = json.loads(os.environ["CI_NEEDS"])
-            check_results(needs, jobs, unpublished, args.base)
+            check_results(needs, jobs, unpublished, args.base, suites=check_suites, require_tooling=require_tooling)
             if args.check_results == "all" and os.getenv("CI_PASS_FILE") and os.getenv("GITHUB_EVENT_NAME") == "pull_request":
                 import ci_passes
                 # The raw commit names its parents even in a shallow checkout.
@@ -749,7 +776,7 @@ def main():
     if args.no_suites:
         print("\n".join(f"{suite}=false" for suite in sorted(SUITES)))
         return
-    selected, app_plan, browser_plan = set(SUITES), None, None
+    selected, app_plan, browser_plan = set(scope_suites), None, None
     image_base = "all"
     try:
         if args.local:
@@ -761,7 +788,7 @@ def main():
             paths = changed_paths(base, head)
             deleted = git_deleted_workflows(base, head)
             classify = diff_classifier(base, head, paths, deleted, args.tested_worktree)
-            selected = affected(paths, classify)
+            selected = affected(paths, classify) & scope_suites
             if args.app_plan and paths:
                 tree = app_test_plan.Tree(None if head is None or args.tested_worktree else head)
                 app_plan = app_test_plan.plan(paths, base, head, tree, selected, classify, deleted, unlabelled_pr=args.unlabelled_pr)
@@ -772,7 +799,7 @@ def main():
                 image_base = base
     except (OSError, ValueError, subprocess.CalledProcessError):
         print("Could not classify the complete diff; running all suites.", file=sys.stderr)
-        selected, app_plan, browser_plan = set(SUITES), None, None
+        selected, app_plan, browser_plan = set(scope_suites), None, None
     if args.app_plan and app_plan is None:
         app_plan = app_test_plan.full_plan("Every suite runs: no diff, or one that could not be classified.")
     if args.app_plan == "json":
@@ -782,8 +809,9 @@ def main():
         print(app_test_plan.describe(app_plan))
         return
     if args.reuse and os.getenv("GITHUB_EVENT_NAME") == "push" and os.getenv("GITHUB_REF") == "refs/heads/main":
-        lanes = app_plan["lanes"]
-        checks = selected_checks(selected, lanes[app_test_plan.PACKAGE]["mode"], lanes[app_test_plan.HOSTED]["mode"])
+        lanes = app_plan["lanes"] if app_plan is not None else {}
+        checks = (selected_checks(selected, lanes[app_test_plan.PACKAGE]["mode"], lanes[app_test_plan.HOSTED]["mode"])
+                  if app_plan is not None else set(selected))
         print(f"required={json.dumps(sorted(checks))}")
         reused = ci_passes.reuse(checks, lanes, image_base, SUITES, os.environ["GITHUB_SHA"], reached)
         print(f"reused={json.dumps(sorted(reused))}")

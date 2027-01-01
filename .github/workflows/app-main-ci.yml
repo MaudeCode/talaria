@@ -1,0 +1,106 @@
+# Main's App tests run in their own workflow so a newer merge never cancels an in-progress Mac run (TAL-3640). GitHub
+# keeps one running and one pending run in the non-cancelling concurrency group, so a burst of merges costs at most two
+# App runs and every run that starts finishes. Each run diffs from its own last completed run (so changes from replaced
+# pending runs are never skipped) and reuses passing same-tree PR App checks (TAL-3624). Pull requests and daily full
+# runs still run App through ci.yml. A failure reaches the repair handoff (docs/main-ci-repair.md).
+
+name: App main CI
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Initial main push runs share one group without cancelling: GitHub keeps one running and one pending run, and a newer
+# push replaces only the pending one (TAL-3640). A retry keeps its own run-scoped group and never cancels or delays a
+# push run (TAL-1656).
+concurrency:
+  group: ${{ github.run_attempt == 1 && format('app-main-ci-{0}', github.ref) || format('app-main-ci-run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Reads earlier App main CI runs to find the last one that completed, and PR pass artifacts for reuse.
+      actions: read
+    outputs:
+      # Preserve the original selection so a missing reuse receipt cannot excuse a skipped job.
+      required: ${{ steps.filter.outputs.required }}
+      reused: ${{ steps.filter.outputs.reused }}
+      app: ${{ steps.filter.outputs.app }}
+      contract_decode: ${{ steps.filter.outputs.contract_decode }}
+      app_package: ${{ steps.filter.outputs.app_package }}
+      app_hosted: ${{ steps.filter.outputs.app_hosted }}
+      app_plan: ${{ steps.filter.outputs.app_plan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+      - name: Check out the App test sources
+        working-directory: .
+        run: git sparse-checkout set --no-cone '/scripts/' '/app/**/*.swift' '/app/Talaria.xcodeproj/project.pbxproj' '/app/ci/test-ownership.json'
+      - name: Classify changed files
+        working-directory: .
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A newer push replaces only a pending run, so a run tests every change since the last App main CI run that
+          # completed; without one, every App suite (TAL-3640). The notice records the range for the failure handoff's
+          # repair brief.
+          base=$(python3 scripts/main-ci-failure.py base --workflow app-main-ci.yml) || base=""
+          range=()
+          if [[ -n "$base" ]]; then
+            echo "::notice title=Tested range::since $base"
+            range+=(--base="$base" --head="$GITHUB_SHA")
+          else
+            echo "::notice title=Tested range::every suite"
+          fi
+          python3 scripts/changed-components.py "${range[@]}" --scope=app --app-plan --tested-worktree --reuse \
+            >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
+
+  app:
+    name: App
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app != 'false' || needs.changes.outputs.contract_decode != 'false') }}
+    permissions:
+      contents: read
+      actions: read
+      # app-tests.yml's test job posts failing tests as commit statuses (TAL-673).
+      statuses: write
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      mode: ${{ (needs.changes.result != 'success' || needs.changes.outputs.app != 'false') && (needs.changes.outputs.app_hosted != 'empty' && 'hosted' || 'build') || 'contracts' }}
+      package_tests: ${{ needs.changes.result != 'success' || needs.changes.outputs.app_package != 'empty' }}
+      package_lane: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_package || 'full' }}
+      hosted_lane: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_hosted || 'full' }}
+      plan: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_plan || '' }}
+
+  gate:
+    name: App CI Gate
+    needs: [changes, app]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - name: Check selected App suite results
+        working-directory: .
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/changed-components.py --check-results=app

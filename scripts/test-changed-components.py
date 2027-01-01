@@ -215,6 +215,7 @@ class RoutingTests(unittest.TestCase):
             ([".github/workflows/web-verify.yml"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "tooling"}),
             ([".github/workflows/relay-verify.yml"], {"relay", "tooling"}),
             ([".github/workflows/ci.yml"], {"app", "app_checks", "app_macos_tooling", "web_sidecar", "tooling"} | CONTRACT_SUITES),
+            ([".github/workflows/app-main-ci.yml"], {"app", "contract_decode", "tooling"}),
             ([".github/workflows/app-tests.yml"], {"app", "contract_decode", "tooling"}),
             ([".github/actions/setup-xcode/action.yml"], {"app", "tooling"}),
             ([".github/actions/setup-bash/action.yml"], {"app", "app_macos_tooling", "tooling"}),
@@ -937,9 +938,9 @@ class RealDiffTests(GitRepository):
         unknown = self.commit("unknown shared tool")
         self.assertEqual(self.classify(other, unknown), ALL)
 
-    def classify_step(self, name="Classify changed files", **env):
-        """The outputs of a step of ci.yml's path detection, run as written."""
-        ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
+    def classify_step(self, name="Classify changed files", workflow=".github/workflows/ci.yml", **env):
+        """The outputs of a step of a workflow's path detection, run as written."""
+        ci = (SCRIPT.parents[1] / workflow).read_text()
         step = re.search(rf"- name: {name}\n.*?        run: \|\n((?: {{10}}[^\n]*\n)+)", ci, re.S)[1]
         output = self.root / "output"
         output.write_text("")
@@ -1022,6 +1023,157 @@ else:
         for jobs in (routing.JOBS, routing.WEB_ARTIFACT_JOBS):
             with self.subTest(jobs=jobs), self.assertRaises(ValueError):
                 routing.check_results(needs, jobs)
+
+    def test_ci_push_excludes_app_suites_while_pr_and_manual_keep_them(self):
+        self.write("README.md", "start\n")
+        base = self.commit("previous main")
+        self.git("update-ref", "refs/remotes/origin/main", base)
+        self.write("app/Talaria/Features/Chat/ChatView.swift", "struct ChatView {}\n")
+        self.write("web/packages/server/src/index.ts", "export const ok = true;\n")
+        head = self.commit("app and web change")
+        (self.root / "scripts").symlink_to(SCRIPT.parent)
+        routes = {
+            "workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100": {
+                "workflow_runs": [{"head_sha": base, "run_number": 1, "conclusion": "success"}]
+            }
+        }
+        self.write("gh", f"""#!{sys.executable}
+import json, sys
+path = sys.argv[-1].removeprefix("repos/MaudeCode/talaria/actions/")
+if path in {routes!r}:
+    print(json.dumps({routes!r}[path]))
+else:
+    sys.exit(1)
+""")
+        (self.root / "gh").chmod(0o755)
+        summary = self.root / "summary"
+        push_flags = self.classify_step(
+            GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main", GITHUB_SHA=head,
+            GITHUB_REPOSITORY="MaudeCode/talaria", GITHUB_REPOSITORY_ID="9", GITHUB_RUN_NUMBER="2",
+            GITHUB_STEP_SUMMARY=str(summary), PATH=f"{self.root}{os.pathsep}{os.environ['PATH']}",
+            BASH_ENV="", ENV="", GH_TOKEN="",
+        )
+        self.assertEqual((push_flags["app"], push_flags["contract_decode"]), ("false", "false"))
+        self.assertEqual((push_flags["app_checks"], push_flags["web_server"]), ("true", "true"))
+        needs = {job: {"result": "skipped"} for job in routing.JOBS}
+        needs.update(
+            changes={"result": "success", "outputs": push_flags},
+            tooling={"result": "success"},
+            **{"app-checks": {"result": "success"}, "web": {"result": "success"}, "contracts": {"result": "success"}},
+        )
+        routing.check_results(needs)
+        broken = deepcopy(needs)
+        broken["web"]["result"] = "skipped"
+        with self.assertRaises(ValueError):
+            routing.check_results(broken)
+        pr_flags = self.classify_step(
+            GITHUB_EVENT_NAME="pull_request", PR_BASE_REF="main", PR_HEAD=head,
+            FULL_HOSTED="false", FULL_CI="false", GITHUB_STEP_SUMMARY=str(summary),
+        )
+        self.assertEqual(pr_flags["app"], "true")
+        manual_flags = self.classify_step(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main", GITHUB_SHA=head)
+        self.assertEqual(manual_flags["app"], "true")
+
+    def test_app_main_ci_diffs_from_last_completed_run_and_reuses_pr_passes(self):
+        for path, text in SOURCES.items():
+            self.write(path, text)
+        self.write("app/Talaria.xcodeproj/project.pbxproj", AppPlanTests.project(HOSTED_SOURCES))
+        first = self.commit("initial")
+        pull, merged = self.open_pull(1, {"app/TalariaKit/Sources/TalariaKit/Unmapped.swift": "struct Unmapped { let a = 1 }\n"})
+        self.git("remote", "add", "origin", str(self.root))
+        app_commit = self.squash(1)
+        self.write("docs/guide.md", "docs only\n")
+        docs_commit = self.commit("docs after app")
+        (self.root / "scripts").symlink_to(SCRIPT.parent)
+        summary = self.root / "summary"
+        workflow = ".github/workflows/app-main-ci.yml"
+        runs_path = "workflows/app-main-ci.yml/runs?branch=main&event=push&status=completed&per_page=100"
+
+        def run_classify(sha, run_number, runs, receipt=None):
+            routes = {runs_path: {"workflow_runs": runs}}
+            if receipt is not None:
+                (self.root / "pass.zip").write_bytes(passed_archive(receipt))
+                routes |= pass_routes(pull)
+            self.write("gh", f"""#!{sys.executable}
+import json, sys
+path = sys.argv[-1].removeprefix("repos/MaudeCode/talaria/actions/")
+if path == "artifacts/42/zip":
+    sys.stdout.buffer.write(open("pass.zip", "rb").read())
+elif path in {routes!r}:
+    print(json.dumps({routes!r}[path]))
+else:
+    sys.exit(1)
+""")
+            (self.root / "gh").chmod(0o755)
+            summary.write_text("")
+            return self.classify_step(
+                workflow=workflow, GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main", GITHUB_SHA=sha,
+                GITHUB_REPOSITORY="MaudeCode/talaria", GITHUB_REPOSITORY_ID="9", GITHUB_RUN_NUMBER=str(run_number),
+                GITHUB_STEP_SUMMARY=str(summary), PATH=f"{self.root}{os.pathsep}{os.environ['PATH']}",
+                BASH_ENV="", ENV="", GH_TOKEN="",
+            )
+
+        # First run with no earlier completed result selects both App targets in full.
+        initial = run_classify(docs_commit, 1, [])
+        self.assertEqual((initial["app"], initial["contract_decode"], initial["app_package"], initial["app_hosted"]),
+                         ("true", "true", "full", "full"))
+
+        # Replaced pending run (cancelled) falls back to the earlier completed run so its App change is tested.
+        replaced = run_classify(docs_commit, 3, [
+            {"head_sha": app_commit, "run_number": 2, "conclusion": "cancelled"},
+            {"head_sha": first, "run_number": 1, "conclusion": "success"},
+        ])
+        self.assertEqual((replaced["app"], replaced["app_package"], replaced["app_hosted"]), ("true", "full", "full"))
+
+        # A failed run completed, so a subsequent docs-only push selects no App suite and passes App CI Gate.
+        after_failure = run_classify(docs_commit, 3, [
+            {"head_sha": app_commit, "run_number": 2, "conclusion": "failure"},
+            {"head_sha": first, "run_number": 1, "conclusion": "success"},
+        ])
+        self.assertEqual((after_failure["app"], after_failure["contract_decode"], after_failure["app_package"], after_failure["app_hosted"]),
+                         ("false", "false", "empty", "empty"))
+        gate_outputs = {key: after_failure[key] for key in ("required", "reused", "app", "contract_decode", "app_package", "app_hosted")}
+        routing.check_results({"changes": {"result": "success", "outputs": gate_outputs}, "app": {"result": "skipped"}},
+                              ("app",), suites=routing.APP_SUITES, require_tooling=False)
+
+        # PR check reuse (TAL-3624, TAL-3639): a PR that passed only package tests reuses package and still runs hosted tests.
+        partial_plan = app_plan.full_plan("pr")
+        partial_plan["lanes"][app_plan.HOSTED].update(mode="empty", identifiers=[])
+        with mock.patch.dict(os.environ, GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1"):
+            partial_receipt = ci_passes.record(
+                {suite: str(suite == "app").lower() for suite in ALL}
+                | {"app_plan": json.dumps(partial_plan), "app_package": "full", "app_hosted": "empty"},
+                ALL, merged,
+            )
+            full_receipt = ci_passes.record(
+                {suite: str(suite == "app").lower() for suite in ALL}
+                | {"app_plan": json.dumps(app_plan.full_plan("pr")), "app_package": "full", "app_hosted": "full"},
+                ALL, merged, unrun="[]",
+            )
+        partial = run_classify(app_commit, 2, [{"head_sha": first, "run_number": 1, "conclusion": "success"}],
+                               receipt=partial_receipt)
+        self.assertEqual((partial["app"], partial["app_package"], partial["app_hosted"]), ("true", "empty", "full"))
+        self.assertEqual(json.loads(partial["reused"]), ["app_package"])
+        self.assertIn("actions/runs/42", summary.read_text())
+        partial_outputs = {key: partial[key] for key in ("required", "reused", "app", "contract_decode", "app_package", "app_hosted")}
+        routing.check_results({"changes": {"result": "success", "outputs": partial_outputs}, "app": {"result": "success"}},
+                              ("app",), suites=routing.APP_SUITES, require_tooling=False)
+        with self.assertRaises(ValueError):
+            routing.check_results({"changes": {"result": "success", "outputs": partial_outputs}, "app": {"result": "skipped"}},
+                                  ("app",), suites=routing.APP_SUITES, require_tooling=False)
+
+        # A PR that passed both package and hosted lanes skips App completely and passes App CI Gate via explicit reuse.
+        full_reused = run_classify(app_commit, 2, [{"head_sha": first, "run_number": 1, "conclusion": "success"}],
+                                   receipt=full_receipt)
+        self.assertEqual((full_reused["app"], full_reused["app_package"], full_reused["app_hosted"]), ("false", "empty", "empty"))
+        self.assertEqual(json.loads(full_reused["reused"]), ["app", "app_hosted", "app_package"])
+        reused_outputs = {key: full_reused[key] for key in ("required", "reused", "app", "contract_decode", "app_package", "app_hosted")}
+        routing.check_results({"changes": {"result": "success", "outputs": reused_outputs}, "app": {"result": "skipped"}},
+                              ("app",), suites=routing.APP_SUITES, require_tooling=False)
+        del reused_outputs["reused"]
+        with self.assertRaises(ValueError):
+            routing.check_results({"changes": {"result": "success", "outputs": reused_outputs}, "app": {"result": "skipped"}},
+                                  ("app",), suites=routing.APP_SUITES, require_tooling=False)
 
     def test_a_manual_run_covers_main_in_full_and_a_branch_by_its_diff(self):
         # Runs ci.yml's own classification step. A manual run on a branch keeps to its diff's suites, so an Agent pin's
@@ -1223,6 +1375,26 @@ print(json.dumps({routes!r}[sys.argv[-1].removeprefix("repos/MaudeCode/talaria/a
         self.assertEqual(self.classify(base, self.commit("App build command")), {"app", "tooling"})
         self.write(path, original.replace("run: package", "run: package-new"))
         self.assertEqual(self.classify(base, self.commit("package runner")), {"contract_decode", "tooling"})
+
+    def test_app_main_workflow_change_selects_only_its_affected_suites(self):
+        path = ".github/workflows/app-main-ci.yml"
+        original = ("concurrency:\n  group: app-main-ci\njobs:\n  changes:\n    runs-on: ubuntu-latest\n"
+                    "    steps:\n      - run: classify\n"
+                    "  app:\n    uses: ./.github/workflows/app-tests.yml\n    with:\n      mode: hosted\n"
+                    "  gate:\n    if: always()\n    steps:\n      - run: judge\n")
+        self.write(path, original)
+        base = self.commit("fixture App main workflow")
+        for label, old, new, expected in (
+            ("concurrency", "group: app-main-ci", "group: app-main-ci-v2", {"tooling"}),
+            ("changes", "run: classify", "run: classify --scope=app", {"tooling"}),
+            ("gate", "run: judge", "run: judge --strict", {"tooling"}),
+            ("app mode", "mode: hosted", "mode: build", {"tooling"}),
+            ("app call", "uses: ./.github/workflows/app-tests.yml", "uses: ./.github/workflows/other.yml",
+             {"app", "contract_decode", "tooling"}),
+        ):
+            with self.subTest(label):
+                self.write(path, original.replace(old, new, 1))
+                self.assertEqual(self.classify(base, self.commit(label)), expected)
 
     def test_a_web_workflow_part_change_selects_only_its_suites_and_tooling(self):
         workflow = ".github/workflows/web-verify.yml"

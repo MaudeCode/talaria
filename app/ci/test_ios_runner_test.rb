@@ -45,6 +45,7 @@ class TestIOSRunnerTest < Minitest::Test
     assert_equal("${{ github.token }}", test["env"]["GH_TOKEN"])
     assert_equal("write", shard["permissions"]["statuses"])
     assert_equal("write", workflow_jobs("ci.yml").fetch("app")["permissions"]["statuses"])
+    assert_equal("write", workflow_jobs("app-main-ci.yml").fetch("app")["permissions"]["statuses"])
     # A failed run keeps CoreSimulator's log beside its result bundle, for what shut a simulator down (TAL-869).
     assert_includes(test["run"], '[[ "${status}" == 0 ]] || cp "${HOME}/Library/Logs/CoreSimulator/CoreSimulator.log" CoreSimulator.log || true')
     assert_includes(shard["steps"].find { |step| step["name"] == "Upload test results on failure" }["with"]["path"], "app/CoreSimulator.log")
@@ -436,18 +437,25 @@ class TestIOSRunnerTest < Minitest::Test
     assert_match(/exit "\$\{status\}"\n\z/, test)
     # The router picks the hosted lane before the workflow dispatches App jobs.
     # An empty hosted lane builds without invoking the simulator jobs.
+    # Main pushes run App tests in app-main-ci.yml instead of ci.yml (TAL-3640).
     app = workflow_jobs("ci.yml").fetch("app")
+    app_main = workflow_jobs("app-main-ci.yml").fetch("app")
     assert_equal("./.github/workflows/app-tests.yml", app["uses"])
+    assert_equal("./.github/workflows/app-tests.yml", app_main["uses"])
     # The Linux contract probe alone, a Web change that alters no response, starts no Mac (TAL-3626).
-    assert_equal("${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app != 'false' || needs.changes.outputs.contract_decode != 'false') }}",
+    assert_equal("${{ !cancelled() && github.event_name != 'push' && (needs.changes.result != 'success' || needs.changes.outputs.app != 'false' || needs.changes.outputs.contract_decode != 'false') }}",
                  app["if"])
-    assert_equal("${{ (needs.changes.result != 'success' || needs.changes.outputs.app != 'false') && (needs.changes.outputs.app_hosted != 'empty' && 'hosted' || 'build') || 'contracts' }}",
-                 app["with"]["mode"])
-    assert_equal(["${{ needs.changes.result != 'success' || needs.changes.outputs.app_package != 'empty' }}",
-                  "${{ needs.changes.result == 'success' && needs.changes.outputs.app_package || 'full' }}",
-                  "${{ needs.changes.result == 'success' && needs.changes.outputs.app_hosted || 'full' }}",
-                  "${{ needs.changes.result == 'success' && needs.changes.outputs.app_plan || '' }}"],
-                 app["with"].values_at("package_tests", "package_lane", "hosted_lane", "plan"))
+    assert_equal("${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app != 'false' || needs.changes.outputs.contract_decode != 'false') }}",
+                 app_main["if"])
+    [app, app_main].each do |caller|
+      assert_equal("${{ (needs.changes.result != 'success' || needs.changes.outputs.app != 'false') && (needs.changes.outputs.app_hosted != 'empty' && 'hosted' || 'build') || 'contracts' }}",
+                   caller["with"]["mode"])
+      assert_equal(["${{ needs.changes.result != 'success' || needs.changes.outputs.app_package != 'empty' }}",
+                    "${{ needs.changes.result == 'success' && needs.changes.outputs.app_package || 'full' }}",
+                    "${{ needs.changes.result == 'success' && needs.changes.outputs.app_hosted || 'full' }}",
+                    "${{ needs.changes.result == 'success' && needs.changes.outputs.app_plan || '' }}"],
+                   caller["with"].values_at("package_tests", "package_lane", "hosted_lane", "plan"))
+    end
     # Every run keeps the hosted tests' performance budget measurements.
     assert_includes(workflow, "scripts/report-performance-metrics")
     reporter = File.read(File.expand_path("../scripts/report-performance-metrics", __dir__), encoding: "UTF-8")

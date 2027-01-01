@@ -18,17 +18,24 @@ from plan import git, tag_commit
 from publish import testflight_notes, verify_ipa
 
 TAG = "nightly"
+WORKFLOWS = ("ci.yml", "app-main-ci.yml")
 
 
 def last_nightly(root):
     return tag_commit(root, TAG)
 
 
+def workflow_green_commits(workflow):
+    """Head commits of main's recent successful push runs of `workflow`."""
+    output = subprocess.check_output(
+        ["gh", "api", f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs?branch=main&event=push&status=success&per_page=100",
+         "--jq", ".workflow_runs[].head_sha"], text=True)
+    return set(output.split())
+
+
 def green_commits():
-    """Head commits of main's recent successful push CI runs, in whatever order they finished."""
-    output = subprocess.check_output(["gh", "api", f"repos/{REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=100",
-                                      "--jq", ".workflow_runs[].head_sha"], text=True)
-    return sorted(set(output.split()))
+    """Head commits of main's recent push runs that passed both CI and App main CI."""
+    return sorted(set.intersection(*(workflow_green_commits(workflow) for workflow in WORKFLOWS)))
 
 
 def cutover_running():

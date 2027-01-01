@@ -1,5 +1,7 @@
 # Pull requests and main pushes run the fast checks of the suites their changed paths reach (TAL-2828); a main push's
-# diff starts at the last main run that completed, because a newer push cancels the run it supersedes (TAL-2461). A
+# diff starts at the last main run that completed, because a newer push cancels the run it supersedes (TAL-2461). On
+# main pushes, App build, package and hosted tests run in app-main-ci.yml without cancelling an in-progress run
+# (TAL-3640); ci.yml still runs them on pull requests and manual full runs. A
 # manual run is the full run: every suite at full depth. Pipeline dispatches one on main daily. A pull request labelled
 # full-ci is its own full run, so it needs no manual one beside its checks (TAL-3522); a branch without a pull request
 # gets one with `gh workflow run ci.yml --ref <branch>`.
@@ -111,10 +113,11 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           sparse-checkout: scripts
-      # The App test plan of a pull request or main push reads the tested checkout's Swift sources, project and ownership
-      # map, and a pull request's browser plan the frontend package's imports; git fetches their blobs in one batch.
+      # A pull request's App test plan reads the tested checkout's Swift sources, project and ownership map, and its
+      # browser plan reads the frontend package's imports; git fetches their blobs in one batch. Main pushes run App
+      # tests in app-main-ci.yml (TAL-3640).
       - name: Check out the App test sources and the frontend package
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'pull_request'
         working-directory: .
         run: git sparse-checkout set --no-cone '/scripts/' '/app/**/*.swift' '/app/Talaria.xcodeproj/project.pbxproj' '/app/ci/test-ownership.json' '/web/packages/frontend/'
       # Empty when there is none, on a re-run, and when GitHub cannot answer: the run then tests everything.
@@ -142,9 +145,9 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             # A newer push cancels this run's predecessor, so a push tests every change since the last main run that
-            # completed, not only its own; without one, every suite (TAL-2461). The notice records the range for the
-            # failure handoff's repair brief. The App runs the tests that range reaches. The scheduled full run on
-            # main runs the rest (TAL-2544).
+            # completed, not only its own; without one, every non-App suite (TAL-2461, TAL-3640). Main's App build,
+            # package and hosted tests run in app-main-ci.yml so newer merges do not cancel them half way. The notice
+            # records the range for the failure handoff's repair brief. The scheduled full run on main runs the rest (TAL-2544).
             base=$(python3 scripts/main-ci-failure.py base) || base=""
             range=()
             if [[ -n "$base" ]]; then
@@ -153,7 +156,7 @@ jobs:
             else
               echo "::notice title=Tested range::every suite"
             fi
-            python3 scripts/changed-components.py "${range[@]}" --app-plan --agent-image-plan --tested-worktree --reuse \
+            python3 scripts/changed-components.py "${range[@]}" --scope=non-app --agent-image-plan --reuse \
               >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             # A manual run is the full run. On main it is every suite at full depth; Pipeline dispatches one
@@ -241,7 +244,7 @@ jobs:
   app:
     name: App
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app != 'false' || needs.changes.outputs.contract_decode != 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'push' && (needs.changes.result != 'success' || needs.changes.outputs.app != 'false' || needs.changes.outputs.contract_decode != 'false') }}
     permissions:
       contents: read
       actions: read

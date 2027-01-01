@@ -1,0 +1,1 @@
+{"skip": "CI only: main's App tests run in their own non-cancelling workflow; no app behavior changes."}

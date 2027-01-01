@@ -141,14 +141,16 @@ def render(value, context):
 
 WORKFLOW = hosted.load(ROOT / ".github/workflows/ci.yml")
 CONCURRENCY = WORKFLOW["concurrency"]
+APP_MAIN_WORKFLOW = hosted.load(ROOT / ".github/workflows/app-main-ci.yml")
+APP_MAIN_CONCURRENCY = APP_MAIN_WORKFLOW["concurrency"]
 
 
-def run(event_name, run_id, sha, attempt=1, pr=None, ref="refs/heads/main"):
+def run(event_name, run_id, sha, attempt=1, pr=None, ref="refs/heads/main", concurrency=CONCURRENCY):
     event = {"pull_request": {"number": pr, "head": {"sha": sha}}} if pr is not None else {}
     ref = f"refs/pull/{pr}/merge" if pr is not None else ref
     context = {"github": {"event_name": event_name, "run_id": run_id, "run_attempt": attempt, "sha": sha,
                           "ref": ref, "event": event}}
-    return render(CONCURRENCY["group"], context), bool(render(CONCURRENCY["cancel-in-progress"], context))
+    return render(concurrency["group"], context), bool(render(concurrency["cancel-in-progress"], context))
 
 
 def cancels(newer, running):
@@ -282,6 +284,48 @@ class ConcurrencyTests(unittest.TestCase):
 
     def test_a_retry_keeps_its_own_runs_group(self):
         self.assertEqual(run("push", 103, "a" * 40, attempt=2)[0], run("push", 103, "a" * 40, attempt=3)[0])
+
+    def test_app_main_ci_queues_without_cancelling_running_work_and_isolates_retries(self):
+        # Initial main push runs share one group with cancel-in-progress: false so GitHub keeps one running and one
+        # pending run, replacing only the pending one on newer merges (TAL-3640).
+        for attempt in (1, "1"):
+            with self.subTest(attempt=attempt):
+                running = run("push", 100, "a" * 40, attempt=attempt, concurrency=APP_MAIN_CONCURRENCY)
+                newer = run("push", 200, "b" * 40, attempt=attempt, concurrency=APP_MAIN_CONCURRENCY)
+                self.assertEqual(newer[0], running[0])
+                self.assertFalse(cancels(newer, running))
+                self.assertNotEqual(running[0], run("push", 100, "a" * 40, attempt=attempt)[0])
+        for attempt in (2, "2", 3, "3"):
+            with self.subTest(retry_attempt=attempt):
+                latest = run("push", 200, "b" * 40, attempt=1, concurrency=APP_MAIN_CONCURRENCY)
+                retry = run("push", 100, "a" * 40, attempt=attempt, concurrency=APP_MAIN_CONCURRENCY)
+                self.assertNotEqual(retry[0], latest[0])
+                self.assertFalse(cancels(retry, latest))
+                self.assertFalse(cancels(latest, retry))
+        self.assertEqual(
+            run("push", 103, "a" * 40, attempt=2, concurrency=APP_MAIN_CONCURRENCY)[0],
+            run("push", 103, "a" * 40, attempt=3, concurrency=APP_MAIN_CONCURRENCY)[0],
+        )
+
+    def test_ci_push_never_starts_app_job_while_pr_and_manual_still_do(self):
+        condition = WORKFLOW["jobs"]["app"]["if"]
+        for event, changes_result, app, decode, expected in (
+            ("push", "success", "true", "false", False),
+            ("push", "success", "false", "true", False),
+            ("push", "failure", "false", "false", False),
+            ("pull_request", "success", "true", "false", True),
+            ("pull_request", "success", "false", "true", True),
+            ("pull_request", "success", "false", "false", False),
+            ("pull_request", "failure", "false", "false", True),
+            ("workflow_dispatch", "success", "true", "false", True),
+            ("workflow_dispatch", "success", "false", "false", False),
+        ):
+            with self.subTest(event=event, changes_result=changes_result, app=app, decode=decode):
+                context = {
+                    "github": {"event_name": event},
+                    "needs": {"changes": {"result": changes_result, "outputs": {"app": app, "contract_decode": decode}}},
+                }
+                self.assertEqual(bool(render(condition.replace("!cancelled() && ", ""), context)), expected)
 
     def test_evaluator_follows_github_loose_equality(self):
         context = {"github": {"run_attempt": "1", "n": 7}}
