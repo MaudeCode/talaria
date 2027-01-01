@@ -29,6 +29,12 @@ for tool in top sysctl memory_pressure vm_stat footprint; do
   printf '#!/usr/bin/env bash\ncat "%s/%s.$(cat "%s/n")"\n' "$work" "$tool" "$work" > "$work/bin/$tool"
   chmod +x "$work/bin/$tool"
 done
+# A sample that begins a burst also runs these.
+# shellcheck disable=SC2016 # The fakes expand their arguments when they run.
+printf '#!/usr/bin/env bash\necho "$*"\n' | tee "$work/bin/ps" > "$work/bin/xcrun"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "stack of $1" > "${@: -1}"\n' > "$work/bin/sample"
+chmod +x "$work/bin/ps" "$work/bin/sample" "$work/bin/xcrun"
 use_fake_tools "$work/bin"
 log="$work/memory.log" xcodebuild_log="$work/xcodebuild.log"
 
@@ -85,13 +91,6 @@ grep -q '^SimRenderServer: not running$' "$log"
 # processes, a SimRenderServer stack, and a window from two minutes before the sample that preceded it. A burst that came
 # and went between two samples shows only in the lifetime peak. Main run 53134022939 went 222 to 1741 MB like that.
 burst_log="$work/burst.log" evidence="$work/burst-burst"
-# shellcheck disable=SC2016 # The fakes expand their arguments when they run.
-printf '#!/usr/bin/env bash\necho "$*"\n' > "$work/bin/ps"
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\necho "stack of $1" > "${@: -1}"\n' > "$work/bin/sample"
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\necho "$*"\n' > "$work/bin/xcrun"
-chmod +x "$work/bin/ps" "$work/bin/sample" "$work/bin/xcrun"
 fixture 30 0.00M 127M 232783872
 fixture 31 0.00M 152M 1825570816
 fixture 32 0.00M 511M 1825570816
