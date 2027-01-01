@@ -24,20 +24,18 @@ pnpm dev
 ```
 
 For the full Relay check, run this from the repository root with Python 3
-available. It installs dependencies from both lockfiles, runs the typecheck
+available. It installs dependencies from the lockfile, runs the typecheck
 and tests, then validates Convex in a disposable anonymous deployment.
 
 ```sh
 scripts/check relay
 ```
 
-To run the typecheck and tests directly from `relay/`, install both sets of
-dependencies first. The bridge and sanitizer suites load `sharp` from the
-bridge's npm install.
+To run the typecheck and tests directly from `relay/`, install the
+dependencies first.
 
 ```sh
 pnpm install --frozen-lockfile
-npm ci --prefix bridge --no-audit --no-fund
 pnpm check
 ```
 

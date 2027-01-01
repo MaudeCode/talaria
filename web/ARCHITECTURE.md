@@ -55,7 +55,7 @@ hand-written endpoint schemas.
 | Routes | `api/router.ts`, `api/*-router.ts`, `api/*-raw.ts`, `api/sse-routes.ts` | oRPC handlers per contract namespace plus raw routes; `HttpError(status, message, extra)` envelopes |
 | Sessions | `sessions/store.ts`, `sessions/storage/`, `session.ts`, `list.ts`, `drafts.ts`, `shares.ts`, `journal.ts`, `titles.ts`, `export.ts` | Async `StorageBackend` ports for sessions, revisioned documents and run journals; the JSON adapter preserves the existing files and bytes. Domain stores retain validation and policy, with persistence behind these ports. |
 | Chat | `sessions/turn.ts`, `streams.ts`, `pending.ts`, `channels.ts`, `events.ts` | stream registry, SSE replay from journals, approvals/clarify/goals over the sidecar, cancel/steer, compression, titles, metering |
-| Agent sessions | `sessions/state-db.ts`, `state-db-worker.ts`, `cli-sessions.ts`, `gateway-watcher.ts`, `completions.ts` | read-only `state.db` projection through `node:sqlite`; the session list, gateway watcher, relay, and single-session lookups (request routing, owner locks, chat start, detail, and mutation gates), and the transcript reads (turn history, turn settlement, session detail, and transcript edits) read it on two long-lived `worker_threads` workers so a slow database never blocks the event loop or queues session reads behind sidebar work; gateway watcher per profile home; background completion drain and wake-up turns |
+| Agent sessions | `sessions/state-db.ts`, `state-db-worker.ts`, `cli-sessions.ts`, `gateway-watcher.ts`, `completions.ts` | read-only `state.db` projection through `node:sqlite`; the session list, gateway watcher, relay, and single-session lookups (request routing, owner locks, chat start, detail, and mutation gates), and the transcript reads (turn history, turn settlement, session detail, and transcript edits) read it on three long-lived `worker_threads` workers (listing, authority and session lanes, below) so a slow database never blocks the event loop or queues session reads behind sidebar work; gateway watcher per profile home; background completion drain and wake-up turns |
 | Workspace | `workspace/*` | hardened git runner, worktrees, rollback checkpoints, uploads, media, zip |
 | Tools | `tools/*` | skills, memory, prompts, crons, kanban, extensions + sidecar proxy, MCP health, terminal (`node-pty`), insights, system health, self-update (`tools/updates.ts`), log hygiene |
 | Providers | `providers/*` | model catalogs, quotas, OAuth device flows, TTS |
@@ -118,14 +118,16 @@ sidecar deadline is three seconds; successes and failures are cached for 45 seco
 A warm cache answers immediately during refresh, and expired cooldowns are omitted
 on every response. Catalog invalidation or changed credentials discard that snapshot.
 
-The `state.db` dispatcher keeps two independent FIFO lanes. The listing lane handles
-rows and row batches, fingerprints, storage health and Web diagnostic IDs. The session
-lane handles interactive `SESSION_READS`, source ownership and existence probes.
+The `state.db` dispatcher keeps three independent FIFO lanes. The listing lane handles
+rows and row batches, fingerprints, storage health and Web diagnostic IDs. The authority
+lane handles source ownership, existence, local-target and raw-row probes. The session
+lane handles transcript, settlement, lineage, insights and cron-link reads.
+`SESSION_READ_LANES` in `sessions/state-db.ts` assigns every `SESSION_READS` reader.
 Sidebar row enrichment and owner/orphan lookups carry an async listing context, so
 their nested source, existence and cron-admission reads stay on the listing lane
 without changing concurrent interactive or mutation-gate reads. A lane crash
-rejects only its pending reads; shutdown stops both lanes and prevents restarts until
-both exit. Each worker retains its own read-only handle per database path and file identity.
+rejects only its pending reads; shutdown stops every lane and prevents restarts until
+all have exited. Each worker retains its own read-only handle per database path and file identity.
 Each read gets a fresh transaction and checks its schema version before reusing column
 and index probes. Every reader commits its snapshot in `finally`; shutdown and file
 replacement release the cached handles. Main-file modifications also reopen the handle
@@ -298,11 +300,14 @@ Concurrency: one event loop, no locks. Per-session serialization, stream slots, 
 writer, and the update lock are promise-based; `docs/lock-ownership.md` lists the ordering rules that
 survived the move from threads.
 
-Self-update (`tools/updates.ts`): a recognized clean checkout fast-forwards to the newest completed
-release set (stable) or `origin/main` (experimental), stamps `_release.json` from immutable git blobs,
-and restarts once active work drains by exiting with code 75 so the `talaria-web serve` supervisor
-respawns the worker with the same PID tree that ctl, launchd, and systemd track. npm and container installs
-report `manual_update`.
+Self-update (`tools/updates.ts`): only a direct global npm install (`npm install -g @maudecode/talaria-web`)
+updates itself. It stages its channel's package beside the installed one (the newest completed release set's
+npm package on Stable, the verified GHCR artifact on Nightly and Experimental), verifies and self-checks it,
+then swaps it in and keeps the previous package for rollback. Once active work drains, the worker exits
+with code 75 so the `talaria-web serve` supervisor respawns it with the same PID tree that ctl, launchd,
+and systemd track. With **Automatically apply Web updates** on, the server does this by itself. A source
+checkout is never changed: it reports `manual_update` with the message to update it with git and rebuild.
+Container and other installs report `manual_update` too. `docs/talaria-updates.md` has the full behavior.
 
 Windowed session details use a revision-owned `SessionPrefixIndex` on the resident session. It records absolute
 turn coordinates, tool-result dependencies, provenance and transcript summaries. Page derivation widens only to the
@@ -326,7 +331,7 @@ clock across worker threads. No database paths, session ids or transcript payloa
 All lanes terminate on shutdown and reject their pending calls before a later request can restart them.
 
 Cron completion links and imported session titles share the read-only identity reader in
-`sessions/state-db.ts`, dispatched on that worker. Gateway-fired runs resolve through the
+`sessions/state-db.ts`, dispatched on those workers. Gateway-fired runs resolve through the
 scheduler principal's `cron:<job>:<execution>` admission; legacy timestamp ids resolve their
 exact job, including underscores. Completion links only consider terminal admissions, while
 active admissions still name their sessions. Stores without admissions retain legacy behavior.
@@ -450,7 +455,7 @@ OAuth and connector status reads do not dispatch retries.
 `docs/architecture/frontend-migration.md`: routes, features, the contract client (`src/api/orpc.ts`,
 `client.ts` with CSRF, GET coalescing, 401 redirect, timeouts), SSE consumers on the contract event unions,
 the sandboxed extension platform (`docs/architecture/extension-protocol-v1.md`), i18n, service worker, and
-the in-memory contract server used by Vitest (`src/adapters/memory.ts`). `npm run build:fast` produces
+the in-memory contract server used by Vitest (`src/schemas/adapters/memory.ts`). `npm run build:fast` produces
 `static/dist/`, which is not committed: CI builds it for tests, the npm package and the container image.
 
 i18n: Paraglide compiles one module per message. `src/i18n/localeSplit.ts` keeps only the English function in

@@ -156,8 +156,9 @@ A pending clarification without `steps` renders no prompt and is left to expire;
 every supported Web server sends `steps`. Talaria submits only after collecting
 each step's answer and never sends a `response` string. `ClarificationTests`
 covers decoding, keyed answers, step progression, and retry retention;
-`ChatPrimaryStreamUITests` verifies choices, composer input, and the answer map
-received through the HTTP fixture.
+`StreamHostedTests.testBatchClarificationDeliversTypedAndMultiSelectAnswers`
+verifies choices, composer input, and the answer map received through the HTTP
+fixture.
 
 ## Contract changes
 

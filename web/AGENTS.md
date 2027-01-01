@@ -89,8 +89,8 @@ Follow that checklist's safety rules:
 - New UI with item actions (rows, cards, chips, tiles, messages, file entries) must ship a
   right-click and long-press menu through `ContextMenu`; see "Context menus" in `docs/UIUX-GUIDE.md`.
 - UI changes run `npm run lint -w packages/frontend` (its UI rules check is in `TESTING.md`), lower
-  `scripts/ui-rules-baseline.json` with `--update` when they remove a violation, and attach the demo tour's
-  screenshots (`TOUR_SHOTS`) of the pages they touch.
+  `packages/frontend/scripts/ui-rules-baseline.json` with `--update` when they remove a violation, and attach the
+  demo tour's screenshots (`TOUR_SHOTS`) of the pages they touch.
 - For UI or UX changes, include before/after evidence in the PR description
   (uploaded attachments, never committed files) and test relevant desktop,
   narrow, and mobile states.
@@ -124,8 +124,11 @@ access. Only actual supported-Agent compatibility work runs per supported releas
 Record a fixture of real Agent output with a committed generator, and re-record it from a supported release when
 the support window drops the one it names. `sidecar/scripts/record-fixtures.py` records the sidecar RPC fixtures,
 `packages/server/src/test/fixtures/generate-*.py` the server's state.db fixtures, and
-`sidecar/tests/fixtures/record_gateway_owner_events.py` the owner event stream in `gateway-owner-events.json`. From
-the repository root, after `sidecar/scripts/test.sh` has created its venv:
+`sidecar/tests/fixtures/record_gateway_owner_events.py` the owner event stream in `gateway-owner-events.json`.
+Two venvs take part. `sidecar/.venv`, which `sidecar/scripts/test.sh` creates in the worktree, holds only pytest and
+runs the recorder. The Agent runs in its own venv in the shared cache, `~/.cache/talaria/agents/<tag>/.venv` (under
+`$XDG_CACHE_HOME` when set), which `scripts/check-agent-compatibility.py` provisions and reuses. From the repository
+root, after `sidecar/scripts/test.sh` has run once:
 `python3 scripts/check-agent-compatibility.py --skip-docker --skip-sidecar-tests --command web/sidecar/.venv/bin/python web/sidecar/tests/fixtures/record_gateway_owner_events.py`.
 
 Use `sidecar/scripts/test.sh` for local sidecar validation and the shared

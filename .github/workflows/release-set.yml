@@ -47,9 +47,8 @@ concurrency:
 # them, and `artifacts.py get` (job token, actions: read) downloads only forwarded producer outputs whose run,
 # attempt, source and SHA-256 match. A release runs no test suite and no compatibility gate (TAL-2828): CI owns
 # verification, and a release builds, signs and publishes the commit it was given. Every build starts as soon as prepare
-# has the plan (TAL-414); build-gate joins them before anything publishes. Relay deploys first, then Web, the App and the
-# feedback bridge image publish at once, then the manifest; the tag job creates the version tags last
-# (releases/README.md).
+# has the plan (TAL-414); build-gate joins them before anything publishes. Relay deploys first, then Web and the App
+# publish at once, then the manifest; the tag job creates the version tags last (releases/README.md).
 jobs:
   prepare:
     runs-on: ubuntu-latest

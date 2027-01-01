@@ -56,13 +56,14 @@ models, networking (API client, SSE, contract types), persistence and sync, and
 the view models and presentation logic behind every screen (chat, sessions,
 Kanban, settings, workspace, auth). The App, the share extension and the Live
 Activity widget link it. Its tests run on macOS without a simulator; CI runs
-them on every App change, beside the App build for testing. The
-simulator-hosted `TalariaTests` run in full on `main` pushes, at release and on
-pull requests labelled `hosted-tests`. A pull request runs only the tests its
-diff reaches ([Run the tests a change affects](#run-the-tests-a-change-affects)),
-hosted ones included without the label, and repeats each test method it adds or
-changes for up to 50 attempts within 90 s (hosted) or 60 s (TalariaKit), so a
-flaky test fails the pull request that wrote it (TAL-2402):
+them on every App change, beside the App build for testing. A pull request or a
+`main` push runs only the tests its diff reaches
+([Run the tests a change affects](#run-the-tests-a-change-affects)), the
+simulator-hosted `TalariaTests` included, each once. When the plan needs all of
+`TalariaTests`, a pull request runs them only with the `hosted-tests` label;
+without it, only the hosted test methods it changes run. The daily full run, and a
+pull request labelled `full-ci` whose diff reaches the App, run both targets in
+full. A release runs no tests (TAL-2828):
 
 ```zsh
 swift test --package-path TalariaKit
@@ -216,25 +217,26 @@ with `--label full-ci`, or add the label before a push: its one run then tests t
 its diff reaches in full (TAL-3522), so both App targets when the diff reaches the App.
 Never dispatch a manual run beside a pull request's own. A branch without one gets the same
 run from `gh workflow run ci.yml --ref <branch>` (TAL-3364); once that passes, another for
-the same commit tests nothing, so re-run it to repeat a green commit. Main pushes and
-releases always run both targets in full.
+the same commit tests nothing, so re-run it to repeat a green commit. A `main` push runs
+the same plan for every change since the last App run on `main` that completed
+(`app-main-ci.yml`), and the daily full run tests both targets in full.
 
 ### Native iPhone Duo tests in CI
 
-CI's iPhone 17 runs an older runtime and has no vertical bar, so hosted tests
-that read the vertical bar (`verticalBarEdge`), or skip below the Duo's iOS 27.1
-runtime through a `#available(iOS 27.1, *)` guard, skip there (TAL-1456). When a
-hosted lane selects any of them, `ci/hosted-test-shard` plans one more shard,
-**App native Duo tests**: only those tests, on an iPhone Duo at the newest
+CI's iPhone 17 has no vertical bar or hinge, so hosted tests that need a native
+Duo display (`verticalBarEdge`, `UIHinge`, `requireDuoOuterDisplay`) skip there
+(TAL-1456). When a hosted lane selects any of them, `ci/hosted-test-shard` plans
+one more shard, **App native Duo tests**: only those tests, on an iPhone Duo at the newest
 runtime the SDK runs that supports it (`setup-xcode`'s `IOS_SIMULATOR_DUO_OS`).
 `scripts/select-ios-simulator` finds or creates the Duo, which starts closed under
-`xcodebuild test`. A full hosted run, as on the daily full run, a labelled pull
-request or a release, runs every native Duo test there; an explicit lane runs the
-native Duo tests among its identifiers; a lane with none, a repeat-only run and
-a diagnostic's repeated attempts add no Duo shard. `--dry-run` shows the shard.
+`xcodebuild test`. A full hosted run, as on the daily full run or a labelled pull
+request, runs every native Duo test there; an explicit lane runs the
+native Duo tests among its identifiers; a lane with none adds no Duo shard. A
+focused diagnostic stays on one simulator, a Duo when its tests need one.
+`--dry-run` shows the shard.
 
-- The shard takes a macOS slot beside the build, as the repeat shard does, so a
-  full lane plans at most three iPhone 17 shards.
+- The shard takes a macOS slot beside the build, so a full lane plans at most
+  three iPhone 17 shards.
 - `DUO_KNOWN_FAILURES` in `scripts/app_test_plan.py` names each test that fails
   on the native Duo with the ticket that owns it. The shard leaves those out
   with `-skip-testing` and its summary lists them; nothing skips or loosens them
