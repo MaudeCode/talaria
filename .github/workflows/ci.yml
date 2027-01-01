@@ -26,8 +26,10 @@
 # event would start a run that cancels the PR's running one through the concurrency group, so a label added after a run
 # started takes effect on the next push, full-ci included. Release metadata always validates; uncertain classification selects every
 # suite. A failure on main reaches the repair handoff (docs/main-ci-repair.md).
-# On a main push, reuse only successful same-repository PR checks on this checkout's exact tree. The gate records
-# coverage on PRs and verifies the original selection against the remaining work and explicit reuse on pushes.
+# A main push reuses each selected suite that a pull request merged in its range passed, unless a file that differs
+# between the tree that run tested and the pushed one reaches the suite (TAL-3639, scripts/ci_passes.py). The gate records
+# each same-repository PR's passes, its commits and its tree, and on pushes verifies the original selection against the
+# remaining work and explicit reuse. The summary of "Detect changed paths" lists each suite as run or reused, and why.
 # The always-reporting CI Gate is the required check, including skipped jobs. It waits for every job, so on a pull request
 # the quick checks (tooling, App static, server and frontend static) also post a `CI fast failure` commit status the
 # moment one fails; a passing rerun clears it (TAL-3522). A main push publishes Experimental Web
@@ -362,7 +364,7 @@ jobs:
         if: ${{ !cancelled() && steps.gate.outcome == 'success' && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v7
         with:
-          name: ci-passed-${{ steps.gate.outputs.tree }}
+          name: ci-passed-${{ steps.gate.outputs.head }}
           path: ${{ runner.temp }}/passed.json
           retention-days: 7
           overwrite: true

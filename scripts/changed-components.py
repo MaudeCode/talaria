@@ -471,28 +471,30 @@ CI_PARTS = {
 
 
 def workflow_parts(text):
-    """A workflow's keys, reusable inputs, jobs, outputs and call arguments as text.
+    """A workflow's keys, reusable inputs and outputs, jobs, outputs and call arguments as text.
 
     Omit workflow and job descriptions. Comments inside step scripts remain in their job's text.
     """
     parts, part, job = {}, None, None
-    workflow_call, call_inputs = False, False
+    workflow_call, call_part = False, None
     for line in text.splitlines():
         if line.startswith("#") or (job and line.startswith(("  #", "    #"))):
             continue
-        if part and part[0] in ("input", "outputs", "output", "with", "job-input") and line.startswith("      #"):
+        if part and part[0] in ("input", "call-output", "outputs", "output", "with", "job-input") and line.startswith("      #"):
             continue
         if line[:1].strip():
             part, job = ("key", line.split(":")[0]), None
-            workflow_call = call_inputs = False
-        elif part and part[0] == "input" and re.match(r"  [^\s#]|    [^\s#]", line):
+            workflow_call, call_part = False, None
+        elif part and part[0] in ("input", "call-output") and re.match(r"  [^\s#]|    [^\s#]", line):
             part = ("key", "on")
         if part == ("key", "on") and re.match(r"  [^\s#]", line):
-            workflow_call, call_inputs = line.strip() == "workflow_call:", False
+            workflow_call, call_part = line.strip() == "workflow_call:", None
         elif part == ("key", "on") and workflow_call and re.match(r"    [^\s#]", line):
-            call_inputs = line.strip() == "inputs:"
-        elif call_inputs and re.match(r"      [^\s#]", line):
-            part = ("input", line.split(":")[0].strip())
+            call_part = {"inputs:": "input", "outputs:": "call-output"}.get(line.strip())
+            if call_part:
+                continue  # The bare header says nothing its entries do not.
+        elif call_part and re.match(r"      [^\s#]", line):
+            part = (call_part, line.split(":")[0].strip())
         if (part in (("key", "jobs"), ("job", job), ("outputs", job), ("with", job))
                 or (part and part[0] in ("output", "job-input"))) and re.match(r"  [^\s#]", line):
             job = line.split(":")[0].strip()
@@ -518,6 +520,10 @@ WORKFLOW_PARTS = {
         # Planner and receipt tests validate orchestration without compiling the product.
         ("job", "build-started"): {"tooling"},
         ("job", "app-test-gate"): {"tooling"},
+        # Read only by the receipt CI Gate writes.
+        ("outputs", "app-test-gate"): {"tooling"},
+        ("output", "app-test-gate", "unrun"): {"tooling"},
+        ("call-output", "unrun"): {"tooling"},
     },
     ".github/workflows/web-verify.yml": {
         ("job", "server"): {"web_server"},
@@ -601,13 +607,17 @@ def web_check_fingerprint():
     return digest.hexdigest()
 
 
+def reached(base, head):
+    """The suites the diff between two commits or trees reaches; none when it is empty."""
+    paths = changed_paths(base, head)
+    return affected(paths, diff_classifier(base, head, paths, git_deleted_workflows(base, head))) if paths else set()
+
+
 def unpublished_suites(base, head):
     """The suites the unpublished range base..head reaches (TAL-3161): none when it is empty, every one when it cannot
     be read, such as an unknown base."""
     try:
-        base, head = diff_refs(base, head)
-        paths = changed_paths(base, head)
-        return affected(paths, diff_classifier(base, head, paths, git_deleted_workflows(base, head))) if paths else set()
+        return reached(*diff_refs(base, head))
     except (OSError, ValueError, subprocess.CalledProcessError):
         return set(SUITES)
 
@@ -685,7 +695,7 @@ def main():
                         help="Also print the base commit for Agent image comparison, or 'all' for a full run.")
     parser.add_argument("--no-suites", action="store_true",
                         help="Select nothing: an earlier manual run already passed this commit (TAL-3522).")
-    parser.add_argument("--reuse", action="store_true", help="On main pushes, credit passing PR checks on this tree.")
+    parser.add_argument("--reuse", action="store_true", help="On main pushes, credit the merged PRs' passing checks whose inputs did not change since.")
     parser.add_argument("--tested-worktree", action="store_true",
                         help="Read test identifiers and the Xcode project from the checked-out working tree (CI's tested checkout) "
                              "rather than --head.")
@@ -716,11 +726,12 @@ def main():
             check_results(needs, jobs, unpublished, args.base)
             if args.check_results == "all" and os.getenv("CI_PASS_FILE") and os.getenv("GITHUB_EVENT_NAME") == "pull_request":
                 import ci_passes
-                tree = git("rev-parse", "HEAD^{tree}").decode().strip()
-                receipt = ci_passes.record(needs["changes"]["outputs"], SUITES, tree)
+                # The raw commit names its parents even in a shallow checkout.
+                receipt = ci_passes.record(needs["changes"]["outputs"], SUITES, git("cat-file", "commit", "HEAD").decode(),
+                                           needs["app"].get("outputs", {}).get("unrun", ""))
                 Path(os.environ["CI_PASS_FILE"]).write_text(json.dumps(receipt))
                 with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                    print(f"tree={tree}", file=output)
+                    print(f"head={receipt['head']}", file=output)
         except ValueError as error:
             print(error, file=sys.stderr)
             sys.exit(CHECKS_FAILED)
@@ -771,11 +782,10 @@ def main():
         print(app_test_plan.describe(app_plan))
         return
     if args.reuse and os.getenv("GITHUB_EVENT_NAME") == "push" and os.getenv("GITHUB_REF") == "refs/heads/main":
-        tree = git("rev-parse", "--verify", "--end-of-options", os.environ["GITHUB_SHA"] + "^{tree}").decode().strip()
         lanes = app_plan["lanes"]
         checks = selected_checks(selected, lanes[app_test_plan.PACKAGE]["mode"], lanes[app_test_plan.HOSTED]["mode"])
         print(f"required={json.dumps(sorted(checks))}")
-        reused = ci_passes.reuse(selected, app_plan, image_base, SUITES, tree)
+        reused = ci_passes.reuse(checks, lanes, image_base, SUITES, os.environ["GITHUB_SHA"], reached)
         print(f"reused={json.dumps(sorted(reused))}")
         selected -= reused
     for suite in sorted(SUITES):

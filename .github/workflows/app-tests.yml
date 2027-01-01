@@ -29,7 +29,8 @@
 #     diagnostic: true for a focused diagnostic (app-test-diagnostics.yml): its failing tests post commit statuses under
 #       its own run's name, never a CI shard's. repetitions: its attempts (default 1); more than one runs the hosted
 #       lane on one simulator with -test-iterations and -run-tests-until-failure.
-#   No outputs: the calling job's result is the suite's result.
+#   outputs.unrun: the JSON list of planned native Duo tests that no runner could run, for the pass receipt CI Gate
+#     writes (TAL-3639); empty when no hosted lane ran. The calling job's result is the suite's result.
 # Hosted mode's full-suite jobs are named "App build"/"App build started"/"App hosted tests N"/"App hosted tests"; an
 # explicit hosted lane's are "App selected hosted tests N"/"App selected hosted tests", so a subset never reports under a
 # full-suite name. The build artifact is app-test-build. "App hosted tests" passes only once every shard passed and each
@@ -71,6 +72,9 @@ on:
       diagnostic:
         type: boolean
         default: false
+    outputs:
+      unrun:
+        value: ${{ jobs.app-test-gate.outputs.unrun }}
 
 permissions:
   contents: read
@@ -678,6 +682,8 @@ jobs:
     if: inputs.mode == 'hosted' && (inputs.hosted_lane == 'full' || inputs.hosted_lane == 'explicit')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      unrun: ${{ steps.check.outputs.unrun }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -694,6 +700,7 @@ jobs:
           path: ${{ runner.temp }}/hosted-cases
 
       - name: Require every planned identifier to run exactly once
+        id: check
         env:
           PLAN: ${{ needs.build-started.outputs.plan }}
         run: |
@@ -701,3 +708,5 @@ jobs:
           printf '%s' "${PLAN}" > "${RUNNER_TEMP}/shards.json"
           ci/hosted-test-shard check "${RUNNER_TEMP}/shards.json" "${RUNNER_TEMP}/hosted-cases" | tee -a "${GITHUB_STEP_SUMMARY}"
           ci/hosted-test-shard report "${RUNNER_TEMP}/shards.json" "${RUNNER_TEMP}/hosted-cases" | tee -a "${GITHUB_STEP_SUMMARY}"
+          unrun=$(ci/hosted-test-shard unrun "${RUNNER_TEMP}/shards.json" "${RUNNER_TEMP}/hosted-cases")
+          echo "unrun=${unrun}" >> "${GITHUB_OUTPUT}"

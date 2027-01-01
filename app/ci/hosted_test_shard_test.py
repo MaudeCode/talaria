@@ -310,6 +310,9 @@ class NativeDuoTests(unittest.TestCase):
                                     "left out TalariaTests/Split/testKnown (TAL-2563)")
         skipped = shard.check(result, lane_ran, {duo: "no Duo runtime"})
         self.assertEqual(skipped[-1], f"- Native iPhone Duo shard {duo}: skipped, no Duo runtime")
+        # CI's pass receipt leaves these out.
+        self.assertEqual(shard.unrun(result, {duo: "no Duo runtime"}), ["TalariaTests/Split"])
+        self.assertEqual(shard.unrun(result, {}), [])
         broken = {
             "has no receipt and no skip reason": {},
             "ran unplanned TalariaTests/Split/testKnown": {duo: ["TalariaTests/Split/testA", "TalariaTests/Split/testKnown"]},
