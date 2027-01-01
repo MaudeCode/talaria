@@ -13,7 +13,7 @@ on:
       sidecar:
         type: boolean
         default: true
-      # Full depth (TAL-2828): every storage backend with the latency project, every supported Agent release and every
+      # Full depth (TAL-2828): every storage backend, the JSON latency project, every supported Agent release and every
       # Playwright shard. ci.yml sets it on a manual run, which Pipeline dispatches on main daily. Without it the
       # server suite runs on the default json backend, the sidecar suite against the active Agent pin, and Playwright
       # only as a pull request's changed specs.
@@ -52,7 +52,7 @@ jobs:
     timeout-minutes: 30
     # The server suite runs on the default json storage backend, split across three shards. A full run adds every other
     # backend (postgres runs against an embedded PGlite the suite starts itself, TAL-1067) and the state-db-latency
-    # project, which runs alone in a job of its own. The repository checks run once, in a json-backend job without the
+    # project, which pins JSON and runs alone once. The repository checks run once, in a json-backend job without the
     # suite, so no shard carries them (TAL-1066, TAL-1774).
     strategy:
       fail-fast: false
@@ -66,6 +66,12 @@ jobs:
             shard: checks
           - storage: postgres
             shard: checks
+          - storage: jsonl
+            shard: latency
+          - storage: sqlite
+            shard: latency
+          - storage: postgres
+            shard: latency
     env:
       TALARIA_STORAGE: ${{ matrix.storage }}
     # The S3 blob store conformance runs against a throwaway MinIO (TAL-1069); upstream stopped publishing

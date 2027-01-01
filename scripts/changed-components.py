@@ -283,7 +283,7 @@ def path_suites(path):
                      "sidecar/talaria_sidecar/methods/config.py", "sidecar/talaria_sidecar/methods/providers.py"):
             return {"web_server", "web_sidecar"}
         # Server unit tests stay out of the build that Playwright and the contracts probe run (tsconfig.build.json).
-        if local.startswith("packages/server/src/") and local.endswith(".test.ts"):
+        if local == "packages/server/vitest.config.ts" or (local.startswith("packages/server/src/") and local.endswith(".test.ts")):
             return {"web_server"}
         # The sidecar RPC surface and the server are one consumer of the shared contracts; the Playwright suite drives
         # the real Node server from the frontend job, so server changes run it too.

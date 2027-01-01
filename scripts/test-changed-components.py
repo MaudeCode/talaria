@@ -118,6 +118,7 @@ class RoutingTests(unittest.TestCase):
             (["web/sidecar/talaria_sidecar/rpc.py"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
             (["web/packages/server/src/api/auth.ts"], {"web_server", "web_frontend", "contracts"}),
             # Server unit tests are excluded from the built server the frontend and contracts jobs drive.
+            (["web/packages/server/vitest.config.ts"], {"web_server"}),
             (["web/packages/server/src/port/auth.port.test.ts"], {"web_server"}),
             (["web/packages/server/src/sessions/workers.test.ts", "changelog.d/TAL-975.json"], {"web_server"}),
             # A server unit test under src/sidecar/ is still only a server test (TAL-2453).
