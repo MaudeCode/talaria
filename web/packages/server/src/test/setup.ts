@@ -1,4 +1,4 @@
-import { afterAll, expect, vi } from 'vitest'
+import { afterAll, beforeAll, expect, vi } from 'vitest'
 import { removeFileTempDirs } from './temp-dir.js'
 
 // Allow slow CI workers longer than the libraries' 1 s default. Stay below the 20 s
@@ -13,3 +13,9 @@ expect.poll = (callback, options) => poll(callback, { timeout: waitTimeout, ...o
 // made (worktrees.test.ts builds dozens of repositories) and outruns the 10 s hook default on a loaded runner, failing a
 // file whose tests all passed (TAL-3227), so it gets its own two-minute ceiling.
 afterAll(removeFileTempDirs, 120_000)
+
+// Share the readers across isolated server directories. Capture the file's module after its SQLite
+// mocks are installed, before any test can reset the module cache. Vitest runs afterAll in reverse order.
+let stopWorkers: () => Promise<void>
+beforeAll(async () => { stopWorkers = (await import('../sessions/state-db.js')).stopStateDbWorker })
+afterAll(() => stopWorkers())

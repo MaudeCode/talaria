@@ -69,11 +69,15 @@ ordering; no tests, fixture delays, latency limits, or timeouts are reduced.
 - `bootTestServer({ sidecar, env, deps, ... })` (`src/test/harness.ts`) starts a real HTTP server on an
   ephemeral port with an isolated `HERMES_HOME` / `TALARIA_WEB_STATE_DIR`. `s.get`, `s.sse(path, until)`,
   and `s.rawStatus` drive it; `s.deps` exposes the runtime for stubs (`s.deps.fetch = ...`).
+  Await `s.close()` for each server. The harness (including `bootOwnerAttachment`) shares the
+  state.db workers until file teardown. Only shutdown tests request server ownership.
 - `FakeSidecar` (`src/sidecar/fake.ts`) answers recorded fixtures and accepts per-test responders:
   `sidecar.respond('chat.start', (params, emit) => { emit({ event: 'token', data: { text: 'hi' } }); return completed(...) })`.
 - Fake authenticator (P-256, CBOR) for passkeys, fake IdP (RS256 JWKS) for OIDC, fake relay via a fetch
   stub, synthetic `state.db` through `node:sqlite`, synthetic git repositories and `file://` remotes for
   git and self-update tests, `InMemoryTransport` for the MCP bin, and a fake serve command for `ctl`.
+  Use `hangHostTool` for a stuck CLI probe. It checks a real subprocess timeout with a 500 ms
+  deadline in place of the production 5 s.
 - Focus a file with `npx vitest run src/tools/updates.test.ts`; `-t "name"` selects one case.
 - Redaction work budgets use Node's `diagnostics_channel` channel `talaria.redaction.assignment-scan`.
   Each scan reports only `purpose` (`mask` or `restore`) and `characters` (input length), never transcript

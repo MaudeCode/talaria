@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { homeDotenvKeys, loadLauncherDotenv, loadStartupEnv, parseDotenv } from './dotenv.js'
 import { agentDirFromHermesCli } from '../sidecar/discover.js'
 import { detectSupervisor, parseBootstrapArgs, runBootstrap, waitForHealth } from './launcher.js'
@@ -217,6 +217,18 @@ describe('ctl', () => {
   }
   const hostToolCalls = (home: string): string[] => (existsSync(hostToolLog(home)) ? readFileSync(hostToolLog(home), 'utf8').split('\n').filter(Boolean) : [])
 
+  function hangHostTool(ctx: CtlContext, name: string, prelude = ''): void {
+    ctx.hostToolTimeoutMs = 500
+    // exec lets the real timeout kill the sleeper without leaving a grandchild holding the pipe open.
+    stubHostTool(ctx.home, name, `${prelude}\nexec sleep 60`)
+    vi.mocked(spawnSync).mockClear()
+    onTestFinished(() => {
+      const { calls, results } = vi.mocked(spawnSync).mock
+      const probe = results.find((result, i) => calls[i]?.[0] === name && result.type === 'return' && result.value.error)
+      expect(probe?.value).toMatchObject({ signal: 'SIGTERM', error: { code: 'ETIMEDOUT' } })
+    })
+  }
+
   function makeCtx(home: string, serveCommand: string[], extraEnv: Record<string, string> = {}): CtlContext & { out: string[]; err: string[] } {
     const out: string[] = []
     const err: string[] = []
@@ -241,7 +253,7 @@ describe('ctl', () => {
       const ctx = makeCtx(home, ['node'])
       writeFileSync(join(home, 'systemd.env'), environment)
       stubHostTool(home, 'systemctl', `case "$*" in *ActiveState*) echo activating;; *Environment*) cat '${join(home, 'systemd.env')}';; esac`)
-      expect(systemdConflict(ctx.env, 9876)).toBe(conflict ? 'unit hermes-webui.service is activating (auto-restart pending on port 9876)' : null)
+      expect(systemdConflict(ctx, 9876)).toBe(conflict ? 'unit hermes-webui.service is activating (auto-restart pending on port 9876)' : null)
     } finally { rmSync(home, { recursive: true, force: true }) }
   })
 
@@ -360,8 +372,7 @@ describe('ctl', () => {
     const s = await bootTestServer()
     stops.push(() => s.close())
     const ctx = makeCtx(home, fakeServe('setInterval(()=>{},1000)'))
-    // `exec` so the timeout's SIGTERM reaches the sleeper itself and no grandchild keeps the output pipe open.
-    stubHostTool(home, 'lsof', 'exec sleep 60')
+    hangHostTool(ctx, 'lsof')
     expect(await runCtl(ctx, ['start', String(s.running.port)])).toBe(2)
     expect(ctx.err[0]).toContain('a live server is already responding on 127.0.0.1:')
     expect(hostToolCalls(home)).toContain('lsof')
@@ -373,10 +384,14 @@ describe('ctl', () => {
     const script = `const http=require('node:http');const port=Number(process.argv[process.argv.indexOf('--host')+2]);http.createServer((req,res)=>{res.end('{}')}).listen(port,'127.0.0.1');setInterval(()=>{},1000)`
     const ctx = makeCtx(home, fakeServe(script))
     expect(await runCtl(ctx, ['start', String(port)])).toBe(0)
-    stops.push(async () => { rmSync(join(home, 'bin', 'ps'), { force: true }); await runCtl(ctx, ['stop']) })
+    stops.push(async () => {
+      rmSync(join(home, 'bin', 'ps'), { force: true })
+      delete ctx.hostToolTimeoutMs
+      await runCtl(ctx, ['stop'])
+    })
     const p = ctlPaths(ctx)
     const pid = Number(readState(p).PID)
-    stubHostTool(home, 'ps', 'exec sleep 60')
+    hangHostTool(ctx, 'ps')
     const unverified = `[ctl] Could not verify that PID ${String(pid)} is this checkout's Talaria Web (ps did not answer); leaving its PID file in place.`
     for (const command of [['stop'], ['status'], ['start', String(port)]]) {
       ctx.err.length = 0
@@ -388,14 +403,14 @@ describe('ctl', () => {
   }, 30_000)
 
   it.each([
-    ['launchctl', 'launchctl', 'exec sleep 60'],
-    ['systemctl ActiveState', 'systemctl', 'exec sleep 60'],
-    ['systemctl unit port', 'systemctl', 'case "$*" in *ActiveState*) echo activating; exit 0;; esac\nexec sleep 60'],
-  ])('refuses to start when a hung %s probe cannot rule out a supervised instance', async (_probe, tool, body) => {
+    ['launchctl', 'launchctl', ''],
+    ['systemctl ActiveState', 'systemctl', ''],
+    ['systemctl unit port', 'systemctl', 'case "$*" in *ActiveState*) echo activating; exit 0;; esac'],
+  ])('refuses to start when a hung %s probe cannot rule out a supervised instance', async (_probe, tool, prelude) => {
     const home = scratch()
     const ctx = makeCtx(home, fakeServe('setInterval(()=>{},1000)'), { TALARIA_WEB_START_GRACE: '1' })
     stops.push(async () => { await runCtl(ctx, ['stop']) })
-    stubHostTool(home, tool, body)
+    hangHostTool(ctx, tool, prelude)
     expect(await runCtl(ctx, ['start', String(await freePort())])).toBe(2)
     expect(ctx.err[0]).toContain(`${tool} did not answer`)
     expect(existsSync(ctlPaths(ctx).pidFile)).toBe(false)
@@ -405,9 +420,9 @@ describe('ctl', () => {
     const home = scratch()
     const ctx = makeCtx(home, ['node'], { TALARIA_WEB_LAUNCHD_LABEL: 'com.example.webui' })
     stubHostTool(home, 'launchctl', `printf '\\tpid = ${String(process.pid)}\\n'`)
-    stubHostTool(home, 'lsof', 'exec sleep 60')
-    expect(launchdConflictPid(ctlPaths(ctx), ctx.env, 8787)).toEqual({ pid: process.pid, label: 'com.example.webui' })
-    expect(launchdConflictPid(ctlPaths(ctx), ctx.env, 18787)).toBeNull()
+    hangHostTool(ctx, 'lsof')
+    expect(launchdConflictPid(ctlPaths(ctx), ctx, 8787)).toEqual({ pid: process.pid, label: 'com.example.webui' })
+    expect(launchdConflictPid(ctlPaths(ctx), ctx, 18787)).toBeNull()
     expect(hostToolCalls(home).filter((tool) => tool === 'lsof')).toHaveLength(2)
   }, 20_000)
 
@@ -421,8 +436,8 @@ describe('ctl', () => {
     const custom = makeCtx(home, ['node'], { TALARIA_WEB_LAUNCHD_LABEL: 'com.example.custom' })
     stubHostTool(home, 'launchctl', `case "$2" in */com.parantoux.hermes-webui) printf '\\tpid = ${String(process.pid)}\\n'; exit 0;; esac\nexit 113`)
     stubHostTool(home, 'lsof', `case " $* " in *" -p ${String(process.pid)} -iTCP:${String(port)} "*) exit 0;; esac\nexit 1`)
-    expect(launchdConflictPid(ctlPaths(ctx), ctx.env, port)).toEqual({ pid: process.pid, label: 'com.parantoux.hermes-webui' })
-    expect(launchdConflictPid(ctlPaths(custom), custom.env, port)).toBeNull()
+    expect(launchdConflictPid(ctlPaths(ctx), ctx, port)).toEqual({ pid: process.pid, label: 'com.parantoux.hermes-webui' })
+    expect(launchdConflictPid(ctlPaths(custom), custom, port)).toBeNull()
   })
 
   it('reports a server that dies during the startup grace window', async () => {
