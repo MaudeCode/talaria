@@ -45,6 +45,9 @@ def worker_count(value=None):
 
 
 DURATIONS = Path(__file__).resolve().parents[1] / 'tests/case_durations.json'
+# Shard 1 sets up Node and builds contracts and server for cases marked requires_server; count ~45 s of wall build
+# time as worker-seconds across TALARIA_SIDECAR_WORKERS=2 so shard 1 finishes alongside Node-less shards (TAL-3642).
+SERVER_BUILD_WEIGHT = 90.0
 # A case marked pm_store reaches a real PM admission or venv sync. PM keeps its toolchain and uv cache machine-scoped under
 # the default Hermes root, shared by every profile; a disposable root would fill them again in each case.
 # The runner seeds one store before workers start and names it in PM_STORE; conftest.share_pm_store links a case's root
@@ -98,11 +101,22 @@ def case_weights(nodeids, layers, recorded):
     return {node: known.get(node, medians[layers[node]]) for node in nodeids}
 
 
-def balance(nodeids, weights, count):
+def balance(nodeids, weights, count, *, pinned=(), pinned_overhead=0.0):
     """Longest-processing-time first: each case, slowest first, joins the group with the least estimated time (then
-    the fewest cases). Returns (estimated seconds, cases) pairs."""
+    the fewest cases). Returns (estimated seconds, cases) pairs. Cases in ``pinned`` stay in group 0, which also starts
+    with ``pinned_overhead`` seconds when any pinned case is present."""
     groups = [[0.0, 0, index, []] for index in range(min(count, len(nodeids)))]
-    for node in sorted(nodeids, key=lambda node: -weights[node]):
+    if not groups:
+        return []
+    pinned_set = set(pinned)
+    pinned_nodes = [node for node in nodeids if node in pinned_set]
+    if pinned_nodes:
+        groups[0][0] += pinned_overhead
+        for node in sorted(pinned_nodes, key=lambda node: -weights[node]):
+            groups[0][0] += weights[node]
+            groups[0][1] += 1
+            groups[0][3].append(node)
+    for node in sorted((node for node in nodeids if node not in pinned_set), key=lambda node: -weights[node]):
         group = min(groups)
         group[0] += weights[node]
         group[1] += 1
@@ -124,7 +138,7 @@ def record_durations(report, destination=DURATIONS):
 
 # Pytest plugin hooks. The collection and execution journal is independent of
 # JUnit, which can contain an extra testcase for a teardown error.
-_collected, _started, _layers, _pm_store = [], [], {}, []
+_collected, _started, _layers, _pm_store, _requires_server = [], [], {}, [], []
 _inventory, _active_case, _harness_launch = {}, None, False
 _launches, _violations = [], []
 _active_phase = 'collection'
@@ -141,6 +155,7 @@ def pytest_configure(config):
     global _inventory
     config.addinivalue_line('markers', 'requires_agent: the case needs the pinned Agent checkout and interpreter')
     config.addinivalue_line('markers', 'pm_store: the case reaches a real PM admission or venv sync and shares the warmed PM store')
+    config.addinivalue_line('markers', 'requires_server: the case spawns Node against the built Web server and runs on shard 1')
     path = Path(config.rootpath) / 'tests/process_inventory.json'
     if path.exists():
         data = json.loads(path.read_text())
@@ -244,6 +259,8 @@ def pytest_collection_finish(session):
         _layers[item.nodeid] = case_layer(item.nodeid)
         if item.get_closest_marker('pm_store'):
             _pm_store.append(item.nodeid)
+        if item.get_closest_marker('requires_server'):
+            _requires_server.append(item.nodeid)
     if os.environ.get('TALARIA_POLICY_CHECK_ALL') == '1':
         reviewed = {family + case
                     for family, entry in _inventory.items() for case in entry['cases']}
@@ -265,7 +282,7 @@ def pytest_sessionfinish(session):
             session.exitstatus = 1
     if path := os.environ.get('TALARIA_PYTEST_MANIFEST'):
         Path(path).write_text(json.dumps({'collected': _collected, 'started': _started, 'layers': _layers, 'pm_store': _pm_store,
-                                           'launches': _launches, 'violations': _violations}))
+                                           'requires_server': _requires_server, 'launches': _launches, 'violations': _violations}))
 
 
 def layer_arguments(args):
@@ -302,12 +319,17 @@ def shard_argument(args):
     return remaining, shard
 
 
-def shard_cases(nodeids, layers, weights, index, count):
+def shard_cases(nodeids, layers, weights, index, count, *, pinned=(), pinned_overhead=0.0):
     """Each layer's cases, dealt by recorded duration: every shard computes the same split from the same collection and
-    the same committed record, so each case runs in exactly one."""
-    chosen = []
+    the same committed record, so each case runs in exactly one. Pinned cases stay in shard 1, whose balance carries
+    ``pinned_overhead`` once when any pinned case is selected."""
+    chosen, pinned_set, overhead = [], set(pinned), pinned_overhead
     for layer in dict.fromkeys(layers[node] for node in nodeids):
-        groups = balance([node for node in nodeids if layers[node] == layer], weights, count)
+        layer_nodes = [node for node in nodeids if layers[node] == layer]
+        has_pinned = any(node in pinned_set for node in layer_nodes)
+        groups = balance(layer_nodes, weights, count, pinned=pinned_set, pinned_overhead=overhead if has_pinned else 0.0)
+        if has_pinned:
+            overhead = 0.0
         if index <= len(groups):
             chosen += groups[index - 1][1]
     return chosen
@@ -565,7 +587,8 @@ def run(args):
             suite = None
             if shard:
                 suite = {'shard': f'{shard[0]}/{shard[1]}', 'suite': expected}
-                expected = shard_cases(expected, collected['layers'], weights, *shard)
+                expected = shard_cases(expected, collected['layers'], weights, *shard,
+                                       pinned=collected.get('requires_server', ()), pinned_overhead=SERVER_BUILD_WEIGHT)
                 if not expected:
                     raise ValueError(f'shard {shard[0]}/{shard[1]} selected no cases')
             if set(expected) & set(collected['pm_store']) and os.environ.get('TALARIA_WEB_PYTHON'):

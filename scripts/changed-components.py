@@ -493,6 +493,7 @@ WORKFLOW_PARTS = {
         ("job", "app-test-gate"): {"tooling"},
     },
     ".github/workflows/web-verify.yml": {
+        ("job", "web-build"): {"web_server", *FRONTEND},
         ("job", "server"): {"web_server"},
         ("job", "server-checks"): {"web_server"},
         ("job", "frontend-static"): {"web_frontend"},

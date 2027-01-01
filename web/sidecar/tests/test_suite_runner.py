@@ -254,6 +254,38 @@ def test_recorded_durations_change_the_shard_split(project):
     assert first_shard() == ['test_quick_1', 'test_slow_1']
 
 
+def test_server_requiring_cases_pin_to_shard_one_and_count_the_build_cost(project):
+    # Cases that spawn Node against the built Web server run only on shard 1, whose balance accounts for the build time
+    # so the other shards skip Node and finish alongside it (TAL-3642).
+    (project / 'tests/test_cases.py').write_text(
+        "import pytest\n"
+        "@pytest.mark.requires_server\n"
+        "def test_server_a(): pass\n"
+        "@pytest.mark.parametrize('mode', ['plain', pytest.param('voice', marks=pytest.mark.requires_server)])\n"
+        "def test_param(mode): pass\n"
+        "@pytest.mark.parametrize('n', range(6))\n"
+        "def test_other(n): pass\n")
+    (project / 'tests/case_durations.json').write_text(json.dumps({
+        'tests/test_cases.py::test_server_a': 10.0,
+        'tests/test_cases.py::test_param': 10.0,
+        'tests/test_cases.py::test_other': 20.0}))
+    by_shard = {}
+    for index in (1, 2, 3):
+        report = project / f'shard-{index}.xml'
+        result = run(project, 2, f'--shard={index}/3', f'--junitxml={report}')
+        assert result.returncode == 0, result.stdout + result.stderr
+        by_shard[index] = [case.find("properties/property[@name='talaria_nodeid']").get('value')
+                           for case in ET.parse(report).iter('testcase')]
+    pinned = {'tests/test_cases.py::test_server_a', 'tests/test_cases.py::test_param[voice]'}
+    assert pinned <= set(by_shard[1])
+    assert not (pinned & set(by_shard[2])) and not (pinned & set(by_shard[3]))
+    # Shard 1 carries the server build cost, so it gets fewer remaining cases than shards 2 and 3.
+    unpinned_counts = {index: len(set(cases) - pinned) for index, cases in by_shard.items()}
+    assert unpinned_counts[1] < unpinned_counts[2] and unpinned_counts[1] < unpinned_counts[3], unpinned_counts
+    all_cases = [case for cases in by_shard.values() for case in cases]
+    assert len(all_cases) == len(set(all_cases)) == 9
+
+
 @pytest.mark.parametrize("arguments,message", [(('--shard=0/3',), 'shard must be N/M'), (('--shard=4/3',), 'shard must be N/M'),
                                                (('--shard=1/3', '-k', 'one'), 'takes no other selection'),
                                                (('--shard=3/3',), 'selected no cases')],

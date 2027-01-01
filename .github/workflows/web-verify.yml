@@ -49,9 +49,10 @@ defaults:
     working-directory: web
 
 jobs:
-  # All Node consumers use the same checked build, including frontend-only runs. Agent image verification runs alone.
+  # Shared production build for the jobs that read static/dist (server-checks, frontend-static, Playwright). Test
+  # shards start right away without waiting on it (TAL-3642). Agent image verification runs alone.
   web-build:
-    if: inputs.server || inputs.sidecar || inputs.frontend || inputs.e2e
+    if: inputs.server || inputs.frontend || inputs.e2e
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -115,6 +116,13 @@ jobs:
           npm run fixtures -w packages/contracts
           git diff --exit-code -- sidecar/tests/fixtures/schemas.json sidecar/tests/fixtures/server_schemas.json ../contracts/fixtures/tool-presentations.json
 
+      # Tests that read the real built static/dist run here against web-build so the server shards start without it (TAL-3642).
+      - name: Built-frontend server Vitest
+        run: npm test -w packages/server -- --project built-frontend --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/test-report.xml"
+
+      - name: Hold each test inside the run-time budget (TAL-2403)
+        run: python3 ../scripts/check-test-durations.py "$RUNNER_TEMP/test-report.xml"
+
       - uses: ./.github/actions/fast-failure
         if: ${{ !cancelled() }}
         with:
@@ -126,7 +134,6 @@ jobs:
     name: server (${{ matrix.storage }} storage, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: web-build
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
@@ -157,8 +164,9 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/web-toolchain
-        with:
-          prebuilt: true
+
+      - name: Build contracts and server
+        run: npm run build -w packages/contracts && npm run build -w packages/server
 
       - name: Wait for MinIO
         if: matrix.shard != 'latency'
@@ -167,6 +175,8 @@ jobs:
       - name: Server Vitest
         env:
           SHARD: ${{ matrix.shard }}
+          # Contracts and server were just built above; skip pretest so it does not build the frontend (TAL-3642).
+          TALARIA_PREBUILT_WEB: "1"
         run: |
           if [ "$SHARD" = latency ]; then
             set -- --project state-db-latency
@@ -222,7 +232,7 @@ jobs:
   # Each listed release runs native compatibility in shards of its sidecar suite: the active pin, or every supported
   # release on a full run. The shared runner selects once-only work on the active pin.
   sidecar:
-    needs: [agent-releases, web-build]
+    needs: [agent-releases]
     name: Sidecar pytest against Agent ${{ matrix.release }} (${{ matrix.shard }}/${{ needs.agent-releases.outputs.shard-count }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -234,12 +244,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Node runs the server process-boundary proofs.
+      # Only shard 1 runs the server process-boundary proofs (suite_runner.py pins requires_server cases there, TAL-3642).
       - name: Set up the Web toolchain
         uses: ./.github/actions/web-toolchain
         with:
+          node: ${{ matrix.shard == 1 }}
           agent: true
-          prebuilt: true
+
+      - name: Build contracts and server
+        if: matrix.shard == 1
+        run: npm run build -w packages/contracts && npm run build -w packages/server
 
       - name: Identify the interpreter and immutable Agent checkout
         id: cache
@@ -421,7 +435,6 @@ jobs:
           status: ${{ job.status }}
 
   frontend-unit:
-    needs: web-build
     if: inputs.frontend
     name: frontend / unit tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -438,8 +451,10 @@ jobs:
 
       - name: Set up the Web toolchain
         uses: ./.github/actions/web-toolchain
-        with:
-          prebuilt: true
+
+      - name: Build contracts
+        working-directory: web
+        run: npm run build -w packages/contracts
 
       - name: Generate messages, routes and fonts
         run: npm run i18n:compile && npm run routes:generate && npm run fonts:subset
