@@ -1,8 +1,4 @@
 {
   "budgetSeconds": 30,
-  "overBudget": {
-    "SessionListHostedTests::testNavigationSectionSwitchesImmediatelyHideAndRestoreSidebarRows": "TAL-2405: 26.1 s on main; now one test per section, remove after two daily full runs under 20 s",
-    "TranscriptHostedTests::testContinuousHistoryLoadsAllTwoThousandRowsAndPreservesPosition": "TAL-2405: 28.1 s on main; now three 650-row pages, remove after two daily full runs under 20 s",
-    "SettingsPlacementHostedTests::testSettingsSearchButtonSitsInTheBottomBarOnPhoneAndTopTrailingOnPad": "TAL-2405: 24.8 s on main; now one test per size, remove after two daily full runs under 20 s"
-  }
+  "overBudget": {}
 }
