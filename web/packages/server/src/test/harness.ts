@@ -79,6 +79,8 @@ export interface BootOptions {
   deps?: (deps: AppDeps) => void
   sidecar?: SidecarLike | null
   gatewayPollMs?: number
+  /** The bootstrap's shell budget. The default is longer than any test, so host load never omits the shell; a test of the budget passes its own. */
+  shellBudgetMs?: number
   /**
    * TAL-3278: keep the server's plugin watch. It polls every profile home on a real 30 s clock and recycles the sidecar
    * when they drift, so in a suite sharing one server it fires in whichever test is running and leaves the fake sidecar
@@ -135,7 +137,7 @@ export async function bootTestServer(opts: BootOptions = {}): Promise<TestServer
     ...opts.env,
   }
   const postgresSchema = env.TALARIA_STORAGE === 'postgres' ? usePostgres(env) : null
-  const deps = await createDeps({ ...(opts.storage ? { storage: opts.storage } : {}), env, webRoot: WEB_ROOT, log: (line) => logs.push(line), version: 'web-v0.0.0-test', ...(opts.now ? { now: opts.now } : {}), ...(opts.home ? { home: opts.home } : {}), ...(opts.sidecar !== undefined ? { sidecar: opts.sidecar } : {}), ...(opts.gatewayPollMs !== undefined ? { gatewayPollMs: opts.gatewayPollMs } : {}) })
+  const deps = await createDeps({ ...(opts.storage ? { storage: opts.storage } : {}), env, webRoot: WEB_ROOT, log: (line) => logs.push(line), version: 'web-v0.0.0-test', ...(opts.now ? { now: opts.now } : {}), ...(opts.home ? { home: opts.home } : {}), ...(opts.sidecar !== undefined ? { sidecar: opts.sidecar } : {}), ...(opts.gatewayPollMs !== undefined ? { gatewayPollMs: opts.gatewayPollMs } : {}), shellBudgetMs: opts.shellBudgetMs ?? 60_000 })
   if (!opts.pluginWatch) { deps.pluginWatch?.stop(); deps.pluginWatch = null }
   opts.deps?.(deps)
   const running = await startServer(createApp(deps), deps.config, {

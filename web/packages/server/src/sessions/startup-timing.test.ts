@@ -52,6 +52,11 @@ it.each(['request_guards', 'owner_routing', 'runtime_barrier', 'session_load', '
   const hold = new Promise<void>((r) => { release = r })
   let reached!: () => void
   const entered = new Promise<void>((r) => { reached = r })
+  // The turn ends, as an error, only once the span has closed itself: `finish()` closes an open span with the turn's own
+  // outcome, and a turn does not wait for its workspace write.
+  let close!: () => void
+  const closed = new Promise<void>((r) => { close = r })
+  sidecar.respond('chat.start', async () => { await closed; throw new Error('synthetic turn end') })
   const timings: StartupTiming[] = []
   let now = 100
   try {
@@ -59,8 +64,10 @@ it.each(['request_guards', 'owner_routing', 'runtime_barrier', 'session_load', '
     // eslint-disable-next-line @typescript-eslint/unbound-method -- invoked with the captured receiver below
     const begin = StartupTiming.prototype.begin
     vi.spyOn(StartupTiming.prototype, 'begin').mockImplementation(function (this: StartupTiming, name: StartupSpan) {
-      if (name === span) timings.push(this)
-      return begin.call(this, name)
+      const end = begin.call(this, name)
+      if (name !== span) return end
+      timings.push(this)
+      return (outcome) => { end(outcome); close() }
     })
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     let held = false
@@ -88,7 +95,7 @@ it.each(['request_guards', 'owner_routing', 'runtime_barrier', 'session_load', '
     now += 500
     timings[0]!.end(span, 'error')
     expect(timings[0]!.snapshot().spans[span]).toMatchObject({ duration_ms: 75, outcome: 'ok' })
-  } finally { release(); vi.restoreAllMocks(); await server.close() }
+  } finally { release(); close(); vi.restoreAllMocks(); await server.close() }
 })
 
 it('keeps interleaved workers correlated and records failed admission and no-op without dispatch', async () => {

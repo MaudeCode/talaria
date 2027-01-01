@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -5,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test as base, expect, type TestInfo } from '@playwright/test'
 import globalSetup from './global-setup'
+import { stopHandles } from './server'
 
 const listen = (server: Server) => new Promise<number>((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port)))
 
@@ -77,6 +80,24 @@ test('an occupied second port stops the server already booted on the first', asy
   const { error } = await setupRejection(testInfo, open, held.url)
 
   expect(String(error)).toContain(`port ${held.port} is already in use`)
-  await expect.poll(() => fetch(`${open}/health`).then(() => 'up', () => 'down')).toBe('down')
+  // The setup rejects only once that server has exited.
+  expect(await fetch(`${open}/health`).then(() => 'up', () => 'down')).toBe('down')
   expect(handleFile()).toBe(handles)
+})
+
+test('a server that outlives its stop keeps its folder and is named, and loses the folder once it exits', async ({}, testInfo) => {
+  const home = testInfo.outputPath('home')
+  const workspace = join(home, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+  const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('ready')"], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] })
+  const handle = { pid: child.pid!, state: home, workspace, log: '' }
+  try {
+    await once(child.stdout, 'data')
+    await expect(stopHandles([handle], { ceilingMs: 0 })).rejects.toThrow(`pid ${String(child.pid)} did not exit`)
+    expect(existsSync(workspace)).toBe(true)
+  } finally {
+    child.kill('SIGKILL')
+  }
+  await stopHandles([handle], { keepState: false })
+  expect(existsSync(home)).toBe(false)
 })

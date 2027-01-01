@@ -1,3 +1,3 @@
 import { stopServers } from './server'
 
-export default function globalTeardown(): void { stopServers() }
+export default async function globalTeardown(): Promise<void> { await stopServers() }

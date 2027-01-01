@@ -5046,6 +5046,8 @@ describe('runtime seams from review round 10', () => {
   let s: TestServer
   let sidecar: FakeSidecar
   const synced: Json[] = []
+  /** One session's title syncs. An earlier test's chat can still sync its own title after `done`, so no test reads `synced` whole or by position. */
+  const syncedFor = (sid: string): Json[] => synced.filter((params) => params.session_id === sid)
   beforeAll(async () => {
     sidecar = new FakeSidecar()
     sidecar.respond('state_db.sync_title', (params) => { synced.push(params); return { ok: true as const } })
@@ -5067,8 +5069,9 @@ describe('runtime seams from review round 10', () => {
 
   it('renaming a session syncs the title to state.db only when sync_to_insights is on', async () => {
     const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
+    const other = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
     await post(s, '/api/session/rename', { session_id: sid, title: 'quiet' })
-    expect(synced).toEqual([])
+    expect(syncedFor(sid)).toEqual([])
     await s.deps.settings.save({ sync_to_insights: true })
     try {
       // The rename response waits for the state.db acknowledgement, so an immediate insights read sees the new title.
@@ -5077,12 +5080,15 @@ describe('runtime seams from review round 10', () => {
       const syncing = new Promise<void>((resolve) => { entered = resolve })
       const acknowledged = new Promise<void>((resolve) => { ackSync = resolve })
       const original = sidecar.responderFor('state_db.sync_title')
-      sidecar.respond('state_db.sync_title', async (params) => { entered(); await acknowledged; synced.push(params); return { ok: true as const } })
+      sidecar.respond('state_db.sync_title', async (params) => { if (params.session_id === sid) { entered(); await acknowledged } synced.push(params); return { ok: true as const } })
       const renaming = post(s, '/api/session/rename', { session_id: sid, title: 'loud' })
       let settled = false
       void renaming.then(() => { settled = true })
       try {
         await syncing
+        // Another session's whole rename, sync included, runs while this one waits: a response that did not wait would be back first.
+        expect((await post(s, '/api/session/rename', { session_id: other, title: 'foreign' })).status).toBe(200)
+        expect(syncedFor(other)).toHaveLength(1)
         expect(settled).toBe(false)
         ackSync()
         expect((await renaming).status).toBe(200)
@@ -5091,7 +5097,7 @@ describe('runtime seams from review round 10', () => {
         await renaming
         sidecar.respond('state_db.sync_title', original)
       }
-      expect(synced.at(-1)).toMatchObject({ session_id: sid, title: 'loud', profile_home: s.state, manual: true })
+      expect(syncedFor(sid).at(-1)).toMatchObject({ session_id: sid, title: 'loud', profile_home: s.state, manual: true })
       // Regenerating a manually named session applies the full generated-title transition (manual flag cleared,
       // generated flag set) and syncs the new title as a user-requested one, so it replaces the manual name in state.db.
       const manual = (await s.deps.sessionStore.get(sid))
@@ -5104,7 +5110,7 @@ describe('runtime seams from review round 10', () => {
       expect((await json(regenerated)).title).toBe('Rotate staging deploy key')
       const after = (await s.deps.sessionStore.get(sid))
       expect([after.title, after.manual_title, after.llm_title_generated]).toEqual(['Rotate staging deploy key', false, true])
-      expect(synced.at(-1)).toMatchObject({ session_id: sid, title: 'Rotate staging deploy key', manual: true })
+      expect(syncedFor(sid).at(-1)).toMatchObject({ session_id: sid, title: 'Rotate staging deploy key', manual: true })
     } finally {
       await s.deps.settings.save({ sync_to_insights: false })
     }
@@ -5116,7 +5122,7 @@ describe('runtime seams from review round 10', () => {
       sidecar.respond('aux.complete', aux)
       const sid = String(((await json(await post(s, '/api/session/new', {}))).session as Json).session_id)
       await runTurn(s, sid, 'fix the docker volume permissions', { query: '&replay=1' })
-      return synced.filter((params) => params.session_id === sid)
+      return syncedFor(sid)
     }
     await s.deps.settings.save({ sync_to_insights: true })
     try {
@@ -5178,7 +5184,7 @@ describe('runtime seams from review round 10', () => {
     const turn = async (sid: string, message: string): Promise<void> => {
       await runTurn(s, sid, message, { query: '&replay=1' })
     }
-    const titleSyncs = (sid: string): Json[] => synced.filter((params) => params.session_id === sid).map(({ title, manual, title_source, replace_automatic }) => ({ title, manual, title_source, replace_automatic }))
+    const titleSyncs = (sid: string): Json[] => syncedFor(sid).map(({ title, manual, title_source, replace_automatic }) => ({ title, manual, title_source, replace_automatic }))
     // Titled while Sync to Insights was off: a later turn still fills the state.db row with it.
     const titledEarlier = await newSession()
     await turn(titledEarlier, 'fix the docker volume permissions')
