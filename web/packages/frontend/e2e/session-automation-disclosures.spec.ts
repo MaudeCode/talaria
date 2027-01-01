@@ -59,5 +59,5 @@ test('Scheduled, Webhook and discovered-source sessions sit in collapsed disclos
   const row = dialog.locator('[data-sid="cron_daily_6"]')
   await row.hover()
   await row.locator('.session-actions-trigger').click()
-  await page.getByRole('menuitem').first().click({ trial: true, timeout: 2000 })
+  await page.getByRole('menuitem').first().click({ trial: true })
 })

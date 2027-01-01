@@ -59,6 +59,7 @@ class RoutingTests(unittest.TestCase):
             (["scripts/check"], {"tooling"}),
             (["scripts/test-check-relay-local.py"], {"tooling"}),
             (["scripts/check-ui-rules.mjs"], {"app_checks", "web_frontend", "tooling"}),
+            (["scripts/test-rules.json"], {"web_frontend", "tooling"}),
             (["app/ci/ui-rules.json"], {"app_checks", "tooling"}),
             (["app/ci/ui-rules.test.mjs"], {"app_checks", "tooling"}),
             (["app/ci/ui-rules-baseline.json"], {"app_checks", "tooling"}),

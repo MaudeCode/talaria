@@ -9,16 +9,22 @@ import tempfile
 import time
 import unittest
 
-from script_test_support import fake_tool_env
+from script_test_support import fake_tool_env, wait_until
 
 SCRIPTS = Path(__file__).resolve().parent
 FAKE_XCRUN = '''#!/usr/bin/env python3
-import os, pathlib, signal, sys, time
+import os, pathlib, signal, sys
+sys.path.insert(0, os.environ['PREPARE_TEST_SUPPORT'])
+from script_test_support import wait_until
 state = pathlib.Path(os.environ['PREPARE_TEST_STATE'])
 args = sys.argv[1:]
+def wait_for(name):
+    wait_until((state / name).exists, f'{name} never appeared', timeout=60)
+def hold():  # Until the script under test, or the test's cleanup, kills this client.
+    while True:
+        signal.pause()
 if os.environ.get('PREPARE_TEST_MODE') == 'timeout' and args[1] == 'terminate':
-    while not (state / 'dispatch-terminate').exists():
-        time.sleep(.01)  # A busy host delays dispatch until two simulated seconds into cleanup.
+    wait_for('dispatch-terminate')  # A busy host delays dispatch until two simulated seconds into cleanup.
 with (state / 'calls').open('a') as log:
     log.write(' '.join(args) + '\\n')
 if os.environ.get('PREPARE_TEST_MODE') == 'verified-boot':
@@ -26,8 +32,7 @@ if os.environ.get('PREPARE_TEST_MODE') == 'verified-boot':
         (state / 'boot-verified').touch()
     if args[1] == 'bootstatus' and (state / 'boot-verified').exists():
         (state / 'redundant-bootstrap.pid').write_text(str(os.getpid()))
-        while True:
-            time.sleep(1)
+        hold()
     if args[1] == 'push':
         (state / 'notification-probed').touch()
         sys.exit(1)  # The booted service answered for the uninstalled probe bundle.
@@ -40,8 +45,7 @@ if os.environ.get('PREPARE_TEST_MODE') in ('photo-timeout', 'photo-error') and a
     if os.environ['PREPARE_TEST_MODE'] == 'photo-error':
         sys.exit(42)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    while True:
-        time.sleep(1)
+    hold()
 if os.environ.get('PREPARE_TEST_MODE') in ('notification-restart', 'notification-slow'):
     if args[1] == 'push':
         counter = state / 'notification-pushes'
@@ -49,8 +53,7 @@ if os.environ.get('PREPARE_TEST_MODE') in ('notification-restart', 'notification
         counter.write_text(str(attempt))
         (state / f'notification-push-{attempt}.pid').write_text(str(os.getpid()))
         ready = 'slow-answer' if os.environ['PREPARE_TEST_MODE'] == 'notification-slow' else 'dasd-restarted'
-        while not (state / ready).exists():
-            time.sleep(.01)
+        wait_for(ready)
         print('Synthetic notification authorization failure', file=sys.stderr)
         sys.exit(1)  # Unauthorized for the uninstalled bundle: the notification server answered.
     if 'launchctl' in args:
@@ -59,8 +62,7 @@ if os.environ.get('PREPARE_TEST_MODE') in ('notification-restart', 'notification
             sys.exit(0)
         (state / 'dasd-restarted').touch()
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        while True:
-            time.sleep(1)
+        hold()
     sys.exit(0)
 if os.environ.get('PREPARE_TEST_MODE') == 'no-files' and args[1] in ('appinfo', 'launch'):
     # The iPhone Duo's iOS 27.1 image ships no Files app (TAL-1456).
@@ -69,30 +71,31 @@ if os.environ.get('PREPARE_TEST_MODE') == 'no-files' and args[1] in ('appinfo', 
 if 'stream' in args:
     (state / 'stream.pid').write_text(str(os.getpid()))
     print('Filtering: collectionDidFinishGathering', flush=True)
-    while not (state / 'launched').exists():
-        time.sleep(.01)
+    wait_for('launched')
     if os.environ.get('PREPARE_TEST_MODE') == 'success':
         print('{"eventMessage":"collectionDidFinishGathering"}', flush=True)
-    while True:
-        time.sleep(1)
-if 'show' in args:
-    time.sleep(.1)  # An expensive full-log scan must not extend the deadline.
+    hold()
 if len(args) > 1 and args[1] == 'terminate':
     (state / 'terminate.pid').write_text(str(os.getpid()))
     if os.environ.get('PREPARE_TEST_MODE') == 'timeout':
-        while True:
-            time.sleep(1)
+        hold()
 if len(args) > 1 and args[1] == 'launch':
     (state / 'launch.pid').write_text(str(os.getpid()))
-    while not (state / 'stream.pid').exists():
-        time.sleep(.01)
+    wait_for('stream.pid')
     (state / 'launched').touch()
     if os.environ.get('PREPARE_TEST_MODE') == 'interrupt':
-        while True:
-            time.sleep(1)
+        hold()
     if os.environ.get('PREPARE_TEST_MODE') == 'launch-failure':
         sys.exit(42)
 '''
+
+
+def exited(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
 
 
 class PreparationTests(unittest.TestCase):
@@ -109,7 +112,8 @@ class PreparationTests(unittest.TestCase):
         tool.write_text(FAKE_XCRUN)
         tool.chmod(0o755)
         self.env = fake_tool_env(self.bin,
-                                 PREPARE_TEST_STATE=str(self.root), TMPDIR=str(self.scratch) + '/', GITHUB_ACTIONS='false')
+                                 PREPARE_TEST_STATE=str(self.root), PREPARE_TEST_SUPPORT=str(SCRIPTS), PYTHONDONTWRITEBYTECODE='1',
+                                 TMPDIR=str(self.scratch) + '/', GITHUB_ACTIONS='false')
         for key in ('PREPARE_STEP_BUDGET', 'PREPARE_NOTIFICATIONS_BUDGET'):
             self.env.pop(key, None)
         self.short_budgets = dict(self.env, PREPARE_STEP_BUDGET='2', PREPARE_NOTIFICATIONS_BUDGET='2')
@@ -161,10 +165,7 @@ sleep() {
         self.addCleanup(self.stop_process, process, 'stream.pid', 'launch.pid', 'terminate.pid')
         try:
             if interrupt:
-                deadline = time.monotonic() + 5
-                while not (self.root / 'launched').exists() and time.monotonic() < deadline:
-                    time.sleep(.01)
-                self.assertTrue((self.root / 'launched').exists(), 'Files launch was never attempted')
+                wait_until((self.root / 'launched').exists, 'Files launch was never attempted')
                 process.send_signal(signal.SIGTERM)
             output, _ = process.communicate(timeout=8)
         except subprocess.TimeoutExpired:
@@ -240,7 +241,7 @@ read() {
 ''')
         # The deadline must not depend on another external client starting promptly on a busy runner.
         sleeper = self.bin / 'sleep'
-        sleeper.write_text('#!/bin/sh\nexec python3 -c "import time; time.sleep(30)"\n')
+        sleeper.write_text('#!/bin/sh\nexec python3 -c "import signal; signal.alarm(30); signal.pause()"\n')
         sleeper.chmod(0o755)
         process = subprocess.Popen([str(SCRIPTS / 'ready-simulator-notifications'), 'synthetic-simulator'],
                                    env=dict(self.env, BASH_ENV=str(clock), PREPARE_TEST_MODE=mode),
@@ -400,10 +401,10 @@ read() {
         notifications = script.with_name('ready-simulator-notifications')
         notifications.write_text('\n'.join([
             '#!/usr/bin/env python3',
-            'import os, pathlib, time',
+            'import os, pathlib, signal',
             'state = pathlib.Path(os.environ["PREPARE_TEST_STATE"])',
             '(state / "permission-child.pid").write_text(str(os.getpid()))',
-            'while True: time.sleep(1)',
+            'while True: signal.pause()',
         ]) + '\n')
         notifications.chmod(0o755)
         process = subprocess.Popen([str(script), 'synthetic-simulator'],
@@ -411,10 +412,7 @@ read() {
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, start_new_session=True)
         try:
-            deadline = time.monotonic() + 3
-            while not (self.root / 'permission-child.pid').exists() and time.monotonic() < deadline:
-                time.sleep(.01)
-            self.assertTrue((self.root / 'permission-child.pid').exists(), 'Notification client never started')
+            wait_until((self.root / 'permission-child.pid').exists, 'Notification client never started')
             os.kill(int((self.root / 'wrapper.pid').read_text()), signal.SIGTERM)
             try:
                 process.wait(timeout=4)
@@ -439,7 +437,7 @@ read() {
         notifications = script.with_name('ready-simulator-notifications')
         notifications.write_text('\n'.join([
             '#!/usr/bin/env python3',
-            'import os, pathlib, signal, subprocess, time',
+            'import os, pathlib, signal, subprocess',
             'state = pathlib.Path(os.environ["PREPARE_TEST_STATE"])',
             '(state / "notifications.pid").write_text(str(os.getpid()))',
             # The probe inherits SIG_IGN. Only SIGKILL can remove it with its parent.
@@ -447,7 +445,7 @@ read() {
             'child = subprocess.Popen(["sleep", "300"])',
             'signal.signal(signal.SIGTERM, lambda *_: (state / "term-received").touch())',
             '(state / "probe.pid").write_text(str(child.pid))',
-            'while True: time.sleep(1)',
+            'while True: signal.pause()',
         ]) + '\n')
         notifications.chmod(0o755)
         # On CI too: a reboot restarted the server's own startup on the same busy runner and never helped (TAL-2352).
@@ -470,14 +468,7 @@ read() {
             self.assertTrue((self.root / 'term-received').exists(), 'The helper never received SIGTERM')
             probe_pid = int((self.root / 'probe.pid').read_text())
             # An orphan can briefly be a zombie while init reaps it on Linux.
-            reap_deadline = time.monotonic() + 2
-            while True:
-                try:
-                    os.kill(probe_pid, 0)
-                except ProcessLookupError:
-                    break
-                self.assertLess(time.monotonic(), reap_deadline, 'A notification probe survived its deadline')
-                time.sleep(.01)
+            wait_until(lambda: exited(probe_pid), 'A notification probe survived its deadline')
             return process.returncode, output
         finally:
             self.stop_process(process, 'notifications.pid', 'probe.pid')

@@ -7,14 +7,28 @@ const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) 
   return entry.isDirectory() ? walk(path) : [path]
 })
 
-/** Every matching instance, with paths relative to the configured root and original line numbers. */
+// `<args>` in a pattern: call arguments whose own parentheses balance, up to six deep, across lines.
+const ARGS = Array.from({ length: 6 }).reduce((inner) => `(?:[^()]|\\(${inner}\\))*`, '[^()]*')
+const compile = (pattern, flags) => new RegExp(pattern.replaceAll('<args>', ARGS), flags)
+
+/** `patterns` see one line at a time, so one that names a line break could never match: refuse it. */
+const linePattern = (id, pattern) => {
+  if (/\\n|\[\\s\\S\]/.test(pattern.replace(/\[\^(?:\\.|[^\]])*\]/g, ''))) throw new Error(`check-ui-rules: ${id} matches a line break in patterns; move it to multilinePatterns`)
+  return compile(pattern, 'g')
+}
+
+/**
+ * Every matching instance, with paths relative to the configured root and original line numbers. A rule's `patterns`
+ * read each line alone; its `multilinePatterns` read the whole file (`^` and `$` are line ends) and report the line they start on.
+ */
 export function scan(root, config) {
   const hits = []
   const filePattern = new RegExp(config.filePattern)
   const excluded = config.excludeFilePattern && new RegExp(config.excludeFilePattern)
   const rules = Object.entries(config.rules).map(([id, rule]) => [id, {
     ...rule,
-    patterns: rule.patterns.map((pattern) => new RegExp(pattern, 'g')),
+    patterns: (rule.patterns ?? []).map((pattern) => linePattern(id, pattern)),
+    multilinePatterns: (rule.multilinePatterns ?? []).map((pattern) => compile(pattern, 'gm')),
     excluded: rule.excludeFilePattern && new RegExp(rule.excludeFilePattern),
     blank: rule.blankPattern && new RegExp(rule.blankPattern, 'g'),
     nearby: rule.nearby && { ...rule.nearby, pattern: new RegExp(rule.nearby.pattern) },
@@ -29,16 +43,17 @@ export function scan(root, config) {
         || rule.excludePaths?.some((prefix) => file.startsWith(prefix))
         || rule.excluded && rule.excluded.test(file)) continue
       // Blank allowed blocks without moving diagnostic line numbers.
-      const lines = (rule.blank ? source.replace(rule.blank, (block) => block.replace(/[^\n]/g, ' ')) : source).split('\n')
-      lines.forEach((text, i) => {
+      const text = rule.blank ? source.replace(rule.blank, (block) => block.replace(/[^\n]/g, ' ')) : source
+      const lines = text.split('\n')
+      const report = (match, i) => {
         if (rule.nearby && !lines.slice(Math.max(0, i - rule.nearby.lines), i + rule.nearby.lines + 1)
           .some((line) => rule.nearby.pattern.test(line))) return
-        for (const pattern of rule.patterns) {
-          for (const match of text.matchAll(pattern)) {
-            if (!rule.ignoreValues?.includes(match[1])) hits.push({ rule: id, file, line: i + 1 })
-          }
-        }
-      })
+        if (!rule.ignoreValues?.includes(match[1])) hits.push({ rule: id, file, line: i + 1 })
+      }
+      lines.forEach((line, i) => { for (const pattern of rule.patterns) for (const match of line.matchAll(pattern)) report(match, i) })
+      for (const pattern of rule.multilinePatterns) {
+        for (const match of text.matchAll(pattern)) report(match, text.slice(0, match.index).split('\n').length - 1)
+      }
     }
   }
   return hits

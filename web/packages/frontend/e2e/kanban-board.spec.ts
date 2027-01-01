@@ -113,7 +113,7 @@ test('kanban filters, stats, profile lanes and live refresh render the server fi
   await expect.poll(() => queries.at(-1)?.get('search')).toBeNull()
   await expect(page.locator('[data-task-id="T2"]')).toBeVisible()
   live = true
-  await expect(page.locator('[data-task-id="T9"]')).toBeVisible({ timeout: 5_000 })
+  await expect(page.locator('[data-task-id="T9"]')).toBeVisible()
   expect(streamed).toBe(true)
 })
 

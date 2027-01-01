@@ -89,7 +89,7 @@ test('timeline and accessible relationships share the server projection and exis
     await page.keyboard.press('Escape')
     snapshot.nodes.find(n => n.key === 'ops/plan')!.task.title = 'Operations refreshed'
     live = true
-    await expect(relationships.getByRole('button', { name: 'Operations refreshed', exact: true })).toBeVisible({ timeout: 6000 })
+    await expect(relationships.getByRole('button', { name: 'Operations refreshed', exact: true })).toBeVisible()
     await page.getByRole('switch', { name: 'Running + lineage' }).click()
     await expect(relationships.locator('[data-inspection-key]')).toHaveCount(3)
     await expect(relationships.getByRole('button', { name: 'Publish notes', exact: true })).toBeVisible()

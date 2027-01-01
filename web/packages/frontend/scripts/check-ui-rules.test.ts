@@ -149,3 +149,56 @@ it('fails a baseline that is not sorted by rule then file, naming --update', () 
   expect(run(root, '--update').status).toBe(0)
   expect(Object.keys(baselineOf(root).counts)).toEqual(['raw-control', 'text-size'])
 })
+
+it('refuses a line pattern that names a line break, which could never match', () => {
+  const config = { ...webConfig, rules: { dead: { paths: ['src/'], patterns: ['first\\n\\s+second'], message: 'm' } } }
+  expect(() => scanRules(tree({}), config)).toThrow('dead matches a line break in patterns; move it to multilinePatterns')
+})
+
+const testRules = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../scripts/test-rules.json'), 'utf8'))
+/** The lines where `rule` fires in `file`, scanned with the repository's own test rules. */
+const testRuleLines = (rule: string, file: string, text: string) =>
+  scanRules(tree({ [file]: text }), testRules).filter((hit) => hit.rule === rule).map((hit) => hit.line)
+
+const spec = 'web/packages/frontend/e2e/demo.spec.ts'
+const serverTest = 'web/packages/server/src/demo.test.ts'
+const hosted = 'app/TalariaTests/DemoHostedTests.swift'
+
+// Each row holds a rule, its file, a defect with the line the rule must name, and clean code from the same place.
+it.each<[rule: string, file: string, defect: string, line: number, clean: string]>([
+  ['clock-chat-worker-construction', 'web/sidecar/tests/test_chat_turn.py',
+    'def test_busy():\n    def init(self, **kwargs):\n        orig_init(self, **kwargs)\n        if first:\n            self.interrupt = lambda message: None\n            self.block = gate\n            started.set()\n', 2,
+    'def test_busy():\n    class HeldAgent(FakeAgent):\n        def run_conversation(self, **kwargs):\n            started.set()\n            gate.wait(5)\n'],
+  ['snapshot-agent-restore-confirmation', 'web/packages/server/src/api/agent-backup.test.ts',
+    "it('restores', async () => {\n  expect((await confirm(true)).status).toBe(200)\n  const status = AgentRestoreStatusSchema.parse(await json())\n", 2,
+    "it('restores', async () => {\n  expect((await confirm(true)).status).toBe(200)\n  const status = await vi.waitFor(async () => {\n"],
+  ['unheld-relay-outbox-acknowledgement', 'web/packages/server/src/sessions/relay.test.ts',
+    'await waitForRelay(() => { expect(relay.views().some((call) => call.url.includes(sid))).toBe(true) })\n      await waitForRelay(() => { expect(deletedViews(s)).toEqual([]) })\n', 1,
+    'await waitForRelay(() => { expect(relay.views().some((call) => call.url.includes(sid))).toBe(true) })\n      await s.deps.relay.current()!.idle()\n      expect(deletedViews(s)).toEqual([])\n'],
+  ['clock-sleep an arrow callback', serverTest, 'await ready\nsetTimeout(() => { finish(next(1)) }, 50)\n', 2, 'setTimeout(() => { finish(next(1)) }, 0)\nsetTimeout(() => { order = [1, 2] })\n'],
+  ['clock-sleep a callback over several lines', serverTest, 'setTimeout(async () => {\n  await reply(body)\n}, 1_500)\n', 1, 'setTimeout(async () => {\n  await reply(body, 5)\n}, 0)\n'],
+  ['clock-sleep an anonymous function', 'relay/tests/demo.test.ts', 'setTimeout(function () { release() }, 2 * 1000)\n', 1, 'setTimeout(function () { release() }, latency)\n'],
+  ['clock-sleep a promise', serverTest, 'await new Promise((r) => setTimeout(r, 20))\n', 1, 'await new Promise((r) => setTimeout(r, 0))\n'],
+  ['clock-sleep an App script test', 'app/scripts/test-demo', 'launch()\ntime.sleep(1.1)\n', 2, "wait_until(ready.exists, 'never ready')\n"],
+  ['clock-sleep an App Node script test', 'app/scripts/demo.test.mjs', 'setTimeout(() => done(), 10)\n', 1, 'setTimeout(() => done(), 0)\n'],
+  ['clock-short-wait a browser assertion', spec, "await expect(row).toContainText('me', { timeout: 5_000 })\n", 1, "await expect(row).toContainText('me', { timeout: 20_000 })\n"],
+  ['clock-short-wait an option followed by another', spec, 'await row.click({ timeout: 2000, trial: true })\n', 1, 'await row.click({ trial: true })\n'],
+  ['clock-short-wait a server wait over several lines', serverTest, 'await vi.waitFor(() => {\n  expect(read(path)).toHaveLength(2)\n}, { timeout: 10_000 })\n', 1, 'await vi.waitFor(() => {\n  expect(read(path)).toHaveLength(2)\n})\n'],
+  ['clock-short-wait data that is not a wait', 'web/packages/frontend/src/demo.test.tsx', "await screen.findByText('Saved', {}, { timeout: 3000, interval: 5 })\n", 1,
+    "expect(read()).toEqual({ timeout: 500 })\nopen(path, { timeout: 5000 })\nconst row = { transport: 'http', timeout: 5, enabled: true }\n"],
+  ['clock-short-wait an App wait', hosted, 'await fulfillment(of: [done], timeout: 2)\n', 1, 'await fulfillment(of: [done], timeout: 10)\n'],
+  ['clock-shell-sleep', 'app/scripts/test-demo', 'start &\n  sleep 2\n', 2, 'start &\nwait_until "the record" test -e record\n'],
+  ['host-home-write a directory', serverTest, "mkdirSync(join(homedir(), '.cache'), { recursive: true })\n", 1, "mkdirSync(join(tmpdir(), 'x'))\nexpect(path(home)).toBe(join(homedir(), 'x.yaml'))\n"],
+  ['host-home-write a temporary directory', serverTest, "const dir = tempDir('media-', join(homedir(), '.cache'))\n", 1, "const dir = tempDir('media-')\n"],
+  ['host-home-write a template path', serverTest, 'writeFileSync(`${homedir()}/.talaria`, "")\n', 1, 'writeFileSync(`${home}/.talaria`, "")\n'],
+  ['hosted-layout-loop', hosted,
+    '    func testBoth() async throws {\n        for isOpen in [false, true] {\n            let one = 1\n\n            let two = 2\n            let three = 3\n            let four = 4\n            let five = 5\n            let six = 6\n            let fixture = try FixtureApp(for: self)\n        }\n    }\n', 2,
+    '    func testOne() async throws {\n        for key in keys { defaults.set(true, forKey: key) }\n        let fixture = try FixtureApp(for: self)\n        for row in rows {\n            check(row)\n        }\n    }\n\n    func testTwo() async throws {\n        let fixture = try FixtureApp(for: self)\n    }\n'],
+  ['hosted-layout-loop over a list of cases', hosted,
+    '        for (typed, moved) in [\n            ("a", false),\n            ("b", true),\n        ] {\n            let fixture = try FixtureApp([], for: self)\n        }\n', 1,
+    '        for (typed, moved) in [\n            ("a", false),\n        ] {\n            check(typed, moved)\n        }\n        let fixture = try FixtureApp([], for: self)\n'],
+])('test rule %s fires on its defect and passes clean code', (name, file, defect, line, clean) => {
+  const rule = name.split(' ')[0]!
+  expect(testRuleLines(rule, file, defect)).toEqual([line])
+  expect(testRuleLines(rule, file, clean)).toEqual([])
+})
