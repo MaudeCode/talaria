@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import pathlib
 import subprocess
-import time
 
-from conftest import AGENT_DIR, SidecarProcess, isolated_env, ledger_row, requires_agent, start_agent
+from conftest import AGENT_DIR, SidecarProcess, isolated_env, ledger_row, requires_agent, start_agent, wait_for
 
 
 def _create(sidecar: SidecarProcess, home: pathlib.Path) -> str:
@@ -67,13 +66,6 @@ def _held_script(ready: pathlib.Path) -> str:
     return f"import pathlib, time\npathlib.Path({str(ready)!r}).touch()\ntime.sleep(120)\n"
 
 
-def _wait_for_file(path: pathlib.Path) -> None:
-    deadline = time.monotonic() + 60
-    while not path.exists():
-        assert time.monotonic() < deadline, f"{path} never appeared"
-        time.sleep(.05)
-
-
 def _assert_booked_cancelled(sidecar: SidecarProcess, home: pathlib.Path, job_id: str, reason: str) -> None:
     params = {"profile_home": str(home), "job_id": job_id}
     stored = sidecar.result("cron.get", params)["job"]
@@ -102,7 +94,7 @@ def test_stopping_a_gateway_claimed_run_ends_it_and_books_cancelled(handshaken: 
     params = {"profile_home": str(hermes_home), "job_id": job_id}
     owner = start_agent(["-c", _GATEWAY_FIRE, job_id], cwd=AGENT_DIR, env=isolated_env(hermes_home, home=tmp_path), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     try:
-        _wait_for_file(ready)
+        wait_for(ready.exists)
         [listed] = handshaken.result("cron.list", {"profile_home": str(hermes_home)})["jobs"]
         assert listed["live_execution"]["stopping"] is False and listed["running_elsewhere"] is True, listed
         assert handshaken.result("cron.cancel", {**params, "reason": "first reason"})["status"] == "stopping"
@@ -123,11 +115,11 @@ def test_stopping_a_manual_script_run_ends_it_and_books_cancelled(handshaken: Si
     job_id = _script_job(handshaken, hermes_home, _held_script(ready))
     params = {"profile_home": str(hermes_home), "job_id": job_id}
     request = handshaken.request("cron.run", params)
-    _wait_for_file(ready)
+    wait_for(ready.exists)
     [listed] = handshaken.result("cron.list", {"profile_home": str(hermes_home)})["jobs"]
     assert listed["live_execution"]["stopping"] is False, listed
     assert handshaken.result("cron.cancel", {**params, "reason": "first reason"})["status"] == "stopping"
-    while (message := handshaken.next_message(timeout=60)).get("id") != request:
+    while (message := handshaken.next_message()).get("id") != request:
         pass
     assert message.get("result", {}).get("status") == "cancelled", message
     assert message["result"]["error"] == "first reason"
@@ -167,7 +159,7 @@ def test_run_now_holds_the_agent_fire_claim(handshaken: SidecarProcess, hermes_h
     params = {"profile_home": str(hermes_home)}
     job_id = _script_job(handshaken, hermes_home, _SEE_CLAIM)
     # The run holds the same durable claim the gateway tick must win, and releases it when done.
-    assert handshaken.result("cron.run", {**params, "job_id": job_id}, timeout=120).get("success") is True
+    assert handshaken.result("cron.run", {**params, "job_id": job_id}).get("success") is True
     [output] = handshaken.result("cron.output", {**params, "job_id": job_id})["outputs"]
     assert "CLAIMED True" in output["content"], output["content"]
     assert not handshaken.result("cron.get", {**params, "job_id": job_id})["job"].get("fire_claim")

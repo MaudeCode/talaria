@@ -5,22 +5,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import time
 import shutil
 import types
 from contextlib import contextmanager
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, process_snapshot
-from suite_runner import reap_state
-
-
-def wait_for(predicate, describe=lambda: ''):
-    deadline = time.monotonic() + 8
-    while not predicate() and time.monotonic() < deadline:
-        time.sleep(.02)
-    assert predicate(), describe()
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, process_snapshot, wait_for
+from suite_runner import EVENT_CEILING, reap_state
 
 
 def wait_for_agent_exit(root, home):
@@ -49,7 +41,7 @@ def agent_lifetime(root, home):
                     pass
             reap_state(root, home, recorded=pids)
             for child in children:
-                child.wait(timeout=8)
+                child.wait(timeout=EVENT_CEILING)
             raise
 
 
@@ -207,8 +199,7 @@ def _resume_windows_gateways_after_update(token):
  if (HOME/'refuse-resume').exists(): raise RuntimeError('synthetic resume failure')
  (HOME/'pause').unlink(missing_ok=True)
  proc=subprocess.Popen([sys.executable,str(ROOT/'writer.py'),str(HOME)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
- deadline=time.monotonic()+5
- while not (HOME/'active').exists() and proc.poll() is None and time.monotonic()<deadline: time.sleep(.01)
+ while not (HOME/'active').exists() and proc.poll() is None: time.sleep(.01)
  if not (HOME/'active').exists(): raise RuntimeError('resume was not ready')
  (HOME/'resumed').write_text(str(proc.pid)); token['resume_needed']=False
 ''',
@@ -265,7 +256,7 @@ def own_agent(root, home, base, target, env=None):
             sidecar.close()
             (home / 'stop').touch()
             wait_for(lambda: not (home / 'active').exists())
-            writer.wait(timeout=5)
+            writer.wait(timeout=EVENT_CEILING)
             # Crash recovery publishes its journal before the supervisor exits.
             wait_for_agent_exit(root, home)
 
@@ -320,7 +311,9 @@ def update_in_progress(root): return FD is not None
 
 
 def rpc(sidecar, root, action, **params):
-    return sidecar.result('runtime.agent_mutation', {'agent_dir': str(root), 'action': action, **params}, timeout=10)
+    if action == 'git':
+        params.setdefault('timeout_ms', 300000)  # the longest the worker accepts
+    return sidecar.result('runtime.agent_mutation', {'agent_dir': str(root), 'action': action, **params})
 
 
 @pytest.fixture
@@ -400,7 +393,7 @@ def test_external_writer_is_quiesced_before_mutation_and_resumed_after_finish(ow
     assert begun['ok'], begun
     assert not (home / 'active').exists()
     (home / 'write-request').touch()
-    assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target], timeout_ms=10000)['ok']
+    assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target])['ok']
     assert not (home / 'external-write').exists()
     assert rpc(sidecar, root, 'finish', token=begun['token'])['ok']
     wait_for(lambda: (home / 'external-write').exists())
@@ -460,7 +453,7 @@ def test_failed_git_step_resumes_old_source_without_dropping_work(owned):
     root, home, base, target, sidecar = owned
     begun = rpc(sidecar, root, 'begin', revision=target, homes=[str(home)])
     assert begun['ok'], begun
-    result = rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', 'missing-target'], timeout_ms=10000)
+    result = rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', 'missing-target'])
     assert result['ok'] is False
     assert rpc(sidecar, root, 'finish', token=begun['token'])['ok']
     wait_for(lambda: (home / 'resumed').exists())
@@ -476,7 +469,7 @@ def test_dependency_failure_retains_the_pause_and_a_retry_resumes_it(owned, brok
     sync.write_text("import os\nfrom pathlib import Path\n(Path(os.environ['HERMES_HOME'])/'dependency-stale').touch()\nprint('{\"ok\":false,\"detail\":\"synthetic dependency failure\"}')\n")
     begun = rpc(sidecar, root, 'begin', revision=target, homes=[str(home)])
     assert begun['ok'], begun
-    assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target], timeout_ms=10000)['ok']
+    assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target])['ok']
     if broken_imports: (root / 'hermes_cli/main.py').write_text("raise ImportError('new dependencies are not installed')\n")
     assert rpc(sidecar, root, 'sync', token=begun['token'])['ok'] is False
     assert rpc(sidecar, root, 'finish', token=begun['token'])['ok'] is False
@@ -527,7 +520,7 @@ def test_a_confirmed_legacy_target_can_recover_a_paused_broken_environment(owned
     git('reset', '--hard', base)
     begun = rpc(sidecar, root, 'begin', revision=broken, homes=[str(home)])
     assert begun['ok'], begun
-    merged = rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', broken], timeout_ms=10000)
+    merged = rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', broken])
     assert merged['ok'], merged
     synced = rpc(sidecar, root, 'sync', token=begun['token'])
     assert synced['ok'] is False, synced
@@ -535,7 +528,7 @@ def test_a_confirmed_legacy_target_can_recover_a_paused_broken_environment(owned
     assert unfinished['ok'] is False, unfinished
     retried = rpc(sidecar, root, 'begin', revision=legacy, homes=[str(home)])
     assert retried['ok'], retried
-    reset = rpc(sidecar, root, 'git', token=retried['token'], args=['reset', '--hard', legacy], timeout_ms=10000)
+    reset = rpc(sidecar, root, 'git', token=retried['token'], args=['reset', '--hard', legacy])
     assert reset['ok'], reset
     finished = rpc(sidecar, root, 'finish', token=retried['token'])
     assert finished['ok'], finished
@@ -567,7 +560,7 @@ def test_resume_after_a_source_move_runs_preloaded_modules_after_the_target_refr
     git('reset', '--hard', installed)
     begun = rpc(sidecar, root, 'begin', revision=target, homes=[str(home)])
     assert begun['ok'], begun
-    assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target], timeout_ms=10000)['ok']
+    assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target])['ok']
     finished = rpc(sidecar, root, 'finish', token=begun['token'])
     assert finished['ok'], finished
     wait_for(lambda: (home / 'resumed-with').exists())
@@ -643,7 +636,7 @@ def test_native_journal_accepts_a_complete_atomic_restore_at_an_unmoved_head(nat
     with own_agent(root, home, base, target) as (*_, sidecar):
         begun = rpc(sidecar, root, 'begin', revision=target, homes=[str(home)])
         assert begun['ok'], begun
-        assert rpc(sidecar, root, 'git', token=begun['token'], args=['apply', str(patch)], timeout_ms=10000)['ok']
+        assert rpc(sidecar, root, 'git', token=begun['token'], args=['apply', str(patch)])['ok']
         result = rpc(sidecar, root, 'finish', token=begun['token'])
         assert result['ok'], result
         assert (root / 'payload.txt').read_text() == 'restored local change\n'

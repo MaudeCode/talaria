@@ -37,7 +37,7 @@ sys.path.insert(0, str(SIDECAR_ROOT / "scripts"))
 pytest.register_assert_rewrite('suite_runner')
 import agent_fork
 from agent_fork import ForkedProcess, ForkHelper
-from suite_runner import PM_STORE, case_layer, harness_process_scan, link_pm_store, needs_agent, process_snapshot, running_case
+from suite_runner import EVENT_CEILING, PM_STORE, case_layer, harness_process_scan, kill_tree, link_pm_store, needs_agent, process_snapshot, running_case
 
 pytest_plugins = ['suite_runner']
 
@@ -70,6 +70,15 @@ requires_agent = pytest.mark.requires_agent
 def pytest_runtest_setup(item):
     if needs_agent(item) and (AGENT_DIR is None or AGENT_PYTHON is None):
         pytest.skip("pinned Hermes Agent checkout with venv not found")
+
+
+def wait_for(predicate, describe=lambda: ""):
+    """``predicate()`` once it holds, under the suite's one ceiling."""
+    deadline = time.monotonic() + EVENT_CEILING
+    while not (value := predicate()):
+        assert time.monotonic() < deadline, describe() or f"still not true after {EVENT_CEILING:g} s"
+        time.sleep(.02)
+    return value
 
 
 # ``ledger_db()``: a committing connection to ``$HERMES_HOME/state.db``, where every supported Agent keeps its
@@ -182,7 +191,7 @@ def start_agent(args: list[str], *, real: str = "", **options) -> subprocess.Pop
 
 
 def run_agent(args: list[str], *, real: str = "", capture_output: bool = False, check: bool = False, input: str | None = None,
-              timeout: float | None = None, **options) -> subprocess.CompletedProcess:
+              timeout: float = EVENT_CEILING, **options) -> subprocess.CompletedProcess:
     """``subprocess.run`` over ``start_agent``."""
     if capture_output:
         options.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -303,16 +312,27 @@ class SidecarProcess:
         self.send({"jsonrpc": "2.0", "id": self._next_id, "method": method, "params": params or {}})
         return self._next_id
 
-    def next_message(self, timeout: float = 30.0) -> dict | None:
-        return self._lines.get(timeout=timeout)
+    def next_message(self, timeout: float | None = None) -> dict | None:
+        """The next message, or None once the sidecar exited. Only a read that expects silence passes ``timeout``, and
+        ends with ``queue.Empty``."""
+        if timeout is not None:
+            return self._lines.get(timeout=timeout)
+        return self._awaited("send a message")
 
-    def call(self, method: str, params: dict | None = None, *, timeout: float = 60.0) -> tuple[dict, list[dict]]:
+    def _awaited(self, step: str) -> dict | None:
+        """The next message. A sidecar that hangs until the ceiling is killed with every process it started."""
+        try:
+            return self._lines.get(timeout=EVENT_CEILING)
+        except queue.Empty:
+            kill_tree(self.proc.pid)
+        raise AssertionError(f"the sidecar did not {step} within {EVENT_CEILING:g} s: {self.stderr_lines[-10:]}")
+
+    def call(self, method: str, params: dict | None = None) -> tuple[dict, list[dict]]:
         """Send a request and collect its stream frames until the response."""
         request_id = self.request(method, params)
         frames: list[dict] = []
-        deadline = time.monotonic() + timeout
         while True:
-            message = self._lines.get(timeout=max(0.1, deadline - time.monotonic()))
+            message = self._awaited(f"answer {method}")
             if message is None:
                 raise RuntimeError(f"sidecar exited before answering {method}: {self.stderr_lines[-10:]}")
             if message.get("method") == "stream" and message["params"]["id"] == request_id:
@@ -321,22 +341,22 @@ class SidecarProcess:
             if message.get("id") == request_id:
                 return message, frames
 
-    def result(self, method: str, params: dict | None = None, **kwargs) -> dict:
-        message, _ = self.call(method, params, **kwargs)
+    def result(self, method: str, params: dict | None = None) -> dict:
+        message, _ = self.call(method, params)
         assert "error" not in message, message["error"]
         return message["result"]
 
-    def close(self, timeout: float = 10.0) -> int:
+    def close(self) -> int:
         if self.proc.stdin:
             try:
                 self.proc.stdin.close()
             except OSError:
                 pass
         try:
-            return self.proc.wait(timeout=timeout)
+            return self.proc.wait(timeout=EVENT_CEILING)
         except subprocess.TimeoutExpired:
-            self.proc.kill()
-            return self.proc.wait(timeout=timeout)
+            kill_tree(self.proc.pid)
+        raise AssertionError(f"the sidecar did not exit within {EVENT_CEILING:g} s of its input closing: {self.stderr_lines[-10:]}")
 
 
 def answer_completion(handler: BaseHTTPRequestHandler, deltas: list[dict], finish: str, *, stream: bool = True,
@@ -430,7 +450,7 @@ def no_surviving_processes(tmp_path_factory: pytest.TempPathFactory, request):
     base = str(tmp_path_factory.getbasetemp())
     # Agent v0.22.6+ runs its hourly scratch prune in a child detached from the command that
     # started it (hermes_constants_scratch_detach). It exits on its own; let it finish before cleanup.
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + EVENT_CEILING
     while True:
         rows = process_snapshot()
         # The runner and its parents may name the temp tree themselves (--basetemp).

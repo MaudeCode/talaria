@@ -45,7 +45,7 @@ def _turn(proc: SidecarProcess, home, session_id: str, text: str, history: list 
     """The turn's result; ``reported`` collects the row uids its ``turn_rows`` frames name."""
     params = {"profile_home": str(home), "session_id": session_id, "stream_id": f"st-{text}", "user_message": text, "conversation_history": history or [],
               "model": "stub-model", "model_provider": "custom", "workspace": str(home.parent), "enabled_toolsets": [], **extra}
-    message, frames = proc.call("chat.start", params, timeout=120)
+    message, frames = proc.call("chat.start", params)
     result = message.get("result") or message
     assert result.get("status") == "completed", (result, proc.stderr_lines[-20:])
     if reported is not None:
@@ -172,7 +172,7 @@ def test_a_refused_turn_leaves_the_model_context_and_stays_on_screen(home) -> No
         params = {"profile_home": str(home), "session_id": "web-refused", "stream_id": "st-refused", "user_message": _REFUSED_ASK,
                   "conversation_history": _model_rows(home, "web-refused"), "model": "stub-model", "model_provider": "custom",
                   "workspace": str(home.parent), "enabled_toolsets": []}
-        refused = proc.result("chat.start", params, timeout=120)
+        refused = proc.result("chat.start", params)
         assert refused["status"] == "error", (refused, proc.stderr_lines[-20:])
         assert _model_rows(home, "web-refused") == [{"role": "user", "content": "ping"}, {"role": "assistant", "content": "pong"}]
         assert refused.get("failure_reason") == "content_policy_blocked" and refused.get("content_refused_notice")

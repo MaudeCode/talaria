@@ -170,6 +170,11 @@ even if its exception is caught, so they need no per-case `ps` child. Existing
 synthetic harness tests verify the leak scan preserves a sibling worker's children,
 finds its own leaks, and runs after subprocess mocks unwind.
 
+Every wait on a sidecar or on what another process records ends at one shared ceiling, `EVENT_CEILING`
+(`scripts/suite_runner.py`), far beyond what a busy host needs. Use `wait_for` and `SidecarProcess`
+(`conftest.py`) without a deadline of your own. A sidecar that never answers or never exits is killed
+with every process it started.
+
 Every detached synthetic Agent service and successor watches the original worker's
 exclusive lock. Worker death releases the lock even on SIGKILL. Keep that lock
 outside the checkout so a source reset cannot replace it. The runner and the shell

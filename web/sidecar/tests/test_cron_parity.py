@@ -274,7 +274,7 @@ def test_concurrent_pins_never_read_another_profiles_runtime(hermes_home: pathli
             for name, home in homes.items():
                 pending[sidecar.request("cron.update", {"profile_home": str(home), "job_id": jobs[name], "updates": {"pinned": True}})] = name
             while pending:
-                message = sidecar.next_message(timeout=60)
+                message = sidecar.next_message()
                 assert message is not None, sidecar.stderr_lines[-20:]
                 if message.get("id") in pending:
                     assert "error" not in message, message

@@ -33,7 +33,7 @@ def _run_on_agent(tmp_path, script):
     home = tmp_path / 'home'
     home.mkdir()
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
-    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -224,7 +224,7 @@ finally:
                        TEST_ROOT=str(tmp_path), RETAINED='1' if retained else '0', HERMES_DISABLE_LAZY_INSTALLS='1',
                        SERVED_HOME=str(served), PROFILE=profile, SIBLING='1' if sibling else '0')
     result = run_agent(['-c', script], real='another Agent directory, whose processes are known by command line', cwd=agent, env=env,
-                       capture_output=True, text=True, timeout=90)
+                       capture_output=True, text=True)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-5000:]
     if retained and not sibling:
         until = int(time.time()) + 3600
@@ -234,7 +234,7 @@ finally:
                             last_error_code=429, last_error_reset_at=until)]}}))
         with contextlib.closing(SidecarProcess(home, agent_dir=agent, python=AGENT_PYTHON)) as sidecar:
             from talaria_sidecar import SIDECAR_RPC_VERSION
-            sidecar.result('runtime.handshake', {'rpc_version': SIDECAR_RPC_VERSION}, timeout=40)
+            sidecar.result('runtime.handshake', {'rpc_version': SIDECAR_RPC_VERSION})
             sidecar.result('runtime.ensure_current', {})
             params = {'provider': 'zai', 'profile_home': str(home)}
             assert sidecar.result('providers.model_ids', {**params, 'provider': 'openai'})['model_ids']

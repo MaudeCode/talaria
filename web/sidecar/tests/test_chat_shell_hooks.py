@@ -67,7 +67,7 @@ def _turn(proc: SidecarProcess, home: pathlib.Path, n: int) -> dict:
     params = {"profile_home": str(home), "session_id": f"web-hook-{n}", "stream_id": f"st-hook-{n}", "user_message": "plan it",
               "conversation_history": [], "model": "stub-model", "model_provider": "custom", "workspace": str(home.parent),
               "enabled_toolsets": ["todo"]}
-    message, _ = proc.call("chat.start", params, timeout=120)
+    message, _ = proc.call("chat.start", params)
     result = message.get("result", {})
     assert result.get("status") == "completed", (message, proc.stderr_lines[-20:])
     rows = [m for m in result["messages"] if m.get("role") == "tool"]

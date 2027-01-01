@@ -1,5 +1,6 @@
 """Exercise the shared shell entry point using disposable pytest projects."""
 
+import contextlib
 import os
 import importlib.util
 import json
@@ -13,6 +14,8 @@ import time
 import xml.etree.ElementTree as ET
 
 import pytest
+
+import conftest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -683,6 +686,26 @@ def test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak(project
     assert bool(homes) == hosted
     if hosted:
         assert list(homes[0].glob('talaria-pytest-state-*/worker-*/home'))
+
+
+def test_a_sidecar_that_never_answers_ends_with_the_process_it_started(tmp_path, monkeypatch):
+    sidecar = conftest.SidecarProcess(tmp_path, python=sys.executable, args=['-c', '''
+import json, signal, subprocess, sys
+request = json.loads(sys.stdin.readline())
+subprocess.Popen([sys.executable, '-c', 'import signal; signal.pause()', sys.argv[1]])
+print(json.dumps({'id': request['id'], 'result': {}}))
+signal.pause()
+''', str(tmp_path)])
+    def running():
+        return [args for _, _, _, args in conftest.process_snapshot() if str(tmp_path) in args]
+    with contextlib.closing(sidecar):
+        sidecar.result('start.child')
+        assert len(running()) == 2
+        with monkeypatch.context() as patch:
+            patch.setattr(conftest, 'EVENT_CEILING', 0)
+            with pytest.raises(AssertionError, match='the sidecar did not answer never.answered'):
+                sidecar.call('never.answered')
+        assert running() == []
 
 
 @pytest.mark.parametrize('proc_entry', ['present', 'missing'])

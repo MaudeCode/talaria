@@ -205,7 +205,7 @@ def test_a_skill_write_landing_during_an_approval_is_never_overwritten(lock_watc
         lock_watched.lock_waited()
     finally:
         holder.communicate("write\n", timeout=60)
-    message = lock_watched.next_message(timeout=60)
+    message = lock_watched.next_message()
     assert message["id"] == request_id, message
     assert_matches("write_approval.approve", message["result"])
     (result,) = message["result"]["results"]

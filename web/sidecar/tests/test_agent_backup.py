@@ -154,7 +154,7 @@ def test_native_backup_archives_every_profile_into_a_private_file(hermes_home, t
     proc = SidecarProcess(hermes_home)
     try:
         assert proc.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})["compatible"]
-        message, frames = proc.call("backup.create", {"profile_home": str(hermes_home), "scope": "agent_home", "output": str(out)}, timeout=120)
+        message, frames = proc.call("backup.create", {"profile_home": str(hermes_home), "scope": "agent_home", "output": str(out)})
     finally:
         proc.close()
     assert message["result"]["status"] == "completed", (message, proc.stderr_lines[-20:])
@@ -184,7 +184,7 @@ def test_a_held_native_backup_lock_reports_busy(hermes_home) -> None:
         fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             assert proc.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})["compatible"]
-            result = proc.result("backup.create", {"profile_home": str(hermes_home), "scope": "agent_home", "output": str(out)}, timeout=120)
+            result = proc.result("backup.create", {"profile_home": str(hermes_home), "scope": "agent_home", "output": str(out)})
         finally:
             proc.close()
     assert result["status"] == "busy", result
@@ -254,14 +254,14 @@ def test_native_restore_recovers_config_and_sessions_with_a_private_undo_archive
     proc = SidecarProcess(hermes_home)
     params = {"profile_home": str(hermes_home), "scope": "agent_home"}
     try:
-        message, _ = proc.call("backup.create", {**params, "output": str(incoming)}, timeout=120)
+        message, _ = proc.call("backup.create", {**params, "output": str(incoming)})
         assert message["result"]["status"] == "completed", message
         (hermes_home / "config.yaml").write_text("model:\n  default: before/restore\n")
         with sqlite3.connect(hermes_home / "state.db") as db:
             db.execute("update marker set value = 'before-restore'")
         message, _ = proc.call("backup.restore", {
             **params, "input": str(incoming), "output": str(recovery), "state_dir": str(web_state),
-        }, timeout=120)
+        })
         assert message.get("result", {}).get("status") == "restored", message
     finally:
         proc.close()
@@ -339,7 +339,7 @@ def test_native_restore_honours_profile_delete_records(hermes_home, record) -> N
     proc = SidecarProcess(hermes_home)
     try:
         reply, _ = proc.call("backup.restore", {"scope": "agent_home", "profile_home": str(hermes_home), "input": str(incoming),
-                                              "output": str(folder / "recovery.zip"), "state_dir": str(state)}, timeout=120)
+                                              "output": str(folder / "recovery.zip"), "state_dir": str(state)})
     finally:
         proc.close()
     assert reply.get("result", {}).get("status") == "restored", reply

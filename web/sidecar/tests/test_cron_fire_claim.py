@@ -9,7 +9,7 @@ import signal
 import time
 import types
 
-from conftest import fake_module
+from conftest import fake_module, wait_for
 from talaria_sidecar.methods import cron, cron_execution
 
 
@@ -41,20 +41,10 @@ def _spawn_grandchild(job, execution_home, result_queue, cancel_event):
     _time.sleep(60)
 
 
-def _wait_until(done, timeout: float) -> bool:
-    """Poll what another process decides (a file it writes, its exit) under one ceiling; the sleep is the poll interval."""
-    deadline = time.monotonic() + timeout
-    while not done():
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(0.05)
-    return True
-
-
 def _lost_once_written(path):
     """A claim heartbeat that reports the claim lost once the worker wrote ``path``."""
     def heartbeat(job_id, *, expected_owner) -> bool:
-        _wait_until(path.exists, 30)
+        wait_for(path.exists)
         return False
     return heartbeat
 
@@ -179,7 +169,7 @@ def test_stopping_a_run_ends_the_processes_its_worker_started(monkeypatch, tmp_p
     cron.run_tracked({"id": "job-1", "name": "Job", "no_agent": True, "pid_file": str(pid_file)}, tmp_path, None, _Ctx(), "owner-1")
     pid = int(pid_file.read_text(encoding="utf-8"))
     try:
-        assert _wait_until(lambda: _exited(pid), 5), f"grandchild {pid} still running after the run ended"
+        wait_for(lambda: _exited(pid), lambda: f"grandchild {pid} still running after the run ended")
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)

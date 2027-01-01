@@ -11,7 +11,7 @@ import types
 
 import pytest
 
-from conftest import fake_module
+from conftest import fake_module, wait_for
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import oauth, providers as provider_methods
 
@@ -72,13 +72,6 @@ def settle(home, flow_id, *, timeout: float = 5.0) -> dict:
             return view
         time.sleep(0.01)
     raise AssertionError("flow never ended")
-
-
-def wait_until(condition, *, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not condition():
-        assert time.monotonic() < deadline, "condition never held"
-        time.sleep(0.01)
 
 
 def start(provider: Provider, home, name: str = "openai-codex") -> dict:
@@ -393,7 +386,7 @@ def test_nous_signs_in_through_the_agent_and_a_cancel_after_the_save_cannot_undo
     # A signed-in profile signs in again through the same native sign-in.
     assert sign_in.kwargs["replace_account"] is True
     sign_in.answer.set()
-    wait_until(lambda: sign_in.persisted)
+    wait_for(lambda: sign_in.persisted)
     assert sign_in.persisted == [tmp_path]  # under the flow's own home
     # Saved but not yet settled: the flow is still pending, and a cancel can no longer undo the save.
     assert oauth.poll(tmp_path, flow["flow_id"])["status"] == "pending"
@@ -448,7 +441,7 @@ def test_a_cancelled_nous_sign_in_persists_nothing(provider, monkeypatch, tmp_pa
         assert settle(tmp_path, newer["flow_id"])["status"] == "approved"
     assert sign_in.kwargs["cancelled"]() is True
     sign_in.answer.set()  # the transfer completes in the browser after the cancel
-    wait_until(lambda: sign_in.closed)
+    wait_for(lambda: sign_in.closed)
     assert oauth.poll(tmp_path, flow["flow_id"])["status"] == status
     assert sign_in.persisted == []
 
@@ -474,7 +467,7 @@ def test_native_completion_cannot_adopt_an_account_replaced_during_settlement(pr
     monkeypatch.setattr(oauth.nous_account, "read", lambda *args: {"account_id": current[0]})
     flow = oauth.start(tmp_path, "nous")
     native.answer.set()
-    wait_until(lambda: native.persisted)
+    wait_for(lambda: native.persisted)
     current[0] = "replacement-account"
     native.settle.set()
     assert settle(tmp_path, flow["flow_id"]) == {"flow_id": flow["flow_id"], "provider": "nous", "status": "approved", "error": None, "nous_account": None}

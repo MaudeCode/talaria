@@ -52,7 +52,7 @@ def test_a_chats_terminal_directory_survives_a_restart_and_stays_its_own(hermes_
         params = {"profile_home": str(hermes_home), "session_id": session, "stream_id": f"st-{session}-{len(command)}-{os.urandom(3).hex()}",
                   "user_message": "run it", "conversation_history": [], "model": "stub-model", "model_provider": "custom",
                   "workspace": str(workspace), "workspace_local": True, "enabled_toolsets": ["terminal"], "terminal_cwd": terminal_cwd}
-        result = proc.result("chat.start", params, timeout=120)
+        result = proc.result("chat.start", params)
         assert result["status"] == "completed", (result, proc.stderr_lines[-20:])
         return _output(stub.bodies), result
 

@@ -30,7 +30,7 @@ def register(ctx):
     (profile / 'config.yaml').write_text('plugins:\n  isolation: in_process\n  enabled: [closing-test]\n')
     reply, _ = handshaken.call('chat.finalize_session', {
         'profile_home': str(profile), 'session_id': 'closing-chat', 'reason': 'clear',
-    }, timeout=30)
+    })
     assert reply.get('result') == {'messages': ['bye'] if mode == 'message' else []}, reply
     assert json.loads((profile / 'finalized.json').read_text()) == {
         'session_id': 'closing-chat', 'platform': 'webui', 'reason': 'clear',

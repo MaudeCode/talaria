@@ -41,7 +41,7 @@ def test_an_explicit_model_answers_with_its_finish_reason_reasoning_off_and_no_t
     proc = SidecarProcess(hermes_home)
     try:
         params = {"profile_home": str(hermes_home), "task": "handoff_summary", "messages": PROMPT, "model": "stub-model", "provider": "custom", "max_tokens": 700, "temperature": 0.2}
-        result = proc.result("aux.complete", params, timeout=60)
+        result = proc.result("aux.complete", params)
         assert_matches("aux.complete", result)
         assert result["text"] == "- You decided to ship"
         assert result["finish_reason"] == "length"
@@ -59,7 +59,7 @@ def test_an_explicit_model_without_a_credential_is_credential_missing(hermes_hom
     (hermes_home / "config.yaml").write_text("model:\n  provider: openrouter\n  default: openai/gpt-5\n")
     proc = SidecarProcess(hermes_home)
     try:
-        message, _ = proc.call("aux.complete", {"profile_home": str(hermes_home), "task": "handoff_summary", "messages": PROMPT, "model": "openai/gpt-5", "provider": "openrouter", "max_tokens": 700}, timeout=60)
+        message, _ = proc.call("aux.complete", {"profile_home": str(hermes_home), "task": "handoff_summary", "messages": PROMPT, "model": "openai/gpt-5", "provider": "openrouter", "max_tokens": 700})
         assert message["error"]["data"]["condition"] == "credential_missing", message
     finally:
         proc.close()

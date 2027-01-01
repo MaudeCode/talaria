@@ -36,7 +36,7 @@ def connected(hermes_home, portal):
 
 
 def call(proc: SidecarProcess, method: str, home, **params) -> dict:
-    message, _ = proc.call(method, {"profile_home": str(home), **params}, timeout=90)
+    message, _ = proc.call(method, {"profile_home": str(home), **params})
     if "result" in message:
         assert_matches(method, message["result"])
     return message

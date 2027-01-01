@@ -64,7 +64,7 @@ def test_memory_write_waits_for_the_agents_lock_file_and_rechecks_under_it(lock_
         # An Agent mutation inside its lock, while the save waits for it.
         memory.write_text("Entry A\n§\nEntry B", encoding="utf-8")
         fcntl.flock(held, fcntl.LOCK_UN)
-    message = lock_watched.next_message(timeout=30)
+    message = lock_watched.next_message()
     assert message["id"] == request_id and message["result"] == {"written": False}, message
     assert memory.read_text(encoding="utf-8") == "Entry A\n§\nEntry B"
 
@@ -80,7 +80,7 @@ def test_memory_write_lets_one_of_two_soul_saves_from_the_same_read_win(lock_wat
         for _ in saves:
             lock_watched.lock_waited()
         fcntl.flock(held, fcntl.LOCK_UN)
-    replies = [lock_watched.next_message(timeout=30) for _ in saves]
+    replies = [lock_watched.next_message() for _ in saves]
     written = [saves[reply["id"]] for reply in replies if reply["result"]["written"]]
     assert len(written) == 1, replies
     assert soul.read_text(encoding="utf-8") == written[0]

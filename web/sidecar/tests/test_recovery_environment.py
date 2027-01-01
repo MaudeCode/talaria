@@ -6,12 +6,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-import time
 
 import pytest
 
-from conftest import AGENT_DIR, SIDECAR_ROOT, isolated_env, requires_agent, run_agent
-from test_agent_mutation import native_agent, wait_for
+from conftest import AGENT_DIR, SIDECAR_ROOT, isolated_env, requires_agent, run_agent, wait_for
+from test_agent_mutation import native_agent
 
 pytestmark = requires_agent
 
@@ -295,12 +294,9 @@ def test_cancel_selected_recovery_stops_dependency_writer_and_retains_debt(tmp_p
         assert helpers, 'the real recovery helper was not observed'
         cancelled = sidecar.request('rpc.cancel', {'id': request})
         replies = {}
-        deadline = time.monotonic() + 10
         # rpc.cancel acknowledges a request; the recovery's terminal reply owns child cleanup.
         while not {request, cancelled} <= replies.keys():
-            remaining = deadline - time.monotonic()
-            assert remaining > 0, 'recovery did not complete cancellation'
-            message = sidecar.next_message(timeout=remaining)
+            message = sidecar.next_message()
             assert message is not None, 'sidecar exited before completing cancellation'
             if message.get('id') in {request, cancelled}:
                 replies[message['id']] = message

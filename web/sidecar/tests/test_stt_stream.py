@@ -102,7 +102,7 @@ class Inbox:
             for i, message in enumerate(self._unread):
                 if match(message):
                     return self._unread.pop(i)
-            message = self.sidecar.next_message(timeout=30)
+            message = self.sidecar.next_message()
             assert message is not None, "sidecar closed"
             self.arrived.append(message)
             self._unread.append(message)
