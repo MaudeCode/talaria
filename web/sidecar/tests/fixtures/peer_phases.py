@@ -23,6 +23,21 @@ def setup_owner_env(env):
     return dict(env, HERMES_STARTUP_WARMUP_TIMEOUT="0")
 
 
+def warm_sidecar(sidecar, empty):
+    """Import the Agent in ``sidecar`` while its owner boots. Returns the wait for the import to finish.
+
+    The first gateway RPC imports the Agent lazily. It probes the ``empty`` home this creates, so the read can't
+    race the owner's publication or attach.
+    """
+    empty.mkdir()
+    probe = sidecar.request("gateway.create", {"profile_home": str(empty), "probe": True})
+
+    def warmed():
+        reply = sidecar.next_message()
+        assert reply and reply["id"] == probe and reply["result"]["state"] == "stopped", reply
+    return warmed
+
+
 def held_request(handler):
     """A held provider's request body with the surface note cut from its newest user turn, so the provider matches that
     turn's text. The note goes to ``server.surface_notes``; the handler's stream replays the cut body."""
@@ -48,18 +63,10 @@ class Phases:
     @contextmanager
     def daemon(self, factory, agent, home, env, *, warm_sidecars=(), **kwargs):
         """``local_recovery_probe.daemon`` with its boot and stop charged to startup and teardown."""
-        probes = []
-        for index, sidecar in enumerate(warm_sidecars):
-            # The first gateway RPC imports the Agent lazily. Probe an empty
-            # home so the read can't race this owner's publication or attach.
-            empty = home.parent / f"unserved-{index}"
-            empty.mkdir()
-            probe = sidecar.request("gateway.create", {"profile_home": str(empty), "probe": True})
-            probes.append((sidecar, probe))
+        imports = [warm_sidecar(sidecar, home.parent / f"unserved-{index}") for index, sidecar in enumerate(warm_sidecars)]
         with self.daemons(factory(agent, home, env, **kwargs)) as [owner]:
-            for sidecar, probe in probes:
-                reply = sidecar.next_message()
-                assert reply and reply["id"] == probe and reply["result"]["state"] == "stopped", reply
+            for warmed in imports:
+                warmed()
             yield owner
 
     @contextmanager
