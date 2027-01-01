@@ -188,4 +188,27 @@ describe('ContextMenu', () => {
       expect(clicked).toHaveBeenCalledTimes(1)
     } finally { vi.useRealTimers() }
   })
+
+  it('stays open when a long hold lifts onto the backdrop, and closes on the next press outside it (TAL-3617)', async () => {
+    vi.useFakeTimers()
+    try {
+      render(<Row />)
+      const title = screen.getByText('Row title')
+      fireEvent.pointerDown(title, { pointerType: 'touch' })
+      fireEvent.touchStart(title, { touches: [{ clientX: 10, clientY: 10 }] })
+      // Past the long-press and the menu's own grace period for a press outside it, with the finger still down.
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+      fireEvent.touchEnd(title)
+      // The open menu's backdrop covers the trigger, so Chromium sends the lift's mouse events there.
+      const backdrop = document.querySelector('[data-base-ui-inert][role="presentation"]')!
+      const mouse = () => { fireEvent.mouseDown(backdrop); fireEvent.mouseUp(backdrop); fireEvent.click(backdrop) }
+      mouse()
+      await act(async () => { await vi.runAllTimersAsync() })
+      expect(screen.getByRole('menu', { name: 'Row actions' })).toBeInTheDocument()
+      fireEvent.pointerDown(backdrop, { pointerType: 'touch' })
+      mouse()
+      await act(async () => { await vi.runAllTimersAsync() })
+      expect(screen.queryByRole('menu')).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
 })
