@@ -8,14 +8,17 @@
 # GH_TOKEN with statuses: write, GITHUB_REPOSITORY, GITHUB_SERVER_URL and GITHUB_RUN_ID. A failed post is skipped: the
 # job's own result still reports the failure. --passed posts success under CONTEXT instead, once the shard's tests
 # passed: GitHub keeps each context's latest status, so a passing rerun of the commit replaces an earlier failure.
+# On a pull_request event every status goes on the pull request's head, whatever SHA says: the job tests GitHub's
+# temporary merge commit, and T3 reads only that commit's checks once it has any, so a status there hides CI Gate.
 # --job reports one finished job (success or failure) under a context several jobs share: the status lists every failed
 # job, and a pass takes only its own job off that list.
 set -uo pipefail
 
 usage="usage: ci/report-test-failures LOG SHA CONTEXT | --passed SHA CONTEXT | --job STATUS SHA CONTEXT JOB"
 url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+head=$(jq -r '.pull_request.head.sha // empty' "${GITHUB_EVENT_PATH:-/dev/null}" 2> /dev/null) || head=
 post() { # post SHA CONTEXT STATE DESCRIPTION
-  gh api -X POST "repos/${GITHUB_REPOSITORY}/statuses/$1" -f state="$3" -f context="$2" \
+  gh api -X POST "repos/${GITHUB_REPOSITORY}/statuses/${head:-$1}" -f state="$3" -f context="$2" \
     -f description="${4:0:140}" -f target_url="${url}" > /dev/null 2>&1 || true
 }
 if [[ "${1:-}" == --passed ]]; then
@@ -23,7 +26,7 @@ if [[ "${1:-}" == --passed ]]; then
   exit 0
 fi
 if [[ "${1:-}" == --job ]]; then
-  status=${2:?${usage}} sha=${3:?${usage}} context=${4:?${usage}} job=${5:?${usage}}
+  status=${2:?${usage}} sha=${head:-${3:?${usage}}} context=${4:?${usage}} job=${5:?${usage}}
   # ponytail: read-then-post, so two jobs failing in the same second can list only the later one. CI Gate decides.
   failed=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/status?per_page=100" 2> /dev/null |
     jq -c --arg context "${context}" '[.statuses[] | select(.context == $context and .state == "failure")
