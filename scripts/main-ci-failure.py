@@ -538,17 +538,19 @@ REPRODUCE = [
     (r"web-docker / Smoke Compose variant (single|two-container|three-container|auto-uid|explicit-uid|agent-upgrade)"
      r" and container identity",
      None, "python3 scripts/check-docker.py {0}", None),
-    (r"web / frontend / changed e2e spec batches", None, "python3 scripts/test-changed-components.py BrowserPlanTests", None),
-    (r"web / frontend / e2e \((\d+)/6\)", "playwright", "scripts/check-web-browser --shard={0}/6",
+    (r"web / frontend / e2e \((\d+)/(\d+)\)", "playwright", "scripts/check-web-browser --shard={0}/{1}",
      "frontend-e2e-test-results-{0}-{attempt}"),
     (r"web / frontend / changed e2e specs \((\d+)/\d+\)", "playwright", "scripts/check-web-browser",
      "frontend-e2e-test-results-changed-specs-{0}-{attempt}"),
     # Main's repair script can read a run from before the selected job was renamed or batched (TAL-2409, TAL-3053).
     (r"web / frontend / (?:changed e2e specs|e2e \(changed specs\))", "playwright", "scripts/check-web-browser",
      "frontend-e2e-test-results-changed-specs-{attempt}"),
+    (r"web / frontend / static checks", None, "cd web/packages/frontend && npm run lint && npm run typecheck", None),
+    (r"web / frontend / unit tests \((\d/\d)\)", None, "cd web/packages/frontend && npm test -- --shard={0}", None),
+    # A repair can still refer to a run from before the split (TAL-3519).
     (r"web / frontend / checks", None,
      "cd web/packages/frontend && npm run i18n:gate && npm run lint && npm run typecheck && npm test", None),
-    (r"web / server \((\w+) storage, (\d/3)\)", None,
+    (r"web / server \((\w+) storage, (\d/\d)\)", None,
      "cd web && TALARIA_STORAGE={0} npm test -w packages/server -- --project server --shard={1}", None),
     (r"web / server \((\w+) storage, latency\)", None,
      "cd web && TALARIA_STORAGE={0} npm test -w packages/server -- --project state-db-latency", None),

@@ -25,8 +25,8 @@ on:
         type: boolean
         default: false
       # A pull request's Playwright plan (TAL-2391, TAL-3053, scripts/web_browser_plan.py): browser_specs is the flat
-      # list of changed specs and browser_spec_batches splits them into batches of at most MAX_SPECS. Every shard runs
-      # only on a full run.
+      # list of changed specs and browser_spec_batches the matrix entries that run them, at most MAX_SPECS each. Every
+      # shard runs only on a full run.
       browser:
         type: string
         default: full
@@ -120,7 +120,7 @@ jobs:
       fail-fast: false
       matrix:
         storage: ${{ fromJSON(inputs.full && '["json", "jsonl", "sqlite", "postgres"]' || '["json"]') }}
-        shard: ${{ fromJSON(inputs.full && '["1/3", "2/3", "3/3", "latency"]' || '["1/3", "2/3", "3/3"]') }}
+        shard: ${{ fromJSON(inputs.full && '["1/4", "2/4", "3/4", "4/4", "latency"]' || '["1/4", "2/4", "3/4", "4/4"]') }}
         # The latency project pins JSON for the entire file.
         exclude:
           - storage: jsonl
@@ -365,12 +365,13 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  frontend-checks:
+  # The toolchain step requires the production build that web-build made and checked.
+  frontend-static:
     needs: web-build
     if: inputs.frontend
-    name: frontend / checks
+    name: frontend / static checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web/packages/frontend
@@ -382,10 +383,7 @@ jobs:
         with:
           prebuilt: true
 
-      - name: Locale parity gate
-        run: npm run i18n:gate
-
-      - name: Oxlint (TypeScript, React, service worker, contract rules)
+      - name: Oxlint (TypeScript, React, service worker, contract rules), locale parity and UI rules
         run: npm run lint
 
       # The lint step's prelint already generated the i18n and route outputs this needs. TypeScript 7 is a Go binary;
@@ -395,8 +393,32 @@ jobs:
           GOGC: "400"
         run: npm run typecheck --ignore-scripts
 
+  frontend-unit:
+    needs: web-build
+    if: inputs.frontend
+    name: frontend / unit tests (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
+    defaults:
+      run:
+        working-directory: web/packages/frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up the Web toolchain
+        uses: ./.github/actions/web-toolchain
+        with:
+          prebuilt: true
+
+      - name: Generate messages, routes and fonts
+        run: npm run i18n:compile && npm run routes:generate && npm run fonts:subset
+
       - name: Vitest
-        run: npm test -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/test-report.xml"
+        run: npm test --ignore-scripts -- --shard=${{ matrix.shard }} --maxWorkers=4 --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/test-report.xml"
 
       - name: Hold each test inside the run-time budget (TAL-2403)
         run: python3 ../../../scripts/check-test-durations.py "$RUNNER_TEMP/test-report.xml"
@@ -405,56 +427,35 @@ jobs:
   frontend-e2e:
     needs: web-build
     if: inputs.e2e && inputs.full
-    name: frontend / e2e (${{ matrix.shard }}/6)
+    name: frontend / e2e (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
-    # With Playwright on one worker, a healthy shard takes about 8 to 10 minutes including the bundle build (green main
-    # shards measured 9m30s–10m07s, TAL-2147); the cap is about 1.5x that, so a wedged runner still stops early.
+    # With Playwright on one worker, a shard of six took 8 to 12 minutes (TAL-3519), so one of eight takes about 6 to 9.
+    # The cap leaves room for a slow runner and still stops a wedged one early.
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/web-browser
         with:
-          shard: ${{ matrix.shard }}/6
+          shard: ${{ matrix.shard }}/8
           name: ${{ matrix.shard }}
-
-  # Turns browser_spec_batches (a JSON list of spec lists) into 1-based matrix entries for frontend-e2e-specs so each
-  # batch gets its own (N/M) job name and artifact name, and skipped runs never expand an empty matrix (TAL-3053).
-  frontend-e2e-spec-batches:
-    if: inputs.e2e && !inputs.full && inputs.browser_specs != '[]'
-    name: frontend / changed e2e spec batches
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      batches: ${{ steps.batches.outputs.batches }}
-    steps:
-      - name: Number changed spec batches
-        id: batches
-        working-directory: .
-        env:
-          BATCHES: ${{ inputs.browser_spec_batches }}
-        run: |
-          set -euo pipefail
-          jq -ce 'type == "array" and length > 0 and all(.[]; type == "array" and length > 0 and all(.[]; type == "string"))' <<< "$BATCHES" >/dev/null
-          batches=$(jq -c 'length as $total | to_entries | map({batch: "\(.key + 1)/\($total)", index: (.key + 1), specs: (.value | tojson)})' <<< "$BATCHES")
-          echo "batches=$batches" >> "$GITHUB_OUTPUT"
 
   # A pull request runs the spec files it changed on both projects in batches of at most MAX_SPECS (TAL-2391, TAL-3053),
   # also when other browser inputs make its plan full: only a full run runs the shards (TAL-2828), which already cover them.
   frontend-e2e-specs:
-    needs: [frontend-e2e-spec-batches, web-build]
+    needs: web-build
     if: inputs.e2e && !inputs.full && inputs.browser_specs != '[]'
     name: frontend / changed e2e specs (${{ matrix.batch }})
     runs-on: ubuntu-latest
-    # At most ten spec files per batch after the same setup as a shard, which runs about thirty.
+    # At most ten spec files per batch after the same setup as a shard, which runs about 24.
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.frontend-e2e-spec-batches.outputs.batches) }}
+        include: ${{ fromJSON(inputs.browser_spec_batches) }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/web-browser
