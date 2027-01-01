@@ -18,7 +18,7 @@ final class AgentBackupHostedTests: XCTestCase {
         XCTAssertTrue(confirmation.message?.contains("talaria-host") == true)
         XCTAssertTrue(confirmation.message?.contains("default") == true)
         attachHostedScreenshot(window, name: "agent-backup-confirmation")
-        XCTAssertTrue(HostedAccessibility.tap("Create backup", in: confirmation))
+        await tapAlert("Create backup", in: confirmation)
 
         let downloadElement = await awaitElement(in: window) { HostedAccessibility.identifier(of: $0) == "agent-backup-download" }
         let download = try XCTUnwrap(downloadElement, "Missing agent-backup-download in System settings")
@@ -72,7 +72,7 @@ final class AgentBackupHostedTests: XCTestCase {
         XCTAssertTrue(HostedAccessibility.activate(create))
         let presented = await presentedController(in: window)
         let confirmation = try XCTUnwrap(presented as? UIAlertController)
-        XCTAssertTrue(HostedAccessibility.tap("Create backup", in: confirmation))
+        await tapAlert("Create backup", in: confirmation)
 
         let refused = await awaitCondition {
             HostedAccessibility.elements(in: window, labelContaining: "The server refused the backup request.").count == 1
@@ -122,7 +122,7 @@ final class AgentBackupHostedTests: XCTestCase {
         }
         XCTAssertTrue(restore.confirmations.value.isEmpty)
         attachHostedScreenshot(window, name: "agent-restore-confirmation")
-        XCTAssertTrue(HostedAccessibility.tap("Restore", in: alert))
+        await tapAlert("Restore", in: alert)
         let restored = await awaitCondition {
             HostedAccessibility.elements(in: window, labelContaining: "Agent home restored.").count == 1
         }
@@ -183,7 +183,7 @@ final class AgentBackupHostedTests: XCTestCase {
         let action = await awaitElement(in: window) { HostedAccessibility.identifier(of: $0) == "agent-restore-confirm" }
         XCTAssertTrue(HostedAccessibility.activate(try XCTUnwrap(action)))
         let presented = await presentedController(in: window)
-        XCTAssertTrue(HostedAccessibility.tap("Restore", in: try XCTUnwrap(presented as? UIAlertController)))
+        try await tapAlert("Restore", in: XCTUnwrap(presented as? UIAlertController))
         let unknown = await awaitCondition {
             HostedAccessibility.elements(in: window, labelContaining: "The restore outcome is unknown.").count == 1
         }

@@ -205,7 +205,7 @@ final class UpdateSummaryTests: APIClientTestCase {
         let update = try await requireElement(in: window, label: "Update to v0.21.7")
         XCTAssertTrue(HostedAccessibility.activate(update))
         let install = try await alert("Install Hermes Agent update?")
-        XCTAssertTrue(HostedAccessibility.tap("Install", in: install))
+        await tapAlert("Install", in: install)
 
         let refresh = try await alert("Refresh dashboards and update?")
         let details = try XCTUnwrap(offered["refresh_confirmation"] as? [String: Any])
@@ -510,7 +510,7 @@ final class UpdateSummaryTests: APIClientTestCase {
             XCTAssertTrue(HostedAccessibility.activate(button))
             _ = await awaitCondition { settings.presentedViewController is UIAlertController }
             let alert = try XCTUnwrap(settings.presentedViewController as? UIAlertController, "Check's alert presents over Settings")
-            XCTAssertTrue(HostedAccessibility.tap("Dismiss", in: alert))
+            await tapAlert("Dismiss", in: alert)
             let dismissed = await awaitCondition { settings.presentedViewController == nil && alert.presentingViewController == nil }
             XCTAssertTrue(dismissed, "Check's alert presents once")
             XCTAssertTrue(window.rootViewController?.presentedViewController === settings, "Check's alert leaves Settings open")
@@ -555,7 +555,7 @@ final class UpdateSummaryTests: APIClientTestCase {
         let consent = try XCTUnwrap(settings.presentedViewController as? UIAlertController)
         XCTAssertEqual(consent.message, message)
         attachHostedScreenshot(window, name: "web-agent-boundary-consent")
-        XCTAssertTrue(HostedAccessibility.tap("Update anyway", in: consent))
+        await tapAlert("Update anyway", in: consent)
         _ = await awaitCondition { bodies.value.count == 2 }
 
         XCTAssertEqual(bodies.value.map { $0["confirmed_web_version"] }, [nil, "1.19.0"])
@@ -600,7 +600,7 @@ final class UpdateSummaryTests: APIClientTestCase {
         let alert = try XCTUnwrap(presented)
         XCTAssertTrue(alert.message?.contains("\(count) running chats") == true)
         attachHostedScreenshot(window, name: "web-update-consent")
-        XCTAssertTrue(HostedAccessibility.tap("Cancel", in: alert))
+        await tapAlert("Cancel", in: alert)
         let dismissed = await awaitCondition { settings.presentedViewController == nil }
         XCTAssertTrue(dismissed)
         XCTAssertEqual(tokens.value, [""])
@@ -608,7 +608,7 @@ final class UpdateSummaryTests: APIClientTestCase {
         let retry = try await requireElement(in: window, label: "Update anyway")
         XCTAssertTrue(HostedAccessibility.activate(retry))
         let confirmed = await presentedAlert(in: window)
-        XCTAssertTrue(HostedAccessibility.tap("Update anyway", in: try XCTUnwrap(confirmed)))
+        try await tapAlert("Update anyway", in: XCTUnwrap(confirmed))
         let refusedMessage = try XCTUnwrap(refusal["message"] as? String)
         let settled = await awaitCondition { HostedAccessibility.element(in: window, label: refusedMessage) != nil }
         XCTAssertTrue(settled)

@@ -80,17 +80,38 @@ final class HostedViewTests: XCTestCase {
         XCTAssertEqual(invocations, 1)
     }
 
-    func testAlertActionWaitsForManualDismissalBeforeRequestingAnotherWarning() throws {
+    /// A screen hosted in a sheet already has a presented controller while its alert is still on the way (TAL-3059).
+    func testPresentedAlertWaitsForTheAlertOverASheet() async throws {
+        let window = try hostWindow(Color.clear.sheet(isPresented: .constant(true)) { Text("Sheet") })
+        let presented = await presentedController(in: window)
+        let sheet = try XCTUnwrap(presented)
+        let alert = UIAlertController(title: "Confirm", message: nil, preferredStyle: .alert)
+        let ended = LockedTestValue(false)
+        let wait = Task {
+            let found = await presentedAlert(in: window)
+            ended.value = true
+            return found
+        }
+        // A wait the sheet satisfies returns within a few main-actor turns; one that holds is between two polls by then.
+        for _ in 0..<20 where !ended.value { await Task.yield() }
+        XCTAssertFalse(ended.value, "The sheet under the alert ended the wait")
+        sheet.present(alert, animated: false)
+        let found = await wait.value
+        XCTAssertTrue(found === alert)
+    }
+
+    /// UIKit can finish a dismissal on a later main-queue turn, which cannot run until the tap suspends (TAL-3059).
+    func testAlertTapReturnsOnceItsActionRanAfterTheDismissal() async {
         let alert = UIAlertController(title: "Model warning", message: nil, preferredStyle: .alert)
         var refreshRequests = 0
         alert.addAction(UIAlertAction(title: "Refresh warning", style: .default) { _ in refreshRequests += 1 })
-        var finishDismissal: (() -> Void)?
-        XCTAssertTrue(HostedAccessibility.tap("Refresh warning", in: alert, dismiss: { _, completion in
-            finishDismissal = completion
-        }))
-        XCTAssertEqual(refreshRequests, 0, "A refreshed warning must not race the harness's unfinished dismissal")
-        try XCTUnwrap(finishDismissal)()
-        XCTAssertEqual(refreshRequests, 1, "Completing dismissal must dispatch the selected action exactly once")
+        await tapAlert("Refresh warning", in: alert, dismiss: { _, completion in
+            DispatchQueue.main.async {
+                XCTAssertEqual(refreshRequests, 0, "A refreshed warning must not race the harness's unfinished dismissal")
+                completion()
+            }
+        })
+        XCTAssertEqual(refreshRequests, 1, "The tap returned before its action ran")
     }
 
     func testHostedWindowDisablesExplicitSwiftUIAnimations() async throws {
@@ -670,7 +691,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
         XCTAssertTrue(alert.message?.contains("Control-Return") == true)
         XCTAssertTrue(alert.message?.contains("They hide while you type or read older messages.") == true)
         attachHostedScreenshot(window, name: "settings-composer-help")
-        XCTAssertTrue(HostedAccessibility.tap("OK", in: alert))
+        await tapAlert("OK", in: alert)
     }
 
     func testProfileSwitchConvergesOnTheServerSelectionAfterForegroundRefresh() async throws {

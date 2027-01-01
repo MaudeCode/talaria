@@ -522,10 +522,11 @@ extension XCTestCase {
         return top().flatMap { matches($0) ? $0 : nil }
     }
 
-    /// The alert presented on top of the window's root, once there is one.
+    /// The alert presented on top of the window's root, once there is one. A sheet the screen already sits in does not end
+    /// the wait (TAL-3059).
     @MainActor
     func presentedAlert(in window: UIWindow, timeout: TimeInterval = 10) async -> UIAlertController? {
-        await presentedController(in: window, timeout: timeout) as? UIAlertController
+        await presentedController(in: window, timeout: timeout) { $0 is UIAlertController } as? UIAlertController
     }
 
     /// Waits for `condition` without blocking the main actor the screen's tasks run on, and reports whether it held.

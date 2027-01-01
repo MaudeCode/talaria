@@ -282,7 +282,7 @@ final class OnboardingServerHostedTests: XCTestCase {
         let presented = await presentedAlert(in: window)
         let alert = try XCTUnwrap(presented, "\(button) asked for no confirmation", file: file, line: line)
         XCTAssertEqual(alert.title, alertTitle, file: file, line: line)
-        XCTAssertTrue(HostedAccessibility.tap(answer, in: alert), "The alert offers no \(answer)", file: file, line: line)
+        await tapAlert(answer, in: alert, file: file, line: line)
         let dismissed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(dismissed, "The alert stayed up", file: file, line: line)
     }

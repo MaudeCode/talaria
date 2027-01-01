@@ -320,7 +320,7 @@ final class ComposerModelPickerHostedTests: APIClientTestCase {
         XCTAssertTrue(presented, "A guarded selection must dismiss the picker and present its actionable confirmation")
         let confirmation = try XCTUnwrap(alert)
         attachHostedScreenshot(window, name: "composer-guarded-model-confirmation")
-        XCTAssertTrue(HostedAccessibility.tap("Change Model", in: confirmation))
+        await tapAlert("Change Model", in: confirmation)
         let applied = await awaitCondition { model.selectedModelID == "guarded" && model.modelSwitchConfirmation == nil }
         XCTAssertTrue(applied)
         XCTAssertEqual(updates.value, 2)

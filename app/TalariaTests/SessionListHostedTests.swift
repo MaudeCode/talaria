@@ -1640,7 +1640,7 @@ final class SessionListHostedTests: XCTestCase {
         let presented = await presentedAlert(in: window)
         let alert = try XCTUnwrap(presented, "Delete asked for no confirmation")
         XCTAssertEqual(alert.title, "Delete 2 Chats?")
-        XCTAssertTrue(HostedAccessibility.tap("Delete", in: alert), "The confirmation offers no Delete")
+        await tapAlert("Delete", in: alert)
 
         let ended = await awaitNoElement(in: window) { $0.accessibilityLabel == "2 selected" }
         XCTAssertTrue(ended, "Select Chats kept its selection after every chat was deleted")
@@ -4146,7 +4146,7 @@ final class SessionActionsHostedTests: XCTestCase {
         if title == "Delete" {
             let presented = await presentedAlert(in: window)
             let alert = try XCTUnwrap(presented)
-            XCTAssertTrue(HostedAccessibility.tap("Delete", in: alert))
+            await tapAlert("Delete", in: alert)
         }
         _ = try await requireElement(in: window, label: "Send", "The removal left no New Chat composer")
         let removed = await awaitNoElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
