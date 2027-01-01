@@ -25,13 +25,14 @@ resolving a catalog conflict.
 CI (`.github/workflows/web-verify.yml`) runs the server, sidecar (one job per Agent release and
 shard of its suite, each provisioned with
 `scripts/check-agent-compatibility.py --skip-docker --release TAG --shard N/M`, then a join that
-requires each release's shards to run every case exactly once, with the shard count
+requires each release's shards to run every case exactly once, with the shard counts
 and proof from `scripts/check-release-agent.py`), and frontend jobs selected by
 `scripts/changed-components.py`. A pull request and a `main` push run the lean set (TAL-2828): the
 server suite on the JSON storage backend without its latency shard, the sidecar suite on the active
-Agent pin, and only a pull request's changed Playwright specs. The daily full run Pipeline
-dispatches on `main`, and a pull request labelled `full-ci`, run every storage backend, every supported
-Agent release in `sidecar/agent_support.json` and every Playwright shard. Its `web_sidecar` suite selects the sidecar jobs for `sidecar/`, the
+Agent pin in eight shards, and only a pull request's changed Playwright specs. The daily full run
+Pipeline dispatches on `main`, and a pull request labelled `full-ci`, run every storage backend, every
+supported Agent release in `sidecar/agent_support.json` in five shards each, and every Playwright
+shard. Its `web_sidecar` suite selects the sidecar jobs for `sidecar/`, the
 contracts, the workspace build files, the Agent compatibility tooling, the CI workflows, and only the
 server files the sidecar suite loads (`src/sidecar/`, `src/app.ts`, `src/runtime.ts`,
 `src/tools/updates.ts`, the `local-reset.json` fixture, and the server's package and TypeScript
@@ -40,7 +41,7 @@ Server and Sidecar changes select the Playwright suite (`web_e2e`) without the f
 (`web_frontend`: lint, typecheck, Vitest and build). The specs import the built server, so the
 `server-checks` job typechecks them with `npm run typecheck:e2e -w packages/frontend` (TAL-3623).
 Sidecar test changes skip the server job, except `sidecar/tests/fixtures/`, which server tests read.
-The five shards per release restore the provisioned Agent by source revision and reuse the uv cache
+The Sidecar shards restore the provisioned Agent by source revision and reuse the uv cache
 and Sidecar test venv. Only main writes these caches. The checker honors an explicit absolute
 `UV_CACHE_DIR` and otherwise uses a temporary one. Image-only verification skips the PM tools.
 

@@ -198,7 +198,7 @@ jobs:
             web/sidecar
             web/packages/server/src
 
-      # The shard count is check-release-agent.py's SHARDS (TAL-1776).
+      # check-release-agent.py owns both shard counts (TAL-1776, TAL-3627).
       - name: Validate the support record and list its releases
         id: list
         working-directory: .
@@ -206,9 +206,13 @@ jobs:
           FULL: ${{ inputs.full }}
         run: |
           tags=$(python3 scripts/check-agent-compatibility.py --list)
-          # Outside a full run, only the active pin of the validated record (TAL-2828).
-          if [[ "$FULL" != true ]]; then tags=$(jq -c '[.["x-talaria"].releaseTag]' web/sidecar/agent_dependency.json); fi
-          shards=$(python3 scripts/check-release-agent.py --list-shards)
+          if [[ "$FULL" == true ]]; then
+            shards=$(python3 scripts/check-release-agent.py --list-shards --full)
+          else
+            # Only the active pin of the validated record (TAL-2828), in more shards.
+            tags=$(jq -c '[.["x-talaria"].releaseTag]' web/sidecar/agent_dependency.json)
+            shards=$(python3 scripts/check-release-agent.py --list-shards)
+          fi
           {
             echo "tags=$tags"
             echo "shards=$shards"
@@ -328,7 +332,8 @@ jobs:
         working-directory: .
         env:
           RELEASES: ${{ needs.agent-releases.outputs.tags }}
-        run: python3 scripts/check-release-agent.py --verify-pr-shards --receipts "$RUNNER_TEMP/agent-shards" --releases "$RELEASES"
+          SHARDS: ${{ needs.agent-releases.outputs.shards }}
+        run: python3 scripts/check-release-agent.py --verify-pr-shards --receipts "$RUNNER_TEMP/agent-shards" --releases "$RELEASES" --shards "$SHARDS"
 
   agent-image:
     if: inputs.agent_image_base != ''

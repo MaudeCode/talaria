@@ -178,7 +178,7 @@ class ReportTests(unittest.TestCase):
                                    "matrix": {"duo": duo, "storage": "json", "variant": variant, "batch": "1/2",
                                               "release": "v1.2.3",
                                               "shard": {"server": "1/4", "frontend-unit": "1/3"}.get(key, 1)},
-                                   "needs": {"agent-releases": {"outputs": {"shard-count": 5}}}}
+                                   "needs": {"agent-releases": {"outputs": {"shard-count": 8}}}}
                         yield prefix + actions["render"](label, context)
 
         for path in (handoff.WORKFLOW, handoff.RELEASE_WORKFLOW):
