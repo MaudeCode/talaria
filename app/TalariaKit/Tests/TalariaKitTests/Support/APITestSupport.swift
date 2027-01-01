@@ -852,7 +852,8 @@ final class ManualTestClock: Clock, @unchecked Sendable {
     }
 
     /// Moves time forward by `duration`. Time passes a deadline only once the task it woke sleeps again, has finished,
-    /// or waits for something outside Swift concurrency, such as a reply the test still holds (TAL-2348).
+    /// or waits for something outside Swift concurrency, such as a reply the test still holds (TAL-2348). The one limit
+    /// is a task that waits on main-actor tasks nested more than `ConcurrencyJobs.quietMainTurns` deep.
     @MainActor
     func advance(by duration: Duration) async {
         let target = now.advanced(by: duration)
