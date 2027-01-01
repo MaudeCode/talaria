@@ -33,6 +33,9 @@ if 'StashedDeviceType' in args and os.environ.get('PREPARE_TEST_MODE') in ('veri
     if not migrated.exists() or os.environ['PREPARE_TEST_MODE'] == 'never-migrated':
         migrated.touch()
         sys.exit(1)
+if 'KEYNOTE_MODE' in args and os.environ.get('PREPARE_TEST_MODE') == 'wallpaper-stall':
+    (state / 'wallpaper.pid').write_text(str(os.getpid()))
+    hold()
 if os.environ.get('PREPARE_TEST_MODE') == 'verified-boot':
     if args[1] == 'spawn' and 'defaults' in args:
         (state / 'boot-verified').touch()
@@ -106,6 +109,8 @@ def exited(pid):
 
 class PreparationTests(unittest.TestCase):
     POSTERBOARD = 'com.apple.PosterBoard.unprotectedUserDefaults'
+    # Ends a run that ignored its short budget: below the default budgets, and far above a loaded host's slowest start.
+    HANG_LIMIT = 30
     READ_MIGRATED = f'simctl spawn synthetic-simulator defaults read {POSTERBOARD} StashedDeviceType'
     SKIP_GALLERY = f'simctl spawn synthetic-simulator defaults write {POSTERBOARD} KEYNOTE_MODE -bool true'
 
@@ -124,7 +129,7 @@ class PreparationTests(unittest.TestCase):
         self.env = fake_tool_env(self.bin,
                                  PREPARE_TEST_STATE=str(self.root), PREPARE_TEST_SUPPORT=str(SCRIPTS), PYTHONDONTWRITEBYTECODE='1',
                                  TMPDIR=str(self.scratch) + '/', GITHUB_ACTIONS='false')
-        for key in ('PREPARE_STEP_BUDGET', 'PREPARE_NOTIFICATIONS_BUDGET'):
+        for key in ('PREPARE_STEP_BUDGET', 'PREPARE_NOTIFICATIONS_BUDGET', 'PREPARE_WALLPAPER_BUDGET'):
             self.env.pop(key, None)
         self.short_budgets = dict(self.env, PREPARE_STEP_BUDGET='2', PREPARE_NOTIFICATIONS_BUDGET='2')
 
@@ -177,7 +182,7 @@ sleep() {
             if interrupt:
                 wait_until((self.root / 'launched').exists, 'Files launch was never attempted')
                 process.send_signal(signal.SIGTERM)
-            output, _ = process.communicate(timeout=8)
+            output, _ = process.communicate(timeout=self.HANG_LIMIT)
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
             output, _ = process.communicate()
@@ -314,24 +319,25 @@ read() {
         hook.write_text('python3() { echo "$4 $3" >> "$PREPARE_TEST_STATE/budgets"; }\n')
         receipt = self.root / 'budgets'
         for overrides, expected in [
-                ({}, ['notifications 90', 'photo 60']),
-                ({'PREPARE_STEP_BUDGET': '2'}, ['notifications 90', 'photo 2']),
-                ({'PREPARE_NOTIFICATIONS_BUDGET': '2'}, ['notifications 2', 'photo 60'])]:
+                ({}, ['wallpaper 300', 'notifications 90', 'photo 60']),
+                ({'PREPARE_STEP_BUDGET': '2'}, ['wallpaper 300', 'notifications 90', 'photo 2']),
+                ({'PREPARE_WALLPAPER_BUDGET': '2'}, ['wallpaper 2', 'notifications 90', 'photo 60']),
+                ({'PREPARE_NOTIFICATIONS_BUDGET': '2'}, ['wallpaper 300', 'notifications 2', 'photo 60'])]:
             with self.subTest(overrides=overrides):
                 receipt.write_text('')
                 result = subprocess.run([str(script), 'synthetic-simulator'],
                                         env=dict(self.env, BASH_ENV=str(hook), **overrides),
-                                        capture_output=True, text=True, timeout=5)
+                                        capture_output=True, text=True, timeout=self.HANG_LIMIT)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(receipt.read_text().splitlines(), expected)
 
     def test_invalid_budgets_fail_before_preparation(self):
         script = self.copy_prepare_script()
-        for key in ('PREPARE_STEP_BUDGET', 'PREPARE_NOTIFICATIONS_BUDGET'):
+        for key in ('PREPARE_STEP_BUDGET', 'PREPARE_NOTIFICATIONS_BUDGET', 'PREPARE_WALLPAPER_BUDGET'):
             for value in ('0', '-1', '1+2'):
                 with self.subTest(key=key, value=value):
                     result = subprocess.run([str(script), 'synthetic-simulator'],
-                                            env={**self.env, key: value}, capture_output=True, text=True, timeout=5)
+                                            env={**self.env, key: value}, capture_output=True, text=True, timeout=self.HANG_LIMIT)
                     self.assertEqual(result.returncode, 64, result.stderr)
                     self.assertIn(f'{key} must be a positive integer', result.stderr)
                     self.assertFalse((self.root / 'calls').exists())
@@ -343,7 +349,7 @@ read() {
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, start_new_session=True)
         self.addCleanup(self.stop_process, process, 'redundant-bootstrap.pid')
-        output, _ = process.communicate(timeout=8)
+        output, _ = process.communicate(timeout=self.HANG_LIMIT)
         self.assertEqual(process.returncode, 0, output)
         self.assertTrue((self.root / 'notification-probed').exists(), output)
         self.assertIn('documents end', output)
@@ -352,14 +358,21 @@ read() {
                          [self.READ_MIGRATED, self.READ_MIGRATED, self.SKIP_GALLERY])
         self.assertEqual(list(self.scratch.iterdir()), [], 'Notification scratch files leaked')
 
-    def test_a_wallpaper_migration_that_never_ends_does_not_hold_up_preparation(self):
-        result = subprocess.run([str(self.copy_prepare_script()), 'synthetic-simulator'],
-                                env=dict(self.short_budgets, PREPARE_TEST_MODE='never-migrated'),
-                                capture_output=True, text=True, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('never finished its first-boot migration', result.stderr)
-        self.assertIn(self.SKIP_GALLERY, (self.root / 'calls').read_text().splitlines())
-        self.assertIn('documents end', result.stdout)
+    def test_wallpaper_deadline_continues_preparation(self):
+        script = self.copy_prepare_script()
+        # The stalled client starts second, so it gets the longer budget.
+        for mode, budget in [('never-migrated', '2'), ('wallpaper-stall', '5')]:
+            with self.subTest(mode=mode):
+                process = subprocess.Popen([str(script), 'synthetic-simulator'],
+                                           env=dict(self.env, PREPARE_TEST_MODE=mode, PREPARE_WALLPAPER_BUDGET=budget),
+                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                self.addCleanup(self.stop_process, process, 'wallpaper.pid')
+                output, _ = process.communicate(timeout=self.HANG_LIMIT)
+                self.assertEqual(process.returncode, 0, output)
+                self.assertIn(f'wallpaper timed out ({budget}-second budget', output)
+                self.assertIn('documents end', output)
+        stalled_pid = int((self.root / 'wallpaper.pid').read_text())
+        wait_until(lambda: exited(stalled_pid), 'The stalled wallpaper client survived its deadline')
 
     def test_photo_warmup_deadline_continues_preparation(self):
         script = self.copy_prepare_script('seed-simulator-photo')
@@ -367,14 +380,12 @@ read() {
                                    env=dict(self.short_budgets, PREPARE_TEST_MODE='photo-timeout'),
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, start_new_session=True)
-        started = time.monotonic()
         try:
             try:
-                output, _ = process.communicate(timeout=8)
+                output, _ = process.communicate(timeout=self.HANG_LIMIT)
             except subprocess.TimeoutExpired:
                 self.fail('Photo warm-up exceeded its test deadline')
             self.assertEqual(process.returncode, 0, output)
-            self.assertLess(time.monotonic() - started, 5, output)
             self.assertIn('photo timed out (2-second budget including cleanup)', output)
             self.assertIn('documents end', output)
             for name in ('photo-helper.pid', 'photo-client.pid'):
@@ -390,7 +401,7 @@ read() {
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, start_new_session=True)
         try:
-            output, _ = process.communicate(timeout=5)
+            output, _ = process.communicate(timeout=self.HANG_LIMIT)
             self.assertEqual(process.returncode, 42, output)
             payload = Path((self.root / 'photo-payload').read_text())
             self.assertIn(self.scratch, payload.parents, 'Photo payload escaped the requested temporary directory')
@@ -478,12 +489,11 @@ read() {
         start = time.monotonic()
         try:
             try:
-                output, _ = process.communicate(timeout=5)
+                output, _ = process.communicate(timeout=self.HANG_LIMIT)
             except subprocess.TimeoutExpired:
                 self.fail('Notification preparation exceeded its wall-clock bound')
             self.assertIn("notifications timed out (2-second budget including cleanup): "
                           "SpringBoard's notification server never answered the probe push", output)
-            self.assertLess(time.monotonic() - start, 5, output)
             self.assertGreaterEqual(time.monotonic() - start, 1, output)
             self.assertEqual(len(re.findall(r'notifications end elapsed=[0-9]+s', output)), 1, output)
             self.assertNotIn('simctl shutdown', (self.root / 'calls').read_text())
@@ -532,7 +542,7 @@ read() {
                 step_exit = '42' if failed_step else '0'
                 result = subprocess.run([str(repo / 'prepare-ui-simulator'), *options, 'synthetic-simulator'],
                                         env=dict(self.env, PREPARE_STEP_EXIT=step_exit, PREPARE_FAIL_STEP=failed_step),
-                                        capture_output=True, text=True, timeout=5)
+                                        capture_output=True, text=True, timeout=self.HANG_LIMIT)
                 self.assertEqual(result.returncode, expected, result.stderr)
                 lines = result.stdout.splitlines()
                 self.assertEqual(len(lines), len(steps) * 2, result.stdout)

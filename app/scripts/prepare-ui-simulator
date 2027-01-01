@@ -40,7 +40,9 @@ scripts=$(cd "$(dirname "$(realpath "$0")")" && pwd -P)
 # Ten hosted shards needed 13 to 46 s for notifications (TAL-2352). Allow twice the slowest.
 PREPARE_STEP_BUDGET=${PREPARE_STEP_BUDGET:-60}
 PREPARE_NOTIFICATIONS_BUDGET=${PREPARE_NOTIFICATIONS_BUDGET:-90}
-for key in PREPARE_STEP_BUDGET PREPARE_NOTIFICATIONS_BUDGET; do
+# The first step waits out the rest of the boot: 38 to 83 s on hosted shards, and up to 233 s on hosted probes (TAL-3657).
+PREPARE_WALLPAPER_BUDGET=${PREPARE_WALLPAPER_BUDGET:-300}
+for key in PREPARE_STEP_BUDGET PREPARE_NOTIFICATIONS_BUDGET PREPARE_WALLPAPER_BUDGET; do
     # Keep the epoch sum within Bash's signed arithmetic range.
     [[ ${!key} =~ ^[1-9][0-9]{0,17}$ ]] || {
         echo "$key must be a positive integer of at most 18 digits." >&2
@@ -51,14 +53,15 @@ done
 prepare_step() {
     local name=$1 started=$SECONDS exit_status=0 budget=$PREPARE_STEP_BUDGET best_effort=false
     [[ "$name" == notifications ]] && budget=$PREPARE_NOTIFICATIONS_BUDGET
-    [[ "$name" == photo ]] && best_effort=true
+    [[ "$name" == wallpaper ]] && budget=$PREPARE_WALLPAPER_BUDGET
+    [[ "$name" == wallpaper || "$name" == photo ]] && best_effort=true
     [[ "$name" == notifications && "$notifications" == false ]] && best_effort=true
     # An absolute epoch deadline for the Python supervisor; EPOCHREALTIME needs bash 5.
     local now=$EPOCHREALTIME
     local deadline="$(( ${now%[.,]*} + budget )).${now#*[.,]}"
     shift
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') $name start elapsed=0s"
-    if [[ "$name" == notifications || "$name" == photo ]]; then
+    if [[ "$name" == wallpaper || "$name" == notifications || "$name" == photo ]]; then
         # Hosted timing exceeded 60s in these clients; include their cleanup in the same budget.
         python3 - "$deadline" "$budget" "$name" "$best_effort" "$@" <<'PYTHON' || exit_status=$?
 import os
@@ -122,17 +125,11 @@ PYTHON
 # and stores StashedDeviceType last, so wait for that. On a host up for longer the gallery renders during the boot
 # itself, before anything here can stop it, and memory-sampler settle drains it before the first test (TAL-3657).
 skip_wallpaper_gallery() {
-    local domain=com.apple.PosterBoard.unprotectedUserDefaults deadline=$(( SECONDS + PREPARE_STEP_BUDGET ))
-    until xcrun simctl spawn "$simulator_id" defaults read "$domain" StashedDeviceType >/dev/null 2>&1; do
-        if (( SECONDS >= deadline )); then
-            echo "PosterBoard never finished its first-boot migration; it may still render its wallpaper gallery." >&2
-            break
-        fi
-        sleep 1
-    done
-    xcrun simctl spawn "$simulator_id" defaults write "$domain" KEYNOTE_MODE -bool true
+    until xcrun simctl spawn "$1" defaults read "$2" StashedDeviceType >/dev/null 2>&1; do sleep 1; done
+    xcrun simctl spawn "$1" defaults write "$2" KEYNOTE_MODE -bool true
 }
-prepare_step wallpaper skip_wallpaper_gallery
+export -f skip_wallpaper_gallery
+prepare_step wallpaper bash -c 'skip_wallpaper_gallery "$@"' _ "$simulator_id" com.apple.PosterBoard.unprotectedUserDefaults
 prepare_step keyboard xcrun simctl spawn "$simulator_id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 [[ "$keyboard_only" == true ]] && exit 0
 # The successful keyboard spawn just verified this simulator is running; do not repeat its boot wait. No reboot here:

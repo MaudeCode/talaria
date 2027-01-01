@@ -109,11 +109,16 @@ read -r start end < "$evidence/1.window"
 expect_eq "$start" "$((before - 120))"
 "$script" burst-logs "$burst_log"
 expect_eq "$(gunzip -c "$evidence/1-system.log.gz")" "simctl spawn booted log show --start @$start --end @$end --style compact"
+# A restarted server's lifetime peak starts over, so its burst shows below the previous server's peak.
+fixture 33 0.00M 150M 734003200
+burst_sample 30
+burst_sample 33
+expect_eq "$(windows)" 2
 # Further bursts are captured up to the limit, and a capture that fails still records the sample.
 printf '#!/usr/bin/env bash\nexit 1\n' | tee "$work/bin/sample" "$work/bin/ps" > /dev/null
 for _ in 1 2 3; do burst_sample 30; burst_sample 32; done
 expect_eq "$(windows)" 3
-expect_eq "$(grep -c '^#sample' "$burst_log")" 9
+expect_eq "$(grep -c '^#sample' "$burst_log")" 11
 
 # settle returns once the burst came and went, drains an active burst past its cap, exits early when quiescent past
 # the quiescent floor, and skips idle runners in selective mode (TAL-696, TAL-3148, TAL-3260, TAL-3517).

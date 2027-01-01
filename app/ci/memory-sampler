@@ -61,7 +61,7 @@ burst_started() {
     $1 == "#sample" {
       was = is; before = at; at = $2
       is = $4 >= 400 || ($6 >= 400 && $6 > peak)
-      if ($6 > peak) peak = $6
+      if ($6) peak = $6 # A restarted server starts a new lifetime peak below the old one; 0 is unreadable.
     }
     END { if (is && !was) print before ? before : at }' "$1"
 }
