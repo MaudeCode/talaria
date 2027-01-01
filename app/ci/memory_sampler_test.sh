@@ -81,6 +81,39 @@ grep -q '^SimRenderServer: not running$' "$log"
 [ "$(grep '^#sample' "$log" | tail -n 1 | cut -f 3-)" = $'1024\t0\tnone\t0' ]
 [ "$("$script" summary /dev/null)" = "- Memory: no samples" ]
 
+# A burst leaves its evidence beside the log once, however long it lasts, and a later one leaves its own (TAL-3657): the
+# processes, a SimRenderServer stack, and a window from two minutes before the sample that preceded it. A burst that came
+# and went between two samples shows only in the lifetime peak. Main run 53134022939 went 222 to 1741 MB like that.
+burst_log="$work/burst.log" evidence="$work/burst-burst"
+printf '#!/usr/bin/env bash\necho "PID COMMAND"\n' > "$work/bin/ps"
+# shellcheck disable=SC2016 # The fakes expand their arguments when they run.
+printf '#!/usr/bin/env bash\necho "stack of $1" > "${@: -1}"\n' > "$work/bin/sample"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "$*"\n' > "$work/bin/xcrun"
+chmod +x "$work/bin/ps" "$work/bin/sample" "$work/bin/xcrun"
+fixture 30 0.00M 127M 232783872
+fixture 31 0.00M 152M 1825570816
+fixture 32 0.00M 511M 1825570816
+burst_sample() { echo "$1" > "$work/n"; "$script" sample "$burst_log" "$xcodebuild_log"; }
+windows() { find "$evidence" -name '*.window' 2>/dev/null | wc -l | tr -d ' '; }
+burst_sample 30
+expect_eq "$(windows)" 0
+burst_sample 31
+burst_sample 32 # Still the same burst.
+expect_eq "$(windows)" 1
+expect_eq "$(cat "$evidence/1-SimRenderServer.txt")" "stack of 3800"
+expect_eq "$(cat "$evidence/1-processes.txt")" "PID COMMAND"
+before=$(awk -F '\t' '$1 == "#sample" { print $2; exit }' "$burst_log")
+read -r start end < "$evidence/1.window"
+expect_eq "$start" "$((before - 120))"
+"$script" burst-logs "$burst_log"
+expect_eq "$(gunzip -c "$evidence/1-system.log.gz")" "simctl spawn booted log show --start @$start --end @$end --style compact"
+# Further bursts are captured up to the limit, and a capture that fails still records the sample.
+printf '#!/usr/bin/env bash\nexit 1\n' | tee "$work/bin/sample" "$work/bin/ps" > /dev/null
+for _ in 1 2 3; do burst_sample 30; burst_sample 32; done
+expect_eq "$(windows)" 3
+expect_eq "$(grep -c '^#sample' "$burst_log")" 9
+
 # settle returns once the burst came and went, drains an active burst past its cap, exits early when quiescent past
 # the quiescent floor, and skips idle runners in selective mode (TAL-696, TAL-3148, TAL-3260, TAL-3517).
 fixture 5 0.00M 300M 3221225472

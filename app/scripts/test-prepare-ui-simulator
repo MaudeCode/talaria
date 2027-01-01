@@ -27,6 +27,12 @@ if os.environ.get('PREPARE_TEST_MODE') == 'timeout' and args[1] == 'terminate':
     wait_for('dispatch-terminate')  # A busy host delays dispatch until two simulated seconds into cleanup.
 with (state / 'calls').open('a') as log:
     log.write(' '.join(args) + '\\n')
+if 'StashedDeviceType' in args and os.environ.get('PREPARE_TEST_MODE') in ('verified-boot', 'never-migrated'):
+    # PosterBoard stores it at the end of its first-boot migration: missing on the first look, or for good.
+    migrated = state / 'migrated'
+    if not migrated.exists() or os.environ['PREPARE_TEST_MODE'] == 'never-migrated':
+        migrated.touch()
+        sys.exit(1)
 if os.environ.get('PREPARE_TEST_MODE') == 'verified-boot':
     if args[1] == 'spawn' and 'defaults' in args:
         (state / 'boot-verified').touch()
@@ -99,6 +105,10 @@ def exited(pid):
 
 
 class PreparationTests(unittest.TestCase):
+    POSTERBOARD = 'com.apple.PosterBoard.unprotectedUserDefaults'
+    READ_MIGRATED = f'simctl spawn synthetic-simulator defaults read {POSTERBOARD} StashedDeviceType'
+    SKIP_GALLERY = f'simctl spawn synthetic-simulator defaults write {POSTERBOARD} KEYNOTE_MODE -bool true'
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='talaria-prepare-test-')
         self.addCleanup(self.temp.cleanup)
@@ -337,7 +347,19 @@ read() {
         self.assertEqual(process.returncode, 0, output)
         self.assertTrue((self.root / 'notification-probed').exists(), output)
         self.assertIn('documents end', output)
+        # Before the probe that gets dasd to answer, and only after the migration that would clear it (TAL-3657).
+        self.assertEqual((self.root / 'calls').read_text().splitlines()[:3],
+                         [self.READ_MIGRATED, self.READ_MIGRATED, self.SKIP_GALLERY])
         self.assertEqual(list(self.scratch.iterdir()), [], 'Notification scratch files leaked')
+
+    def test_a_wallpaper_migration_that_never_ends_does_not_hold_up_preparation(self):
+        result = subprocess.run([str(self.copy_prepare_script()), 'synthetic-simulator'],
+                                env=dict(self.short_budgets, PREPARE_TEST_MODE='never-migrated'),
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('never finished its first-boot migration', result.stderr)
+        self.assertIn(self.SKIP_GALLERY, (self.root / 'calls').read_text().splitlines())
+        self.assertIn('documents end', result.stdout)
 
     def test_photo_warmup_deadline_continues_preparation(self):
         script = self.copy_prepare_script('seed-simulator-photo')
@@ -494,17 +516,17 @@ read() {
                             'if [ "${0##*/}" = "${PREPARE_FAIL_STEP:-}" ]; then exit "${PREPARE_STEP_EXIT:-0}"; fi\n')
             step.chmod(0o755)
         for options, steps, expected, failed_step in [
-                ([], ['keyboard', 'notifications', 'photo', 'documents'], 0, ''),
-                (['--keyboard-only'], ['keyboard'], 0, ''),
-                (['--without-photos'], ['keyboard', 'notifications', 'documents'], 0, ''),
-                (['--without-documents'], ['keyboard', 'notifications', 'photo'], 0, ''),
-                (['--without-notifications', '--without-photos', '--without-documents'], ['keyboard', 'notifications'], 0, ''),
+                ([], ['wallpaper', 'keyboard', 'notifications', 'photo', 'documents'], 0, ''),
+                (['--keyboard-only'], ['wallpaper', 'keyboard'], 0, ''),
+                (['--without-photos'], ['wallpaper', 'keyboard', 'notifications', 'documents'], 0, ''),
+                (['--without-documents'], ['wallpaper', 'keyboard', 'notifications', 'photo'], 0, ''),
+                (['--without-notifications', '--without-photos', '--without-documents'], ['wallpaper', 'keyboard', 'notifications'], 0, ''),
                 # Shards without notification tests still unblock SpringBoard/dasd best-effort (TAL-3148),
                 # while preserving TAL-2352's non-fatal guarantee when the notification probe fails.
-                (['--without-notifications'], ['keyboard', 'notifications', 'photo', 'documents'], 0, ''),
-                (['--without-notifications'], ['keyboard', 'notifications', 'photo', 'documents'], 0, 'ready-simulator-notifications'),
-                ([], ['keyboard', 'notifications'], 42, 'ready-simulator-notifications'),
-                ([], ['keyboard', 'notifications', 'photo'], 42, 'seed-simulator-photo')]:
+                (['--without-notifications'], ['wallpaper', 'keyboard', 'notifications', 'photo', 'documents'], 0, ''),
+                (['--without-notifications'], ['wallpaper', 'keyboard', 'notifications', 'photo', 'documents'], 0, 'ready-simulator-notifications'),
+                ([], ['wallpaper', 'keyboard', 'notifications'], 42, 'ready-simulator-notifications'),
+                ([], ['wallpaper', 'keyboard', 'notifications', 'photo'], 42, 'seed-simulator-photo')]:
             with self.subTest(options=options, expected=expected, failed_step=failed_step):
                 (self.root / 'steps').unlink(missing_ok=True)
                 step_exit = '42' if failed_step else '0'
@@ -519,7 +541,7 @@ read() {
                         self.assertRegex(lines[index * 2 + offset],
                                          rf'^\d{{4}}-\d{{2}}-\d{{2}}T\S+ {step} {phase} elapsed=[0-9]+s$')
                 calls = (self.root / 'steps').read_text().splitlines() if (self.root / 'steps').exists() else []
-                self.assertEqual(len(calls), len(steps) - 1)
+                self.assertEqual(len(calls), len(steps) - 2)
 
 
 if __name__ == '__main__':

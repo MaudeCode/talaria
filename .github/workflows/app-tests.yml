@@ -633,6 +633,7 @@ jobs:
           [[ -f "${RUNNER_TEMP}/memory-sampler.pid" ]] || { echo "The memory sampler never started."; exit 0; }
           kill "$(cat "${RUNNER_TEMP}/memory-sampler.pid")" 2>/dev/null || true
           ci/memory-sampler summary "${MEMORY_LOG}" | tee -a "${GITHUB_STEP_SUMMARY}"
+          ci/memory-sampler burst-logs "${MEMORY_LOG}"
 
       - name: Upload memory samples
         timeout-minutes: 5
@@ -641,7 +642,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: app-test-memory-${{ matrix.shard }}
-          path: app/${{ env.MEMORY_LOG }}
+          # The log, and the evidence of each render-server burst beside it (TAL-3657).
+          path: |
+            app/${{ env.MEMORY_LOG }}
+            app/memory-burst/
           retention-days: 30
           overwrite: true
           if-no-files-found: ignore

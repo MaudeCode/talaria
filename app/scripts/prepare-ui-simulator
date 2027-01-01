@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Prepares a booted simulator for hosted tests: the keyboard's one-time slide-to-type introduction is marked as shown,
-# the notification service answers (scripts/ready-simulator-notifications, TAL-651), photo import is warmed on a
-# best-effort basis (scripts/seed-simulator-photo, TAL-633), and the document picker's frameworks are warm
+# Prepares a booted simulator for hosted tests: PosterBoard leaves its wallpaper gallery unrendered (TAL-3657), the
+# keyboard's one-time slide-to-type introduction is marked as shown, the notification service answers
+# (scripts/ready-simulator-notifications, TAL-651), photo import is warmed on a best-effort basis
+# (scripts/seed-simulator-photo, TAL-633), and the document picker's frameworks are warm
 # (scripts/ready-simulator-documents, TAL-751). The introduction takes the first software keyboard
 # down, and the composer collapses with it, on every freshly booted simulator (TAL-668); iOS 27 records it under
-# TextInput's DidShowContinuousPathIntroduction preference. --keyboard-only does just that, for a simulator whose
+# TextInput's DidShowContinuousPathIntroduction preference. --keyboard-only stops there, for a simulator whose
 # tests need no notifications, photos or document picker. --without-notifications still probes the notification server
-# on a best-effort basis so every freshly booted simulator restarts a hung dasd and unblocks SpringBoard (avoiding late
-# 1.8-2.9 GB SimRenderServer bursts mid-shard, TAL-3148), while continuing if the probe fails or times out because none
-# of the shard's tests wait on notifications (ci/hosted-test-shard prepare-options, TAL-2352).
+# on a best-effort basis so every freshly booted simulator restarts a hung dasd and unblocks SpringBoard (TAL-3148),
+# while continuing if the probe fails or times out because none of the shard's tests wait on notifications
+# (ci/hosted-test-shard prepare-options, TAL-2352).
 # Usage: scripts/prepare-ui-simulator [--keyboard-only] [--without-notifications] [--without-photos] [--without-documents] <simulator-udid>
 
 set -euo pipefail
@@ -114,13 +115,31 @@ PYTHON
     return "$exit_status"
 }
 
+# After a first boot PosterBoard snapshots its whole wallpaper gallery, 184 images: SimRenderServer grows to 2-5 GB and
+# the runner stalls for minutes. Until the host has been up for 600 s it leaves that to the background task
+# com.apple.springboard.posterboardupdate.prewarm, which dasd runs some minutes later, tests or not. PosterBoard refuses
+# that task and every gallery update in its keynote mode (iOS 27.1 to 27.3). Its first-boot migration clears the mode
+# and stores StashedDeviceType last, so wait for that. On a host up for longer the gallery renders during the boot
+# itself, before anything here can stop it, and memory-sampler settle drains it before the first test (TAL-3657).
+skip_wallpaper_gallery() {
+    local domain=com.apple.PosterBoard.unprotectedUserDefaults deadline=$(( SECONDS + PREPARE_STEP_BUDGET ))
+    until xcrun simctl spawn "$simulator_id" defaults read "$domain" StashedDeviceType >/dev/null 2>&1; do
+        if (( SECONDS >= deadline )); then
+            echo "PosterBoard never finished its first-boot migration; it may still render its wallpaper gallery." >&2
+            break
+        fi
+        sleep 1
+    done
+    xcrun simctl spawn "$simulator_id" defaults write "$domain" KEYNOTE_MODE -bool true
+}
+prepare_step wallpaper skip_wallpaper_gallery
 prepare_step keyboard xcrun simctl spawn "$simulator_id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 [[ "$keyboard_only" == true ]] && exit 0
 # The successful keyboard spawn just verified this simulator is running; do not repeat its boot wait. No reboot here:
 # beside the hosted build download it restarts the server's own startup on the same busy runner (TAL-2352). A hosted
 # shard whose notifications never answer gets its reboot from the guarded launch instead (scripts/xctest-launch,
-# TAL-2469), once the download is over. Even --without-notifications shards run this probe best-effort so a hung dasd
-# restarts right after boot rather than bursting SimRenderServer mid-shard (TAL-3148).
+# TAL-2469), once the download is over. Even --without-notifications shards run this probe best-effort, so a hung dasd
+# restarts right after boot (TAL-3148).
 prepare_step notifications "$scripts/ready-simulator-notifications" --already-booted "$simulator_id"
 [[ "$photos" == false ]] || prepare_step photo "$scripts/seed-simulator-photo" "$simulator_id"
 [[ "$documents" == false ]] || prepare_step documents "$scripts/ready-simulator-documents" "$simulator_id"

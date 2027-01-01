@@ -3,6 +3,7 @@
 # runner once swapped until every UI query timed out, and nothing but a failure spindump showed it.
 #   ci/memory-sampler watch LOG XCODEBUILD_LOG   appends a sample every MEMORY_SAMPLE_SECONDS (15) until killed
 #   ci/memory-sampler sample LOG XCODEBUILD_LOG  appends one sample
+#   ci/memory-sampler burst-logs LOG             saves the simulator's system log around each burst the samples caught
 #   ci/memory-sampler summary LOG                prints the peak swap and SimRenderServer footprint, with their tests
 #   ci/memory-sampler settle CAP_SECONDS [QUIESCENT_SECONDS|selective]
 #                                                returns once a freshly booted simulator's render server has settled
@@ -12,6 +13,10 @@
 # a spike that rises and falls between samples, or while a swapping runner stalls the sampler itself for minutes.
 # Its last line is machine-readable:
 #   #sample <TAB> epoch <TAB> swap used MB <TAB> SimRenderServer MB <TAB> test <TAB> SimRenderServer peak MB
+# A SimRenderServer burst (400 MB now, or a lifetime peak that rose to 400 MB or more since the last sample) also leaves
+# its evidence beside LOG, in LOG's name with -burst: a stack sample of SimRenderServer, the busiest processes, and the
+# burst's time window (TAL-3657). A burst stalls the sampler itself for minutes, so burst-logs reads the system log for
+# the window afterwards. At most MEMORY_BURST_CAPTURES (3) bursts a log; no failure here fails a caller.
 set -euo pipefail
 
 # top's MEM (123K, 45M+, 1.5G-) in MB; nothing listed is 0.
@@ -47,8 +52,47 @@ render_server_peak_bytes() {
   echo "${peak_bytes}"
 }
 
-sample() {
-  local log=$1 xcodebuild_log=$2 test processes swap_used render_server peak_bytes
+# Usage: bounded SECONDS COMMAND [ARGUMENT...]. macOS has no timeout(1); the alarm outlives the exec and ends COMMAND.
+bounded() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
+
+# Usage: burst_started LOG. When LOG's last sample begins a burst, prints the epoch of the sample before it.
+burst_started() {
+  awk -F '\t' '
+    $1 == "#sample" {
+      was = is; before = at; at = $2
+      is = $4 >= 400 || ($6 >= 400 && $6 > peak)
+      if ($6 > peak) peak = $6
+    }
+    END { if (is && !was) print before ? before : at }' "$1"
+}
+
+# Usage: capture_burst LOG SINCE_EPOCH PROCESSES
+capture_burst() {
+  local evidence="${1%.log}-burst" since=$2 pid number
+  mkdir -p "${evidence}"
+  number=$(( $(find "${evidence}" -name '*.window' | wc -l) + 1 ))
+  (( number <= ${MEMORY_BURST_CAPTURES:-3} )) || return 0
+  # Two minutes of lead-in: whatever asked for the rendering did so before the footprint showed it.
+  printf '%d %d\n' "$((since - 120))" "$(date +%s)" > "${evidence}/${number}.window"
+  ps -Ao pid,ppid,pcpu,rss,etime,command -r | head -n 40 | cut -c 1-400 > "${evidence}/${number}-processes.txt" || true
+  pid=$(awk '$2 == "SimRenderServer" { print $1; exit }' <<< "$3")
+  [[ -z "${pid}" ]] ||
+    bounded 20 sample "${pid}" 2 -file "${evidence}/${number}-SimRenderServer.txt" > /dev/null 2>&1 || true
+}
+
+# Each window's system log from the booted simulator, its newest 20 MB, compressed.
+burst_logs() {
+  local window start end
+  for window in "${1%.log}-burst"/*.window; do
+    [[ -f "${window}" ]] || continue
+    read -r start end < "${window}"
+    { bounded 40 xcrun simctl spawn booted log show --start "@${start}" --end "@${end}" --style compact 2>&1 || true; } |
+      tail -c 20000000 | gzip > "${window%.window}-system.log.gz" || true
+  done
+}
+
+take_sample() {
+  local log=$1 xcodebuild_log=$2 test processes swap_used render_server peak_bytes since
   test=$(grep -o "Test Case '-\[[^]]*\]' started" "${xcodebuild_log}" 2>/dev/null | tail -n 1 | sed -E "s/Test Case '-\[([A-Za-z0-9_]+\.)?(.*)\]' started/\2/") || true
   processes=$(processes)
   swap_used=$(swap_used_mb)
@@ -64,6 +108,8 @@ sample() {
     printf '#sample\t%s\t%d\t%s\t%s\t%d\n' "$(date +%s)" "${swap_used}" "$(megabytes "${render_server}")" "${test:-none}" \
       "$((peak_bytes / 1048576))"
   } >> "${log}"
+  since=$(burst_started "${log}")
+  [[ -z "${since}" ]] || capture_burst "${log}" "${since}" "${processes}" || true
 }
 
 summary() {
@@ -168,9 +214,10 @@ settle() {
 }
 
 case "${1:-}" in
-  sample) sample "$2" "$3" ;;
-  watch) while true; do sample "$2" "$3" || true; sleep "${MEMORY_SAMPLE_SECONDS:-15}"; done ;;
+  sample) take_sample "$2" "$3" ;;
+  watch) while true; do take_sample "$2" "$3" || true; sleep "${MEMORY_SAMPLE_SECONDS:-15}"; done ;;
   summary) summary "$2" ;;
+  burst-logs) burst_logs "$2" ;;
   settle) settle "$2" "${3:-}" ;;
-  *) echo "usage: ci/memory-sampler watch|sample LOG XCODEBUILD_LOG | summary LOG | settle CAP_SECONDS [QUIESCENT_SECONDS|selective]" >&2; exit 2 ;;
+  *) echo "usage: ci/memory-sampler watch|sample LOG XCODEBUILD_LOG | burst-logs LOG | summary LOG | settle CAP_SECONDS [QUIESCENT_SECONDS|selective]" >&2; exit 2 ;;
 esac
