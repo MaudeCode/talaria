@@ -400,6 +400,15 @@
       },
       "message": "test-audit oversized: test each pose change in its own case that starts in the opposite pose and changes it once (docs/testing.md)"
     },
+    "unheld-image-cache": {
+      "paths": [
+        "app/"
+      ],
+      "patterns": [
+        "\\bInlineMathImages\\.cached\\("
+      ],
+      "message": "test-audit unheld: the inline math image cache drops images under memory pressure, so never read a result from it; draw and hold the test's own copy with InlineMathImages.draw, and read drawCounts for what was drawn (docs/testing.md)"
+    },
     "leak-pasteboard": {
       "paths": [
         "app/"
