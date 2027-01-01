@@ -249,9 +249,7 @@ class RoutingTests(unittest.TestCase):
             read = set()
             for path in paths:
                 text = (root / path).read_text()
-                read |= set(re.findall(r"contracts/fixtures/([\w.-]+\.json)", text))
-                read |= set(re.findall(r"['\"]contracts['\"]\s*/\s*['\"]fixtures['\"]\s*/\s*['\"]([\w.-]+\.json)['\"]", text))
-                read |= {f"{name}.json" for name in re.findall(r"\b(?:sharedContractF|f)ixture\(\"([\w.-]+)\"\)", text)}
+                read.update(name for name, _ in app_plan.fixture_references(text))
             with self.subTest(suite=suite):
                 self.assertEqual(read, routing.FIXTURE_READERS[suite])
 
@@ -1284,6 +1282,36 @@ final class DeltaHostedTests: XCTestCase {
         self.write("app/TalariaKit/Tests/FixtureDecodeReferences/example.txt", "decoded\n")
         self.assertEqual(self.lanes(self.committed()), {
             "TalariaKitTests": ("explicit", ["TalariaKitTests/ContractFixtureDecodeTests"]),
+            "TalariaTests": ("empty", [])})
+
+    def test_changed_contract_fixture_selects_its_readers(self):
+        self.write("app/TalariaKit/Tests/TalariaKitTests/APIClientConfigurationTests.swift", """
+final class APIClientConfigurationTests: XCTestCase {
+    func testReasoning() throws { _ = try sharedContractFixture("reasoning-scope") }
+}
+""")
+        self.base = self.commit("configuration reader")
+        self.write("contracts/fixtures/reasoning-scope.json", "{}\n")
+        self.assertEqual(self.lanes(self.committed()), {
+            "TalariaKitTests": ("explicit", ["TalariaKitTests/APIClientConfigurationTests", *CONTRACT_PROOF]),
+            "TalariaTests": ("empty", [])})
+
+    def test_shared_fixture_selects_readers_in_both_targets(self):
+        self.edit("app/TalariaKit/Tests/TalariaKitTests/UsesFixtureTests.swift",
+                  "SharedFixture.make()", 'fixture("web-session")')
+        self.edit("app/TalariaTests/AlphaHostedTests.swift",
+                  "SharedFixture.make()", 'read("contracts/fixtures/web-session.json")')
+        self.edit("app/TalariaTests/BetaHostedTests.swift", "Hosted.viaMenu()", 'fixture("web-session")')
+        self.base = self.commit("package and hosted readers")
+        self.write("contracts/fixtures/web-session.json", "{}\n")
+        self.assertEqual(self.lanes(self.committed()), {
+            "TalariaKitTests": ("explicit", [*CONTRACT_PROOF, "TalariaKitTests/UsesFixtureTests"]),
+            "TalariaTests": ("explicit", ["TalariaTests/AlphaHostedTests", "TalariaTests/BetaHostedTests"])})
+
+    def test_unresolved_contract_fixture_widens_the_package_lane(self):
+        self.write("contracts/fixtures/unknown.json", "{}\n")
+        self.assertEqual(self.lanes(self.committed()), {
+            "TalariaKitTests": ("full", ["TalariaKitTests"]),
             "TalariaTests": ("empty", [])})
 
     def test_a_selected_contracts_suite_keeps_the_live_contract_proof(self):
