@@ -19,6 +19,7 @@
     "openapi": "npm run openapi -w packages/contracts"
   },
   "overrides": {
+    "glob": "15.0.14",
     "katex": "0.18.4"
   },
   "engines": {
